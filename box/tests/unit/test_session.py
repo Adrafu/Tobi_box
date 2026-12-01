@@ -2137,3 +2137,15 @@ def test_auflegen_mit_vorhandenem_ziel_oder_unbekanntem_tobie_kein_ziel_fehlt():
     h.auflegen(UID_S1)
     h.auflegen(UID_UNBEKANNT, vorgang="v2")
     assert "ziel_fehlt" not in bedarf(h, n)
+
+
+def test_cb4_sync_bedarf_ziel_fehlt_traegt_das_ziel():
+    """Runde 4 (CB-4): ``app`` entscheidet je Ziel; ``ziel`` ist ``(serie_id, folge)`` (``folge`` nur bei einem Folgen-Ziel)."""
+    h = SitzungsHarnisch()
+    h.auflegen(UID_FEHLT)
+    ziele = [x.ziel for x in h.alle if isinstance(x, ev.SyncBedarf) and x.grund == "ziel_fehlt"]
+    assert ziele == [("unbekannte-serie", None)]
+    n = len(h.alle)
+    h.auflegen(UID_FOLGE_FEHLT, vorgang="v2")
+    ziele = [x.ziel for x in h.alle[n:] if isinstance(x, ev.SyncBedarf) and x.grund == "ziel_fehlt"]
+    assert ziele == [("s1", "gibt-es-nicht.mp3")]

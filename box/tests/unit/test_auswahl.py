@@ -656,3 +656,34 @@ def test_zwei_bestaetigungen_je_grund_ueberschreiben_sich_nicht(tmp_path):
     assert sp2.bestaetigt_fuer(10, "auswahl") is not None and sp2.bestaetigt_fuer(10, "rsync") is not None
     sp.setze_fertig(10, {})
     assert sp.bestaetigt_fuer(10, "auswahl") is None and sp.bestaetigt_fuer(10, "rsync") is None
+
+
+# --- Runde 4 (01.12.): Code-Review der Box -----------------------------------------------------------------------------------
+
+
+def test_cb2_gekuerzt_im_gemischten_fall_die_uebrigen_folgen_sind_weggelassenes():
+    """Der Eintrag „ganze Serie“ wurde am Listenende abgeschnitten: ``s`` steht nur noch als Folgen-Ziel in der Nachricht."""
+    q = quelle(s={"serie.json": 1, "f1.mp3": 30, "f2.mp3": 30, "f3.mp3": 30}, neu={"n.mp3": 50})
+    lokal = {"s": {"serie.json": 1, "f1.mp3": 30, "f2.mp3": 30, "f3.mp3": 30}}
+    eintrag = [e(0, "s", "tobie", folgen=["f1.mp3"]), e(1, "neu", "tobie")]  # ``neu`` braucht Platz: 50 Byte
+    p = plan(eintrag, q, lokal, frei=0, reserve=0, gekuerzt=True)
+    assert sorted((u.name, u.art) for u in p.loeschliste) == [("s/f2.mp3", "b"), ("s/f3.mp3", "b")]  # nur bei Platzbedarf
+    p = plan(eintrag, q, lokal, frei=1000, reserve=0, gekuerzt=True)
+    assert p.loeschliste == []  # ohne Platzbedarf löscht gekürzt nichts
+    p = plan(eintrag, q, lokal, frei=1000, reserve=0, gekuerzt=False)
+    assert sorted((u.name, u.art) for u in p.loeschliste) == [("s/f2.mp3", "a"), ("s/f3.mp3", "a")]  # ohne gekürzt: Abgewähltes
+
+
+def test_cb7_setze_wartet_laesst_eine_inzwischen_angekommene_bestaetigung_stehen(tmp_path):
+    sp = a.AuswahlSpeicher(tmp_path)
+    r = a.parse_auswahl({"v": 1, "revision": 5, "liste_id": LISTE, "auswahl_id": "x", "gekuerzt": False, "eintraege": [e(0, "x")]})
+    sp.annehmen(r.auswahl)
+    w = {"revision": 5, "bytes": 100, "anzahl": 2, "grund": "auswahl"}
+    sp.setze_wartet(5, w, ["a", "b"], {})  # Lauf 1 wartet
+    assert sp.bestaetige(5, 100, 2) is None  # Tobias bestätigt; ein gleichzeitig laufender Lauf hat davon noch nichts gesehen
+    assert sp.setze_wartet(5, w, ["a", "b"], {}, None) is False  # er sah keine Bestätigung (``None``)
+    assert sp.bestaetigt_fuer(5, "auswahl") is not None and sp.wartet() is None  # sie ist noch da, ``wartet`` bleibt ``null``
+    # hat der Lauf genau diese Bestätigung gesehen und sie reichte nicht, gilt das Warten (und die Bestätigung ist verbraucht)
+    gesehen = sp.bestaetigt_fuer(5, "auswahl")
+    assert sp.setze_wartet(5, w, ["a", "b"], {}, gesehen) is True
+    assert sp.bestaetigt_fuer(5, "auswahl") is None and sp.wartet() == w

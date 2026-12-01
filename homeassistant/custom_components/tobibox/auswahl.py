@@ -16,6 +16,8 @@ import contextlib
 import hashlib
 import json
 import logging
+import os
+import secrets
 from collections import OrderedDict
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -35,10 +37,12 @@ from .const import (
     AUSWAHL_NEU_TAGE,
     AUSWAHL_SCHEMA,
     AUSWAHL_SERIE_JSON_BYTES,
+    AUSWAHL_START_WARTE_S,
     AUSWAHL_TRACK_BYTES,
     GRUENDE,
     THEMA_AUSWAHL_VERSION,
 )
+from .fehler import TobiboxFehler
 from .util import iso, jetzt as jetzt_utc, parse_iso
 
 if TYPE_CHECKING:
@@ -83,10 +87,12 @@ class Berechnung:
     eintraege: list[dict[str, Any]]
     #: Schlüssel von Tobie-Zielen, deren Serie oder Folge in der Bibliothek fehlt (für das vorsichtige Entfernen, 4.3)
     fehlend: set[Schluessel]
-    #: Namen, die die Box nicht annimmt oder JSON nicht trägt, wurden weggelassen (``gekuerzt: true``, G2-5)
+    #: Namen, die die Box nicht annimmt oder JSON nicht trägt, wurden weggelassen. Seit Runde 4 (CH-3) setzt das **nicht** ``gekuerzt``: nur eine WARNING
     namen_weggelassen: bool = False
-    #: die weggelassenen Namen (für die Meldung im Protokoll, Design 4.5: „meldet es“)
+    #: die weggelassenen Namen mit Serien-ID (für die WARNING im Protokoll, Design 4.5: „meldet es“)
     weggelassene_namen: list[str] = field(default_factory=list)
+    #: einzelne Folgen von Folgen-Zielen, die in der Bibliothek fehlen (Serie da, Folge nicht): auch sie werden erst nach zwei Prüfungen entfernt (CH-5)
+    fehlende_folgen: set[tuple[str, str]] = field(default_factory=set)
 
 
 def schluessel(e: Mapping[str, Any]) -> Schluessel:
@@ -139,6 +145,7 @@ def berechne(
     weggelassen = False
     namen: list[str] = []
     fehlend: set[Schluessel] = set()
+    fehlende_folgen: set[tuple[str, str]] = set()
 
     def eintrag(sd: SerieDaten, grund: str, folgen: list[str] | None = None) -> dict[str, Any] | None:
         nonlocal weggelassen
@@ -146,7 +153,7 @@ def berechne(
         # meldet es im Protokoll und setzt ``gekuerzt: true``. Sonst zählte die Box zu viele ungültige Einträge (mehr als 1 %, mindestens 3) und verwürfe die ganze Nachricht.
         if not ordner_gueltig(sd.ordner):
             weggelassen = True
-            namen.append(ascii(sd.ordner))
+            namen.append(f"{sd.id}: {ascii(sd.ordner)}")
             return None
         if folgen is None:
             summe = AUSWAHL_SERIE_JSON_BYTES + sum(sd.folge_bytes.get(n, 0) for n in sd.folgen)
@@ -196,10 +203,13 @@ def berechne(
             folge = ziel.get("folge")
             if sd is None or folge not in sd.folgen:
                 fehlend.add((sid, "folgen"))
+                if sd is not None and isinstance(folge, str):
+                    fehlende_folgen.add((sid, folge))
             elif sd.typ != "ueberraschung":
                 folgen_pos.setdefault(sid, pos)
                 folgen_menge.setdefault(sid, set()).add(folge)
     fehlend -= {(sid, "folgen") for sid in ganz_pos}  # die ganze Serie deckt die Folge ab
+    fehlende_folgen = {(sid, f) for sid, f in fehlende_folgen if sid not in ganz_pos}
     tobie_reihe = sorted(
         [(pos, sid, True) for sid, pos in ganz_pos.items()] + [(pos, sid, False) for sid, pos in folgen_pos.items() if sid not in ganz_pos]
     )
@@ -239,7 +249,7 @@ def berechne(
         for sid in sorted(eingang, key=lambda i: (-eingang[i].timestamp(), i)):
             aufnehmen(eintrag(serien[sid], "neu"), sid)
 
-    return Berechnung(liste, fehlend, weggelassen, namen)
+    return Berechnung(liste, fehlend, weggelassen, namen, fehlende_folgen)
 
 
 def auswahl_id_von(eintraege: list[Mapping[str, Any]]) -> str:
@@ -394,6 +404,18 @@ class Auswahl:
         self._grund: dict[str, tuple[str, str]] = {}
         #: Revision -> Serien-IDs in der Reihenfolge der Auswahl (für „weggelassen“ aus dem Stand der Box)
         self._historie: OrderedDict[int, list[str]] = OrderedDict()
+        #: CH-1 (Runde 4): ``auswahl.json`` und ``.bak`` fehlten oder waren unbrauchbar beim Laden
+        self._verloren = False
+        #: CH-1: höchste Revision, die HA auf ``tobibox/auswahl`` (zurückgehaltene Nachricht) oder im Status einer Box gesehen hat (nur > 0)
+        self._vorgeschichte: int | None = None
+        self._beleg = asyncio.Event()
+        #: CH-1: Datei verloren, obwohl schon einmal veröffentlicht wurde: HA rechnet und veröffentlicht nicht, bis ein Administrator ``auswahl_alter`` setzt
+        self.gesperrt = False
+        #: CH-9: Schreiben der Datei und Veröffentlichen sind je eine eigene Sperre, damit die Rechnung nicht auf PUBACK wartet
+        self._datei_sperre = asyncio.Lock()
+        self._sende_sperre = asyncio.Lock()
+        #: CH-3: zuletzt gemeldete Namen, die die Box ablehnen würde (WARNING nur bei Änderung)
+        self._gemeldete_namen: tuple[str, ...] = ()
 
     # --- Datei ``auswahl.json`` ---------------------------------------------------------------------
 
@@ -401,16 +423,36 @@ class Auswahl:
     def pfad(self) -> Path:
         return Path(self.hub.hass.config.path("tobibox", AUSWAHL_DATEI))
 
+    @property
+    def bak_pfad(self) -> Path:
+        return self.pfad.with_name(self.pfad.name + ".bak")
+
     async def async_laden(self) -> None:
-        pfad = self.pfad
+        """Liest ``auswahl.json``; ist sie unlesbar oder ungültig, die ``.bak`` (CH-1). Fehlen beide, gilt der Zustand „verloren“: ob schon einmal
+        veröffentlicht wurde, entscheidet sich später (``_darf_rechnen``)."""
+        pfad, bak = self.pfad, self.bak_pfad
 
-        def lies() -> Any:
-            try:
-                return dateien.lese_json(pfad)
-            except (OSError, ValueError):
-                return None
+        def lies() -> tuple[Any, str | None, list[str]]:
+            probleme: list[str] = []
+            for p in (pfad, bak):
+                try:
+                    roh = dateien.lese_json(p)
+                except FileNotFoundError:
+                    continue
+                except (OSError, ValueError) as err:
+                    probleme.append(f"{p.name}: {err}")
+                    continue
+                if isinstance(roh, dict) and roh.get("schema_version") == AUSWAHL_SCHEMA:
+                    return roh, p.name, probleme
+                probleme.append(f"{p.name}: unbekanntes Schema")
+            return None, None, probleme
 
-        roh = await self.hub.hass.async_add_executor_job(lies)
+        roh, quelle, probleme = await self.hub.hass.async_add_executor_job(lies)
+        if probleme:
+            _LOGGER.error("auswahl.json nicht lesbar (%s)%s", "; ".join(probleme), f", gelesen aus {quelle}" if quelle else "")
+        if roh is None:
+            self._verloren = True
+            return
         self._uebernehme(roh)
 
     def _uebernehme(self, roh: Any) -> None:
@@ -455,18 +497,33 @@ class Auswahl:
         }
 
     async def speichern(self) -> None:
-        """Atomar (``data-model.md`` 1.2). Ein Fehler hier hält nichts auf: die Revision kommt ohnehin aus der Uhr."""
-        daten = self._daten()
-        pfad = self.pfad
+        """Atomar (``data-model.md`` 1.2), vorher die letzte gute Fassung als ``.bak`` (CH-1). Ein Fehler hier hält nichts auf: die Revision kommt ohnehin aus der Uhr."""
+        async with self._datei_sperre:  # zwei Schreiber überholen sich nicht; der Stand wird erst nach dem Warten gelesen
+            daten = self._daten()
+            pfad, bak = self.pfad, self.bak_pfad
 
-        def schreibe() -> None:
-            pfad.parent.mkdir(parents=True, exist_ok=True)
-            dateien.schreibe_json_atomar(pfad, daten)
+            def schreibe() -> None:
+                pfad.parent.mkdir(parents=True, exist_ok=True)
+                try:
+                    roh = pfad.read_bytes()
+                    vorher = json.loads(roh.decode("utf-8"))
+                except (OSError, ValueError):
+                    vorher = None
+                if isinstance(vorher, dict) and vorher.get("schema_version") == AUSWAHL_SCHEMA:  # eine beschädigte Datei ersetzt die gute ``.bak`` nicht
+                    tmp = bak.with_name(f"{bak.name}.{secrets.token_hex(4)}.tmp")  # ohne ``fsync``: die ``.bak`` ist nur die Ersatzkopie der fsync-geschriebenen Datei
+                    try:
+                        tmp.write_bytes(roh)
+                        os.replace(tmp, bak)
+                    except OSError:
+                        with contextlib.suppress(OSError):
+                            tmp.unlink()
+                        raise
+                dateien.schreibe_json_atomar(pfad, daten)
 
-        try:
-            await self.hub.hass.async_add_executor_job(schreibe)
-        except OSError as err:
-            _LOGGER.warning("auswahl.json nicht geschrieben: %s", err)
+            try:
+                await self.hub.hass.async_add_executor_job(schreibe)
+            except OSError as err:
+                _LOGGER.warning("auswahl.json nicht geschrieben: %s", err)
 
     async def async_stop(self) -> None:
         self._gestoppt = True
@@ -506,7 +563,40 @@ class Auswahl:
     def bereit(self) -> bool:
         """Keine Berechnung ohne gültige Prüfung und ohne Zustand ``ok`` des Speichers (4.3, P9)."""
         s = self.hub.store
-        return s.zustand == "ok" and s.konfig is not None and self.hub.medien.geprueft_am is not None
+        return s.zustand == "ok" and s.konfig is not None and self.hub.medien.geprueft_am is not None and not self.gesperrt
+
+    # --- Verlust von ``auswahl.json`` (CH-1) ------------------------------------------------------------------------
+
+    def vorgeschichte_melden(self, revision: int) -> None:
+        """HA hat gesehen, dass schon einmal eine Auswahl veröffentlicht wurde (zurückgehaltene Nachricht auf ``tobibox/auswahl`` oder ``status.auswahl.revision`` > 0)."""
+        if not ist_ganz(revision) or revision <= 0:
+            return
+        self._vorgeschichte = max(self._vorgeschichte or 0, revision)
+        self._beleg.set()
+        if self._verloren and not self.gesperrt:
+            self.gesperrt = True
+            _LOGGER.error(
+                "auswahl.json und .bak fehlen, obwohl schon eine Auswahl veröffentlicht wurde (Revision %s): HA rechnet und veröffentlicht keine Auswahl, bis ein "
+                "Administrator die Altersgrenze (einstellungen/set auswahl_alter) neu setzt; die Boxen behalten ihren Stand",
+                self._vorgeschichte,
+            )
+
+    async def _darf_rechnen(self) -> bool:
+        """``False`` im Zustand „gesperrt“. Ohne Datei klärt HA zuerst, ob schon einmal veröffentlicht wurde (kurz warten auf die zurückgehaltene Nachricht);
+        ohne Verbindung zum Broker lässt sich das nicht klären: dann wird nicht gerechnet."""
+        if self.gesperrt:
+            return False
+        if not self._verloren:
+            return True
+        if self._vorgeschichte is None:
+            if not self.hub.mqtt.ist_verbunden():
+                return False
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(self._beleg.wait(), AUSWAHL_START_WARTE_S)
+        if self.gesperrt:
+            return False
+        self._verloren = False  # nichts gesehen: Erstinstallation, wie bisher
+        return True
 
     def _serien_daten(self) -> dict[str, SerieDaten]:
         medien = self.hub.medien
@@ -540,7 +630,8 @@ class Auswahl:
         async with self._sperre:
             geaendert = await self._rechne(pruefung, jetzt or jetzt_utc())
         if geaendert:
-            self.geaendert_melden()
+            self.geaendert_melden()  # die Seite braucht die neue Revision nicht erst nach dem PUBACK
+        await self._nachsenden()  # CH-9: ohne die Sperre der Rechnung; die Reihenfolge der Veröffentlichungen sichert ``_sende_sperre``
         return geaendert
 
     @contextlib.asynccontextmanager
@@ -567,21 +658,41 @@ class Auswahl:
 
     def _halten(self, alt: list[dict[str, Any]], b: Berechnung, serien: Mapping[str, SerieDaten], pruefung: bool) -> tuple[list[dict[str, Any]], bool]:
         """Vorsichtiges Entfernen (4.3 Punkt 2 und 3): Einträge, die in der Bibliothek fehlen, bleiben, bis sie in **zwei Prüfungen in Folge** fehlen.
-        Sichere Gründe wirken sofort; Regeln, die nicht mehr zutreffen, auch. Gibt die Liste mit den gehaltenen Einträgen und ``True`` zurück, wenn sich die Zähler änderten.
+        Das gilt auch für einzelne Folgen eines Folgen-Ziels (CH-5). Sichere Gründe wirken sofort; Regeln, die nicht mehr zutreffen, auch. Gibt die Liste mit den
+        gehaltenen Einträgen und ``True`` zurück, wenn sich die Zähler änderten.
 
-        AW2-Annahme: „Eine Prüfung mit unlesbaren Ordnern ändert die Auswahl nicht“ gilt hier so: solche Prüfungen zählen nicht für „fehlt in zwei Prüfungen“ und die
-        Einträge fehlender Serien bleiben; Hinzufügen und das Entfernen wegen einer nicht mehr zutreffenden Regel wirken auch dann (sonst bliebe die Auswahl bei
-        einem dauerhaft unlesbaren Ordner stehen). Gehaltene Einträge stehen am Ende ihrer Stufe, mit altem Grund und alten Bytes."""
-        neue = {schluessel(e) for e in b.eintraege}
+        AW2-Annahme, seit Runde 4 (CH-7) je Eintrag: Eine Prüfung zählt nicht für „fehlt in zwei Prüfungen“, wenn der Ordner des Eintrags unlesbar war (``unlesbare_ordner``);
+        die Einträge fehlender Serien bleiben. Hinzufügen und das Entfernen wegen einer nicht mehr zutreffenden Regel wirken auch dann. Gehaltene Einträge
+        stehen am Ende ihrer Stufe, mit altem Grund und alten Bytes."""
+        neue = {schluessel(e): e for e in b.eintraege}
         unlesbar = self.hub.medien.unlesbare_ordner
-        zaehlt = pruefung and not unlesbar  # eine Prüfung mit unlesbaren Ordnern ändert die Auswahl nicht (4.3 Punkt 3)
         gehalten: list[dict[str, Any]] = []
+        ersatz: dict[Schluessel, dict[str, Any]] = {}
         fehlt_neu: dict[str, int] = {}
         for p in alt:
             k = schluessel(p)
-            if k in neue:
-                continue
             sid = p["serie"]
+            zaehlt = pruefung and p["ordner"] not in unlesbar
+            if k in neue:
+                if "folgen" in p:
+                    # CH-5: einzelne Folgen eines Folgen-Ziels, die in der Bibliothek fehlen, bleiben bis zur zweiten Prüfung
+                    n_eintrag = neue[k]
+                    gehalten_folgen: set[str] = set()
+                    for f in p["folgen"]:
+                        if f in n_eintrag["folgen"] or (sid, f) not in b.fehlende_folgen or (sid, f) in self._sicher_folgen:
+                            continue
+                        name = f"{sid}|folge|{f}"
+                        n = self.fehlt.get(name, 0) + (1 if zaehlt else 0)
+                        if n >= AUSWAHL_FEHLT_PRUEFUNGEN:
+                            continue
+                        if n:
+                            fehlt_neu[name] = n
+                        gehalten_folgen.add(f)
+                    if gehalten_folgen:
+                        gesamt = set(n_eintrag["folgen"]) | gehalten_folgen
+                        reihe = [f for f in p["folgen"] if f in gesamt] + [f for f in n_eintrag["folgen"] if f not in p["folgen"]]
+                        ersatz[k] = {**n_eintrag, "folgen": reihe, "bytes": max(n_eintrag["bytes"], p["bytes"])}
+                continue
             if sid in self._sicher_serien or (k[1] == "folgen" and p.get("folgen") and all((sid, f) in self._sicher_folgen for f in p["folgen"])):
                 continue
             if sid in serien and k not in b.fehlend:
@@ -597,11 +708,17 @@ class Auswahl:
         self.fehlt = fehlt_neu
         gemischt: list[dict[str, Any]] = []
         for g in GRUENDE:
-            gemischt += [e for e in b.eintraege if e["grund"] == g] + [e for e in gehalten if e["grund"] == g]
+            gemischt += [ersatz.get(schluessel(e), e) for e in b.eintraege if e["grund"] == g] + [e for e in gehalten if e["grund"] == g]
         return gemischt, dirty
 
+    def _stichtag(self, jetzt: datetime) -> datetime | None:
+        """``neu_ab``, nie später als ``jetzt`` (CH-6: eine zu weit vorn stehende Uhr bei der ersten Berechnung darf „neu“ nicht auf Dauer leeren)."""
+        t = parse_iso(self.neu_ab)
+        return None if t is None else min(t, jetzt)
+
     async def _rechne(self, pruefung: bool, jetzt: datetime) -> bool:
-        if self._pause or not self.bereit():
+        """Rechnet und speichert; veröffentlicht wird danach (``_nachsenden``), ohne die Sperre. ``True``, wenn eine neue Revision entstand."""
+        if self._pause or not self.bereit() or not await self._darf_rechnen():
             return False
         store = self.hub.store
         konfig = store.konfig
@@ -612,9 +729,13 @@ class Auswahl:
             self.neu_ab = iso(jetzt)  # Stichtag: die erste Berechnung (O3)
             dirty = True
         serien = self._serien_daten()
-        b = berechne(serien, konfig["zuordnungen"], alter_grenze=self.alter, neu_ab=parse_iso(self.neu_ab), jetzt=jetzt)
-        if b.weggelassene_namen:
-            _LOGGER.warning("Auswahl: Namen, die die Box nicht annimmt, weggelassen (gekuerzt=true): %s", ", ".join(b.weggelassene_namen[:20]))
+        b = berechne(serien, konfig["zuordnungen"], alter_grenze=self.alter, neu_ab=self._stichtag(jetzt), jetzt=jetzt)
+        # CH-3: Namen, die die Box ablehnen würde, fehlen in der Auswahl; ``gekuerzt`` bleibt davon unberührt (die Box löscht solche Ordner ohnehin nie). Nur eine WARNING mit der Serien-ID.
+        namen = tuple(b.weggelassene_namen)
+        if namen != self._gemeldete_namen:
+            self._gemeldete_namen = namen
+            if namen:
+                _LOGGER.warning("Auswahl: Namen, die die Box nicht annimmt, sind nicht in der Auswahl (bitte umbenennen): %s", ", ".join(namen[:20]))
         alt = self.veroeffentlicht["eintraege"] if self.veroeffentlicht else []
         eintraege, zaehler_dirty = self._halten(alt, b, serien, pruefung)
         dirty = dirty or zaehler_dirty
@@ -627,16 +748,12 @@ class Auswahl:
             return False
         eintraege = bytes_halten(alt, eintraege)
         kandidat = naechste_revision(jetzt, self.revision)
-        nachricht = baue_nachricht(eintraege, revision=kandidat, liste_id=liste_id, gekuerzt_vorab=b.namen_weggelassen)
+        nachricht = baue_nachricht(eintraege, revision=kandidat, liste_id=liste_id)
         v = self.veroeffentlicht
         if v is not None and v["liste_id"] == liste_id and v["eintraege"] == nachricht.eintraege and v["gekuerzt"] == nachricht.gekuerzt:
             if dirty:
                 await self.speichern()
-            if self.ausstehend:  # keine neue Revision, aber die letzte wurde nie bestätigt (zum Beispiel Broker beim Start noch weg): jetzt nachholen
-                payload = self._nachricht_aus_stand()
-                if payload is not None:
-                    await self._veroeffentliche(payload)
-            return False
+            return False  # eine noch nicht bestätigte Veröffentlichung holt ``_nachsenden`` nach
         self.revision = kandidat
         self.veroeffentlicht = {
             "revision": kandidat,
@@ -648,13 +765,22 @@ class Auswahl:
         self.ausstehend = True
         self._index_neu()
         await self.speichern()
-        await self._veroeffentliche(nachricht.payload)
         return True
 
-    async def _veroeffentliche(self, payload: str) -> None:
-        if await self.hub.mqtt.veroeffentliche_auswahl(payload):
-            self.ausstehend = False
-            await self.speichern()
+    async def _nachsenden(self) -> None:
+        """Veröffentlicht den jetzigen Stand, wenn er noch nicht mit PUBACK bestätigt ist (CH-9: nicht unter der Sperre der Rechnung). Wer später kommt, findet
+        ``ausstehend`` schon erledigt; ändert sich der Stand während des Wartens, bleibt ``ausstehend`` und der nächste Aufruf sendet die neue Revision."""
+        async with self._sende_sperre:
+            v = self.veroeffentlicht
+            if not self.ausstehend or self.gesperrt or v is None:
+                return
+            payload = self._nachricht_aus_stand()
+            if payload is None or not await self.hub.mqtt.veroeffentliche_auswahl(payload):
+                return
+            jetzt_v = self.veroeffentlicht
+            if jetzt_v is not None and jetzt_v["revision"] == v["revision"]:
+                self.ausstehend = False
+                await self.speichern()
 
     def _nachricht_aus_stand(self) -> str | None:
         v = self.veroeffentlicht
@@ -668,11 +794,10 @@ class Auswahl:
             if not self.bereit():
                 return
             v = self.veroeffentlicht
-            if v is not None and v["liste_id"] == self.hub.store.konfig["liste_id"] and self.ausstehend:  # type: ignore[index]
-                payload = self._nachricht_aus_stand()
-                if payload is not None:
-                    await self._veroeffentliche(payload)
-                return
+            passt = v is not None and v["liste_id"] == self.hub.store.konfig["liste_id"] and self.ausstehend  # type: ignore[index]
+        if passt:
+            await self._nachsenden()
+            return
         await self.neu_berechnen_sicher()
 
     def _index_neu(self) -> None:
@@ -720,6 +845,8 @@ class Auswahl:
         return {**self.zusammenfassung(), "auswahl_alter": self.alter}
 
     def geaendert_melden(self) -> None:
+        if self._gestoppt:  # eine Rechnung, die erst nach dem Entladen der Integration endet, plant keinen Zeitgeber mehr
+            return
         self.hub.emit_gebuendelt(("auswahl",), "auswahl", "geaendert", self.snapshot)
 
     def box_stand(self, status: Mapping[str, Any] | None) -> dict[str, Any] | None:
@@ -750,14 +877,14 @@ class Auswahl:
         """``entfaellt`` bei ``nur_pruefen`` (3.11): wie viele Einträge (und Bytes nach der Schätzung von HA) mit dem neuen Wert aus der Auswahl wegfielen.
 
         AW2-Annahme: verglichen wird die frisch gerechnete Auswahl mit dem jetzigen Wert gegen die mit dem neuen Wert (nicht gegen die veröffentlichte); Einträge, die HA nur
-        als „fehlt noch in der Prüfung“ hält, zählen nicht."""
-        if not self.bereit():
-            return {"anzahl": 0, "bytes": 0}
+        als „fehlt noch in der Prüfung“ hält, zählen nicht. Kann HA nicht rechnen: ``konfig_nicht_bereit`` (CH-2)."""
+        if not self.bereit() or not await self._darf_rechnen():
+            raise TobiboxFehler("konfig_nicht_bereit")  # CH-2: keine Nullen, wenn HA gar nicht rechnen kann (Start, Speicher nicht ``ok``, gesperrt)
         konfig = self.hub.store.konfig
         assert konfig is not None
         jetzt = jetzt_utc()
         serien = self._serien_daten()
-        neu_ab = parse_iso(self.neu_ab) or jetzt
+        neu_ab = self._stichtag(jetzt) or jetzt
         jetzt_stand = berechne(serien, konfig["zuordnungen"], alter_grenze=self.alter, neu_ab=neu_ab, jetzt=jetzt)
         mit_wert = berechne(serien, konfig["zuordnungen"], alter_grenze=wert, neu_ab=neu_ab, jetzt=jetzt)
         bleibt = {schluessel(e) for e in mit_wert.eintraege}
@@ -765,14 +892,25 @@ class Auswahl:
         return {"anzahl": len(weg), "bytes": sum(e["bytes"] for e in weg)}
 
     async def setze_alter(self, wert: int | None) -> bool:
-        """Speichert ``auswahl_alter`` in ``auswahl.json``, rechnet neu und veröffentlicht bei echter Änderung. ``True``, wenn sich der Wert änderte."""
+        """Speichert ``auswahl_alter`` in ``auswahl.json``, rechnet neu und veröffentlicht bei echter Änderung. ``True``, wenn sich der Wert änderte
+        oder die Sperre aufgehoben wurde.
+
+        CH-1: Das ist der einzige Weg aus dem Zustand „gesperrt“: ``neu_ab`` beginnt neu (jetzt minus 30 Tage), die Revision bleibt über dem, was die Boxen kennen."""
         async with self._sperre:
-            geaendert = wert != self.alter
+            jetzt = jetzt_utc()
+            entsperrt = self.gesperrt
+            if entsperrt:
+                self.gesperrt = False
+                self._verloren = False
+                self.neu_ab = iso(jetzt - timedelta(days=AUSWAHL_NEU_TAGE))
+                self.revision = max(self.revision, self._vorgeschichte or 0)
+                _LOGGER.warning("Auswahl entsperrt: Altersgrenze neu gesetzt, neu_ab = %s", self.neu_ab)
+            geaendert = wert != self.alter or entsperrt
             if geaendert:
                 self.alter = wert
                 await self.speichern()
             try:
-                neu = await self._rechne(False, jetzt_utc())
+                neu = await self._rechne(False, jetzt)
             except asyncio.CancelledError:
                 raise
             except Exception:
@@ -780,6 +918,7 @@ class Auswahl:
                 neu = False
         if geaendert or neu:
             self.geaendert_melden()
+        await self._nachsenden()
         return geaendert
 
 

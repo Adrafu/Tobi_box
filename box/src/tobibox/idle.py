@@ -113,6 +113,7 @@ class Zustand:
     sync_offen_bis: float | None = None  # mono; ``SyncStarten`` ausgegeben, Antwort fehlt
     akku: int | None = None  # letzter ``AkkuStand`` (für die Sync-Regel bei ``SyncBedarf``)
     bedarf_mono: float | None = None  # mono des letzten Versuchs, wegen fehlender Medien zu syncen (12.11.)
+    bedarf_ziel: tuple[str, str | None] | None = None  # ``SyncBedarf.ziel`` dieses Versuchs (CB-4): ``app`` liest es beim ``SyncStarten("ziel_fehlt")``
     # Umgebung
     quellen: StromQuellen = StromQuellen()  # Strom: letzter Wert je Quelle
     gemessen: bool = False  # irgendeine Quelle hat schon einen Wert geliefert (die erste Messung ist vorbei)
@@ -249,7 +250,7 @@ def _sync_bedarf(z: Zustand, e: ev.SyncBedarf, jetzt: Jetzt) -> tuple[Zustand, A
         return nein("laeuft_schon", "ignoriert")
     if e.grund == "ziel_fehlt" and z.bedarf_mono is not None and jetzt.mono - z.bedarf_mono < ZIEL_FEHLT_SPERRE_S:
         return nein("zu_frueh", "ignoriert")
-    z = replace(z, bedarf_mono=jetzt.mono)
+    z = replace(z, bedarf_mono=jetzt.mono, bedarf_ziel=e.ziel)
     erlaubt, grund = sync_erlaubt(z.klasse, z.am_lader, z.akku)
     if not erlaubt:
         return nein(grund)

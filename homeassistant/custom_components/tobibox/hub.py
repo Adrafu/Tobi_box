@@ -1132,16 +1132,19 @@ class Hub:
                 raise TobiboxFehler("einstellung_ungueltig", pfad=err.pfad) from err
 
         if konfig_teil:
-            erg = await self.aendere_konfig(setze)
-            self.schutz.liste_gebucht(nutzer)
+            # CH-8: mit ``auswahl_alter`` zusammen rechnet HA erst am Ende, einmal: eine Rechnung, eine Revision
+            async with self.auswahl.angehalten() if auswahl_alter is not FEHLT else contextlib.nullcontext():
+                erg = await self.aendere_konfig(setze)
+                self.schutz.liste_gebucht(nutzer)
+                if auswahl_alter is not FEHLT:
+                    await self.auswahl.setze_alter(auswahl_alter)
         else:  # nur ``auswahl_alter``: die Konfiguration bleibt unberührt (``konfig`` und ``veroeffentlicht`` betreffen allein sie)
             if self.store.zustand != ZUSTAND_OK or self.store.konfig is None:
                 raise TobiboxFehler("konfig_nicht_bereit")
             erg = {"geaendert": False, "konfig": self.konfig_stand(), "veroeffentlicht": None}
-        assert self.store.konfig is not None  # aendere_konfig hat sonst konfig_nicht_bereit geworfen
-        if auswahl_alter is not FEHLT:
-            if await self.auswahl.setze_alter(auswahl_alter) and not konfig_teil:
+            if await self.auswahl.setze_alter(auswahl_alter):
                 erg = {**erg, "geaendert": True}
+        assert self.store.konfig is not None  # aendere_konfig hat sonst konfig_nicht_bereit geworfen
         return {**erg, **einstellungen_aus(self.store.konfig), "auswahl_alter": self.auswahl.alter}
 
     # --- hello -------------------------------------------------------------------------------------------------------

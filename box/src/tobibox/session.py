@@ -420,7 +420,7 @@ def _auflegen(
         if serie is None:
             out.append(_prot("WARNING", "serie_fehlt", "ueberraschung", vorgang, uid=uid, serie=zuo.serie_id))
             if z.bibliothek_da:
-                out.append(ev.SyncBedarf("ziel_fehlt"))  # 12.11.: ``idle`` prüft Regel und 60-s-Sperre
+                out.append(ev.SyncBedarf("ziel_fehlt", ziel=_bedarf_ziel(zuo)))  # 12.11.: ``idle`` prüft Regel und 60-s-Sperre
             serie = _ueberraschung(z)
         elif zuo.typ == "folge":
             if zuo.folge is not None and zuo.folge in serie.folgen:
@@ -430,7 +430,7 @@ def _auflegen(
                     _prot("WARNING", "folge_fehlt", "ueberraschung", vorgang, uid=uid, serie=zuo.serie_id, folge=zuo.folge)
                 )
                 if z.bibliothek_da:
-                    out.append(ev.SyncBedarf("ziel_fehlt"))  # 12.11.
+                    out.append(ev.SyncBedarf("ziel_fehlt", ziel=_bedarf_ziel(zuo)))  # 12.11.
                 serie = _ueberraschung(z)
     z = replace(z, figur=Figur(vorgang, uid, art))
     eigenes_ziel = art == "serie" and zuo is not None and serie is not None and serie.id == zuo.serie_id
@@ -946,6 +946,13 @@ def _bereit(z: Zustand, e: ev.Bereit, jetzt: Jetzt) -> tuple[Zustand, Ausgabe]:
         # und unter „stumm“ auch kein ``hinweis`` an seiner Stelle (Ein/Aus, 10.11.; ``core-interface.md``, 3.3)
         return z, []
     return z, [ev.TonSpielen("start")]
+
+
+def _bedarf_ziel(zuo: ev.Zuordnung) -> tuple[str, str | None] | None:
+    """``SyncBedarf.ziel``: ``(serie_id, folge)`` der Zuordnung (``folge`` nur bei einem Folgen-Ziel)."""
+    if zuo.serie_id is None:
+        return None
+    return zuo.serie_id, (zuo.folge if zuo.typ == "folge" else None)
 
 
 def _ziel_fehlt(z: Zustand, zuo: ev.Zuordnung) -> bool:

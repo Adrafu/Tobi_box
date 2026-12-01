@@ -1051,3 +1051,12 @@ def test_vorgabe_unveraendert_mit_true_und_ohne_warnung():
     assert idle.neuer_zustand().leerlauf_abschalten is True
     r = leer()
     assert r.vor(LEERLAUF_S + 1) == FAHREN
+
+
+def test_cb4_idle_behaelt_das_ziel_des_bedarfs_fuer_app():
+    r = bedarf_rahmen("home")
+    assert r.sende(ev.SyncBedarf("ziel_fehlt", ziel=("s1", "a.mp3"))) == [ev.SyncStarten("ziel_fehlt")]
+    assert r.z.bedarf_ziel == ("s1", "a.mp3")
+    r.sende(ev.SyncAbgebrochen("rsync_fehler"))
+    r.sende(ev.SyncBedarf("konfig_neu"))
+    assert r.z.bedarf_ziel is None  # eine neue Konfiguration hat kein einzelnes Ziel

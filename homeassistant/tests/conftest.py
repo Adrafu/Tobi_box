@@ -325,6 +325,9 @@ def schnelle_zeiten(monkeypatch: pytest.MonkeyPatch) -> None:
     from custom_components.tobibox import eingang as eingang_modul
 
     monkeypatch.setattr(eingang_modul, "EINGANG_STILLE_S", 0)
+    from custom_components.tobibox import auswahl as auswahl_modul
+
+    monkeypatch.setattr(auswahl_modul, "AUSWAHL_START_WARTE_S", 0)  # CH-1: kein Warten auf die zurückgehaltene Nachricht; die Tests spielen sie selbst ein
 
 
 class _KeinNetz:

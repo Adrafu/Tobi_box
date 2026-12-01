@@ -104,6 +104,7 @@ class MqttSchicht:
             ("tobibox/+/ui/+", self._on_ui),
             ("homeassistant/+/+/+/config", self._on_discovery),
             (THEMA_HA_STATUS, self._on_ha_status),
+            (THEMA_AUSWAHL, self._on_auswahl),  # CH-1: nur um zu erfahren, dass schon einmal eine Auswahl veröffentlicht wurde (zurückgehaltene Nachricht)
         ):
             self._abmelden.append(await mqtt.async_subscribe(h, thema, fn, 1))
         self._abmelden.append(async_dispatcher_connect(h, mqtt.MQTT_CONNECTION_STATE, self._on_verbindung))
@@ -201,6 +202,17 @@ class MqttSchicht:
         return zustand
 
     @callback
+    def _on_auswahl(self, msg: Any) -> None:
+        # die Nachricht kann bis 256 KiB groß sein (mehr als ``MAX_NACHRICHT``): nur ``revision`` interessiert
+        try:
+            daten = json.loads(msg.payload)
+        except (TypeError, ValueError):
+            return
+        rev = daten.get("revision") if isinstance(daten, dict) else None
+        if isinstance(rev, int) and not isinstance(rev, bool):
+            self.hub.auswahl.vorgeschichte_melden(rev)
+
+    @callback
     def _on_online(self, msg: Any) -> None:
         z = self._box(msg.topic)
         if z is None:
@@ -240,6 +252,9 @@ class MqttSchicht:
             return
         z.status = daten
         z.status_empfangen_am = jetzt_iso()
+        stand = daten.get("auswahl")
+        if isinstance(stand, dict) and isinstance(stand.get("revision"), int) and not isinstance(stand["revision"], bool):
+            self.hub.auswahl.vorgeschichte_melden(stand["revision"])  # CH-1: eine Box hat schon eine Auswahl umgesetzt
         self._status_gesehen.set()
         self.hub.box_geaendert(z.box)
         self.pruefe_abweichung(z)

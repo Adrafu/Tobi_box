@@ -7,7 +7,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
+import logging
 import shutil
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -16,7 +18,7 @@ from unittest.mock import patch
 
 import pytest
 from homeassistant.auth.const import GROUP_ID_USER
-from pytest_homeassistant_custom_component.common import CLIENT_ID, async_fire_time_changed
+from pytest_homeassistant_custom_component.common import CLIENT_ID, async_fire_mqtt_message, async_fire_time_changed
 
 from custom_components.tobibox.auswahl import (
     Auswahl,
@@ -211,8 +213,8 @@ def test_folgenname_mit_ungueltigem_utf8_wird_weggelassen_die_anderen_bleiben():
     s = sd("serie", folgen=("gut.mp3", "\udcff.mp3"))
     b = rechne([s], {"u1": zu(folge_ziel("serie", "gut.mp3")), "u2": zu(folge_ziel("serie", "\udcff.mp3"))})
     assert b.eintraege[0]["folgen"] == ["gut.mp3"] and b.namen_weggelassen is True
-    n = baue_nachricht(b.eintraege, revision=5, liste_id="abc", gekuerzt_vorab=b.namen_weggelassen)
-    assert n.gekuerzt is True and json.loads(n.payload)["gekuerzt"] is True  # G2-5
+    n = baue_nachricht(b.eintraege, revision=5, liste_id="abc", gekuerzt_vorab=True)
+    assert n.gekuerzt is True and json.loads(n.payload)["gekuerzt"] is True  # ``gekuerzt_vorab`` bleibt für einen gespeicherten, schon gekürzten Stand
 
 
 def test_naechste_revision_ist_unix_zeit_mindestens_letzte_plus_eins():
@@ -392,6 +394,7 @@ async def test_revision_unix_zeit_mindestens_letzte_plus_eins_und_nach_verlust_d
     # Verlust von ``auswahl.json``: eine frische Auswahl ohne Datei rechnet aus der Uhr und bleibt über der Revision, die die Box schon kennt
     letzte_der_box = integration.auswahl.revision
     Path(hass.config.path("tobibox", "auswahl.json")).unlink()
+    Path(hass.config.path("tobibox", "auswahl.json.bak")).unlink()  # beide weg, und noch nie etwas gesehen (keine zurückgehaltene Nachricht): Erstinstallation
     integration.auswahl = neue = Auswahl(integration)
     await neue.async_laden()
     assert neue.revision == 0 and neue.veroeffentlicht is None and neue.neu_ab is None
@@ -567,11 +570,16 @@ async def test_auswahl_json_wird_atomar_geschrieben_und_gelesen(hass, integratio
     await neu.async_laden()
     assert neu.revision == integration.auswahl.revision and neu.neu_ab == integration.auswahl.neu_ab
     assert neu.veroeffentlicht == integration.auswahl.veroeffentlicht and neu.grund_von("zwei") == ("haekchen", "ganz")
-    # kaputte Datei: Vorgaben, kein Absturz
+    # kaputte Datei, aber ``.bak`` ist da (CH-1): der Stand kommt aus der ``.bak``, kein Absturz
     pfad.write_text("{kaputt", encoding="utf-8")
     leer = Auswahl(integration)
     await leer.async_laden()
-    assert leer.revision == 0 and leer.neu_ab is None and leer.veroeffentlicht is None and leer.alter is None
+    assert leer.revision > 0 and leer.veroeffentlicht is not None and leer._verloren is False
+    # beide kaputt: Vorgaben, Zustand „verloren“, kein Absturz
+    pfad.with_name("auswahl.json.bak").write_text("{auch kaputt", encoding="utf-8")
+    leer = Auswahl(integration)
+    await leer.async_laden()
+    assert leer.revision == 0 and leer.neu_ab is None and leer.veroeffentlicht is None and leer.alter is None and leer._verloren is True
 
 
 async def test_neu_ab_wird_einmal_gesetzt_und_nie_geaendert(hass, integration, bestand):
@@ -1060,3 +1068,321 @@ async def test_eintrags_groesse_in_der_integration_ist_serie_json_plus_dateigroe
     await ok(admin, "serie/auf_boxen_setzen", serie_id="zwei", auf_boxen=True)
     e = next(e for e in integration.auswahl.veroeffentlicht["eintraege"] if e["serie"] == "zwei")
     assert e["bytes"] == AUSWAHL_SERIE_JSON_BYTES + (nas.medien / "zwei" / "c.mp3").stat().st_size and e["ordner"] == "zwei"
+
+
+# --------------------------------------------------------------------------
+# Runde 4 (01.12.): Befunde CH-1 bis CH-9 aus dem Code-Review
+# --------------------------------------------------------------------------
+
+
+def datei(hass, name: str = "auswahl.json") -> Path:
+    return Path(hass.config.path("tobibox", name))
+
+
+async def neustart_ohne_dateien(hass, integration) -> Auswahl:
+    """Wie ein HA ohne ``<config>/tobibox/auswahl.json`` und ohne ``.bak``: eine frische ``Auswahl``, die ``Hub`` und MQTT ab jetzt benutzen."""
+    datei(hass).unlink()
+    datei(hass, "auswahl.json.bak").unlink(missing_ok=True)
+    integration.auswahl = neue = Auswahl(integration)
+    await neue.async_laden()
+    assert neue._verloren is True
+    return neue
+
+
+async def retained_auswahl(hass, revision: int) -> None:
+    """Die Nachricht auf ``tobibox/auswahl``, die ein Broker beim Abonnieren liefert (im Test ohne Retain-Flag: HA-MQTT wertet je Abo nur die erste mit Flag aus,
+    und das war schon die Rückmeldung der eigenen Veröffentlichung). Auch groß: die echte Nachricht ist bis 256 KiB."""
+    eintraege = [{"serie": f"s{i}", "ordner": f"s{i}", "grund": "alter", "bytes": 4096} for i in range(2500)]  # rund 200 KiB
+    nachricht = {"v": 1, "revision": revision, "liste_id": "x", "auswahl_id": "0" * 16, "gekuerzt": False, "eintraege": eintraege}
+    assert len(json.dumps(nachricht)) > 100_000
+    async_fire_mqtt_message(hass, "tobibox/auswahl", json.dumps(nachricht), 1, False)
+    await hass.async_block_till_done()
+
+
+async def test_ch1_auswahl_json_hat_eine_bak_mit_dem_vorigen_guten_stand(hass, integration, bestand):
+    await integration.auswahl.neu_berechnen()
+    r1 = integration.auswahl.revision
+    await integration.medien.serie_auf_boxen_setzen("zwei", True)
+    assert integration.auswahl.revision > r1
+    bak = json.loads(datei(hass, "auswahl.json.bak").read_text(encoding="utf-8"))
+    neu = json.loads(datei(hass).read_text(encoding="utf-8"))
+    assert bak["schema_version"] == 1 and bak["revision"] <= neu["revision"] and bak["revision"] >= r1  # der Stand davor, ganz und gültig
+    assert not list(datei(hass).parent.glob("*.tmp"))
+    # eine beschädigte Datei ersetzt die gute ``.bak`` nicht
+    datei(hass).write_text("{kaputt", encoding="utf-8")
+    await integration.auswahl.speichern()
+    assert json.loads(datei(hass, "auswahl.json.bak").read_text(encoding="utf-8")) == bak
+    assert json.loads(datei(hass).read_text(encoding="utf-8"))["revision"] == integration.auswahl.revision
+
+
+async def test_ch1_lesefehler_nimmt_die_bak_und_loggt_error(hass, integration, bestand, caplog):
+    await integration.medien.serie_auf_boxen_setzen("zwei", True)
+    await integration.auswahl.neu_berechnen()
+    datei(hass).write_text("{kaputt", encoding="utf-8")
+    neu = Auswahl(integration)
+    with caplog.at_level(logging.ERROR, logger="custom_components.tobibox.auswahl"):
+        await neu.async_laden()
+    assert any(r.levelno == logging.ERROR and "auswahl.json" in r.getMessage() and "auswahl.json.bak" in r.getMessage() for r in caplog.records)
+    assert neu.veroeffentlicht is not None and neu._verloren is False and neu.revision > 0
+
+
+async def test_ch1_beide_weg_und_retained_nachricht_sperrt_die_auswahl(hass, integration, admin, bestand, caplog):
+    box = bestand
+    await integration.medien.serie_auf_boxen_setzen("zwei", True)
+    revision_der_boxen = integration.auswahl.revision
+    n = len(veroeffentlichungen(box))
+    neue = await neustart_ohne_dateien(hass, integration)
+    with caplog.at_level(logging.ERROR, logger="custom_components.tobibox.auswahl"):
+        await retained_auswahl(hass, revision_der_boxen)
+    assert neue.gesperrt is True
+    assert any(r.levelno == logging.ERROR and "Administrator" in r.getMessage() for r in caplog.records)
+    # nicht rechnen, nicht veröffentlichen, auch nicht über die Auslöser
+    assert await neue.neu_berechnen() is False
+    assert await integration.auswahl_neu_berechnen() is False
+    await integration.medien.serie_auf_boxen_setzen("rabe", True)
+    await integration.nachholen()
+    assert len(veroeffentlichungen(box)) == n and neue.veroeffentlicht is None and neue.neu_ab is None
+    assert not datei(hass).exists()  # auch keine Datei mit „aus“ geschrieben
+    # Befehle, die rechnen müssten: ``konfig_nicht_bereit``; sonst sagt der Vertrag nichts
+    assert await fehler(admin, "einstellungen/set", nur_pruefen=True, auswahl_alter=3) == "konfig_nicht_bereit"
+    assert (await ok(admin, "einstellungen/get"))["auswahl_alter"] is None
+
+
+async def test_ch1_aufheben_nur_ueber_auswahl_alter_mit_neu_ab_dreissig_tage_zurueck(hass, integration, admin, normal, bestand):
+    box = bestand
+    await integration.medien.serie_auf_boxen_setzen("zwei", True)
+    revision_der_boxen = integration.auswahl.revision
+    neue = await neustart_ohne_dateien(hass, integration)
+    await retained_auswahl(hass, revision_der_boxen)
+    assert neue.gesperrt is True
+    assert await fehler(normal, "einstellungen/set", auswahl_alter=5) == "unauthorized"
+    assert neue.gesperrt is True
+    vorher = jetzt_ha()
+    r = await ok(admin, "einstellungen/set", auswahl_alter=None)  # derselbe Wert wie die Vorgabe: die Sperre wird trotzdem aufgehoben
+    assert r["geaendert"] is True and neue.gesperrt is False and neue.alter is None
+    assert abs((vorher - timedelta(days=30)) - datetime.fromisoformat(neue.neu_ab.replace("Z", "+00:00"))) < timedelta(minutes=1)
+    nachricht = veroeffentlichungen(box)[-1]
+    assert nachricht["revision"] > revision_der_boxen and neue.revision == nachricht["revision"]
+    assert ("ue", "immer") in serien_der(nachricht)
+    assert datei(hass).exists()
+    await neue.neu_berechnen()  # läuft wieder normal
+
+
+async def test_ch1_status_einer_box_mit_revision_ueber_null_sperrt_ebenfalls(hass, integration, bestand):
+    box = bestand
+    await box.status()  # Revision 0 oder ohne Feld: kein Beleg
+    neue = await neustart_ohne_dateien(hass, integration)
+    await box.status(auswahl={"revision": 0})
+    assert neue.gesperrt is False
+    await box.status(auswahl={"revision": 1764547200})
+    assert neue.gesperrt is True and await neue.neu_berechnen() is False and veroeffentlichungen(box) == []
+
+
+async def test_ch1_erstinstallation_ohne_beleg_rechnet_wie_bisher(hass, integration, bestand):
+    box = bestand
+    neue = await neustart_ohne_dateien(hass, integration)
+    assert await neue.neu_berechnen() is True and neue.gesperrt is False and neue._verloren is False
+    assert veroeffentlichungen(box)[-1]["revision"] == neue.revision
+
+
+async def test_ch1_beleg_waehrend_der_wartezeit_sperrt_noch(hass, integration, bestand, monkeypatch):
+    import custom_components.tobibox.auswahl as modul
+
+    monkeypatch.setattr(modul, "AUSWAHL_START_WARTE_S", 5)
+    neue = await neustart_ohne_dateien(hass, integration)
+    aufgabe = hass.async_create_task(neue.neu_berechnen())
+    await asyncio.sleep(0.05)
+    assert not aufgabe.done()  # wartet auf die zurückgehaltene Nachricht
+    await retained_auswahl(hass, 1764547200)
+    assert await aufgabe is False and neue.gesperrt is True and veroeffentlichungen(bestand) == []
+
+
+async def test_ch1_ohne_verbindung_zum_broker_wird_nicht_gerechnet_solange_unklar(hass, integration, bestand):
+    neue = await neustart_ohne_dateien(hass, integration)
+    with patch.object(integration.mqtt, "ist_verbunden", return_value=False):
+        assert await neue.neu_berechnen() is False
+    assert neue._verloren is True and neue.neu_ab is None and veroeffentlichungen(bestand) == []
+    assert await neue.neu_berechnen() is True  # Verbindung da, nichts gesehen: Erstinstallation
+
+
+async def test_ch2_nur_pruefen_ohne_rechenbereitschaft_ist_konfig_nicht_bereit(hass, integration, admin, bestand):
+    assert (await ok(admin, "einstellungen/set", nur_pruefen=True, auswahl_alter=3))["entfaellt"] == {"anzahl": 0, "bytes": 0}  # bereit: Nullen sind echt
+    gepr = integration.medien.geprueft_am
+    integration.medien.geprueft_am = None  # Start von HA: erste Prüfung noch nicht fertig
+    assert await fehler(admin, "einstellungen/set", nur_pruefen=True, auswahl_alter=3) == "konfig_nicht_bereit"
+    integration.medien.geprueft_am = gepr
+    zustand = integration.store.zustand
+    for schlecht in ("leer_neu", "export_neuer"):
+        integration.store.zustand = schlecht
+        assert await fehler(admin, "einstellungen/set", nur_pruefen=True, auswahl_alter=3) == "konfig_nicht_bereit"
+    integration.store.zustand = zustand
+    assert (await ok(admin, "einstellungen/set", nur_pruefen=True, auswahl_alter=3))["geaendert"] is False
+
+
+async def test_ch3_ordnername_den_die_box_ablehnt_setzt_nicht_gekuerzt_nur_warning(hass, integration, admin, nas, bestand, lege_mp3, caplog):
+    box = bestand
+    pfad = nas.serie("#1 Hits", "hits", "Hits", ["h.mp3"])
+    lege_mp3(pfad / "h.mp3")
+    await integration.medien.pruefen()
+    with caplog.at_level(logging.WARNING, logger="custom_components.tobibox.auswahl"):
+        await integration.medien.serie_auf_boxen_setzen("hits", True)
+        await integration.medien.serie_auf_boxen_setzen("zwei", True)
+        await integration.auswahl.neu_berechnen()
+    nachricht = veroeffentlichungen(box)[-1]
+    assert "hits" not in [e["serie"] for e in nachricht["eintraege"]] and ("zwei", "haekchen") in serien_der(nachricht)
+    assert nachricht["gekuerzt"] is False and integration.auswahl.veroeffentlicht["gekuerzt"] is False
+    r = await ok(admin, "einstellungen/get")
+    assert r["auswahl"]["gekuerzt"] is False
+    meldungen = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING and "hits" in r.getMessage()]
+    assert len(meldungen) == 1  # mit der Serien-ID, nur einmal je Änderung
+
+
+async def test_ch5_einzelne_folge_eines_folgen_ziels_faellt_erst_nach_zwei_pruefungen_weg(hass, integration, nas, bestand):
+    box = bestand
+    await tobie(integration, UID, {"typ": "folge", "serie": "rabe", "folge": "a.mp3"})
+    await tobie(integration, UID2, {"typ": "folge", "serie": "rabe", "folge": "b.mp3"})
+
+    def folgen() -> list[str] | None:
+        return next((e["folgen"] for e in veroeffentlichungen(box)[-1]["eintraege"] if e["serie"] == "rabe"), None)
+
+    assert folgen() == ["a.mp3", "b.mp3"]
+    (nas.medien / "rabe" / "b.mp3").unlink()
+    await integration.medien.pruefen()
+    assert await integration.auswahl.neu_berechnen(pruefung=True) is False  # erste Prüfung: b.mp3 bleibt
+    assert folgen() == ["a.mp3", "b.mp3"] and integration.auswahl.fehlt == {"rabe|folge|b.mp3": 1}
+    assert await integration.auswahl.neu_berechnen(pruefung=True) is True  # zweite: weg
+    assert folgen() == ["a.mp3"] and integration.auswahl.fehlt == {}
+
+
+async def test_ch5_folge_kommt_zurueck_zaehler_beginnt_von_vorn_und_sichere_gruende_wirken_sofort(hass, integration, nas, bestand, lege_mp3):
+    box = bestand
+    await tobie(integration, UID, {"typ": "folge", "serie": "rabe", "folge": "a.mp3"})
+    await tobie(integration, UID2, {"typ": "folge", "serie": "rabe", "folge": "b.mp3"})
+    sicher = nas.medien / "rabe" / "b.mp3"
+    sicher.rename(sicher.with_name("b.weg"))
+    await integration.medien.pruefen()
+    await integration.auswahl.neu_berechnen(pruefung=True)
+    assert integration.auswahl.fehlt == {"rabe|folge|b.mp3": 1}
+    sicher.with_name("b.weg").rename(sicher)
+    await integration.medien.pruefen()
+    await integration.auswahl.neu_berechnen(pruefung=True)
+    assert integration.auswahl.fehlt == {} and next(e["folgen"] for e in veroeffentlichungen(box)[-1]["eintraege"] if e["serie"] == "rabe") == ["a.mp3", "b.mp3"]
+    # Zuordnung zur Folge entfernt: die Regel gilt nicht mehr, sofort weg
+    await integration.zuordnung_entfernen(UID2)
+    assert next(e["folgen"] for e in veroeffentlichungen(box)[-1]["eintraege"] if e["serie"] == "rabe") == ["a.mp3"]
+
+
+async def test_ch6_neu_ab_in_der_zukunft_wird_auf_jetzt_begrenzt(hass, integration, nas, bestand):
+    integration.auswahl.neu_ab = iso(jetzt_ha() + timedelta(days=10))  # Uhr stand bei der ersten Berechnung zu weit vorn
+    nas.serie("neu_ordner", "neu_ordner", "Neu", [], angelegt_am=iso(jetzt_ha()))
+    await integration.medien.pruefen()
+    await integration.auswahl.neu_berechnen(jetzt=jetzt_ha() - timedelta(hours=1))  # „jetzt“ liegt vor dem Eingang der Serie, der Stichtag weit danach
+    assert "neu_ordner" in [e["serie"] for e in veroeffentlichungen(bestand)[-1]["eintraege"]]
+
+
+async def test_ch6_stichtag_ist_nie_nach_jetzt(hass, integration, bestand):
+    a = integration.auswahl
+    jetzt = datetime(2026, 12, 15, 12, 0, tzinfo=UTC)
+    a.neu_ab = iso(jetzt + timedelta(days=3))
+    assert a._stichtag(jetzt) == jetzt
+    a.neu_ab = iso(jetzt - timedelta(days=3))
+    assert a._stichtag(jetzt) == jetzt - timedelta(days=3)
+    a.neu_ab = None
+    assert a._stichtag(jetzt) is None
+
+
+async def test_ch7_unlesbarer_ordner_haelt_nur_die_eintraege_seiner_serie(hass, integration, nas, bestand):
+    box = bestand
+    await integration.medien.serie_auf_boxen_setzen("zwei", True)
+    await tobie(integration, UID, {"typ": "serie", "serie": "rabe"})
+    original = integration.medien._schnelle_id
+
+    def kaputt(ordner: str) -> str:
+        if ordner == "zwei":
+            raise OSError("nicht lesbar")
+        return original(ordner)
+
+    shutil.rmtree(nas.medien / "rabe")  # von Hand gelöscht
+    with patch.object(integration.medien, "_schnelle_id", kaputt):
+        await integration.medien.pruefen()
+        assert integration.medien.unlesbare_ordner == {"zwei"}
+        assert await integration.auswahl.neu_berechnen(pruefung=True) is False
+        assert integration.auswahl.fehlt == {"rabe|ganz": 1}  # ``rabe`` zählt, ``zwei`` (unlesbar) nicht
+        assert await integration.auswahl.neu_berechnen(pruefung=True) is True
+    serien = serien_der(veroeffentlichungen(box)[-1])
+    assert ("rabe", "tobie") not in serien and ("zwei", "haekchen") in serien
+
+
+async def test_ch8_einstellungen_set_mit_konfiguration_und_alter_rechnet_einmal(hass, integration, admin, bestand):
+    import custom_components.tobibox.auswahl as modul
+
+    await ok(admin, "serie/alter_setzen", serie_id="rabe", alter_hand=4)
+    await integration.auswahl.neu_berechnen()
+    n = len(veroeffentlichungen(bestand))
+    with patch.object(modul, "berechne", wraps=modul.berechne) as rechnung:
+        r = await ok(admin, "einstellungen/set", auswahl_alter=10, gute_nacht={"timer_min": 41, "ausblenden_s": 30})
+    assert rechnung.call_count == 1  # eine Rechnung ...
+    assert len(veroeffentlichungen(bestand)) == n + 1 and ("rabe", "alter") in serien_der(veroeffentlichungen(bestand)[-1])  # ... eine Revision
+    assert r["geaendert"] is True and r["auswahl_alter"] == 10 and r["gute_nacht"]["timer_min"] == 41
+    # schlägt der Konfigurationsteil fehl, bleibt auch die Altersgrenze unberührt
+    assert await fehler(admin, "einstellungen/set", auswahl_alter=2, gute_nacht={"timer_min": -5, "ausblenden_s": 30}) == "einstellung_ungueltig"
+    assert integration.auswahl.alter == 10
+
+
+async def test_ch9_sperre_der_rechnung_ist_beim_warten_auf_puback_frei_und_die_reihenfolge_bleibt(hass, integration, bestand):
+    gesendet: list[int] = []
+    tor = asyncio.Event()
+
+    async def langsam(payload: str) -> bool:
+        gesendet.append(json.loads(payload)["revision"])
+        if len(gesendet) == 1:
+            await tor.wait()
+        return True
+
+    with patch.object(integration.mqtt, "veroeffentliche_auswahl", langsam):
+        a = hass.async_create_task(integration.auswahl.neu_berechnen())
+        for _ in range(50):
+            if gesendet:
+                break
+            await asyncio.sleep(0.01)
+        assert len(gesendet) == 1 and not integration.auswahl._sperre.locked()  # PUBACK steht aus, die Rechnung ist frei
+        r1 = integration.auswahl.revision
+        b = hass.async_create_task(integration.medien.serie_auf_boxen_setzen("zwei", True))
+        for _ in range(50):
+            if integration.auswahl.revision > r1:
+                break
+            await asyncio.sleep(0.01)
+        assert integration.auswahl.revision > r1 and len(gesendet) == 1  # die zweite Revision ist gerechnet, aber noch nicht gesendet (Reihenfolge)
+        tor.set()
+        await a
+        await b
+    assert gesendet == [r1, integration.auswahl.revision] and integration.auswahl.ausstehend is False
+
+
+async def test_tl2_freigabe_danach_leer_die_alte_auswahl_bleibt(hass, integration, nas, bestand):
+    box = bestand
+    await integration.medien.serie_auf_boxen_setzen("zwei", True)
+    await tobie(integration, UID, {"typ": "serie", "serie": "rabe"})
+    rev, n = integration.auswahl.revision, len(veroeffentlichungen(box))
+    for ordner in ("rabe", "zwei", "ue"):
+        shutil.rmtree(nas.medien / ordner)
+    await integration.medien.pruefen()
+    assert integration.medien.serien == {}
+    for _ in range(3):  # beliebig viele Prüfungen: die Einträge fallen weg, aber eine leere Auswahl geht nie hinaus
+        await integration.auswahl.neu_berechnen(pruefung=True)
+    assert integration.auswahl.revision == rev and len(veroeffentlichungen(box)) == n
+    assert integration.auswahl.veroeffentlicht["revision"] == rev
+
+
+async def test_tl6_haekchen_waehrend_ein_vorgang_angehalten_ist_ergibt_eine_revision_am_ende(hass, integration, bestand):
+    box = bestand
+    await integration.auswahl.neu_berechnen()
+    n = len(veroeffentlichungen(box))
+    async with integration.auswahl.angehalten():
+        async with integration.auswahl.angehalten():  # ineinander: erst der äußere Block rechnet
+            await integration.medien.serie_auf_boxen_setzen("zwei", True)
+        assert len(veroeffentlichungen(box)) == n
+        await integration.medien.serie_auf_boxen_setzen("rabe", True)
+        assert len(veroeffentlichungen(box)) == n
+    assert len(veroeffentlichungen(box)) == n + 1
+    assert {("zwei", "haekchen"), ("rabe", "haekchen")} <= set(serien_der(veroeffentlichungen(box)[-1]))

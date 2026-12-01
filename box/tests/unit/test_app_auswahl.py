@@ -6,9 +6,10 @@ Ohne rsync und ohne Broker: ``Sync.start`` ist ersetzt und merkt sich nur den Gr
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 
 import pytest
-from fixtures.dienst import baue_dienst, netz_strom_abschnitt, sync_abschnitt
+from fixtures.dienst import baue_dienst, mqtt_abschnitt, netz_strom_abschnitt, sync_abschnitt
 
 from tobibox import app as app_modul
 from tobibox import auswahl as a
@@ -256,6 +257,116 @@ async def test_ziel_fehlt_ohne_weggelassenes_startet_wie_bisher(d):
 async def test_ziel_fehlt_ohne_auswahl_startet_wie_bisher(d):
     await d.app._sync_starten(ev.SyncStarten("ziel_fehlt"))
     assert d.gestartet == ["ziel_fehlt"]
+
+
+# --- Runde 4 (01.12.): ``ziel_fehlt`` je Ziel (CB-4), ``nichts_zu_holen`` (CB-5), Prüfung mit neuer Revision (CB-6), Warten (CB-8) -------------
+
+
+def fertig_mit(d, auswahl, **stand):
+    sp = d.app.auswahl
+    sp.annehmen(auswahl)
+    sp.setze_fertig(auswahl.revision, stand)
+    return sp
+
+
+async def bedarf(d, serie, folge=None):
+    """Die Sitzung meldet ``SyncBedarf("ziel_fehlt")``; ``idle`` gibt ``SyncStarten`` aus, ``app`` entscheidet (Zählung: ``d.gestartet``)."""
+    await d.sende(ev.SyncBedarf("ziel_fehlt", ziel=(serie, folge)))
+    await d.ruhe()
+
+
+async def test_cb4_ziel_fehlt_ist_nur_fuer_das_weggelassene_ziel_gesperrt(d):
+    fertig_mit(d, auswahl_fuer(["x", "y"]), ignoriert=["s-x"], weggelassen_anzahl=1)
+    await bedarf(d, "s-x")
+    assert d.gestartet == []  # das Ziel hat der letzte Lauf bewusst weggelassen
+    assert d.app.status.sync["zustand"] == "idle"
+
+
+async def test_cb4_ein_anderes_ziel_derselben_revision_startet_einen_lauf(d):
+    fertig_mit(d, auswahl_fuer(["x", "y"]), ignoriert=["s-x"], weggelassen_anzahl=1)
+    await bedarf(d, "s-y")  # steht in der Auswahl und wurde nicht weggelassen: das Ziel erscheint vielleicht gerade erst auf dem NAS
+    assert d.gestartet == ["ziel_fehlt"]
+
+
+async def test_cb4_ein_ziel_ausserhalb_der_gueltigen_auswahl_startet_keinen_lauf(d):
+    fertig_mit(d, auswahl_fuer(["x"]), weggelassen_anzahl=0)
+    await bedarf(d, "s-fremd")
+    assert d.gestartet == []
+    assert "SyncAbgebrochen" in d.app.gesehen  # ``idle`` bekommt eine Antwort
+
+
+async def test_cb4_ziel_ausserhalb_auch_vor_dem_ersten_lauf_der_revision(d):
+    d.app.auswahl.annehmen(auswahl_fuer(["x"]))  # noch kein Lauf, keine Sperre
+    await bedarf(d, "s-fremd")
+    assert d.gestartet == []
+
+
+async def test_cb4_folge_die_nicht_zum_folgen_ziel_gehoert_startet_keinen_lauf(d):
+    eintraege = [{"serie": "s-x", "ordner": "x", "grund": "tobie", "bytes": 0, "folgen": ["f1.mp3"]}]
+    r = a.parse_auswahl({"v": 1, "revision": 1000, "liste_id": LISTE, "auswahl_id": "i", "gekuerzt": False, "eintraege": eintraege})
+    d.app.auswahl.annehmen(r.auswahl)
+    await bedarf(d, "s-x", "f2.mp3")
+    assert d.gestartet == []
+
+
+async def test_cb4_folge_im_folgen_ziel_startet_einen_lauf(d):
+    eintraege = [{"serie": "s-x", "ordner": "x", "grund": "tobie", "bytes": 0, "folgen": ["f1.mp3"]}]
+    r = a.parse_auswahl({"v": 1, "revision": 1000, "liste_id": LISTE, "auswahl_id": "i", "gekuerzt": False, "eintraege": eintraege})
+    d.app.auswahl.annehmen(r.auswahl)
+    await bedarf(d, "s-x", "f1.mp3")
+    assert d.gestartet == ["ziel_fehlt"]
+
+
+async def test_cb4_im_zustand_wartet_ist_die_ganze_revision_gesperrt(d):
+    warten_lassen(d)
+    await bedarf(d, "s-x")
+    assert d.gestartet == []
+
+
+async def test_cb4_ohne_auswahl_startet_ziel_fehlt_wie_bisher(d):
+    await bedarf(d, "s-egal")
+    assert d.gestartet == ["ziel_fehlt"]
+
+
+async def test_cb5_nichts_zu_holen_nicht_waehrend_eines_laufs(d):
+    """Hat ``app`` selbst einen Lauf gestartet, darf ein unterdrücktes ``ziel_fehlt`` ``idle`` nicht „kein Sync läuft“ melden."""
+    fertig_mit(d, auswahl_fuer(["x"]))
+    d.app.sync._aufgabe = asyncio.get_running_loop().create_future()  # ein Lauf ist im Gange
+    vorher = d.gesehen("SyncAbgebrochen")
+    d.app.kern.teil["idle"] = replace(d.app.kern.teil["idle"], bedarf_ziel=("s-fremd", None))
+    await d.app._sync_starten(ev.SyncStarten("ziel_fehlt"))
+    await d.ruhe()
+    assert d.gesehen("SyncAbgebrochen") == vorher and d.gestartet == []
+
+
+async def test_cb6_neue_revision_waehrend_der_pruefung_wird_neu_entschieden(d, monkeypatch):
+    lokal = list(scanne_lokal(d.medien))
+    d.app.auswahl.annehmen(auswahl_fuer(lokal, revision=1000))  # passt zur Bibliothek: keine Abweichung
+    echt = app_modul.scanne_lokal
+    aufrufe = {"n": 0}
+
+    def scan(pfad):
+        aufrufe["n"] += 1
+        r = echt(pfad)
+        if aufrufe["n"] == 1:  # während des Scans kommt Revision 1001 (``AuswahlNeu`` findet die Aufgabe noch laufend)
+            d.app.auswahl.annehmen(auswahl_fuer(["fehlt"], revision=1001))
+        return r
+
+    monkeypatch.setattr(app_modul, "scanne_lokal", scan)
+    await d.sende(ev.AuswahlNeu(1000, LISTE, d.app.auswahl.auswahl))
+    await warte_start(d, "auswahl_neu")
+    assert aufrufe["n"] == 2
+
+
+async def test_cb8_nur_mit_mqtt_wartet_der_erste_sync_auf_die_auswahl(tmp_path, kurz, monkeypatch):
+    (tmp_path / "ohne").mkdir()
+    (kurz / "ohne").mkdir()
+    dienst = baue_dienst(tmp_path / "ohne", kurz / "ohne", monkeypatch, netz_strom_abschnitt() + sync_abschnitt(1))
+    assert dienst.app.sync._auswahl_warten_s == 0
+    (tmp_path / "mit").mkdir()
+    (kurz / "mit").mkdir()
+    dienst = baue_dienst(tmp_path / "mit", kurz / "mit", monkeypatch, netz_strom_abschnitt() + sync_abschnitt(1) + mqtt_abschnitt(1))
+    assert dienst.app.sync._auswahl_warten_s == app_modul.AUSWAHL_THEMA_WARTEN_S == 60.0
 
 
 # --- Neu einlesen --------------------------------------------------------------------------------------------------------------

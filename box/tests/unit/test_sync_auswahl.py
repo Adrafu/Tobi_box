@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 import shutil
 import time
@@ -822,3 +823,274 @@ async def test_namen_nfc_und_nfd_sind_verschiedene_namen(rsync_daemon):
     await lauf(sy)
     fertig(aus)
     assert sp.status()["nicht_gefunden_anzahl"] == 1 and dateien(d.box) == set()  # unverändert verglichen: der NFC-Name findet den NFD-Ordner nicht
+
+
+# --- Runde 4 (01.12.): Code-Review der Box (CB-1 bis CB-10) ----------------------------------------------------------------
+
+
+def viele(d, ordner="x", n=10):
+    """Quelle und Box haben dieselben ``n`` Dateien (so löscht ein einzelnes Überzähliges weniger als 20 %)."""
+    for i in range(n):
+        schreibe(d.quelle / ordner / f"{i:02}.mp3", b"q" * 10)
+        schreibe(d.box / ordner / f"{i:02}.mp3", b"q" * 10)
+
+
+async def test_cb1_ohne_mpd_auskunft_kein_delete_die_spielende_datei_bleibt(rsync_daemon):
+    d = rsync_daemon
+    viele(d)
+    schreibe(d.box / "x" / "spielt.mp3", b"s")  # fehlt auf der Quelle (umbenannt oder gelöscht)
+    befehle = []
+
+    def kaputt():
+        raise ConnectionError("MPD nicht erreichbar")
+
+    sy, aus, _ = baue(d, [E("x")], aktuell=kaputt, playlist=kaputt)
+    orig = sy._rsync_lauf
+
+    async def spion(cmd, **kw):
+        befehle.append(cmd)
+        return await orig(cmd, **kw)
+
+    sy._rsync_lauf = spion
+    await lauf(sy)
+    fertig(aus)
+    assert "x/spielt.mp3" in dateien(d.box)
+    holen = [c for c in befehle if "--info=progress2" in c]
+    assert holen and all("--delete" not in c for c in holen)
+
+
+async def test_cb1_scheitert_nur_currentsong_vor_dem_holen_kein_delete(rsync_daemon):
+    """MPD antwortet erst, dann nicht mehr (Absturz mitten im Lauf): Der Filter für den echten Lauf hat keine Ausnahme, also darf rsync nicht löschen."""
+    d = rsync_daemon
+    viele(d)
+    schreibe(d.box / "x" / "spielt.mp3", b"s")
+    aufrufe = {"n": 0}
+
+    def aktuell():
+        aufrufe["n"] += 1
+        if aufrufe["n"] >= 3:  # 1: Plan, 2: Trockenlauf, 3: Filter des echten Laufs
+            raise ConnectionError("MPD weg")
+        return "x/spielt.mp3"
+
+    sy, aus, _ = baue(d, [E("x")], aktuell=aktuell, playlist=[])
+    await lauf(sy)
+    fertig(aus)
+    assert "x/spielt.mp3" in dateien(d.box)
+
+
+async def test_cb1_mit_auskunft_loescht_rsync_weiter_ueberzaehliges(rsync_daemon):
+    d = rsync_daemon
+    viele(d)
+    schreibe(d.box / "x" / "ueberzaehlig.mp3", b"s")
+    sy, aus, _ = baue(d, [E("x")], aktuell="x/00.mp3", playlist=[])
+    await lauf(sy)
+    f = fertig(aus)
+    assert "x/ueberzaehlig.mp3" not in dateien(d.box) and f.geloescht == 1
+
+
+async def test_cb1_ohne_mpd_auskunft_hilft_auch_der_rsync_schutz_nicht_beim_warten(rsync_daemon):
+    """Viel Überzähliges in einem gewählten Ordner: ohne Auskunft läuft kein ``--delete``, also auch kein Warten wegen des rsync-Schutzes."""
+    d = rsync_daemon
+    viele(d, n=4)
+    for i in range(6):
+        schreibe(d.box / "x" / f"zu{i}.mp3", b"s")
+
+    def kaputt():
+        raise ConnectionError("MPD nicht erreichbar")
+
+    sy, aus, sp = baue(d, [E("x")], aktuell=kaputt, playlist=kaputt)
+    await lauf(sy)
+    fertig(aus)
+    assert sp.wartet() is None and len([p for p in dateien(d.box) if "zu" in p]) == 6
+
+
+async def test_cb1_spiegelmodus_ohne_mpd_auskunft_kein_delete(rsync_daemon):
+    d = rsync_daemon
+    viele(d)
+    schreibe(d.box / "x" / "spielt.mp3", b"s")
+
+    def kaputt():
+        raise ConnectionError("MPD nicht erreichbar")
+
+    sy, aus, _ = baue(d, None, aktuell=kaputt)
+    await lauf(sy)
+    fertig(aus)
+    assert "x/spielt.mp3" in dateien(d.box)
+
+
+async def test_cb9_haengt_mpd_gilt_das_als_keine_auskunft(rsync_daemon, monkeypatch):
+    d = rsync_daemon
+    viele(d)
+    schreibe(d.box / "x" / "spielt.mp3", b"s")
+    schreibe(d.box / "weg" / "c.mp3", b"w")
+    monkeypatch.setattr(s, "MPD_AUSKUNFT_TIMEOUT_S", 0.2)
+
+    async def haengt():
+        await asyncio.sleep(3600)
+
+    sy, aus, _ = baue(d, [E("x")], aktuell="x/00.mp3", playlist=[])
+    sy._aktuelle_datei = haengt
+    sy._playlist = haengt
+    t0 = time.monotonic()
+    await lauf(sy)
+    fertig(aus)
+    assert time.monotonic() - t0 < 10
+    assert {"x/spielt.mp3", "weg/c.mp3"} <= dateien(d.box)  # nichts gelöscht, weder von rsync noch beim Aufräumen
+
+
+async def test_cb3_neue_revision_beim_aufraeumen_loescht_nichts_mehr(rsync_daemon):
+    d = rsync_daemon
+    schreibe(d.quelle / "x" / "a.mp3")
+    for o, n in (("w1", 30), ("w2", 20), ("w3", 10)):
+        schreibe(d.box / o / "a.mp3", b"w" * n)
+    aufrufe = {"n": 0}
+    eingelesen = []
+    sy, aus, sp = baue(d, [E("x")], revision=1, playlist=[])
+
+    async def liste():
+        aufrufe["n"] += 1
+        if aufrufe["n"] == 2:  # direkt vor dem ersten Ordner des Aufräumens (1: Plan)
+            sp.annehmen(auswahl([E("x"), E("w1")], revision=2))
+        return []
+
+    async def einlesen():
+        eingelesen.append(1)
+
+    sy._playlist = liste
+    sy._einlesen = einlesen
+    await lauf(sy)
+    f = fertig(aus)
+    assert {"w1/a.mp3", "w2/a.mp3", "w3/a.mp3"} <= dateien(d.box) and f.geloescht == 0
+    assert sp.sperre is None and sp.auswahl.revision == 2  # der Lauf gehörte zu Revision 1; Revision 2 wird neu gerechnet
+
+
+async def test_cb3_neue_revision_nach_dem_ersten_ordner_stoppt_das_loeschen(rsync_daemon):
+    d = rsync_daemon
+    schreibe(d.quelle / "x" / "a.mp3")
+    for o, n in (("w1", 30), ("w2", 20), ("w3", 10)):
+        schreibe(d.box / o / "a.mp3", b"w" * n)
+    aufrufe = {"n": 0}
+    eingelesen = []
+    sy, aus, sp = baue(d, [E("x")], revision=1, playlist=[])
+
+    async def liste():
+        aufrufe["n"] += 1
+        if aufrufe["n"] == 3:  # direkt vor dem zweiten Ordner
+            sp.annehmen(auswahl([E("x")], revision=2))
+        return []
+
+    async def einlesen():
+        eingelesen.append(1)
+
+    sy._playlist = liste
+    sy._einlesen = einlesen
+    await lauf(sy)
+    f = fertig(aus)
+    assert dateien(d.box) >= {"w2/a.mp3", "w3/a.mp3", "x/a.mp3"} and "w1/a.mp3" not in dateien(d.box) and f.geloescht == 1
+    assert eingelesen  # was schon gelöscht ist, liest MPD neu ein
+
+
+async def test_cb7_bestaetigung_waehrend_des_laufs_geht_nicht_verloren(rsync_daemon, grenzen):
+    d = rsync_daemon
+    lokal_aufbauen(d)
+    sy, aus, sp = baue(d, [E("a", "tobie")], kap=100_000)
+    await lauf(sy)
+    fertig(aus)
+    w = sp.wartet()
+    assert w is not None
+    sy2, aus2, _ = baue(d, None, sp=sp, kap=100_000)
+    orig = sy2._pruefe_grenzen
+
+    def pruefe(*args):
+        r = orig(*args)  # der Lauf sieht keine Bestätigung und will warten ...
+        assert r is not None
+        assert sp.bestaetige(w["revision"], w["bytes"], w["anzahl"]) is None  # ... da kommt Tobias' Bestätigung
+        return r
+
+    sy2._pruefe_grenzen = pruefe
+    await lauf(sy2, "takt")
+    fertig(aus2)
+    assert sp.bestaetigt_fuer(1, "auswahl") is not None and sp.wartet() is None
+    assert dateien(d.box) >= {"b/f.mp3", "c/f.mp3", "d/f.mp3"}  # dieser Lauf löschte nichts
+    sy3, aus3, _ = baue(d, None, sp=sp, kap=100_000)
+    await lauf(sy3, "loeschen_bestaetigt")  # der Nachlauf von ``app``
+    f = fertig(aus3)
+    assert dateien(d.box) == {"a/f.mp3"} and f.geloescht == 3
+
+
+async def test_cb8_erster_sync_wartet_auf_die_zurueckgehaltene_auswahl(rsync_daemon):
+    d = rsync_daemon
+    schreibe(d.quelle / "x" / "a.mp3")
+    schreibe(d.quelle / "y" / "b.mp3")
+    sy, aus, sp = baue(d, None, auswahl_warten_s=5.0)
+
+    async def kommt():
+        await asyncio.sleep(0.3)
+        sp.annehmen(auswahl([E("x")]))
+
+    t = asyncio.get_running_loop().create_task(kommt())
+    await lauf(sy)
+    await t
+    fertig(aus)
+    assert dateien(d.box) == {"x/a.mp3"}  # nicht gespiegelt
+
+
+async def test_cb8_kommt_nichts_gilt_nach_der_frist_nie_gesehen_und_es_wird_nur_einmal_gewartet(rsync_daemon):
+    d = rsync_daemon
+    schreibe(d.quelle / "x" / "a.mp3")
+    sy, aus, sp = baue(d, None, auswahl_warten_s=0.4)
+    t0 = time.monotonic()
+    await lauf(sy)
+    assert 0.35 <= time.monotonic() - t0 < 5
+    fertig(aus)
+    assert dateien(d.box) == {"x/a.mp3"}  # P7: gespiegelt
+    t1 = time.monotonic()
+    await lauf(sy, "takt")  # der zweite Lauf wartet nicht mehr
+    assert time.monotonic() - t1 < 0.35
+
+
+async def test_cb8_ohne_mqtt_und_mit_gespeicherter_auswahl_wird_nicht_gewartet(rsync_daemon):
+    d = rsync_daemon
+    schreibe(d.quelle / "x" / "a.mp3")
+    sy, aus, _ = baue(d, None)  # ``auswahl_warten_s`` 0: kein ``[mqtt]``
+    t0 = time.monotonic()
+    await lauf(sy)
+    assert time.monotonic() - t0 < 3
+    sy2, aus2, _ = baue(d, [E("x")], auswahl_warten_s=30.0)  # Auswahl schon gespeichert
+    t0 = time.monotonic()
+    await lauf(sy2)
+    assert time.monotonic() - t0 < 3
+
+
+async def test_cb8_abbruch_beendet_das_warten_sofort(rsync_daemon):
+    d = rsync_daemon
+    schreibe(d.quelle / "x" / "a.mp3")
+    sy, aus, _ = baue(d, None, auswahl_warten_s=30.0)
+    assert await sy.start("takt")
+    await asyncio.sleep(0.2)
+    t0 = time.monotonic()
+    await sy.abbrechen("dienst_beendet")
+    assert time.monotonic() - t0 < 3 and aus.abbruch() == "dienst_beendet" and dateien(d.box) == set()
+
+
+async def test_cb10_das_loeschprotokoll_steht_nach_jedem_geloeschten_ordner_auf_der_platte(rsync_daemon):
+    d = rsync_daemon
+    schreibe(d.quelle / "x" / "a.mp3")
+    for o, n in (("w1", 30), ("w2", 20)):
+        schreibe(d.box / o / "a.mp3", b"w" * n)
+    gelesen = []
+    aufrufe = {"n": 0}
+    sy, aus, sp = baue(d, [E("x")], playlist=[])
+
+    async def liste():
+        aufrufe["n"] += 1
+        if aufrufe["n"] == 3:  # direkt vor dem zweiten Ordner: der erste ist weg
+            frisch = a.AuswahlSpeicher(d.box.parent / "var")
+            frisch.laden()
+            gelesen.append([p["bytes"] for p in frisch.loeschprotokoll])
+        return []
+
+    sy._playlist = liste
+    await lauf(sy)
+    fertig(aus)
+    assert gelesen == [[30]]  # ohne Abbruch, ohne Ende des Laufs: ein harter Ausfall hier hätte nichts verloren

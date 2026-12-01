@@ -97,11 +97,24 @@ TON_VOR_HERUNTERFAHREN_S = 5.0
 UPDATE_NOCH_NICHT_TEXT = "Update kommt mit Stufe 3b."
 #: Auswahl je Box (5.5): mehrere ``konfig_neu`` und ``auswahl_neu`` kurz hintereinander fasst die Box zu einem Lauf zusammen.
 AUSWAHL_SAMMELN_S = 2.0
+#: CB-8: So lange wartet der erste Sync nach dem Start höchstens auf die zurückgehaltene Auswahl (nur mit ``[mqtt]``).
+AUSWAHL_THEMA_WARTEN_S = 60.0
 ENV_KONFIG = "TOBIBOX_CONFIG"
 STANDARD_KONFIG = "tobibox.toml"
 STANDARD_TOENE = Path(__file__).resolve().parents[2] / "sounds"
 
 log = logging.getLogger("tobibox.app")
+
+
+def _ziel_in_auswahl(a, ziel: tuple[str, str | None]) -> bool:
+    """Steht das Ziel (Serie, bei einem Folgen-Ziel die Folge) in der gültigen Auswahl? Ein Eintrag zählt über Serien-ID oder Ordner."""
+    serie, folge = ziel
+    for e in a.eintraege:
+        if serie not in (e.serie, e.ordner):
+            continue
+        if e.folgen is None or folge is None or folge in e.folgen:
+            return True
+    return False
 
 
 @dataclass(slots=True)
@@ -281,6 +294,8 @@ class App:
                 rsync=k.sync.rsync or "rsync",
                 auswahl=self.auswahl, playlist_dateien=haken.playlist_dateien,
                 zeit=lambda: (lambda j: (j.wall, j.zeit_ok))(self.uhr.jetzt()),
+                # CB-8: Mit ``[mqtt]`` wartet der erste Sync nach dem Start auf die zurückgehaltene Auswahl, bevor „nie gesehen“ gilt
+                auswahl_warten_s=AUSWAHL_THEMA_WARTEN_S if k.mqtt is not None else 0.0,
             )
 
     def _systemuhr_pruefen_noetig(self) -> bool:
@@ -604,24 +619,32 @@ class App:
     async def _auswahl_pruefen(self) -> None:
         try:
             await asyncio.sleep(AUSWAHL_SAMMELN_S)
-            sy, sp = self.sync, self.auswahl
-            a = sp.auswahl
-            if sy is None or a is None or self._herunterfahren_laeuft():
+            while True:  # CB-6: kam während des Scans eine neuere Revision, wird mit ihr neu entschieden (diese Aufgabe läuft ja noch)
+                sy, sp = self.sync, self.auswahl
+                a = sp.auswahl
+                if sy is None or a is None or self._herunterfahren_laeuft():
+                    return
+                if sy.laeuft:
+                    self._nachlauf = self._nachlauf or "auswahl_neu"  # der laufende Lauf endet normal, danach wird neu gerechnet (G2-14)
+                    return
+                if sp.sperre == a.revision:
+                    eventlog.logge("app", "INFO", "auswahl", "gesperrt", daten={"revision": a.revision})
+                    return
+                if not sy.erlaubt():
+                    eventlog.logge("app", "INFO", "auswahl", "sync_nicht_erlaubt", daten={"revision": a.revision})
+                    return  # der Takt holt es nach, sobald ein Sync erlaubt ist
+                lokal = await asyncio.to_thread(scanne_lokal, self.konfig.pfade.medien)
+                neu = sp.auswahl
+                if neu is None or neu.revision != a.revision:
+                    continue
+                if sy.laeuft:  # ein Lauf (Takt, Netz neu) hat während des Scans begonnen
+                    self._nachlauf = self._nachlauf or "auswahl_neu"
+                    return
+                if not weicht_ab(a, lokal, sp.stand.get("ignoriert", ())):
+                    eventlog.logge("app", "INFO", "auswahl", "keine_abweichung", daten={"revision": a.revision})
+                    return
+                self.befehle.put_nowait((ev.SyncStarten("auswahl_neu"), self.uhr.jetzt().mono))
                 return
-            if sy.laeuft:
-                self._nachlauf = self._nachlauf or "auswahl_neu"  # der laufende Lauf endet normal, danach wird neu gerechnet (G2-14)
-                return
-            if sp.sperre == a.revision:
-                eventlog.logge("app", "INFO", "auswahl", "gesperrt", daten={"revision": a.revision})
-                return
-            if not sy.erlaubt():
-                eventlog.logge("app", "INFO", "auswahl", "sync_nicht_erlaubt", daten={"revision": a.revision})
-                return  # der Takt holt es nach, sobald ein Sync erlaubt ist
-            lokal = await asyncio.to_thread(scanne_lokal, self.konfig.pfade.medien)
-            if not weicht_ab(a, lokal, sp.stand.get("ignoriert", ())):
-                eventlog.logge("app", "INFO", "auswahl", "keine_abweichung", daten={"revision": a.revision})
-                return
-            self.befehle.put_nowait((ev.SyncStarten("auswahl_neu"), self.uhr.jetzt().mono))
         except asyncio.CancelledError:
             raise
         except Exception:  # noqa: BLE001
@@ -663,18 +686,29 @@ class App:
         elif n == "auswahl_neu":
             self._plane_auswahl_pruefung()
 
-    def _ziel_fehlt_gesperrt(self) -> bool:
-        """``ziel_fehlt`` zählt nur Einträge, die der letzte Lauf nicht bewusst weggelassen hat (5.5): Hat der Lauf zu dieser Revision etwas weggelassen
-        oder wartet die Box, bleibt ``ziel_fehlt`` bis zur nächsten Revision oder Bestätigung gesperrt.
+    def _ziel_fehlt_gesperrt(self, ziel: tuple[str, str | None] | None = None) -> bool:
+        """``ziel_fehlt`` startet nur einen Lauf, der das Ziel holen kann (5.5, Runde 4 CB-4):
 
-        # AW3-Annahme: Die Entscheidung fällt in ``app``, ohne zu wissen, welches Ziel fehlt (``SyncBedarf`` trägt es nicht): Ist die Revision gesperrt
-        und wurde etwas weggelassen, nicht gefunden oder wartet die Box, startet ``ziel_fehlt`` keinen Lauf."""
+        * ohne gespeicherte Auswahl: wie bisher (nicht gesperrt);
+        * ein Ziel, das **nicht in der gültigen Auswahl** steht, löst keinen Lauf aus (die Auswahl folgt gleich, 4.3);
+        * ist die Revision gesperrt (ihr Lauf ist fertig oder wartet), bleibt ``ziel_fehlt`` **für dieses Ziel** gesperrt, wenn der letzte Lauf es bewusst
+          weggelassen oder auf der Quelle nicht gefunden hat (``ignoriert``); im Zustand ``wartet`` für alle Ziele dieser Revision.
+
+        Ohne Angabe des Ziels (``ziel=None``, ältere Aufrufer) gilt die grobe Regel: etwas weggelassen, nicht gefunden oder ``wartet`` sperrt alle."""
         sp = self.auswahl
         a = sp.auswahl
-        if a is None or sp.sperre != a.revision:
+        if a is None:
             return False
+        if ziel is not None and not _ziel_in_auswahl(a, ziel):
+            return True
+        if sp.sperre != a.revision:
+            return False
+        if sp.wartet_aktiv():
+            return True
         st = sp.stand
-        return bool(st.get("weggelassen_anzahl") or st.get("nicht_gefunden_anzahl") or sp.wartet_aktiv())
+        if ziel is None:
+            return bool(st.get("weggelassen_anzahl") or st.get("nicht_gefunden_anzahl"))
+        return ziel[0] in set(st.get("ignoriert", ()))
 
     async def _bibliothek_neu_laden(self) -> None:
         """Nach einem Sync: Medienordner neu lesen und als ``BibliothekGeladen`` in die Ereignisschleife geben."""
@@ -847,10 +881,13 @@ class App:
 
     async def _sync_starten(self, b: ev.SyncStarten) -> None:
         if self.sync is not None:
-            if b.grund == "ziel_fehlt" and self._ziel_fehlt_gesperrt():
+            if b.grund == "ziel_fehlt" and self._ziel_fehlt_gesperrt(self.kern.teil["idle"].bedarf_ziel):
                 eventlog.logge("app", "INFO", "sync", "ziel_fehlt_gesperrt")
-                # ``idle`` wartet auf eine Antwort (``sync_offen``): ein eigener Grund, den der Statussammler nicht als Ergebnis zählt
-                self.ereignisse.put_nowait(ev.SyncAbgebrochen("nichts_zu_holen"))
+                # ``idle`` wartet auf eine Antwort (``sync_offen``): ein eigener Grund, den der Statussammler nicht als Ergebnis zählt.
+                # CB-5: Läuft schon ein Lauf (``app`` hat ihn selbst gestartet), beantwortet dessen ``SyncGestartet`` die Frage; ein ``SyncAbgebrochen``
+                # würde ``idle`` sonst „kein Sync läuft“ glauben machen.
+                if not self.sync.laeuft:
+                    self.ereignisse.put_nowait(ev.SyncAbgebrochen("nichts_zu_holen"))
                 return
             if b.grund == "start_lader" and self.netz is not None and not self.sync.netz_bekannt:
                 # Die Netz-Klasse wird noch gemessen (``nmcli``, NAS): nicht mit ``regel`` abbrechen, sondern kurz warten.

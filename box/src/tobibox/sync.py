@@ -86,6 +86,10 @@ VERBINDUNG_TIMEOUT_S = 15  # rsync ``--contimeout``
 ABBRUCH_WARTEN_S = 10.0  # nach SIGTERM so lange warten, dann SIGKILL
 FORTSCHRITT_ABSTAND_S = 1.0
 MPD_EINLESEN_MAX_S = 300.0
+#: Zeitgrenze für jede MPD-Auskunft im Sync (``currentsong``, ``playlistinfo``; Runde 4, CB-9). Läuft sie ab, gilt „keine Auskunft“: nichts löschen.
+MPD_AUSKUNFT_TIMEOUT_S = 10.0
+#: Schrittweite beim Warten auf die zurückgehaltene Auswahl (CB-8): so oft wird auf Abbruch und Eintreffen geprüft.
+AUSWAHL_WARTEN_SCHRITT_S = 0.5
 
 #: Dinge, die der QNAP selbst anlegt und die nie auf die Box gehören.
 def _ohne_gross_klein(name: str) -> str:
@@ -233,6 +237,10 @@ class _Abbruch(Exception):
         self.detail = detail
 
 
+class _NeueRevision(Exception):
+    """Während des Laufs kam eine neue Auswahl-Revision: nichts mehr löschen, der Lauf endet normal, danach wird neu gerechnet (CB-3, G2-14)."""
+
+
 class Sync:
     """Ein Sync auf einmal. ``start`` läuft im Hintergrund, ``abbrechen`` beendet ihn, Ergebnisse als Ereignisse."""
 
@@ -254,6 +262,7 @@ class Sync:
         playlist_dateien: Callable[[], Awaitable[Sequence[str]]] | None = None,
         zeit: Callable[[], tuple[float, bool]] | None = None,
         platz: Callable[[Path], tuple[int, int]] | None = None,
+        auswahl_warten_s: float = 0.0,
     ) -> None:
         self.konfig = konfig
         self.medien = Path(medien).absolute()
@@ -277,6 +286,9 @@ class Sync:
         self._playlist = playlist_dateien  # ``playlistinfo`` (Warteschlange): Pfade relativ zum Medienordner
         self._zeit = zeit or (lambda: (time.time(), True))  # (Wanduhr, ``zeit_ok``)
         self._platz_hook = platz  # (frei, gesamt) in Bytes
+        #: CB-8 (Runde 4): Mit ``[mqtt]`` wartet der erste Sync nach dem Start höchstens so lange auf die zurückgehaltene Auswahl; 0 = nie warten
+        self._auswahl_warten_s = auswahl_warten_s
+        self._auswahl_gewartet = False
         self._geloescht = 0  # gelöscht im laufenden Lauf (rsync und Aufräumen); auch nach einem Abbruch gemeldet
         self._mono = mono
         self._umgebung = umgebung  # None: ``os.environ`` beim Start
@@ -440,9 +452,28 @@ class Sync:
         if self._abbruch_grund not in (None, "netz_weg"):
             raise _Abbruch(self._abbruch_grund)
 
+    async def _warte_auf_auswahl(self, sp: AuswahlSpeicher) -> None:
+        """CB-8: Ohne gespeicherte Auswahl wartet der erste Sync nach dem Start (nur mit ``[mqtt]``) höchstens ``auswahl_warten_s`` auf die
+        zurückgehaltene Nachricht, bevor „nie gesehen“ gilt (P7: dann wird gespiegelt). Das Warten bricht bei jedem Abbruch sofort ab."""
+        if self._auswahl_gewartet:
+            return
+        if self._auswahl_warten_s > 0 and sp.auswahl is None and not sp.ungueltig_ohne_stand:
+            schleife = asyncio.get_running_loop()
+            ende = schleife.time() + self._auswahl_warten_s
+            logge("sync", "INFO", "auswahl", "warte_auf_thema", daten={"hoechstens_s": self._auswahl_warten_s})
+            while sp.auswahl is None and not sp.ungueltig_ohne_stand:
+                self._pruefe_abbruch()
+                rest = ende - schleife.time()
+                if rest <= 0:
+                    logge("sync", "WARNING", "auswahl", "thema_nicht_gekommen", daten={"nach_s": self._auswahl_warten_s})
+                    break
+                await asyncio.sleep(min(AUSWAHL_WARTEN_SCHRITT_S, rest))
+        self._auswahl_gewartet = True
+
     async def _durchfuehren(self) -> tuple[int, int, int]:
         sp = self._auswahl
         if sp is not None:
+            await self._warte_auf_auswahl(sp)
             if sp.auswahl is not None:
                 return await self._durchfuehren_auswahl(sp)
             if sp.ungueltig_ohne_stand:
@@ -463,7 +494,7 @@ class Sync:
             raise _Abbruch("quelle_leer")
 
         # 2. Trockenlauf: Löschungen und Größe
-        ausnahmen = await self._spielende_ausnahmen()
+        ausnahmen, auskunft1 = await self._spielende_auskunft()
         code, aus, fehl = await self._rsync_lauf(
             self._basis(["-i", "--stats", "--delete", "--dry-run"], ausnahmen), lies=True
         )
@@ -487,8 +518,15 @@ class Sync:
             raise _Abbruch("kein_platz", f"{bytes_noetig} Bytes nötig")
 
         # 3. Echter Lauf. Die spielende Datei kann sich seit dem Trockenlauf geändert haben: neu fragen.
-        ausnahmen = sorted(set(ausnahmen) | set(await self._spielende_ausnahmen()))
-        optionen = ["-i", "--info=progress2", "--delete", f"--partial-dir={self.partial_dir}", f"--temp-dir={self.temp_dir}"]
+        jetzt_ausnahmen, auskunft2 = await self._spielende_auskunft()
+        ausnahmen = sorted(set(ausnahmen) | set(jetzt_ausnahmen))
+        # CB-1: Ohne Auskunft von MPD weiß die Box nicht, was spielt: dann ohne ``--delete`` holen (eine spielende Datei, die auf der Quelle fehlt, bleibt)
+        optionen = ["-i", "--info=progress2"]
+        if auskunft1 and auskunft2:
+            optionen.append("--delete")
+        else:
+            logge("sync", "WARNING", "sync", "holen_ohne_delete", daten={"grund": "mpd_ohne_auskunft"})
+        optionen += [f"--partial-dir={self.partial_dir}", f"--temp-dir={self.temp_dir}"]
         neu = await self._rsync_holen(self._basis(optionen, ausnahmen))
 
         # 4. MPD neu einlesen lassen (erst jetzt, nicht beim Start)
@@ -544,16 +582,17 @@ class Sync:
 
     async def _mpd_pfade(self) -> list[str] | None:
         """Pfade der spielenden Datei und der Warteschlange (relativ zum Medienordner). ``None``, wenn es keine MPD-Haken gibt.
-        Ein Fehler wird nicht verschluckt: Wer löscht, muss es wissen (fail closed)."""
+        Ein Fehler wird nicht verschluckt: Wer löscht, muss es wissen (fail closed).
+        Jede Auskunft hat eine Zeitgrenze (``MPD_AUSKUNFT_TIMEOUT_S``): Ein Hänger ist ein Fehler, also keine Auskunft."""
         if self._aktuelle_datei is None and self._playlist is None:
             return None
         pfade: list[str] = []
         if self._aktuelle_datei is not None:
-            d = await self._aktuelle_datei()
+            d = await asyncio.wait_for(self._aktuelle_datei(), MPD_AUSKUNFT_TIMEOUT_S)
             if d:
                 pfade.append(str(d).lstrip("/"))
         if self._playlist is not None:
-            pfade += [str(p).lstrip("/") for p in await self._playlist()]
+            pfade += [str(p).lstrip("/") for p in await asyncio.wait_for(self._playlist(), MPD_AUSKUNFT_TIMEOUT_S)]
         return pfade
 
     async def _fest_ordner(self) -> tuple[set[str], bool]:
@@ -618,12 +657,14 @@ class Sync:
             return None
         return {"revision": a.revision, "bytes": loesch, "anzahl": len(namen), "grund": "auswahl"}, namen
 
-    async def _schreibe_filter(self, sp: AuswahlSpeicher, plan: Plan) -> list[str]:
-        """``var/auswahl.filter`` neu schreiben (vor **jedem** rsync, 5.3 Schritt 3): alle Regeln in fester Reihenfolge."""
-        ausnahmen = await self._spielende_ausnahmen()
+    async def _schreibe_filter(self, sp: AuswahlSpeicher, plan: Plan) -> bool:
+        """``var/auswahl.filter`` neu schreiben (vor **jedem** rsync, 5.3 Schritt 3): alle Regeln in fester Reihenfolge.
+
+        Gibt zurück, ob MPD Auskunft über die spielende Datei gab (CB-1): Ohne Auskunft fehlt die Ausnahme im Filter, und der rsync-Lauf darf nicht löschen."""
+        ausnahmen, auskunft = await self._spielende_auskunft()
         text = baue_filter(AUSSCHLUESSE, NIE_AUF_DIE_BOX, ausnahmen, plan.umfang)
         await asyncio.to_thread(schreibe_filter, sp.filter_pfad, text)
-        return ausnahmen
+        return auskunft
 
     async def _trockenlauf(self, sp: AuswahlSpeicher, plan: Plan, *, loeschen: bool) -> tuple[list[str], int]:
         """``(Pfade der Dateien, die rsync löschen würde, Bytes der Übertragung)``; derselbe Filter wie der echte Lauf."""
@@ -658,10 +699,19 @@ class Sync:
                 n += sum(1 for r in dat if r == "serie.json" or any(r == f or r.startswith(f + "/") for f in z.folgen))
         return n
 
-    async def _loesche_einheit(self, sp: AuswahlSpeicher, u: Einheit) -> bool:
+    @staticmethod
+    def _revision_gilt(sp: AuswahlSpeicher, revision: int) -> bool:
+        return sp.auswahl is not None and sp.auswahl.revision == revision
+
+    async def _loesche_einheit(self, sp: AuswahlSpeicher, u: Einheit, revision: int) -> bool:
         """Ein Ordner oder eine Folge: erst in ``.loeschen-<n>`` umbenennen, dann entfernen (GB-15). Direkt davor fragt die Box MPD
-        (``currentsong`` und ``playlistinfo``): Liegt etwas darin, bleibt es bis zum nächsten Sync. Gibt es keine Auskunft, bleibt es auch."""
+        (``currentsong`` und ``playlistinfo``): Liegt etwas darin, bleibt es bis zum nächsten Sync. Gibt es keine Auskunft, bleibt es auch.
+
+        CB-3: Vor jedem Ordner (und noch einmal nach der Auskunft von MPD, direkt vor dem Löschen) gilt die Revision des Plans: Ist eine neuere da,
+        löscht der Lauf nichts mehr (``_NeueRevision``). CB-10: Nach jedem gelöschten Ordner steht das Löschprotokoll in ``var/auswahl.json``."""
         self._pruefe_abbruch_aufraeumen()
+        if not self._revision_gilt(sp, revision):
+            raise _NeueRevision
         try:
             pfade = await self._mpd_pfade()
         except Exception as fehler:  # noqa: BLE001 - ohne Auskunft von MPD wird nicht gelöscht (fail closed)
@@ -670,6 +720,8 @@ class Sync:
         if pfade is not None and any(p == u.name or p.startswith(u.name + "/") for p in pfade):
             logge("sync", "INFO", "aufraeumen", "geschuetzt", daten={"ordner": ascii(u.name)})
             return False
+        if not self._revision_gilt(sp, revision):
+            raise _NeueRevision
         ok = await asyncio.to_thread(self._entferne, u)
         if ok:
             self._geloescht += 1
@@ -677,6 +729,10 @@ class Sync:
             if zeit_ok:
                 # AW3-Annahme: Auch bestätigte Löschungen stehen im 24-Stunden-Protokoll (sie zählen für den nächsten Lauf mit).
                 sp.protokolliere_loeschen(u.bytes, wall)
+                try:  # CB-10: sofort sichern, damit ein harter Ausfall (Strom) die schon gelöschten Bytes nicht vergisst
+                    await asyncio.to_thread(sp.speichern)
+                except Exception as fehler:  # noqa: BLE001
+                    logge("sync", "WARNING", "auswahl", "speichern_fehler", daten={"detail": repr(fehler)})
             logge("sync", "INFO", "aufraeumen", "geloescht", daten={"ordner": ascii(u.name), "bytes": u.bytes, "art": u.art})
         return ok
 
@@ -731,12 +787,14 @@ class Sync:
             raise _Abbruch("kein_platz", "schon die Überraschungs-Serie passt nicht")
 
         # 3. Auswahl-Löschgrenze (5.4)
+        gesehen = sp.bestaetigt_fuer(a.revision, "auswahl")  # CB-7: genau die Bestätigung, die ``_pruefe_grenzen`` sieht
         warten = self._pruefe_grenzen(sp, plan, lokal, wall, zeit_ok)
         if warten is not None:
-            return await self._lauf_wartet(sp, a, plan, quelle, lokal, fest, reserve, warten[0], warten[1])
+            return await self._lauf_wartet(sp, a, plan, quelle, lokal, fest, reserve, warten[0], warten[1], gesehen)
 
         # 4. Trockenlauf mit denselben Filtern wie der echte Lauf; rsync-Schutz (Dateien, GB-18)
-        geplant, bytes_noetig = await self._trockenlauf(sp, plan, loeschen=True)
+        # CB-1: Ohne Auskunft von MPD löscht der Holen-Lauf nicht (Schritt 7); darum zählt der Trockenlauf auch nichts, was der rsync-Schutz bemängeln könnte.
+        geplant, bytes_noetig = await self._trockenlauf(sp, plan, loeschen=mpd_ok)
         vorhanden = self._dateien_im_umfang(plan, lokal)
         if zu_viele_loeschungen(len(geplant), vorhanden):
             bytes_l = await asyncio.to_thread(_summe_lokal, lokal, geplant)
@@ -745,7 +803,7 @@ class Sync:
                 # AW3-Annahme: Bei Grund ``rsync`` ist ``wartet.anzahl`` die Zahl der Dateien, die rsync löschen würde, und ``wartet.bytes`` ihre Größe
                 # (aus der lokalen Platte; ``--itemize-changes`` nennt keine Größen). Die Bestätigung gilt als Obergrenze der Bytes (+ 2 %), nicht der Namen.
                 w = {"revision": a.revision, "bytes": bytes_l, "anzahl": len(geplant), "grund": "rsync"}
-                return await self._lauf_wartet(sp, a, plan, quelle, lokal, fest, reserve, w, [])
+                return await self._lauf_wartet(sp, a, plan, quelle, lokal, fest, reserve, w, [], best)
             logge("sync", "INFO", "rsync_schutz", "bestaetigt", daten={"dateien": len(geplant), "bytes": bytes_l})
 
         # 5. Platzprüfung vor dem Löschen (neu, Toleranz): kein Löschen bei Abbruch
@@ -761,42 +819,61 @@ class Sync:
         # AW3-Annahme: Die strenge Prüfung nach dem Vorab-Löschen gilt nur, wenn etwas zu holen ist (``bytes_noetig > 0``); sonst würde eine volle Karte das
         # Aufräumen verhindern, das sie leeren soll.
         erledigt: set[str] = set()
-        if bytes_noetig and frei < bytes_noetig + reserve:
-            for u in plan.loeschliste:
-                if frei >= bytes_noetig + reserve:
-                    break
-                if await self._loesche_einheit(sp, u):
-                    erledigt.add(u.name)
+        neu = 0
+        veraltet = False  # CB-3: eine neuere Revision ist da; der Plan gilt nicht mehr
+        try:
+            if bytes_noetig and frei < bytes_noetig + reserve:
+                for u in plan.loeschliste:
+                    if frei >= bytes_noetig + reserve:
+                        break
+                    if await self._loesche_einheit(sp, u, a.revision):
+                        erledigt.add(u.name)
+                    frei, _gesamt = self._platz()
                 frei, _gesamt = self._platz()
-            frei, _gesamt = self._platz()
-            if frei < bytes_noetig + reserve:  # streng, ohne Toleranz: lieber kein Holen als ein vollgelaufenes rsync
-                raise _Abbruch("kein_platz", f"nach dem Vorab-Löschen: frei {frei}, nötig {bytes_noetig}")
+                if frei < bytes_noetig + reserve:  # streng, ohne Toleranz: lieber kein Holen als ein vollgelaufenes rsync
+                    raise _Abbruch("kein_platz", f"nach dem Vorab-Löschen: frei {frei}, nötig {bytes_noetig}")
+            if not self._revision_gilt(sp, a.revision):
+                raise _NeueRevision
 
-        # 7. Holen: die Filterdatei neu (die spielende Datei kann sich geändert haben)
-        await self._schreibe_filter(sp, plan)
-        optionen = ["-i", "--info=progress2", "--delete", f"--partial-dir={self.partial_dir}", f"--temp-dir={self.temp_dir}"]
-        neu = await self._rsync_holen(self.befehl(optionen, filter_datei=sp.filter_pfad))
+            # 7. Holen: die Filterdatei neu (die spielende Datei kann sich geändert haben)
+            filter_auskunft = await self._schreibe_filter(sp, plan)
+            optionen = ["-i", "--info=progress2"]
+            if mpd_ok and filter_auskunft:
+                optionen.append("--delete")
+            else:  # CB-1: ohne Auskunft von MPD fehlt dem Filter die Ausnahme für die spielende Datei: nicht löschen
+                logge("sync", "WARNING", "sync", "holen_ohne_delete", daten={"grund": "mpd_ohne_auskunft"})
+            optionen += [f"--partial-dir={self.partial_dir}", f"--temp-dir={self.temp_dir}"]
+            neu = await self._rsync_holen(self.befehl(optionen, filter_datei=sp.filter_pfad))
 
-        # 8. Aufräumen: der Rest des Abgewählten
-        for u in plan.loeschliste:
-            if u.art == "a" and u.name not in erledigt:
-                await self._loesche_einheit(sp, u)
+            # 8. Aufräumen: der Rest des Abgewählten
+            for u in plan.loeschliste:
+                if u.art == "a" and u.name not in erledigt:
+                    await self._loesche_einheit(sp, u, a.revision)
+        except _NeueRevision:
+            veraltet = True
+            logge("sync", "INFO", "auswahl", "neue_revision_im_lauf", daten={"revision": a.revision})
 
-        # 9. Neu einlesen, Stand schreiben
-        if self._einlesen is not None:
+        # 9. Neu einlesen, Stand schreiben (bei einer neueren Revision: Stand und Sperre gehören ihr, ``app`` rechnet danach neu)
+        if self._einlesen is not None and (not veraltet or self._geloescht or neu):
             try:
                 await self._einlesen()
             except Exception as fehler:  # noqa: BLE001
                 logge("sync", "WARNING", "mpd_einlesen", "fehler", daten={"detail": repr(fehler)})
-        await asyncio.to_thread(sp.setze_fertig, a.revision, stand_aus_plan(plan, a))
+        if not veraltet:
+            await asyncio.to_thread(sp.setze_fertig, a.revision, stand_aus_plan(plan, a))
         return neu, self._geloescht, plan.weggelassen_anzahl
 
     async def _lauf_wartet(
-        self, sp: AuswahlSpeicher, a, plan: Plan, quelle, lokal, fest: set[str], reserve: int, wartet: dict, namen: list[str]
+        self, sp: AuswahlSpeicher, a, plan: Plan, quelle, lokal, fest: set[str], reserve: int, wartet: dict, namen: list[str],
+        gesehen: dict | None,
     ) -> tuple[int, int, int]:
         """Warten auf die Bestätigung (O5 neu, 5.4): nichts löschen, aber die Ziele der Stufen ``immer`` und ``tobie`` holen, die **ohne Löschen**
         passen (Kapazität nur ``frei``). ``wartet`` steht im Speicher, **bevor** ``SyncFertig`` hinausgeht (der Statussammler liest es dort)."""
-        await asyncio.to_thread(sp.setze_wartet, a.revision, wartet, namen, stand_aus_plan(plan, a))
+        # CB-7: ``gesehen`` ist die Bestätigung, die die Prüfung dieses Laufs vorfand. Kam inzwischen eine andere an, wird sie nicht überschrieben:
+        # Der Lauf wartet nicht, ``app`` startet danach den bestätigten Lauf (``_nachlauf``).
+        if not await asyncio.to_thread(sp.setze_wartet, a.revision, wartet, namen, stand_aus_plan(plan, a), gesehen):
+            logge("sync", "INFO", "auswahl", "bestaetigung_inzwischen_da", daten={"revision": a.revision, "grund": wartet["grund"]})
+            return 0, self._geloescht, plan.weggelassen_anzahl
         logge("sync", "WARNING", "auswahl", "wartet_auf_bestaetigung", daten={k: wartet[k] for k in ("revision", "bytes", "anzahl", "grund")})
         frei, _gesamt = self._platz()
         teil = rechne_plan(a, quelle, lokal, frei, reserve, fest, nur_ohne_loeschen=True)
@@ -833,18 +910,23 @@ class Sync:
     def _zaehle_dateien(self) -> int:
         return sum(len(dateien) for _, _, dateien in os.walk(self.medien))
 
-    async def _spielende_ausnahmen(self) -> list[str]:
+    async def _spielende_auskunft(self) -> tuple[list[str], bool]:
+        """``(Ausnahmen für die spielende Datei, MPD hat Auskunft gegeben)``. Ohne MPD-Haken gilt das als Auskunft (es spielt nichts).
+        Ein Fehler oder Hänger (``MPD_AUSKUNFT_TIMEOUT_S``) ist keine Auskunft: der Aufrufer darf dann nicht löschen (CB-1, CB-9)."""
         if self._aktuelle_datei is None:
-            return []
+            return [], True
         try:
-            datei = await self._aktuelle_datei()
+            datei = await asyncio.wait_for(self._aktuelle_datei(), MPD_AUSKUNFT_TIMEOUT_S)
         except Exception as fehler:
             logge("sync", "WARNING", "currentsong", "fehler", daten={"detail": repr(fehler)})
-            return []
+            return [], False
         if not datei:
-            return []
+            return [], True
         rel = str(datei).lstrip("/")
-        return ["/" + _maskiere(rel)]
+        return ["/" + _maskiere(rel)], True
+
+    async def _spielende_ausnahmen(self) -> list[str]:
+        return (await self._spielende_auskunft())[0]
 
     def _url(self) -> str:
         k = self.konfig

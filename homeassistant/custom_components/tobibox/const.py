@@ -444,6 +444,9 @@ AUSWAHL_FEHLT_PRUEFUNGEN: Final = 2
 AUSWAHL_ALTER_MAX: Final = 18
 AUSWAHL_DATEI: Final = "auswahl.json"
 AUSWAHL_SCHEMA: Final = 1
+#: CH-1: fehlt ``auswahl.json`` (samt ``.bak``), wartet HA höchstens so lange auf die zurückgehaltene Nachricht auf ``tobibox/auswahl`` und die Stände der Boxen,
+#: bevor es annimmt, dass noch nie veröffentlicht wurde (Erstinstallation)
+AUSWAHL_START_WARTE_S: Final = 5.0
 #: ``v`` der Nachricht ``tobibox/auswahl``
 THEMA_AUSWAHL_VERSION: Final = 1
 #: so viele Stände der Auswahl (nach Revision) merkt sich HA, um ``weggelassen_ab`` und ``uebersprungen`` einer Box zu deuten

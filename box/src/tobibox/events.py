@@ -523,6 +523,9 @@ class SyncBedarf(InternesEreignis):
     ``idle`` entscheidet nach den Regeln des Syncs, ob daraus ein ``SyncStarten`` wird."""
 
     grund: Literal["konfig_neu", "ziel_fehlt"]
+    #: Nur bei ``ziel_fehlt`` (Runde 4, CB-4): ``(serie_id, folge)`` des Ziels, das fehlt (``folge`` ``None`` bei einem Serien-Ziel). ``app`` entscheidet damit
+    #: nach 5.5, ob ein Lauf etwas holen kann. Zählt nicht zum Vergleich (wie ``Zuordnung.name``): bestehende Aufrufer und Tests bleiben gültig.
+    ziel: tuple[str, str | None] | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True, slots=True)

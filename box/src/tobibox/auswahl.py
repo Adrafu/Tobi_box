@@ -547,6 +547,10 @@ def rechne_plan(
                 if o in weg_position:
                     # gemischter Fall (P5): Die ganze Serie steht noch in der Auswahl, wurde aber weggelassen: ihre Folgen sind Weggelassenes, nicht Abgewähltes
                     b_liste.append(Einheit(o, folge, gross, "b", weg_position[o]))
+                elif auswahl.gekuerzt:
+                    # gemischter Fall und ``gekuerzt`` (CB-2): Der Eintrag „ganze Serie“ kann am Listenende abgeschnitten worden sein. Die übrigen Folgen
+                    # sind dann Weggelassenes (nur bei Platzbedarf, zuletzt), nicht Abgewähltes.
+                    b_liste.append(Einheit(o, folge, gross, "b", spaet))
                 else:
                     a_liste.append(Einheit(o, folge, gross, "a", spaet))
             continue
@@ -755,6 +759,9 @@ def _pruefe_datei(roh: dict[str, Any]) -> _Datei:
     return _Datei(a, stand, best, prot, sperre, best_rsync)
 
 
+_NICHT_ANGEGEBEN: Any = object()  # ``setze_wartet`` ohne ``gesehen``: keine Prüfung der Bestätigung (ältere Aufrufer)
+
+
 class AuswahlSpeicher:
     """Die Auswahl, der Stand ihrer Umsetzung, die gespeicherte Bestätigung, das Löschprotokoll und die Sperre je Revision.
 
@@ -906,12 +913,22 @@ class AuswahlSpeicher:
         with self._lock:
             self.stand.update(stand)
 
-    def setze_wartet(self, revision: int, wartet: Mapping[str, Any], namen: Sequence[str], stand: Mapping[str, Any]) -> None:
+    def setze_wartet(
+        self, revision: int, wartet: Mapping[str, Any], namen: Sequence[str], stand: Mapping[str, Any], gesehen: Any = _NICHT_ANGEGEBEN
+    ) -> bool:
         """Der Lauf zur Revision ``revision`` wartet auf die Bestätigung. Kam inzwischen eine neuere Revision (Konkurrenz, G2-14), gilt das
-        Warten nicht mehr: ``annehmen`` hat es verworfen und die Box rechnet neu."""
+        Warten nicht mehr: ``annehmen`` hat es verworfen und die Box rechnet neu.
+
+        ``gesehen`` (CB-7): die Bestätigung (oder ``None``), die der Lauf bei seiner Prüfung vorfand. Liegt jetzt eine andere (sie kam während des Laufs),
+        wird nichts verändert und ``False`` zurückgegeben: Die neue Bestätigung geht nicht verloren, der Lauf wartet nicht. Sonst ``True``."""
         with self._lock:
             if self.auswahl is None or self.auswahl.revision != revision:
-                return
+                return True
+            if gesehen is not _NICHT_ANGEGEBEN:
+                aktuell = self.bestaetigung_rsync if wartet.get("grund") == "rsync" else self.bestaetigung
+                aktuell = dict(aktuell) if aktuell is not None and aktuell.get("revision") == revision else None
+                if aktuell != gesehen:
+                    return False
             gleich = (
                 self.stand.get("wartet") == dict(wartet) and self.stand.get("wartet_ordner") == list(namen)
                 and all(self.stand.get(k) == v for k, v in stand.items()) and self.sperre == revision
@@ -926,6 +943,7 @@ class AuswahlSpeicher:
             self.sperre = revision  # im Zustand wartet gilt die Sperre für die ganze Revision
         if not gleich:  # ein Wiederholungslauf im selben Zustand schreibt nicht noch einmal (Schreibbudget, 1.7)
             self.speichern()
+        return True
 
     def setze_fertig(self, revision: int, stand: Mapping[str, Any]) -> None:
         """Ende eines Syncs ohne Warten: Stand, Sperre je Revision, Bestätigung erledigt. Nur für die Revision, die noch gilt."""
