@@ -54,7 +54,8 @@ class TestBroker:
     __test__ = False
 
     def __init__(self, verzeichnis: Path) -> None:
-        assert MOSQUITTO is not None and MOSQUITTO_PASSWD is not None
+        if MOSQUITTO is None or MOSQUITTO_PASSWD is None:  # auch für Tests, die den Broker selbst (später) starten
+            pytest.skip("mosquitto ist nicht installiert (apt install mosquitto / brew install mosquitto)")
         self.verz = verzeichnis
         verzeichnis.mkdir(parents=True, exist_ok=True)
         self.port = freier_port()

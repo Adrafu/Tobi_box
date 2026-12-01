@@ -101,8 +101,10 @@ def test_leiser_spielt_mit_der_grenze_des_fensters(tmp_path):
     assert fruehton.entscheide(w.konfig, fenster("leiser", 12), wall=BERLIN_TAG, mono=1.0, rtc=None, leer=True) == ("spielen", START)
 
 
-def test_unsichere_uhr_kleinste_leiser_grenze_nie_stumm(tmp_path):
+def test_unsichere_uhr_kleinste_leiser_grenze_nie_stumm(tmp_path, monkeypatch):
     """Pi ohne ``pisugar-server``: Uhr unsicher (V7). Ein „stumm“-Fenster gilt dann nicht, ein „leiser“-Fenster mit der kleinsten Grenze."""
+    # ``entscheide`` fragt die Plattform selbst (``uhrregel.systemuhr_pruefen_noetig``); der Test meint den Pi, also Linux, auch auf dem Mac.
+    monkeypatch.setattr(uhrregel.sys, "platform", "linux")
     w = Welt(tmp_path, "")  # keine Abschnitte [netz]/[strom]: auf Linux gilt die NTP-Pflicht
     k = w.konfig
     assert uhrregel.fruehdienst_uhr(k, None, linux=True) == ("unbekannt", False)

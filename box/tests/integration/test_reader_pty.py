@@ -11,6 +11,7 @@ import asyncio
 import os
 import re
 import select
+import sys
 import threading
 import time
 from pathlib import Path
@@ -672,7 +673,9 @@ async def test_getrennt_zaehlt_nicht_als_hello_timeout(tmp_path):
 
 
 async def test_fake_reader_haengt_und_kommt_nach_neustart_zurueck(tmp_path):
-    from tools.fake_reader import FakeReader  # noqa: PLC0415
+    # wie die CUJ-Tests: ``box/tools`` auf den Suchpfad (``tools`` ist kein Paket; mit ``pytest`` statt ``python -m pytest`` fehlt ``box/`` sonst)
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
+    from fake_reader import FakeReader  # noqa: PLC0415
 
     with FakeReader(tmp_path / "ttyACM0", hb_intervall_s=0.1) as fr:
         fr.haengen()
