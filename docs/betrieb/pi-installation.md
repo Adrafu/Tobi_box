@@ -30,6 +30,7 @@ Schalter:
 | `--ausgabe i2s` | Ton über den MAX98357A: setzt `dtoverlay=max98357a` in `/boot/firmware/config.txt` und schaltet den Onboard-Ton aus. **Neustart nötig.** Nach dem Neustart `install.sh` noch einmal mit `--ausgabe i2s` starten, damit es den Kartennamen findet. |
 | `--karte NAME` | Kartenname erzwingen (nur falls die Erkennung nicht passt; Namen zeigt `cat /proc/asound/cards`). |
 | `--testmedien` | Kopiert die gesprochenen Testserien aus `box/medien-sprache/` nach `/var/lib/tobibox/medien` (siehe „Testmedien und Test-Tobies“). |
+| `--schneller-start an` | Schaltet in `config.txt` die initramfs ab (`auto_initramfs=0`). Nur auf Wunsch, nur nach den Prüfungen des Skripts, Neustart nötig, zurücknehmbar (siehe „Startzeit“). `--schneller-start aus` nimmt es zurück. Ohne den Schalter bleibt `config.txt` in dieser Hinsicht unberührt, auch beim Aktualisieren. |
 
 Das Skript darf beliebig oft laufen. Es stellt keine Fragen und überschreibt nie eine vorhandene
 `/opt/tobibox/config/tobibox.toml`.
@@ -46,11 +47,11 @@ Das Skript darf beliebig oft laufen. Es stellt keine Fragen und überschreibt ni
 7. Kopiert die Pi-Beispielkonfiguration, falls es noch keine gibt, und erlaubt dem Dienst das Herunterfahren
    (`/etc/sudoers.d/tobibox`, nur `systemctl poweroff`).
 8. Schreibt die udev-Regel `/dev/tobibox-leser` mit der Seriennummer des angesteckten ESP32 (genau einer muss stecken).
-9. Installiert die Dienste `tobiboxd`, `tobibox-fruehton`, `tobibox-audio` und das Drop-in für MPD. Keiner wartet auf das Netz.
-10. Schaltet `NetworkManager-wait-online`, `e2scrub_reap`, `ModemManager`, `bluetooth`, `hciuart` und `keyboard-setup` ab (Startzeit).
+9. Installiert die Dienste `tobiboxd`, `tobibox-fruehton`, `tobibox-audio` und das Drop-in für MPD. Keiner wartet auf das Netz. Außerdem erzeugt es `/etc/systemd/system/mpd.service` aus der Debian-Einheit, ohne `network.target` in `After=` (MPD wartete bisher ohne Grund auf den NetworkManager).
+10. Schaltet `NetworkManager-wait-online`, `e2scrub_reap`, `ModemManager`, `bluetooth`, `hciuart` und `keyboard-setup` ab (Startzeit); mit `--schneller-start an` auch die initramfs.
 11. Stellt das WLAN so ein, dass NetworkManager nie aufgibt (siehe „WLAN“).
 12. Prüft `pisugar-server`, `pisugar-poweroff.service` (schaltet den PiSugar nach `poweroff` ab; fehlt er, steht ein Hinweis unter „Noch zu tun“) und I²C.
-13. Kopiert mit `--testmedien` die Testserien, startet MPD (mit `update`) und `tobiboxd`.
+13. Kopiert mit `--testmedien` die Testserien, startet MPD (mit `update`) und `tobiboxd`. Danach fragt es MPD, ob noch alle Endungen der Box bedient werden (mp3, m4a, m4b, aac, flac, ogg, opus, wav); sonst steht eine Warnung unter „Noch zu tun“.
 
 Am Ende steht eine Zusammenfassung mit dem, was du noch tun musst (zum Beispiel Neustart oder Leser anstecken).
 
@@ -118,6 +119,88 @@ Das schreibt `/var/lib/tobibox/config.json` (`tobibox sim card`, `box/src/tobibo
   (Vorlage `deploy/pi/networkmanager-tobibox.conf`). Der Abschnitt `[connection]` kennt diese Eigenschaft nicht, deshalb steht sie unter `[main]`.
 - **Stromsparfunktion:** bleibt **bewusst** auf der Systemvorgabe. Das Skript fasst sie nicht an. Ob sie Probleme macht, messen wir im Dauerlauf (P.2).
 - **iPhone-Hotspot:** Er ist für den Pi am zuverlässigsten sichtbar, solange die Einstellungsseite „Persönlicher Hotspot“ auf dem iPhone offen ist.
+
+## Startzeit (Stand 01.12.)
+
+Soll (`docs/timing.md`, Abschnitt 3): **5 V am Pi bis `Bereit` höchstens 8,5 s, Rückfall 15 s.** Gestoppt am 01.12. (vor diesen Änderungen): 18 s bis zur Ansage.
+
+**Was `install.sh` immer tut (ohne Schalter):** MPD wartet nicht mehr auf `network.target` (Messung: `mpd.service` startete bei 6,4 s, obwohl `basic.target`
+schon bei 4,4 s da war; erwartete Einsparung rund 2 s), `mpd.conf` ohne Zeroconf und ohne Decoder und Eingabe-Plugins, die die Box nicht braucht (Einsparung
+nur Zehntelsekunden: die Init-Aufrufe sind billig, die Zeit steckt vor der ersten MPD-Logzeile im Laden der Bibliotheken), überflüssige Dienste aus.
+Die Formate der Box (mp3, m4a, m4b, aac, flac, ogg, opus, wav) bleiben, `install.sh` prüft sie nach dem Start.
+
+**Nur auf Wunsch: `--schneller-start an` (initramfs aus).** Am Pi lief eine initramfs (`Freeing initrd memory`) und zwischen `dwc_otg` und dem Einhängen der
+Wurzel lagen 5,8 s. Ohne initramfs mountet der Kernel die Wurzel selbst: ext4 und der SD-Treiber sind im Pi-Kernel fest eingebaut (`CONFIG_EXT4_FS=y`,
+`CONFIG_MMC_BCM2835_SDHOST=y`, `bcm2709_defconfig` des Raspberry-Pi-Kernels), und Raspberry Pi OS Bullseye startete so. Wie viel das hier wirklich bringt,
+zeigt erst die Messung (nur ein Teil der 5,8 s ist die initramfs). Warum ein Schalter und kein Vorgabewert: Bleibt der Pi dabei stehen, ist die Box nicht mehr per SSH
+erreichbar. Das Skript schreibt deshalb nur, wenn alle Prüfungen bestehen (`root=PARTUUID=` oder `/dev/mmcblk…` mit `rootwait` in `cmdline.txt`, kein `init=`,
+Wurzel ist ext4 auf der SD-Karte, ext4, `mmc_block` und SD-Treiber stehen in `modules.builtin`), sonst lehnt es ab und sagt warum. `cmdline.txt` fasst es nie an.
+
+Befehlsfolge am Pi:
+
+```
+cd ~/Tobi_box && git pull
+sudo deploy/pi/install.sh                       # MPD ohne network.target, schlankere mpd.conf
+sudo reboot
+# Messung A (siehe unten), Werte notieren, dann:
+sudo deploy/pi/install.sh --schneller-start an
+sudo reboot
+# Messung B, vergleichen
+```
+
+Zurücknehmen, wenn der Pi läuft: `sudo deploy/pi/install.sh --schneller-start aus`, dann `sudo reboot`.
+
+Zurücknehmen, wenn der Pi **nicht mehr startet** (am Mac): SD-Karte einstecken, die Partition `bootfs` öffnen, `config.txt` mit einem Texteditor öffnen. Die Zeilen
+
+```
+# tobibox-schneller-start (vorher: auto_initramfs=1)
+auto_initramfs=0
+```
+
+durch die eine Zeile `auto_initramfs=1` ersetzen, speichern, Karte auswerfen. Die Sicherung der Datei vor der ersten Änderung des Skripts liegt als
+`/boot/firmware/config.txt.vor-tobibox` auf derselben Partition (Achtung: Sie nimmt auch eine Änderung der Tonausgabe zurück, falls `--ausgabe i2s` danach nicht mehr gesetzt war).
+Die initramfs-Dateien bleiben auf der Partition liegen; es ändert sich nur diese eine Zeile.
+
+**Nicht umgesetzt (bewusst):**
+
+- `dtoverlay=vc4-kms-v3d` entfernen: Die Box hat keinen Bildschirm, aber es gibt keinen Beleg, dass die Klinke (`Headphones`, hängt an `dtparam=audio=on`)
+  ohne diese Zeile unverändert bleibt, und in der Lücken-Liste von `dmesg` taucht vc4 nicht auf. Erst messen (`systemd-analyze blame`, `dmesg`), dann von Hand testen (`aplay -l` danach prüfen).
+- `quiet` in `cmdline.txt`: Nutzen nicht gemessen, `cmdline.txt` muss eine einzige Zeile bleiben; ein Fehler heißt: kein Start.
+- `disable_splash=1` (zeigt nur den Regenbogen-Bildschirm der Firmware an einem Bildschirm) und `boot_delay`: ohne Bildschirm kein Nutzen; die Vorgabe von `boot_delay` ist in dieser Sitzung nicht belegt worden.
+- `dphys-swapfile` später starten oder durch zram ersetzen: Es liegt nicht auf der kritischen Kette von `tobiboxd`; bei 512 MB RAM bleibt die Auslagerungsdatei als Sicherheitsnetz.
+- `tobiboxd` ohne `After=mpd.service` starten (Python-Start parallel zu MPD, etwa 1,2 s): Beim ersten fehlgeschlagenen Verbinden meldet der Player `PlayerVerbindung(False)` und
+  protokolliert einen Fehler; das ändert das Verhalten beim Start und ist eine Entscheidung (siehe Bericht), nicht Teil dieses Schritts.
+
+## Startzeit messen
+
+Zwei Kaltstarts hintereinander messen (Strom aus, wieder an), damit Ausreißer auffallen.
+Nach jedem Neustart, per SSH:
+
+```
+systemd-analyze                                     # Kernel + Userspace
+systemd-analyze critical-chain tobiboxd.service     # was hält tobiboxd auf?
+systemd-analyze blame | head -25                    # die längsten Einheiten
+dmesg | grep -E "Run /init|Freeing initrd|mmcblk0|EXT4-fs"   # Zeit der initramfs und des Einhängens der Wurzel
+ls /run/initramfs/fsck.log 2>/dev/null && cat /run/initramfs/fsck.log   # lief fsck in der initramfs?
+journalctl -u tobiboxd -b -o cat > /tmp/box.log
+/opt/tobibox/venv/bin/python /opt/tobibox/app/box/tools/measure_boot.py --log /tmp/box.log
+```
+
+`measure_boot.py` braucht `--log` (die JSON-Zeilen des Box-Dienstes; am Pi stehen sie im journald). Es rechnet die 1,25 s der ESP32-Firmware dazu
+und sagt je Zeile, ob das Soll (Frühton 5 s, `Bereit` 8,5 s, Rückfall 15 s) gehalten ist. Die Stoppuhr am Gerät (Strom bis Ansage) bleibt die Wahrheit; das Skript misst nur,
+was der Dienst weiß.
+
+Wenn MPD weiter lang braucht, trennt dieser Test das Laden der Bibliotheken vom Start von MPD selbst:
+
+```
+sudo systemctl stop mpd
+echo 3 | sudo tee /proc/sys/vm/drop_caches >/dev/null
+time /usr/bin/mpd --version >/dev/null      # kalt
+time /usr/bin/mpd --version >/dev/null      # warm
+```
+
+Ist die kalte Zeit nahe an den früheren 6,6 s, liegt es am Laden der Bibliotheken von der SD-Karte, nicht an der Konfiguration. Mit `systemctl status mpd.socket` sieht man außerdem, ob
+MPD per Socket-Aktivierung startet (das ändert, wann Verbindungen angenommen werden).
 
 ## Aktualisieren
 

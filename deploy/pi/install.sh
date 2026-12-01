@@ -3,7 +3,7 @@
 # Zielsystem: Raspberry Pi OS Lite (Legacy, 32 Bit), Debian 12 Bookworm, armhf, Python 3.11.
 #
 # Aufruf (im geklonten Repo, als root):
-#   sudo deploy/pi/install.sh [--ausgabe klinke|i2s] [--karte NAME] [--testmedien]
+#   sudo deploy/pi/install.sh [--ausgabe klinke|i2s] [--karte NAME] [--testmedien] [--schneller-start an|aus]
 #
 # Tonweg (Schalter --ausgabe), beides als zwei Vorlagen, die zu /etc/asound.conf zusammengesetzt werden:
 #   asound.conf (gemeinsam: Regler "Tobi Hoerspiel" und "Tobi Ton", davor plug)
@@ -17,6 +17,8 @@
 #
 # Das Skript ist idempotent: Es darf nach jedem "git pull" erneut laufen und aktualisiert den Code.
 # Es stellt nie Fragen. Eine vorhandene /opt/tobibox/config/tobibox.toml wird nie überschrieben.
+# Startzeit (docs/timing.md, Abschnitt 3): MPD ohne Warten auf network.target (Schritt 9), schlankere mpd.conf, abgeschaltete Dienste (Schritt 10).
+# Nur auf Wunsch (Schalter --schneller-start an): config.txt ohne initramfs. Ohne den Schalter fasst das Skript das nie an, auch nicht beim Aktualisieren.
 # pisugar-server installiert es NICHT (Hersteller-Skript, Modell "PiSugar 3"); es prüft nur, ob er läuft.
 set -euo pipefail
 
@@ -26,6 +28,7 @@ OPT=/opt/tobibox
 STATE=/var/lib/tobibox
 TODO=()          # Was der Mensch noch tun muss (Zusammenfassung am Ende)
 NEUSTART=0       # Neustart nötig (config.txt geändert)
+SCHNELLER=""      # leer = config.txt-Startoptionen nicht anfassen; an | aus
 
 AUSGABE=klinke
 KARTE=""
@@ -38,13 +41,17 @@ fehler()  { printf 'FEHLER: %s\n' "$*" >&2; exit 1; }
 
 hilfe() {
     cat <<'TEXT'
-Aufruf: sudo deploy/pi/install.sh [--ausgabe klinke|i2s] [--karte NAME] [--testmedien]
+Aufruf: sudo deploy/pi/install.sh [--ausgabe klinke|i2s] [--karte NAME] [--testmedien] [--schneller-start an|aus]
 
   --ausgabe klinke   Ton über die Klinkenbuchse des Pi 3 A+ (ALSA-Karte "Headphones"). Vorgabe.
   --ausgabe i2s      Ton über den MAX98357A am I2S-Anschluss (setzt das Overlay in config.txt, Neustart nötig).
   --karte NAME       Name der ALSA-Karte erzwingen (nur wenn die Erkennung nicht passt).
   --testmedien       Die gesprochenen Testserien aus box/medien-sprache/ nach /var/lib/tobibox/medien kopieren (nur Serien, die es dort
                      noch nicht gibt; vorhandene Medien bleiben unberührt) und MPD die Datenbank neu einlesen lassen.
+  --schneller-start an    Startzeit: schaltet in config.txt die initramfs ab (auto_initramfs=0). Prüft vorher, dass Kernel und cmdline.txt
+                          ohne initramfs von der SD-Karte starten können, und lehnt sonst ab. Neustart nötig. Zurück: --schneller-start aus
+                          (oder am Mac in der Boot-Partition die Zeile auto_initramfs=0 wieder auf 1 setzen; docs/betrieb/pi-installation.md).
+  --schneller-start aus   nimmt das zurück. Ohne diesen Schalter bleibt config.txt in dieser Hinsicht unberührt (auch beim Aktualisieren).
   --hilfe            Diese Hilfe.
 TEXT
 }
@@ -54,11 +61,13 @@ while [ $# -gt 0 ]; do
         --ausgabe) [ $# -ge 2 ] || fehler "--ausgabe braucht klinke oder i2s"; AUSGABE="$2"; shift 2 ;;
         --karte)   [ $# -ge 2 ] || fehler "--karte braucht einen Namen"; KARTE="$2"; shift 2 ;;
         --testmedien) TESTMEDIEN=1; shift ;;
+        --schneller-start) [ $# -ge 2 ] || fehler "--schneller-start braucht an oder aus"; SCHNELLER="$2"; shift 2 ;;
         --hilfe|-h|--help) hilfe; exit 0 ;;
         *) hilfe >&2; fehler "unbekannter Schalter: $1" ;;
     esac
 done
 case "$AUSGABE" in klinke|i2s) ;; *) fehler "--ausgabe muss klinke oder i2s sein, nicht '$AUSGABE'" ;; esac
+case "$SCHNELLER" in ""|an|aus) ;; *) fehler "--schneller-start muss an oder aus sein, nicht '$SCHNELLER'" ;; esac
 case "$KARTE" in *[!A-Za-z0-9_-]*) fehler "--karte darf nur Buchstaben, Ziffern, _ und - enthalten" ;; esac
 
 # ---------------------------------------------------------------------------------------------------------
@@ -290,18 +299,102 @@ install -m 0644 "$DEPLOY/tobibox-fruehton.service" /etc/systemd/system/tobibox-f
 install -m 0644 "$DEPLOY/tobibox-audio.service" /etc/systemd/system/tobibox-audio.service
 install -d /etc/systemd/system/mpd.service.d
 install -m 0644 "$DEPLOY/mpd.service.d/startvolume.conf" /etc/systemd/system/mpd.service.d/startvolume.conf
+# MPD ohne Warten auf network.target (Befund 01.12.: mpd.service @6.4 s, basic.target @4.4 s; ein Drop-in kann After= nicht entfernen).
+# Die Einheit wird aus der installierten Debian-Einheit erzeugt (nur After= ändert sich), nicht als Kopie im Repo: sie bleibt zur
+# Paketversion passend und wird bei jedem Lauf neu erzeugt. Passt das Muster nicht, bleibt die Debian-Einheit unverändert.
+mpd_einheit_ohne_netzwartezeit() {
+    local quelle="" q tmp ziel=/etc/systemd/system/mpd.service
+    for q in /usr/lib/systemd/system/mpd.service /lib/systemd/system/mpd.service; do
+        if [ -f "$q" ]; then quelle="$q"; break; fi
+    done
+    if [ -z "$quelle" ]; then warnung "Debian-Einheit mpd.service nicht gefunden: bleibt, wie sie ist"; return 0; fi
+    if ! grep -Eq '^After=.*network\.target' "$quelle"; then
+        if [ -f "$ziel" ] && grep -q '^# Tobi Box: erzeugt von install.sh' "$ziel"; then rm -f "$ziel"; info "mpd.service: Debian-Einheit wartet nicht mehr auf network.target, eigene Fassung entfernt"; fi
+        info "mpd.service: kein network.target in After= (nichts zu ändern)"
+        return 0
+    fi
+    tmp="$(mktemp)"
+    {
+        printf '# Tobi Box: erzeugt von install.sh aus %s. Einzige Änderung: network.target aus After= gestrichen (Startzeit, docs/betrieb/pi-installation.md).\n' "$quelle"
+        sed -E '/^After=/{ s/[[:space:]]+network\.target//g; s/^After=network\.target[[:space:]]*/After=/; }' "$quelle"
+    } >"$tmp"
+    if grep -E '^After=' "$tmp" | grep -q 'network\.target' || ! grep -q '^ExecStart=' "$tmp"; then
+        warnung "mpd.service ließ sich nicht umschreiben (Muster passt nicht): Debian-Einheit bleibt, MPD wartet weiter auf network.target"
+        rm -f "$tmp"; return 0
+    fi
+    if [ -f "$ziel" ] && cmp -s "$tmp" "$ziel"; then
+        rm -f "$tmp"; info "mpd.service ohne network.target schon aktuell"
+    else
+        install -m 0644 -o root -g root "$tmp" "$ziel"; rm -f "$tmp"
+        info "geschrieben: $ziel (MPD wartet nicht mehr auf network.target; gilt ab dem nächsten Start)"
+    fi
+}
+mpd_einheit_ohne_netzwartezeit
 systemctl daemon-reload
 systemctl enable tobibox-audio.service tobibox-fruehton.service tobiboxd.service mpd.service >/dev/null 2>&1
 info "aktiviert: tobibox-audio, tobibox-fruehton, tobiboxd, mpd (alle ohne Warten auf Netz)"
 
 # ---------------------------------------------------------------------------------------------------------
-schritt "10/13 Dienste abschalten, die die Startzeit kosten"
+schritt "10/13 Startzeit: Dienste abschalten, auf Wunsch initramfs aus"
 for u in NetworkManager-wait-online e2scrub_reap ModemManager bluetooth hciuart keyboard-setup; do
     if systemctl list-unit-files "$u.service" 2>/dev/null | grep -q "^$u.service"; then
         systemctl disable "$u.service" >/dev/null 2>&1 || true
         info "abgeschaltet: $u"
     fi
 done
+
+# Startzeit, nur auf Wunsch: initramfs abschalten (config.txt, Zeile auto_initramfs). cmdline.txt wird NIE angefasst (eine Zeile, ein Fehler = kein Start).
+# Befund 01.12.: Lücke von 5,8 s zwischen dwc_otg und dem Einhängen der Wurzel, dazu "Freeing initrd memory: 10724K" (die initramfs läuft).
+# Raspberry Pi OS Bullseye startete ohne initramfs von derselben SD-Karte; ext4 und der SD-Treiber sind im Pi-Kernel fest eingebaut
+# (arch/arm/configs/bcm2709_defconfig: CONFIG_EXT4_FS=y, CONFIG_MMC_BCM2835_SDHOST=y). Die Prüfung unten liest das am Pi nach (modules.builtin).
+MARKE='# tobibox-schneller-start (vorher: auto_initramfs=1)'
+schneller_start_pruefen() {   # gibt 0 zurück, wenn der Pi ohne initramfs starten kann; sonst den Grund auf stdout
+    local cmd=/boot/firmware/cmdline.txt mb="/lib/modules/$(uname -r)/modules.builtin"
+    [ -f "$cmd" ] || cmd=/boot/cmdline.txt
+    [ -f "$cmd" ] || { echo "cmdline.txt nicht gefunden"; return 1; }
+    grep -Eq '(^|[[:space:]])root=(PARTUUID=[^[:space:]]+|/dev/mmcblk[0-9]+p[0-9]+)([[:space:]]|$)' "$cmd" \
+        || { echo "root= in cmdline.txt ist weder PARTUUID= noch /dev/mmcblkXpY (UUID= oder LABEL= braucht die initramfs)"; return 1; }
+    grep -Eq '(^|[[:space:]])rootwait([[:space:]]|$)' "$cmd" || { echo "rootwait fehlt in cmdline.txt"; return 1; }
+    grep -Eq '(^|[[:space:]])init=' "$cmd" && { echo "cmdline.txt hat init= (erster Start mit Größenänderung noch nicht gelaufen?)"; return 1; }
+    [ "$(findmnt -no FSTYPE /)" = ext4 ] || { echo "Wurzel ist kein ext4"; return 1; }
+    case "$(findmnt -no SOURCE /)" in /dev/mmcblk*) ;; *) echo "Wurzel liegt nicht auf der SD-Karte ($(findmnt -no SOURCE /))"; return 1 ;; esac
+    [ -r "$mb" ] || { echo "$mb nicht lesbar"; return 1; }
+    grep -q 'fs/ext4/ext4\.ko' "$mb" || { echo "ext4 ist im Kernel kein fester Bestandteil"; return 1; }
+    grep -q 'mmc/core/mmc_block\.ko' "$mb" || { echo "mmc_block ist im Kernel kein fester Bestandteil"; return 1; }
+    grep -Eq 'mmc/host/(bcm2835-sdhost|bcm2835|sdhci-iproc)\.ko' "$mb" || { echo "SD-Treiber ist im Kernel kein fester Bestandteil"; return 1; }
+    return 0
+}
+schneller_start() {   # $1 an | aus
+    local neu grund
+    neu="$(mktemp)"
+    if [ "$1" = an ]; then
+        if grep -qxF "$MARKE" "$CONFIG_TXT"; then info "initramfs ist schon abgeschaltet (config.txt)"; rm -f "$neu"; return 0; fi
+        if ! grep -Eq '^auto_initramfs=1[[:space:]]*$' "$CONFIG_TXT"; then
+            info "config.txt hat keine aktive Zeile auto_initramfs=1: nichts abzuschalten"; rm -f "$neu"; return 0
+        fi
+        if ! grund="$(schneller_start_pruefen)"; then
+            warnung "initramfs bleibt an: $grund"
+            TODO+=("--schneller-start an wurde abgelehnt: $grund")
+            rm -f "$neu"; return 0
+        fi
+        awk -v marke="$MARKE" '/^auto_initramfs=1[[:space:]]*$/ && !fertig {print marke; print "auto_initramfs=0"; fertig=1; next} {print}' "$CONFIG_TXT" >"$neu"
+        if config_txt_aendern "$neu"; then
+            info "$CONFIG_TXT: auto_initramfs=0 (Sicherung: $CONFIG_TXT.vor-tobibox)"
+            TODO+=("Pi neu starten (sudo reboot): initramfs ist abgeschaltet. Startet der Pi nicht: SD-Karte am Mac, Boot-Partition, in config.txt auto_initramfs=0 wieder auf 1 setzen")
+        fi
+    else
+        if ! grep -qxF "$MARKE" "$CONFIG_TXT"; then info "initramfs wurde von diesem Skript nicht abgeschaltet: nichts zurückzunehmen"; rm -f "$neu"; return 0; fi
+        awk -v marke="$MARKE" '$0 == marke {gesehen=1; next} gesehen && /^auto_initramfs=0[[:space:]]*$/ {print "auto_initramfs=1"; gesehen=0; next} {gesehen=0; print}' "$CONFIG_TXT" >"$neu"
+        if config_txt_aendern "$neu"; then
+            info "$CONFIG_TXT: auto_initramfs=1 wieder gesetzt"
+            TODO+=("Pi neu starten (sudo reboot): initramfs ist wieder an")
+        fi
+    fi
+    rm -f "$neu"
+}
+if [ -n "$SCHNELLER" ]; then
+    schneller_start "$SCHNELLER"
+fi
 
 # ---------------------------------------------------------------------------------------------------------
 schritt "11/13 WLAN: nie aufgeben (NetworkManager)"
@@ -412,6 +505,32 @@ else
     ipc_aufraeumen
     systemctl start mpd.service || true
 fi
+mpd_formate_pruefen() {
+    # Die schlankere mpd.conf schaltet Decoder ab: Alle Endungen der Box (docs/data-model.md) müssen weiter bedient werden. MPD-Befehl "decoders".
+    local i endungen="" e fehlt=""
+    for i in 1 2 3 4 5 6 7 8 9 10; do
+        endungen="$("$OPT/venv/bin/python" -c 'from mpd import MPDClient
+c = MPDClient(); c.timeout = 5; c.connect("localhost", 6600)
+s = set()
+for d in c.decoders():
+    v = d.get("suffix", [])
+    s.update([v] if isinstance(v, str) else v)
+c.disconnect()
+print(" ".join(sorted(s)))' 2>/dev/null)" && [ -n "$endungen" ] && break
+        sleep 1
+    done
+    if [ -z "$endungen" ]; then warnung "MPD-Endungen nicht geprüft (MPD antwortet nicht)"; return 0; fi
+    for e in mp3 m4a m4b aac flac ogg opus wav; do
+        case " $endungen " in *" $e "*) ;; *) fehlt="$fehlt $e" ;; esac
+    done
+    if [ -n "$fehlt" ]; then
+        warnung "MPD bedient diese Endungen nicht:$fehlt (Decoder in /etc/mpd.conf zu streng abgeschaltet?)"
+        TODO+=("MPD-Endungen fehlen:$fehlt. mpd.conf prüfen (decoder-Blöcke), MPD-Befehl decoders ansehen")
+    else
+        info "MPD bedient alle Endungen der Box: mp3 m4a m4b aac flac ogg opus wav"
+    fi
+}
+if systemctl is-active --quiet mpd.service; then mpd_formate_pruefen; fi
 # Die Box liest die Bibliothek beim Start (und nach einem Sync); der Neustart von tobiboxd unten holt die neuen Serien.
 if [ "$TESTMEDIEN" -eq 1 ]; then mpd_aktualisieren; fi
 if [ "$NEUSTART" -eq 1 ]; then
@@ -429,6 +548,7 @@ printf '  Konfiguration:  %s/config/tobibox.toml\n' "$OPT"
 printf '  Zustand/Medien: %s, %s/medien\n' "$STATE" "$STATE"
 printf '  Ton:            %s, Karte %s\n' "$AUSGABE" "$KARTE"
 printf '  WLAN:           NetworkManager gibt nie auf (autoconnect-retries 0)\n'
+printf '  Startzeit:      messen: docs/betrieb/pi-installation.md, Abschnitt "Startzeit messen"\n'
 printf '  Prüfen:         systemctl status tobiboxd mpd ; journalctl -u tobiboxd -f\n'
 printf '  Aktualisieren:  cd <Repo> && git pull && sudo deploy/pi/install.sh\n'
 if [ "${#TODO[@]}" -gt 0 ]; then

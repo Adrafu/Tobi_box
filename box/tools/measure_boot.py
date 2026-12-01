@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """Misst die Bootzeit der Box am Pi: 5 V am Pi -> früher Start-Ton -> ``Bereit`` (Ein/Aus, 10.11.; AP E1-8, Messliste M-P1 und M-P2).
 
-    python box/tools/measure_boot.py                       # auf dem Pi, direkt nach dem Hochfahren
-    python box/tools/measure_boot.py --log /var/lib/tobibox/log/tobibox.log --analyze analyze.txt --systemctl units.txt   # aus Dateien
+    # auf dem Pi, direkt nach dem Hochfahren (--log ist Pflicht; am Pi steht das Protokoll im journald, ``[protokoll] ziel = "stdout"``):
+    journalctl -u tobiboxd -b -o cat > /tmp/box.log
+    /opt/tobibox/venv/bin/python /opt/tobibox/app/box/tools/measure_boot.py --log /tmp/box.log
+    # aus Dateien (Mac: --log ist die Protokolldatei aus [protokoll] datei, am Pi die Ausgabe von journalctl wie oben):
+    python box/tools/measure_boot.py --log box/var/log/tobibox.log --analyze analyze.txt --systemctl units.txt
 
 Quellen (alle Zeiten in Sekunden seit dem Start des Kernels; ``mono`` des Ereignisprotokolls ist ``time.monotonic`` und unter Linux genau das):
 
