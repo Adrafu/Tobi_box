@@ -40,6 +40,10 @@ quelle = "pisugar"
 # Der Dienst läuft als Benutzer tobibox und darf nicht selbst herunterfahren; die Regel /etc/sudoers.d/tobibox (install.sh)
 # erlaubt genau diesen einen Befehl.
 abschalt_kommando = ["sudo", "-n", "/usr/bin/systemctl", "poweroff"]
+# Wartungsmodus (Tobias, 01.12.): Beim Einrichten am Pi ohne Netzteil fährt die Box sonst nach 10 min Leerlauf herunter.
+# Mit false schaltet der Leerlauf nie ab; Hauptknopf lang und Akku-Tiefstand fahren weiter herunter. Beim Start steht eine
+# WARNUNG im Protokoll. Nach dem Einrichten wieder entfernen (Vorgabe true).
+# leerlauf_abschalten = true
 # tiefstand_prozent = 5
 # warnung_prozent = 10
 

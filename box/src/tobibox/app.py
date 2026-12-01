@@ -188,7 +188,7 @@ class App:
         self._baue_stufe_3a()
         self._baue_stufe_4(ring_ausgabe)
         self._verloren_basis = len(store.verlorene_dateien)  # ``datei_verloren`` zählt erst seit dem Start
-        self.kern = core.neuer_zustand()
+        self.kern = core.neuer_zustand(konfig.strom.leerlauf_abschalten if konfig.strom else True)
         self.ereignisse: asyncio.Queue[ev.Ereignis] = asyncio.Queue()
         self.befehle: asyncio.Queue[tuple[ev.Befehl, float]] = asyncio.Queue()
         self.player = Player(

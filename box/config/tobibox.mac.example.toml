@@ -101,6 +101,7 @@ quelle = "sim"
 # intervall_s = 10
 # abschalt_kommando = ["systemctl", "poweroff"]   # Pi; am Mac wird nur protokolliert. Endet es mit einem Fehler, läuft die Box weiter und meldet es HA.
 # taste_pisugar = false               # Hauptknopf über den Tastenstrom des pisugar-server (single = kurz, long = lang; docs/betrieb/pisugar-wecker.md, "Hauptknopf"); Vorgabe: an bei quelle = "pisugar", sonst aus
+# leerlauf_abschalten = true          # Wartungsmodus: false = der Leerlauf (10 min ohne Strom) schaltet nie ab; Hauptknopf lang und Akku-Tiefstand fahren weiter herunter; beim Start eine WARNUNG im Protokoll (Tobias, 01.12.)
 
 # [kopfhoerer]
 # Schaltkontakt der Klinkenbuchse. Am Mac: quelle = "sim" (Vorgabe), der Stecker kommt von "tobibox sim headphones on|off".

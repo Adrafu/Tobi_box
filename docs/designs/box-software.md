@@ -622,6 +622,7 @@ Alternativen“.
         technischen Namen in `ZustandMelden.strom` bleiben.
     *   **Frist 10 min, nur ohne Strom (R9).** Bereit läuft ohne Frist, solange Strom am Eingang liegt (Sockel, Kabel, Powerbank). Ohne Strom fährt die Box
         10 min nach dem letzten Spielen oder Bedienen herunter; nach dem Abnehmen vom Strom beginnt die Frist **ab dem Abnehmen**.
+        Ausnahme Wartungsmodus (Tobias, 01.12.): mit `[strom] leerlauf_abschalten = false` in der Konfiguration schaltet der Leerlauf nie ab (Einrichten am Pi ohne Netzteil); Hauptknopf lang und Akku-Tiefstand fahren weiter herunter; beim Start steht eine WARNUNG im Protokoll.
     *   **Am Sockel immer an (R8).** `Hauptknopf` lang fährt herunter; am Sockel startet die Box gleich wieder (mit Schritt 2 durch den Leser über `STROM_IN`;
         bis dahin hängt es an „Einschalten bei Strom“ des PiSugar). Ausschalten am Sockel heißt: abnehmen.
     *   **„Lader“ = Strom aus jeder Quelle; zwei Quellen.** `pisugar-server` und der Leser (Zeile `LADER`); bei Widerspruch gilt der Leser. „Unbekannt“ gilt nach 60 s

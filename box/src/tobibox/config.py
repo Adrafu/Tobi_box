@@ -248,6 +248,8 @@ class StromKonfig:
     abschalt_kommando: tuple[str, ...] = STANDARD_ABSCHALT_KOMMANDO
     #: Hauptknopf über den Tastenstrom des ``pisugar-server`` (B2, Weg B), siehe ``power.taste_lauf``. Vorgabe: an bei ``quelle = "pisugar"``.
     taste_pisugar: bool = False
+    #: Wartungsmodus (Tobias, 01.12.): ``False`` schaltet die Abschaltung im Leerlauf ab (Einrichten am Pi ohne Netzteil). Hauptknopf lang und Akku-Tiefstand bleiben.
+    leerlauf_abschalten: bool = True
 
     @property
     def simulation(self) -> bool:
@@ -258,7 +260,7 @@ _MQTT_SCHLUESSEL = {"box_id", "host", "port", "benutzer", "passwort", "passwort_
 _NETZ_SCHLUESSEL = {"quelle", "heim_ssid", "hotspot_ssid", "nas_host", "nas_port", "intervall_s"}
 _STROM_SCHLUESSEL = {
     "quelle", "pisugar_host", "pisugar_port", "tiefstand_prozent", "warnung_prozent", "intervall_s", "abschalt_kommando",
-    "taste_pisugar",
+    "taste_pisugar", "leerlauf_abschalten",
     "taste_befehl", "taste_intervall_s",  # veraltet (bis 01.12.): angenommen und ignoriert, siehe ``_pruefe_strom``
 }
 _STROM_VERALTET = ("taste_befehl", "taste_intervall_s")
@@ -375,6 +377,9 @@ def _pruefe_strom(roh: dict[str, Any]) -> StromKonfig | None:
     taste_pisugar = a.get("taste_pisugar", quelle == "pisugar")
     if not isinstance(taste_pisugar, bool):
         raise KonfigFehler("[strom] taste_pisugar muss true oder false sein")
+    leerlauf_abschalten = a.get("leerlauf_abschalten", True)
+    if not isinstance(leerlauf_abschalten, bool):
+        raise KonfigFehler("[strom] leerlauf_abschalten muss true oder false sein")
     return StromKonfig(
         quelle=quelle or "sim",
         pisugar_host=host,
@@ -384,6 +389,7 @@ def _pruefe_strom(roh: dict[str, Any]) -> StromKonfig | None:
         intervall_s=_ganz(a, "strom", "intervall_s", 10, 1, 3600),
         abschalt_kommando=tuple(kommando),
         taste_pisugar=taste_pisugar,
+        leerlauf_abschalten=leerlauf_abschalten,
     )
 # --- Ende [mqtt], [netz], [strom] ----------------------------------------------------------------------
 

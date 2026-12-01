@@ -79,8 +79,11 @@ class KernZustand:
         return self.teil["session"]
 
 
-def neuer_zustand() -> KernZustand:
-    return KernZustand(teil={name: modul.neuer_zustand() for name, modul in TEILAUTOMATEN})
+def neuer_zustand(leerlauf_abschalten: bool = True) -> KernZustand:
+    """``leerlauf_abschalten = False``: Wartungsmodus (``[strom] leerlauf_abschalten``), nur ``idle`` wertet ihn aus."""
+    teil = {name: modul.neuer_zustand() for name, modul in TEILAUTOMATEN}
+    teil["idle"] = idle.neuer_zustand(leerlauf_abschalten)
+    return KernZustand(teil=teil)
 
 
 def _zusammenfassung(teil: Mapping[str, Any]) -> ev.ZustandMelden:

@@ -218,3 +218,20 @@ Das Skript kopiert den neuen Code und startet den Dienst neu. Für den Download 
   noch nicht entschieden; er wird im Probelauf (P.2) mit Ohr und Messung festgelegt.
 - Wer Passwörter, WLAN-Namen oder den Broker einträgt, tut das nur in `/opt/tobibox/config/tobibox.toml` auf dem Pi, nie im Repo.
 - Der Hauptknopf kommt über den `pisugar-server` (`[strom] quelle = "pisugar"`, `taste_pisugar` ist dann an).
+
+## Wartungsmodus (Einrichten ohne Netzteil)
+
+Ohne Strom am Eingang fährt die Box nach 10 min Leerlauf herunter. Zum Einrichten am Pi in
+`/opt/tobibox/config/tobibox.toml` unter `[strom]` eintragen:
+
+```toml
+leerlauf_abschalten = false
+```
+
+Danach `sudo systemctl restart tobiboxd`. Die Box schaltet im Leerlauf dann nie ab, und beim Start steht im
+Protokoll die Warnung „Wartungsmodus: Leerlauf schaltet nicht ab“. Hauptknopf lang (fährt immer herunter),
+Akku-Tiefstand und Akku-Warnung gelten weiter. Prüfen: `journalctl -u tobiboxd -b | grep wartungsmodus`.
+
+**Nach dem Einrichten die Zeile wieder entfernen oder auf `true` setzen.** Sonst bleibt eine Box im Rucksack an,
+bis der Akku leer ist. HA sieht den Wartungsmodus nicht (das bräuchte ein neues Statusfeld im MQTT-Vertrag).
+Ohne Programmänderung geht es auch so: `sudo systemctl stop tobiboxd` hält die Abschaltung ebenfalls an.

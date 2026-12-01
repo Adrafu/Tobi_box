@@ -988,3 +988,66 @@ def test_bedarf_haelt_die_abschaltung_bis_zur_antwort():
     r.sende(ev.SyncGestartet())
     assert r.vor(LEERLAUF_S + 5) == []  # ohne Strom abgelaufen, aber der Sync läuft
     assert r.sende(ev.SyncFertig(1, 0)) == FAHREN
+
+
+# --- Wartungsmodus: [strom] leerlauf_abschalten = false (Tobias, 01.12.) -------------------------------------
+
+
+def wartung() -> Rahmen:
+    r = Rahmen()
+    r.z = idle.neuer_zustand(leerlauf_abschalten=False)
+    r.sende(ev.LaderGeaendert(False), ev.SitzungGeaendert("leer", False, False, None))
+    assert r.modus == "leerlauf"
+    return r
+
+
+def test_wartungsmodus_keine_abschaltung_nach_der_frist():
+    r = wartung()
+    assert r.z.frist_bis is None
+    for _ in range(5):
+        assert r.vor(LEERLAUF_S) == []
+    assert r.modus == "leerlauf" and not r.z.faellig
+
+
+def test_wartungsmodus_bleibt_auch_nach_bedienung_ohne_zaehler():
+    r = wartung()
+    r.vor(LEERLAUF_S - 1)
+    r.sende(ev.Hauptknopf("kurz"), ev.Kopfhoerer(True))
+    r.sende(ev.LernenGeaendert(True), ev.LernenGeaendert(False))
+    assert r.vor(2 * LEERLAUF_S) == [] and r.z.frist_bis is None and r.modus == "leerlauf"
+
+
+def test_wartungsmodus_hauptknopf_lang_faehrt_herunter():
+    r = wartung()
+    assert r.sende(ev.Hauptknopf("lang")) == [ev.HerunterfahrenAngefordert("hauptknopf")]
+    assert r.modus == "herunterfahren"
+
+
+def test_wartungsmodus_akku_tiefstand_faehrt_herunter():
+    r = wartung()
+    assert r.sende(ev.AkkuTiefstand()) == [ev.TonSpielen("akku_leer"), ev.HerunterfahrenAngefordert("akku_tiefstand")]
+    assert r.modus == "herunterfahren"
+
+
+def test_wartungsmodus_akku_warnung_bleibt_wie_sonst():
+    r = wartung()
+    r2 = leer()
+    assert r.sende(ev.AkkuWarnung()) == r2.sende(ev.AkkuWarnung()) != []
+
+
+def test_wartungsmodus_warnung_im_protokoll_beim_start():
+    r = Rahmen()
+    r.z = idle.neuer_zustand(leerlauf_abschalten=False)
+    r.sende(ev.Bereit())
+    w = [p for p in r.alles if isinstance(p, ev.Protokoll) and p.ereignis == "wartungsmodus"]
+    assert len(w) == 1 and w[0].ebene == "WARNING" and w[0].ergebnis == "an"
+    assert "leerlauf_abschalten = false" in w[0].daten["meldung"]
+
+
+def test_vorgabe_unveraendert_mit_true_und_ohne_warnung():
+    r = Rahmen()
+    r.sende(ev.Bereit())
+    assert not [p for p in r.alles if isinstance(p, ev.Protokoll) and p.ereignis == "wartungsmodus"]
+    assert idle.neuer_zustand().leerlauf_abschalten is True
+    r = leer()
+    assert r.vor(LEERLAUF_S + 1) == FAHREN

@@ -1226,6 +1226,7 @@ gekennzeichneten sind von Tobias oder der Projektleitung entschieden
         „Strom“ heißt Strom am Eingang der Box aus **irgendeiner** Quelle (Netzteil, Sockel, Kabel, Powerbank, Auto). Die Regeln im Einzelnen:
         1.  **Frist.** `LEERLAUF_S` = 600 s. Der Zähler läuft nur, solange **kein Strom** anliegt. Mit Strom ist die Box immer bereit und
             fährt nie wegen Leerlauf herunter (`Hauptknopf` lang fährt immer herunter; der Tiefstand gilt nur ohne Strom, wie bisher).
+            Ausnahme Wartungsmodus `[strom] leerlauf_abschalten = false` (Tobias, 01.12.): keine Abschaltung im Leerlauf; Hauptknopf lang und Akku-Tiefstand bleiben.
             **Strom kommt:** der Zähler wird verworfen. **Strom geht** (Abnehmen, Abziehen): der Zähler beginnt **ab diesem Zeitpunkt**
             neu (R9), egal wie lange vorher nichts gespielt wurde. Spielt die Sitzung, beginnt der Zähler wie sonst erst, wenn sie nicht mehr
             spielt. Sync, Update und Lernmodus halten die Abschaltung weiter auf (wie bisher).

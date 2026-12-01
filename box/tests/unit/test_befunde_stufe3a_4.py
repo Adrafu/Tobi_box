@@ -1114,3 +1114,15 @@ def test_gui_ring_zeigt_echt_oder_volle_farbe_und_helligkeitsbalken():
     # „Farben voll“: Stärke 1 (volle Deckkraft); „echt“: Stärke aus ringStaerke (relativ zum Deckel, Wahrnehmungskurve)
     assert 'ringModus === "echt" ? ringStaerke(h, deckel) : 1' in html and "farbe(f, st)" in html
     assert "farbe(f, h)" not in html  # nie roh mit der Helligkeit (höchstens 25 %) multipliziert
+
+
+def test_konfiguration_leerlauf_abschalten():
+    basis = {"pfade": {"zustand": "/tmp/z", "medien": "/tmp/m"}}
+    assert konfig_modul.pruefe({**basis, "strom": {"quelle": "sim"}}).strom.leerlauf_abschalten is True  # Vorgabe
+    assert konfig_modul.pruefe({**basis, "strom": {"quelle": "pisugar"}}).strom.leerlauf_abschalten is True
+    k = konfig_modul.pruefe({**basis, "strom": {"quelle": "pisugar", "leerlauf_abschalten": False}})
+    assert k.strom.leerlauf_abschalten is False
+    assert konfig_modul.pruefe({**basis, "strom": {"leerlauf_abschalten": True}}).strom.leerlauf_abschalten is True
+    for falsch in ("nein", 0, 1, None):
+        with pytest.raises(konfig_modul.KonfigFehler):
+            konfig_modul.pruefe({**basis, "strom": {"quelle": "sim", "leerlauf_abschalten": falsch}})

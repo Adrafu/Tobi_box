@@ -379,3 +379,17 @@ def test_nach_dem_herunterfahren_gibt_es_kein_zweites_herunterfahren(box):
     box.auflege(UID)
     assert strom(box) == "herunterfahren"
     assert fahren(box, n) == []  # kein zweites Herunterfahren
+
+
+def test_wartungsmodus_schaltet_im_leerlauf_nie_ab_hauptknopf_lang_schon(tmp_path):
+    """``[strom] leerlauf_abschalten = false`` (Tobias, 01.12.): kein Herunterfahren im Leerlauf; Hauptknopf lang bleibt."""
+    b = CujBox(tmp_path, {UID: ev.Zuordnung("serie", SERIE)}, aufbau)
+    b.leerlauf_abschalten = False
+    b.neustart()
+    b.sende(ev.LaderGeaendert(False))
+    assert strom(b) == "leerlauf"
+    for _ in range(3):
+        warte(b, 10 * MIN)
+    assert fahren(b) == [] and strom(b) == "leerlauf"
+    b.sende(ev.Hauptknopf("lang"))
+    assert [x.grund for x in fahren(b)] == ["hauptknopf"]

@@ -7,6 +7,8 @@ Reine Funktionen: kein Zugriff auf Dateien, Netz, Uhr oder Zufall. Zustände ``a
 (``stromwert.StromQuellen``): ``pisugar-server`` und der Leser (Zeile ``LADER``); bei Widerspruch gilt der Leser, solange seine Verbindung
 steht und der Wert aus der aktuellen Verbindung stammt (V2: ``LeserHallo`` und ``LeserAlarm`` löschen ihn).
 
+* **Ausnahme Wartungsmodus** (``[strom] leerlauf_abschalten = false``, Tobias, 01.12.): ``Zustand.leerlauf_abschalten`` ist ``False``, der Zähler
+  läuft nie, der Leerlauf schaltet nie ab. ``Hauptknopf`` lang und Akku-Tiefstand fahren weiter herunter. Beim ``Bereit`` einmal ein WARNING.
 * **Frist ``LEERLAUF_S`` = 600 s, nur ohne Strom.** Der Zähler läuft nur, wenn nichts gespielt wird (``belegt``: die Sitzung spielt oder ist
   ``unbekannt``; ein liegender Tobie allein zählt nicht, Entscheidung O) **und kein Strom anliegt**. Strom kommt: der Zähler wird verworfen.
   Strom geht: er beginnt **ab diesem Zeitpunkt** neu (R9). Mit Strom schaltet die Box nie von selbst ab.
@@ -124,6 +126,8 @@ class Zustand:
     aus_grund: str = "hauptknopf"  # Grund des Herunterfahrens am Ende des Ausblendens: "hauptknopf" | "akku_tiefstand" (Entscheidung Z)
     # Akku-Tiefstand bei laufendem Hörspiel (Entscheidung Z): ``akku_leer`` läuft, das Ausblenden beginnt mit ``TonFolgeEnde`` oder spätestens dann
     ton_bis: float | None = None
+    # Wartungsmodus (Tobias, 01.12.): ``False`` (``[strom] leerlauf_abschalten = false``): der Leerlauf löst keine Abschaltung aus
+    leerlauf_abschalten: bool = True
 
     @property
     def am_lader(self) -> bool | None:
@@ -131,8 +135,8 @@ class Zustand:
         return self.quellen.wert
 
 
-def neuer_zustand() -> Zustand:
-    return Zustand()
+def neuer_zustand(leerlauf_abschalten: bool = True) -> Zustand:
+    return Zustand(leerlauf_abschalten=leerlauf_abschalten)
 
 
 def kennzeichen(zustand: Zustand) -> str:
@@ -309,7 +313,10 @@ def _auswerten(z: Zustand, jetzt: Jetzt) -> tuple[Zustand, Ausgabe]:
         z = replace(z, modus="aktiv", faellig=False, frist_bis=None)
         out.append(_prot("DEBUG", "leerlauf", "zaehler_verworfen"))
 
-    if z.modus == "leerlauf":
+    if z.modus == "leerlauf" and not z.leerlauf_abschalten:
+        # Wartungsmodus: der Zähler läuft nie, die Abschaltung wird nie fällig (Hauptknopf lang und Tiefstand gelten weiter)
+        z = replace(z, frist_bis=None, faellig=False)
+    elif z.modus == "leerlauf":
         s = strom(z, jetzt)
         if s is not False:
             # mit Strom oder noch unbekannt: der Zähler läuft nicht (Strom verwirft ihn)
@@ -442,7 +449,11 @@ def _verarbeite(z: Zustand, e: ev.Ereignis | ev.InternesEreignis, jetzt: Jetzt) 
         return _leser_verbindung(z, jetzt, "hello" if isinstance(e, ev.LeserHallo) else "ausfall")
 
     if isinstance(e, ev.Bereit):
-        return _sync_check(replace(z, bereit=True, bereit_mono=jetzt.mono), jetzt)
+        z, out = _sync_check(replace(z, bereit=True, bereit_mono=jetzt.mono), jetzt)
+        if not z.leerlauf_abschalten:
+            out = (_prot("WARNING", "wartungsmodus", "an",
+                         meldung="Wartungsmodus: Leerlauf schaltet nicht ab ([strom] leerlauf_abschalten = false)"), *out)
+        return z, out
 
     if isinstance(e, ev.NetzKlasse):
         return replace(z, klasse=e.klasse), ()

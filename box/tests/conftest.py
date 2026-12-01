@@ -403,6 +403,7 @@ class CujBox:
         if serien_aufbau is not None:
             serien_aufbau(self.medien)
         self.uhr = SimUhr()
+        self.leerlauf_abschalten = True  # ``[strom] leerlauf_abschalten`` (Wartungsmodus bei ``False``); vor ``neustart()`` ändern
         self.lesezeichen_tage = 14  # Feld der Konfiguration (Entscheidung N, 09.11.); vor ``neustart()`` ändern
         self.log: list = []  # alle Befehle in Reihenfolge
         self.protokoll: list = []
@@ -415,7 +416,7 @@ class CujBox:
         self.start()
 
     def start(self) -> None:
-        self.kern = core.neuer_zustand()
+        self.kern = core.neuer_zustand(self.leerlauf_abschalten)
         self.leser = LeserSim(self.sende)  # neue Verbindung zum Leser: ``seq`` beginnt bei 0
         self.resume = self._ResumeStore(self.zustand)
         self.player.b = None
