@@ -95,3 +95,19 @@ Entscheidung von Tobias: **O5 neu**. Alles andere hat der PL festgelegt (PL).
 | G2-14 | Größenformat von `--list-only`: Parser mit Tests am Probebaum (Tausendertrennzeichen, Leerzeichen, Escapes, Unterordner). Im Zustand `wartet` sind `genommen`/`weggelassen` leer. Die Sperre setzen Bestätigung oder eine neue Revision zurück. `loeschen_bestaetigt` umgeht `sync_erlaubt` nicht. Kommt eine neue Revision während eines Laufs, wird der Lauf normal beendet und danach neu gerechnet. Ein Tap auf einen Ordner, der gerade umbenannt wird, läuft den normalen `ziel_fehlt`-Weg. Lesezeichen laufen nach `lesezeichen_tage` (14) auch für Abgewähltes aus; das kommt als bekannte Folge von S7 in die Eltern-Anleitung. (PL) |
 
 **Zählung:** 14 Befunde, alle angenommen. G2-1 nimmt die Variante „Zeit als Revision“. G2-10 übernimmt die 24-Stunden-Grenze. Bei G2-6 ändert sich O5.
+
+### Runde 3, Nachklärung beim Einarbeiten (PL, 01.12.)
+
+Der Agent, der Rev. 3 schreibt, hat 11 Unklarheiten gemeldet. Der PL hat sie so entschieden:
+
+1. **Spielende Serie und Warteschlange (G2-11):** Sie fallen aus Kapazität und Summe heraus. Ihr Platz ist in `frei` schon nicht enthalten, also wird nichts abgezogen. „Von `frei` abziehen“ in der Tabelle war falsch.
+2. **Prüfung vor dem Löschen (G2-2):** Der Lauf bricht mit `kein_platz` ab und löscht nichts, wenn gilt: Trockenlauf-Bytes > frei + geplantes Löschen − Reserve + Toleranz. Die Toleranz ist max(2 % der berechneten Bytes, 200 MB). Nach dem Löschen gilt streng: `frei ≥ Trockenlauf-Bytes + Reserve`.
+3. **Status beim Warten:** Im Zustand `wartet` zeigt der Status den vollen berechneten Plan und dazu `wartet`. Damit ist G2-14 „leer“ ersetzt.
+4. **`uebersprungen`:** vollständig, Positionen zählen ab 0.
+5. **`abgelehnt`:** Die Form ist `{revision, grund}`.
+6. **Ungültige Nachricht (P8):** Hat die Box noch keinen Stand gespeichert, holt und löscht sie nichts. Sonst arbeitet sie mit dem alten Stand weiter. Die ganze Nachricht ist ungültig, wenn mehr als 1 % **und** mindestens 3 Einträge ungültig sind.
+7. **24-h-Grenze:** Der Nenner sind die Medien-Bytes zum Zeitpunkt der Rechnung. Eine Bestätigung hebt beide Auswahl-Grenzen für den bestätigten Plan auf, bis zu dessen Obergrenze.
+8. **Ohne `zeit_ok`:** Nur das Löschen nach Alter entfällt. Das Löschen nach Dateiname bleibt.
+9. **Neuer Fehlercode:** `nichts_wartet` (Vertragsänderung).
+10. **`ziel_fehlt`:** Für Ziele außerhalb der gültigen Auswahl wird es weiter nicht ausgelöst. Grund: Abgelehnt wird in der Praxis nur bei falscher HA-Uhr oder kurz nach „Liste neu ausrollen“. Der Status zeigt dann `abgelehnt`, und HA warnt.
+11. **`auswahl.json` verloren:** `neu_ab` wird neu auf heute gesetzt. Was in den letzten 30 Tagen neu war, gilt dann als alt. Das ist ein bekanntes Risiko und steht in Abschnitt 12.
