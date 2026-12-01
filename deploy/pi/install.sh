@@ -5,6 +5,16 @@
 # Aufruf (im geklonten Repo, als root):
 #   sudo deploy/pi/install.sh [--ausgabe klinke|i2s] [--karte NAME]
 #
+# Tonweg (Schalter --ausgabe), beides als zwei Vorlagen, die zu /etc/asound.conf zusammengesetzt werden:
+#   asound.conf (gemeinsam: Regler "Tobi Hoerspiel" und "Tobi Ton", davor plug)
+#   + asound.ausgang-klinke.conf   Klinke: OHNE dmix (softvol -> plug -> hw:Headphones,0). dmix hängt oder scheitert auf dem
+#                                  bcm2835-Treiber (Befund am Pi, 01.12.). Hörspiel und Töne teilen sich die Karte über die
+#                                  Unterkanäle der Firmware; ob das gleichzeitig geht, ist am Pi zu prüfen (P.2). Ist die Karte
+#                                  belegt, scheitert das Öffnen sofort mit "busy", es blockiert nie (die Box beendet aplay außerdem
+#                                  nach einer Zeitgrenze).
+#   + asound.ausgang-i2s.conf      I2S (MAX98357A): MIT dmix (feste 48000 Hz), beides gleichzeitig.
+# MPD läuft als Benutzer mpd (Zeile "user" in mpd.conf). Alte dmix-Reste im Speicher (ipcs) räumt das Skript beim Dienst-Neustart auf.
+#
 # Das Skript ist idempotent: Es darf nach jedem "git pull" erneut laufen und aktualisiert den Code.
 # Es stellt nie Fragen. Eine vorhandene /opt/tobibox/config/tobibox.toml wird nie überschrieben.
 # pisugar-server installiert es NICHT (Hersteller-Skript, Modell "PiSugar 3"); es prüft nur, ob er läuft.
@@ -87,6 +97,12 @@ usermod -aG audio,dialout tobibox
 install -d -o root -g root -m 0755 "$OPT" "$OPT/bin" "$OPT/app"
 install -d -o root -g tobibox -m 0750 "$OPT/config"
 install -d -o tobibox -g tobibox -m 0755 "$STATE" "$STATE/medien" "$STATE/.rsync-partial"
+# MPD läuft als Benutzer mpd (Gruppe audio): eigene Ordner anlegen und die Medien für alle lesbar machen (Dateien o+r, Ordner o+rx).
+id mpd >/dev/null 2>&1 || fehler "Benutzer mpd fehlt (Paket mpd nicht installiert?)"
+usermod -aG audio mpd
+install -d -o mpd -g audio -m 0755 /var/lib/mpd /var/lib/mpd/playlists
+chown -R mpd:audio /var/lib/mpd   # Reste aus der Zeit, als MPD als root lief (Datenbank, sticker.sql), sonst nicht beschreibbar
+chmod -R a+rX "$STATE/medien"
 info "Code: $OPT, Zustand und Medien: $STATE"
 
 # Zustandsverzeichnis mit noatime (jedes Lesen schreibt sonst auf die SD-Karte). Pi OS hat es auf / meist schon.
@@ -193,7 +209,10 @@ installiere() {   # $1 Quelle, $2 Ziel, $3 Modus; ersetzt @KARTE@; gibt 0 zurüc
 GEAENDERT_MPD=0
 if [ -f /etc/mpd.conf ] && [ ! -e /etc/mpd.conf.vor-tobibox ]; then cp -a /etc/mpd.conf /etc/mpd.conf.vor-tobibox; fi
 [ -f /etc/asound.conf ] && [ ! -e /etc/asound.conf.vor-tobibox ] && ! grep -q 'tobi_hoerspiel' /etc/asound.conf && cp -a /etc/asound.conf /etc/asound.conf.vor-tobibox
-installiere "$DEPLOY/asound.conf" /etc/asound.conf && GEAENDERT_MPD=1
+ASOUND_TMP="$(mktemp)"
+cat "$DEPLOY/asound.conf" "$DEPLOY/asound.ausgang-$AUSGABE.conf" >"$ASOUND_TMP"
+installiere "$ASOUND_TMP" /etc/asound.conf && GEAENDERT_MPD=1
+rm -f "$ASOUND_TMP"
 installiere "$DEPLOY/mpd.conf" /etc/mpd.conf && GEAENDERT_MPD=1
 installiere "$DEPLOY/journald-tobibox.conf" /etc/systemd/journald.conf.d/tobibox.conf && systemctl restart systemd-journald
 installiere "$DEPLOY/tobibox-audio-init.sh" "$OPT/bin/tobibox-audio-init.sh" 0755 || true
@@ -295,10 +314,28 @@ fi
 
 # ---------------------------------------------------------------------------------------------------------
 schritt "12/12 Dienste starten"
+ipc_aufraeumen() {
+    # Reste von dmix (Schlüssel 5978293 = 0x005b38b5 und der nächste) wegräumen, wenn niemand angehängt ist (nattch 0).
+    # Sie gehören sonst root mit falschen Rechten und blockieren oder verwirren das nächste dmix. Läuft ohne Reste leer durch.
+    local id n=0
+    for id in $(ipcs -m | awk 'tolower($1) ~ /^0x005b38b[56]$/ && $6 == 0 {print $2}'); do
+        ipcrm -m "$id" 2>/dev/null && n=$((n + 1))
+    done
+    # Semaphor nur, wenn kein Speichersegment mit diesem Schlüssel mehr angehängt ist.
+    if ! ipcs -m | awk 'tolower($1) ~ /^0x005b38b[56]$/ && $6 > 0 {f=1} END {exit !f}'; then
+        for id in $(ipcs -s | awk 'tolower($1) ~ /^0x005b38b[56]$/ {print $2}'); do
+            ipcrm -s "$id" 2>/dev/null && n=$((n + 1))
+        done
+    fi
+    info "dmix-Reste aufgeräumt: $n"
+}
 if [ "$GEAENDERT_MPD" -eq 1 ]; then
+    systemctl stop mpd.service || true
+    ipc_aufraeumen
     systemctl restart tobibox-audio.service || warnung "tobibox-audio.service ließ sich nicht starten"
     systemctl restart mpd.service || warnung "mpd.service ließ sich nicht starten (journalctl -u mpd)"
 else
+    ipc_aufraeumen
     systemctl start mpd.service || true
 fi
 if [ "$NEUSTART" -eq 1 ]; then

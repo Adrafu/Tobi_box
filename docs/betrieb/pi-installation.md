@@ -41,7 +41,7 @@ Das Skript darf beliebig oft laufen. Es stellt keine Fragen und überschreibt ni
    `/var/lib/tobibox` (Zustand, `medien/`); prüft `noatime`.
 4. Kopiert den Code nach `/opt/tobibox/app/box` und baut die Python-Umgebung `/opt/tobibox/venv`.
 5. Stellt die Ausgabe ein (`klinke` oder `i2s`) und sucht die ALSA-Karte.
-6. Schreibt `/etc/asound.conf`, `/etc/mpd.conf` (Sicherung `*.vor-tobibox`), das dauerhafte Protokoll (journald) und die Ton-Regler.
+6. Schreibt `/etc/asound.conf` (aus `asound.conf` und `asound.ausgang-klinke.conf` oder `-i2s.conf`), `/etc/mpd.conf` (Sicherung `*.vor-tobibox`; MPD läuft als Benutzer `mpd`), das dauerhafte Protokoll (journald) und die Ton-Regler.
 7. Kopiert die Pi-Beispielkonfiguration, falls es noch keine gibt, und erlaubt dem Dienst das Herunterfahren
    (`/etc/sudoers.d/tobibox`, nur `systemctl poweroff`).
 8. Schreibt die udev-Regel `/dev/tobibox-leser` mit der Seriennummer des angesteckten ESP32 (genau einer muss stecken).
@@ -65,6 +65,15 @@ ls -l /dev/tobibox-leser           # nur mit angestecktem Leser
 verbunden ist) und im Protokoll `bereit` steht.
 
 Ton-Regler ansehen: `amixer -c Headphones scontrols`. Es gibt `Tobi Hoerspiel` (Startlautstärke) und `Tobi Ton` (fest 100 %).
+
+## Ton: Klinke und I2S (Stand 01.12.)
+
+- **Klinke:** Der Tonweg hat **kein dmix** (`softvol` → `plug` → `hw:Headphones,0`). dmix scheitert oder hängt auf dem Klinkentreiber des Pi (am Pi gemessen).
+  Hörspiel und Töne spielen deshalb **nicht sicher gleichzeitig**; das ist nur für den Übergang gedacht. Ob die Firmware beide
+  Ströme mischt (die Karte hat 8 Unterkanäle), prüfen wir im Probelauf. Ist die Karte belegt, scheitert `aplay` sofort mit
+  „Device or resource busy“ und die Box protokolliert `kommando_fehler`. Es blockiert nie, die Box beendet `aplay` ohnehin nach einer Zeitgrenze.
+- **I2S (`--ausgabe i2s`):** bleibt mit dmix (feste 48000 Hz), beides gleichzeitig. Am Pi noch ungeprüft.
+- `install.sh` räumt alte dmix-Reste im Speicher (`ipcs`) selbst auf, wenn niemand daran hängt.
 
 ## Aktualisieren
 

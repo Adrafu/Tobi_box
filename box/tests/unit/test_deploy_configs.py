@@ -46,10 +46,19 @@ def werte(unit: dict[str, dict[str, list[str]]], abschnitt: str, schluessel: str
     return ausgabe
 
 
+def asound_text(ausgabe: str = "klinke") -> str:
+    """So setzt install.sh /etc/asound.conf zusammen: gemeinsamer Teil plus Teil für die Ausgabe, ohne Kommentarzeilen."""
+    text = (PI / "asound.conf").read_text(encoding="utf-8") + (PI / f"asound.ausgang-{ausgabe}.conf").read_text(encoding="utf-8")
+    return "\n".join(z for z in text.splitlines() if not z.lstrip().startswith("#"))
+
+
+def pcm_bloecke(text: str) -> dict[str, str]:
+    return {m.group(1): m.group(2) for m in re.finditer(r"pcm\.(\w+)\s*\{(.*?)\n\}", text, re.S)}
+
+
 def lies_asound() -> tuple[dict[str, float], dict[str, float]]:
     """``max_dB`` und ``min_dB`` je softvol-Gerät aus ``asound.conf``."""
-    text = (PI / "asound.conf").read_text(encoding="utf-8")
-    text = "\n".join(z for z in text.splitlines() if not z.lstrip().startswith("#"))
+    text = asound_text()
     maxdb: dict[str, float] = {}
     mindb: dict[str, float] = {}
     for m in re.finditer(r"pcm\.(\w+)\s*\{(.*?)\n\}", text, re.S):
@@ -65,9 +74,9 @@ def lies_asound() -> tuple[dict[str, float], dict[str, float]]:
 
 def test_asound_beide_regler_mit_gleichem_max_db():
     maxdb, mindb = lies_asound()
-    assert set(maxdb) == {"tobi_hoerspiel", "tobi_ton"}
-    assert maxdb["tobi_hoerspiel"] == maxdb["tobi_ton"]
-    assert mindb["tobi_hoerspiel"] == mindb["tobi_ton"]
+    assert set(maxdb) == {"tobi_hoerspiel_regler", "tobi_ton_regler"}
+    assert maxdb["tobi_hoerspiel_regler"] == maxdb["tobi_ton_regler"]
+    assert mindb["tobi_hoerspiel_regler"] == mindb["tobi_ton_regler"]
 
 
 def test_asound_max_db_ist_eine_kappung_nicht_ueber_null():
@@ -76,22 +85,49 @@ def test_asound_max_db_ist_eine_kappung_nicht_ueber_null():
 
 
 def test_asound_karte_nur_mit_platzhalter_nie_mit_nummer():
-    text = (PI / "asound.conf").read_text(encoding="utf-8")
-    code = "\n".join(z for z in text.splitlines() if not z.lstrip().startswith("#"))
-    assert "@KARTE@" in code
-    assert not re.search(r"hw:\d", code)
-    assert not re.search(r"card\s+\d", code)
+    for ausgabe in ("klinke", "i2s"):
+        code = asound_text(ausgabe)
+        assert "@KARTE@" in code
+        assert not re.search(r"hw:\d", code)
+        assert not re.search(r"card\s+\d", code)
 
 
-def test_asound_dmix_fuer_beide_benutzer():
-    text = (PI / "asound.conf").read_text(encoding="utf-8")
-    assert "type dmix" in text
-    assert "ipc_gid audio" in text and "ipc_perm 0660" in text
+@pytest.mark.parametrize("ausgabe", ["klinke", "i2s"])
+def test_asound_plug_vor_jedem_softvol(ausgabe):
+    """Anwendungsgeräte: plug -> softvol -> tobi_ausgang; Namen für MPD, aplay und tobibox.toml bleiben, Reglernamen auch."""
+    code = asound_text(ausgabe)
+    b = pcm_bloecke(code)
+    for geraet, regler, name in [("tobi_hoerspiel", "tobi_hoerspiel_regler", "Tobi Hoerspiel"), ("tobi_ton", "tobi_ton_regler", "Tobi Ton")]:
+        assert "type plug" in b[geraet] and f'slave.pcm "{regler}"' in b[geraet]
+        assert "type softvol" in b[regler] and 'slave.pcm "tobi_ausgang"' in b[regler]
+        assert f'name "{name}"' in b[regler]
+    assert "type plug" in b["tobi_ausgang"]  # auch vor hw bzw. dmix: Rate, Kanäle und Format der Karte
+
+
+def test_asound_klinke_ohne_dmix_direkt_auf_hw():
+    code = asound_text("klinke")
+    assert "dmix" not in code
+    assert 'slave.pcm "hw:@KARTE@,0"' in pcm_bloecke(code)["tobi_ausgang"]
+
+
+def test_asound_i2s_mit_dmix_fuer_beide_benutzer():
+    code = asound_text("i2s")
+    b = pcm_bloecke(code)
+    assert "type dmix" in b["tobi_dmix"]
+    assert "ipc_gid audio" in code and "ipc_perm 0660" in code
+    assert 'slave.pcm "tobi_dmix"' in b["tobi_ausgang"]
+    assert "rate 48000" in code and "channels 2" in code
+
+
+def test_install_sh_setzt_asound_aus_zwei_vorlagen_zusammen():
+    text = (PI / "install.sh").read_text(encoding="utf-8")
+    assert 'asound.ausgang-$AUSGABE.conf' in text
+    assert (PI / "asound.ausgang-klinke.conf").is_file() and (PI / "asound.ausgang-i2s.conf").is_file()
 
 
 def test_softvol_bereich_passt_zu_asound():
     maxdb, mindb = lies_asound()
-    bereich = maxdb["tobi_hoerspiel"] - mindb["tobi_hoerspiel"]
+    bereich = maxdb["tobi_hoerspiel_regler"] - mindb["tobi_hoerspiel_regler"]
     konfig = config.lade(BEISPIEL)
     assert konfig.toene.softvol_bereich_db == pytest.approx(bereich)
     assert konfig.toene.kennlinie == config.KENNLINIE_ALSA_SOFTVOL
@@ -126,6 +162,23 @@ def test_mpd_ausgabe_ueber_softvol_mit_hardware_mixer():
     assert 'mixer_type   "hardware"' in text
     assert 'mixer_control "Tobi Hoerspiel"' in text
     assert 'buffer_time  "100000"' in text
+
+
+def test_mpd_laeuft_als_benutzer_mpd_in_gruppe_audio():
+    z = mpd_zeilen()
+    assert any(x.split() == ["user", '"mpd"'] for x in z)
+    assert any(x.split() == ["group", '"audio"'] for x in z)
+    for pfad in ("playlist_directory", "db_file", "sticker_file"):
+        assert any(x.startswith(pfad) and "/var/lib/mpd/" in x for x in z), pfad  # Debian-Pfade, Besitzer mpd
+
+
+def test_install_sh_mpd_rechte_und_ipc_aufraeumen():
+    text = (PI / "install.sh").read_text(encoding="utf-8")
+    assert "chown -R mpd:audio /var/lib/mpd" in text
+    assert 'chmod -R a+rX "$STATE/medien"' in text  # mpd liest die Medien des Benutzers tobibox
+    assert "ipcrm -m" in text and "ipcrm -s" in text and "0x005b38b" in text
+    assert "== 0" in text  # nur Reste ohne angehängten Prozess (nattch 0)
+    assert format(5978293, "08x") == "005b38b5"  # ipc_key aus der I2S-Vorlage
 
 
 def test_mpd_musikordner_ist_medienordner_der_box():
@@ -204,6 +257,23 @@ def test_fruehdienst_wartet_auf_ton_regler_ohne_before_tobiboxd():
     f = lies_unit("tobibox-fruehton.service")
     assert "tobibox-audio.service" in werte(f, "Unit", "After")
     assert "Before" not in f["Unit"]
+
+
+def test_init_skript_alle_aufrufe_mit_timeout_und_endet_mit_null():
+    zeilen = [z for z in (PI / "tobibox-audio-init.sh").read_text(encoding="utf-8").splitlines() if not z.lstrip().startswith("#")]
+    subprocess.run(["bash", "-n", str(PI / "tobibox-audio-init.sh")], check=True)
+    for z in zeilen:
+        for programm in ("aplay", "amixer"):
+            if re.search(rf"\b{programm}\b", z) and "echo" not in z.split(programm)[0]:
+                assert re.search(rf"timeout( -k \d+)? \d+ {programm}\b", z), z
+    assert "-r 48000" in "\n".join(zeilen) and "-r 44100" not in "\n".join(zeilen)  # Format der Kette
+    assert zeilen[-1].strip() == "exit 0"
+
+
+def test_ton_regler_dienst_zeitgrenze_ueber_dem_skript():
+    u = lies_unit("tobibox-audio.service")
+    # Skript im schlimmsten Fall: 5 s Karte + 2 x 4 s aplay + 3 x 4 s amixer = 25 s
+    assert int(u["Service"]["TimeoutStartSec"][0]) > 25
 
 
 def test_ton_regler_dienst_ist_oneshot():

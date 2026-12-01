@@ -12,7 +12,8 @@ Type=oneshot
 RemainAfterExit=yes
 EnvironmentFile=/opt/tobibox/config/audio.env
 ExecStart=/opt/tobibox/bin/tobibox-audio-init.sh init
-TimeoutStartSec=20
+# Das Skript hat eigene Zeitgrenzen (höchstens etwa 25 s im schlimmsten Fall) und endet immer mit 0; dies ist nur das Sicherheitsnetz darüber.
+TimeoutStartSec=40
 
 [Install]
 WantedBy=sysinit.target
