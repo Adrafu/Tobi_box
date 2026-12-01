@@ -518,7 +518,7 @@ Stand 3.8: Aufteilung neu. V3 entfällt, die Firmware macht den Leser, Home Assi
   - 3.2.1 Audiokette mit Overlay `max98357a`, Boot-Pop prüfen
   - 3.2.2 Leser: PN5180 + ESP32-S3 am USB
   - 3.2.3 Taster, Encoder, APA102 über Pegelwandler
-  - 3.2.4 Hauptknopf parallel zum PiSugar-Taster; Lötpunkte, Ereignisse kurz/lang und Soft-Poweroff am Muster klären **NEU**. **Offen (Review B2, 09.11.):** Wie meldet der `pisugar-server` die Taste an die Box? In der Dokumentation ist kein Befehl belegt. Am Pi prüfen (`docs/betrieb/pisugar-wecker.md`, „Hauptknopf“), dann `[strom] taste_befehl` setzen; sonst `[tasten] pin_haupt`
+  - 3.2.4 Hauptknopf parallel zum PiSugar-Taster; Lötpunkte, Ereignisse kurz/lang und Soft-Poweroff am Muster klären **NEU**. **Offen (Review B2, 09.11.):** Wie meldet der `pisugar-server` die Taste an die Box? In der Dokumentation ist kein Befehl belegt. Am Pi prüfen (`docs/betrieb/pisugar-wecker.md`, „Hauptknopf“), dann `[strom] taste_befehl` setzen; sonst `[tasten] pin_haupt`. **Befund am Pi (01.12.):** BTN meldet `single`/`double`/`long` über den offenen TCP-Strom (abonnieren statt abfragen), Power meldet nichts und schaltet lang hart ab; mit Soft-Poweroff ruft der Server einen Befehl etwa zweimal pro Sekunde auf, statt abzuschalten. Anschluss des Arcade-Hauptknopfs offen (Entscheidung Tobias); Details `docs/betrieb/pisugar-wecker.md` 3a
   - 3.2.5 Power-Path: Pololu-Modul, Pogo und USB-C auf getrennte Eingänge **NEU**
   - 3.2.6 Kopfhörerpfad: PCM5102A passiv ohne Overlay (SCK auf GND), SD_MODE über 1 kΩ, Pegel-Deckel **NEU**
 - **3.3 Verdrahtungsplan & Kabelbaum** — inkl. Pufferelko am Verstärker

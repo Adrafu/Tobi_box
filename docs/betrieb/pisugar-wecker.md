@@ -89,6 +89,22 @@ diese TCP-Befehle.
 
 ## 3a. Hauptknopf: Wie kommt die Taste zur Box? (Review B2, 09.11., **am Pi prüfen**)
 
+**Befund am Pi (01.12., Pi 3 A+ mit PiSugar 3 Plus, `pisugar-server` 2.4.x, Modell „PiSugar 3“):**
+
+- Der PiSugar 3 Plus hat **zwei Taster**: **Power** und **BTN**.
+- **BTN** meldet `single`, `double` und `long` als eigene Zeile an **jeden offenen TCP-Client** auf 8423 (`nc -d 127.0.0.1 8423`).
+  Es gibt keinen Abfrage-Befehl; man muss verbunden bleiben und zuhören. Ein langer Druck meldet nur `long`, kein zusätzliches
+  `single`. Das gilt auch mit `button_enable … false` (das schaltet nur die Shell-Befehle `button_shell` ab, die leer sind).
+  Damit ist der Platzhalter `taste_befehl = "get button_event"` falsch: Die Box muss den Strom **abonnieren**, nicht abfragen.
+- **Power** meldet über TCP **nichts**. Kurz: Akkustand-LEDs. Kurz und dann lang: einschalten. Lang: **hart aus** (Vorgabe
+  `soft_poweroff: false`).
+- **Soft-Poweroff** (`set_soft_poweroff true`, `set_soft_poweroff_shell <befehl>`): Lang auf Power schaltet **nicht** ab, der
+  Server führt den Befehl als root aus, und zwar **etwa zweimal pro Sekunde ohne Ende**, bis der Pi aus ist oder Soft-Poweroff
+  wieder abgeschaltet wird (gemessen: 36 Aufrufe in 20 s, mehr als eine Minute lang). Über TCP kommt dabei keine Meldung.
+  Ein Befehl dort muss also mehrfaches Aufrufen vertragen (einmal auslösen, dann nichts mehr). Nach dem Test wieder `false`.
+- Weitere Vorgaben ab Werk: `auto_power_on: false`, `safe_shutdown_level: 0`, `safe_shutdown_delay: 0`.
+- Wie der Arcade-Hauptknopf an Power und BTN angeschlossen wird, ist **offen** (Entscheidung Tobias).
+
 Das Modul `power.py` hat eine Methode `taste(art)`, die ein `Hauptknopf`-Ereignis (kurz oder lang) in den Kern gibt. Nur gab es im
 Dienst keinen, der sie aufruft. Die Recherche (README `PiSugar/pisugar-power-manager-rs`, Stand 09.11.) ergibt:
 
