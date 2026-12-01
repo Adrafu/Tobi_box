@@ -43,7 +43,7 @@ async def test_reihenfolge_beim_verbinden(tmp_path):
     a.outbox.melden("unbekannt", UID, None, a.uhr.jetzt())
     await a.start()
     k = a.klient
-    assert k.abonniert == [[("tobibox/config", 1), (CMD, 1), (f"tobibox/box1/unknown/+/ack", 1), ("homeassistant/status", 1)]]
+    assert k.abonniert == [[("tobibox/config", 1), ("tobibox/auswahl", 1), (CMD, 1), (f"tobibox/box1/unknown/+/ack", 1), ("homeassistant/status", 1)]]
     themen = [t for t, _, _ in k.gesendet]
     assert themen[0] == "tobibox/box1/online"  # 3. online
     assert k.gesendet[0][1:] == (b"online", True)
@@ -388,7 +388,7 @@ async def test_discovery_entitaeten_und_gemeinsame_felder(box):
     namen = {t.split("/")[3]: t.split("/")[1] for t in d}
     assert namen == {
         "zustand": "sensor", "serie": "sensor", "akku": "sensor", "lader": "binary_sensor", "netz": "sensor",
-        "sync": "sensor", "speicher_frei": "sensor", "version": "sensor", "letzter_fehler": "sensor",
+        "sync": "sensor", "speicher_frei": "sensor", "auswahl": "sensor", "version": "sensor", "letzter_fehler": "sensor",
         "zeitquelle": "sensor", "sync_jetzt": "button", "update": "button", "lernen_abbrechen": "button",
         "lern_serie": "select",
     }

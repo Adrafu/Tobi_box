@@ -1,0 +1,800 @@
+"""Auswahl je Box: HA-Teil (``docs/designs/auswahl-je-box.md``, Rev. 3; Verträge ``mqtt-v1.md`` 3.9 und 5.4, ``data-model.md`` 1.6).
+
+HA berechnet, welche Einträge auf die Boxen sollen, und veröffentlicht die geordnete Liste auf ``tobibox/auswahl`` (retained). Die Boxen
+rechnen den Platz und setzen sie um. Dieses Modul hat zwei Teile:
+
+* **Reine Funktionen** (``berechne``, ``baue_nachricht``, ``bytes_halten``, ``auswahl_id_von``): ohne Hub, ohne Uhr (die Zeit ist ein Parameter),
+  ohne Dateien. Sie sind die Grundlage der Tests (Design 8, „HA, rein“).
+* **``Auswahl``** (``hub.auswahl``): hält ``auswahl.json`` (Altersgrenze, letzte Revision, zuletzt veröffentlichte Auswahl, Stichtag ``neu_ab``,
+  Zähler „fehlt in Prüfung“), rechnet nach den Auslösern von 4.3, schützt vor unvollständigen Prüfungen, veröffentlicht und liest den Stand der Boxen.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import hashlib
+import json
+import logging
+from collections import OrderedDict
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from . import dateien
+from .const import (
+    AUSWAHL_ALTER_MAX,
+    AUSWAHL_BUENDEL_S,
+    AUSWAHL_BYTES_TOLERANZ_PROZENT,
+    AUSWAHL_DATEI,
+    AUSWAHL_FEHLT_PRUEFUNGEN,
+    AUSWAHL_HISTORIE_MAX,
+    AUSWAHL_MAX_BYTES,
+    AUSWAHL_NEU_TAGE,
+    AUSWAHL_SCHEMA,
+    AUSWAHL_SERIE_JSON_BYTES,
+    AUSWAHL_TRACK_BYTES,
+    GRUENDE,
+    THEMA_AUSWAHL_VERSION,
+)
+from .util import iso, jetzt as jetzt_utc, parse_iso
+
+if TYPE_CHECKING:
+    from .hub import Hub
+
+_LOGGER = logging.getLogger(__name__)
+
+#: Reihenfolge der Stufen = Vorrang (Design 4.1)
+RANG = {g: i for i, g in enumerate(GRUENDE)}
+
+Schluessel = tuple[str, str]
+
+
+# --------------------------------------------------------------------------
+# Reine Funktionen
+# --------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class SerieDaten:
+    """Was die Berechnung von einer Serie braucht (aus ``serie.json`` und dem Zwischenspeicher der Prüfung)."""
+
+    id: str
+    ordner: str
+    typ: str
+    angelegt_am: str
+    folgen: tuple[str, ...]
+    #: Folge -> geschätzte Bytes (Design 4.2: Größe der vorhandenen Folge, bei Folgen-Ordnern 4 KiB je Track zusätzlich)
+    folge_bytes: Mapping[str, int] = field(default_factory=dict)
+    auf_boxen: bool = False
+    auf_boxen_am: str | None = None
+    #: Eintrags-Alter (``eintrags_alter``) oder ``None``
+    alter: int | None = None
+    #: ``eingang_am`` der Folgen (nur gültige ISO-Zeiten)
+    eingaenge: tuple[str, ...] = ()
+
+
+@dataclass
+class Berechnung:
+    """Ergebnis von ``berechne``: die geordneten Einträge, die Ziele, die in der Bibliothek fehlen, und ob Namen wegfielen."""
+
+    eintraege: list[dict[str, Any]]
+    #: Schlüssel von Tobie-Zielen, deren Serie oder Folge in der Bibliothek fehlt (für das vorsichtige Entfernen, 4.3)
+    fehlend: set[Schluessel]
+    #: Namen, die die Box nicht annimmt oder JSON nicht trägt, wurden weggelassen (``gekuerzt: true``, G2-5)
+    namen_weggelassen: bool = False
+    #: die weggelassenen Namen (für die Meldung im Protokoll, Design 4.5: „meldet es“)
+    weggelassene_namen: list[str] = field(default_factory=list)
+
+
+def schluessel(e: Mapping[str, Any]) -> Schluessel:
+    """Ein Eintrag der Auswahl ist eindeutig durch Serie und Art: ganze Serie oder Folgen-Liste (gemischter Fall, Design 4.1)."""
+    return (e["serie"], "folgen" if "folgen" in e else "ganz")
+
+
+def _kodierbar(name: str) -> bool:
+    try:
+        name.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def ordner_gueltig(name: Any) -> bool:
+    """Die Prüfregel der Box für ``ordner`` (``mqtt-v1.md`` 3.9): HA schickt nichts, was die Box verwerfen würde."""
+    if not isinstance(name, str) or not name or not _kodierbar(name):
+        return False
+    if len(name.encode("utf-8")) > 255 or "/" in name or "\\" in name or name in (".", ".."):
+        return False
+    if any(ord(c) < 32 or ord(c) == 127 for c in name):
+        return False
+    return name[0] not in ".@#$_" and name.lower() != "eingang"
+
+
+def folge_gueltig(name: Any) -> bool:
+    """``folgen`` sind Dateinamen ohne ``/`` und ``\\``."""
+    return isinstance(name, str) and bool(name) and _kodierbar(name) and "/" not in name and "\\" not in name and name not in (".", "..")
+
+
+def _zeit_schluessel(text: Any) -> tuple[int, float]:
+    """Aufsteigend nach Zeit; ungültig oder fehlend zuletzt."""
+    z = parse_iso(text)
+    return (0, z.timestamp()) if z else (1, 0.0)
+
+
+def berechne(
+    serien: Mapping[str, SerieDaten],
+    zuordnungen: Mapping[str, Mapping[str, Any]],
+    *,
+    alter_grenze: int | None,
+    neu_ab: datetime | None,
+    jetzt: datetime,
+) -> Berechnung:
+    """Die Auswahl nach den Regeln von Design 4.1 (Vorrang ``immer`` > ``tobie`` > ``haekchen`` > ``alter`` > ``neu``).
+
+    ``serien``: alle Einträge der Bibliothek (Serien-ID -> Daten). ``zuordnungen``: ``config.json``, Abschnitt ``zuordnungen``.
+    ``alter_grenze``: 0 bis 18 oder ``None`` (aus). ``neu_ab``: Stichtag (Design 4.4); ``None`` = nichts gilt als neu. ``jetzt``: die Uhr (Parameter für die Tests)."""
+    weggelassen = False
+    namen: list[str] = []
+    fehlend: set[Schluessel] = set()
+
+    def eintrag(sd: SerieDaten, grund: str, folgen: list[str] | None = None) -> dict[str, Any] | None:
+        nonlocal weggelassen
+        # AW2-Annahme: HA schickt keinen Namen, den die Box verwerfen würde (Prüfregel ``mqtt-v1.md`` 3.9; nicht nur ungültiges UTF-8), lässt ihn weg,
+        # meldet es im Protokoll und setzt ``gekuerzt: true``. Sonst zählte die Box zu viele ungültige Einträge (mehr als 1 %, mindestens 3) und verwürfe die ganze Nachricht.
+        if not ordner_gueltig(sd.ordner):
+            weggelassen = True
+            namen.append(ascii(sd.ordner))
+            return None
+        if folgen is None:
+            summe = AUSWAHL_SERIE_JSON_BYTES + sum(sd.folge_bytes.get(n, 0) for n in sd.folgen)
+            return {"serie": sd.id, "ordner": sd.ordner, "grund": grund, "bytes": summe}
+        gueltig = [n for n in folgen if folge_gueltig(n)]
+        if len(gueltig) != len(folgen):
+            weggelassen = True
+            namen.extend(f"{sd.id}/{ascii(n)}" for n in folgen if not folge_gueltig(n))
+        if not gueltig:
+            return None
+        summe = AUSWAHL_SERIE_JSON_BYTES + sum(sd.folge_bytes.get(n, 0) for n in gueltig)
+        return {"serie": sd.id, "ordner": sd.ordner, "grund": grund, "bytes": summe, "folgen": gueltig}
+
+    liste: list[dict[str, Any]] = []
+    ganz_vergeben: set[str] = set()
+
+    def aufnehmen(e: dict[str, Any] | None, serie_id: str, ganz: bool = True) -> None:
+        if e is not None:
+            liste.append(e)
+        if ganz:
+            ganz_vergeben.add(serie_id)
+
+    # 1. immer: die Überraschungs-Serie (bei ``mehrere`` alle). AW2-Annahme: Reihenfolge ältere zuerst, dann nach ID (das Design nennt keine)
+    for sd in sorted((s for s in serien.values() if s.typ == "ueberraschung"), key=lambda s: (_zeit_schluessel(s.angelegt_am), s.id)):
+        aufnehmen(eintrag(sd, "immer"), sd.id)
+
+    # 2. tobie: jüngste Zuordnung zuerst (R4); ohne ``angelegt_am`` zuletzt, dann nach Kennung
+    def zuordnung_schluessel(paar: tuple[str, Mapping[str, Any]]) -> tuple[int, float, str]:
+        z = parse_iso(paar[1].get("angelegt_am"))
+        return (0, -z.timestamp(), paar[0]) if z else (1, 0.0, paar[0])
+
+    ganz_pos: dict[str, int] = {}
+    folgen_pos: dict[str, int] = {}
+    folgen_menge: dict[str, set[str]] = {}
+    for pos, (_uid, z) in enumerate(sorted(zuordnungen.items(), key=zuordnung_schluessel)):
+        ziel = z.get("ziel") or {}
+        typ, sid = ziel.get("typ"), ziel.get("serie")
+        if typ not in ("serie", "folge") or not isinstance(sid, str):
+            continue  # Aktionen haben keine Serie
+        sd = serien.get(sid)
+        if typ == "serie":
+            if sd is None:
+                fehlend.add((sid, "ganz"))
+            elif sd.typ != "ueberraschung":
+                ganz_pos.setdefault(sid, pos)
+        else:
+            folge = ziel.get("folge")
+            if sd is None or folge not in sd.folgen:
+                fehlend.add((sid, "folgen"))
+            elif sd.typ != "ueberraschung":
+                folgen_pos.setdefault(sid, pos)
+                folgen_menge.setdefault(sid, set()).add(folge)
+    fehlend -= {(sid, "folgen") for sid in ganz_pos}  # die ganze Serie deckt die Folge ab
+    tobie_reihe = sorted(
+        [(pos, sid, True) for sid, pos in ganz_pos.items()] + [(pos, sid, False) for sid, pos in folgen_pos.items() if sid not in ganz_pos]
+    )
+    for _pos, sid, ganz in tobie_reihe:
+        sd = serien[sid]
+        if ganz:
+            aufnehmen(eintrag(sd, "tobie"), sid)
+        else:
+            aufnehmen(eintrag(sd, "tobie", [n for n in sd.folgen if n in folgen_menge[sid]]), sid, ganz=False)
+    ganz_vergeben |= set(ganz_pos)
+
+    # 3. haekchen: ältere Häkchen zuerst (O2)
+    haken = [s for s in serien.values() if s.auf_boxen and s.typ != "ueberraschung" and s.id not in ganz_vergeben]
+    # AW2-Annahme: ein Häkchen ohne gültiges ``auf_boxen_am`` (von Hand in ``serie.json`` gesetzt) steht am Ende der Stufe
+    haken.sort(key=lambda s: (_zeit_schluessel(s.auf_boxen_am), s.id))
+    for sd in haken:
+        aufnehmen(eintrag(sd, "haekchen"), sd.id)
+
+    # 4. alter: Eintrags-Alter <= Grenze; ohne Eintrags-Alter passt der Eintrag nicht (S6); ältere Serien zuerst (O2)
+    if alter_grenze is not None:
+        alte = [s for s in serien.values() if s.alter is not None and s.alter <= alter_grenze and s.typ != "ueberraschung" and s.id not in ganz_vergeben]
+        alte.sort(key=lambda s: (_zeit_schluessel(s.angelegt_am), s.id))
+        for sd in alte:
+            aufnehmen(eintrag(sd, "alter"), sd.id)
+
+    # 5. neu: in den letzten 30 Tagen eingegangen und nicht vor dem Stichtag; neueste zuerst.
+    # AW2-Annahme: maßgeblich ist der jüngste passende Zeitpunkt aus ``angelegt_am`` und den ``eingang_am`` der Folgen; „jünger als 30 Tage“ heißt: später als ``jetzt`` minus 30 Tage
+    if neu_ab is not None:
+        grenze = jetzt - timedelta(days=AUSWAHL_NEU_TAGE)
+        eingang: dict[str, datetime] = {}
+        for s in serien.values():
+            if s.typ == "ueberraschung" or s.id in ganz_vergeben:
+                continue
+            zeiten = [t for t in (parse_iso(x) for x in (s.angelegt_am, *s.eingaenge)) if t is not None and t > grenze and t >= neu_ab]
+            if zeiten:
+                eingang[s.id] = max(zeiten)
+        for sid in sorted(eingang, key=lambda i: (-eingang[i].timestamp(), i)):
+            aufnehmen(eintrag(serien[sid], "neu"), sid)
+
+    return Berechnung(liste, fehlend, weggelassen, namen)
+
+
+def auswahl_id_von(eintraege: list[Mapping[str, Any]]) -> str:
+    """Hash über Reihenfolge, Serien, Gründe, Ordner und Folgen, ohne ``bytes`` (``mqtt-v1.md`` 3.9)."""
+    roh = [[e["serie"], e["ordner"], e["grund"], e.get("folgen")] for e in eintraege]
+    text = json.dumps(roh, ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+
+
+def bytes_halten(alt: list[Mapping[str, Any]], neu: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """1-%-Regel (Design 4.3): ``bytes`` zählt nur, wenn es sich um mehr als 1 % gegenüber dem zuletzt veröffentlichten Wert ändert;
+    sonst behält der Eintrag den alten Wert.
+
+    AW2-Annahme: die Regel gilt je Eintrag (verglichen mit demselben Eintrag der zuletzt veröffentlichten Auswahl), nicht für die Summe."""
+    alt_bytes = {schluessel(e): e["bytes"] for e in alt}
+    aus: list[dict[str, Any]] = []
+    for e in neu:
+        b = alt_bytes.get(schluessel(e))
+        if isinstance(b, int) and abs(e["bytes"] - b) * 100 <= b * AUSWAHL_BYTES_TOLERANZ_PROZENT:
+            e = {**e, "bytes": b}
+        aus.append(e)
+    return aus
+
+
+def _json(objekt: Any) -> str:
+    return json.dumps(objekt, ensure_ascii=False, separators=(",", ":"))
+
+
+@dataclass
+class Nachricht:
+    """Die Nachricht für ``tobibox/auswahl``, wie sie veröffentlicht wird."""
+
+    payload: str
+    eintraege: list[dict[str, Any]]
+    gekuerzt: bool
+    auswahl_id: str
+    revision: int
+    liste_id: str
+
+    @property
+    def bytes_gesamt(self) -> int:
+        return sum(e["bytes"] for e in self.eintraege)
+
+
+def baue_nachricht(
+    eintraege: list[dict[str, Any]],
+    *,
+    revision: int,
+    liste_id: str,
+    gekuerzt_vorab: bool = False,
+    max_bytes: int = AUSWAHL_MAX_BYTES,
+) -> Nachricht:
+    """Kompaktes JSON (UTF-8, ohne ``ensure_ascii``). Gemessen werden die tatsächlich veröffentlichten Bytes; ist die Nachricht größer als
+    ``max_bytes`` (256 KiB), kürzt HA **am Ende der Reihenfolge** (niedrigster Vorrang) und setzt ``gekuerzt: true`` (Design 4.5).
+    ``gekuerzt_vorab``: es fielen schon Namen weg (ungültiges UTF-8 und Namen, die die Box nicht annimmt)."""
+    kopf = {"v": THEMA_AUSWAHL_VERSION, "revision": revision, "liste_id": liste_id, "auswahl_id": "0" * 16, "gekuerzt": False, "eintraege": []}
+    summe = len(_json(kopf).encode("utf-8"))  # mit ``false`` gemessen (die längere Form): damit passt es auch mit ``true``
+    n = 0
+    for e in eintraege:
+        zusatz = len(_json(e).encode("utf-8")) + (1 if n else 0)
+        if summe + zusatz > max_bytes:
+            break
+        summe += zusatz
+        n += 1
+    enthalten = [dict(e) for e in eintraege[:n]]
+    gekuerzt = gekuerzt_vorab or n < len(eintraege)
+    aid = auswahl_id_von(enthalten)
+    payload = _json({**kopf, "auswahl_id": aid, "gekuerzt": gekuerzt, "eintraege": enthalten})
+    return Nachricht(payload, enthalten, gekuerzt, aid, revision, liste_id)
+
+
+def naechste_revision(jetzt: datetime, letzte: int) -> int:
+    """``max(jetzt_s, letzte + 1)`` (Design 4.5, G2-1)."""
+    return max(int(jetzt.timestamp()), letzte + 1)
+
+
+def ist_ganz(x: Any) -> bool:
+    return isinstance(x, int) and not isinstance(x, bool)
+
+
+def box_stand(status: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    """``status.auswahl`` einer Box für ``boxen/list`` (``ha-websocket-v1.md`` 3.7): nur die vereinbarten Felder, geprüft. ``None``: die Box meldet keinen."""
+    a = (status or {}).get("auswahl")
+    if not isinstance(a, Mapping):
+        return None
+    aus: dict[str, Any] = {}
+    for feld in ("revision", "genommen", "weggelassen_anzahl", "nicht_gefunden_anzahl", "fehlt_mb"):
+        aus[feld] = a[feld] if ist_ganz(a.get(feld)) else None
+    aus["auswahl_id"] = a["auswahl_id"] if isinstance(a.get("auswahl_id"), str) else None
+    aus["weggelassen_ab"] = a["weggelassen_ab"] if ist_ganz(a.get("weggelassen_ab")) else None
+    ueber = a.get("uebersprungen")
+    aus["uebersprungen"] = [i for i in ueber if ist_ganz(i) and i >= 0] if isinstance(ueber, list) else []
+    w = a.get("wartet")
+    aus["wartet"] = (
+        {"revision": w["revision"], "bytes": w["bytes"], "anzahl": w["anzahl"], "grund": w.get("grund") if w.get("grund") in ("auswahl", "rsync") else None}
+        if isinstance(w, Mapping) and all(ist_ganz(w.get(f)) for f in ("revision", "bytes", "anzahl"))
+        else None
+    )
+    ab = a.get("abgelehnt")
+    aus["abgelehnt"] = (
+        {"revision": ab["revision"] if ist_ganz(ab.get("revision")) else None, "grund": ab.get("grund") if isinstance(ab.get("grund"), str) else None}
+        if isinstance(ab, Mapping)
+        else None
+    )
+    return aus
+
+
+# --------------------------------------------------------------------------
+# Der Dienst im Hub
+# --------------------------------------------------------------------------
+
+
+def _eintrag_ok(e: Any) -> bool:
+    return (
+        isinstance(e, dict)
+        and isinstance(e.get("serie"), str)
+        and isinstance(e.get("ordner"), str)
+        and e.get("grund") in RANG
+        and ist_ganz(e.get("bytes"))
+        and ("folgen" not in e or (isinstance(e["folgen"], list) and all(isinstance(n, str) for n in e["folgen"])))
+    )
+
+
+class Auswahl:
+    """``hub.auswahl``: Zustand, Auslöser, Schutzregeln und Veröffentlichung der Auswahl (Design 4.3 bis 4.6)."""
+
+    def __init__(self, hub: Hub) -> None:
+        self.hub = hub
+        #: Altersgrenze 0 bis 18 oder ``None`` (aus; F6)
+        self.alter: int | None = None
+        #: letzte vergebene Revision (Untergrenze für ``max(jetzt_s, letzte + 1)``)
+        self.revision = 0
+        #: Stichtag für „neu“ (ISO), einmal bei der ersten Berechnung gesetzt und danach nie geändert (O3)
+        self.neu_ab: str | None = None
+        #: zuletzt berechnete und veröffentlichte Auswahl: ``{"revision", "liste_id", "auswahl_id", "gekuerzt", "eintraege"}``
+        self.veroeffentlicht: dict[str, Any] | None = None
+        # AW2-Annahme: ``ausstehend`` ist neu (nicht im Design): die Veröffentlichung wurde noch nicht mit PUBACK bestätigt; sie wird beim nächsten Rechnen
+        # und beim Wiederverbinden des Brokers nachgeholt, mit derselben Revision.
+        self.ausstehend = False
+        #: „fehlt in Prüfung n“ je Eintrag (4.3), Schlüssel ``<serie>|<ganz|folgen>``
+        self.fehlt: dict[str, int] = {}
+        self._sperre = asyncio.Lock()
+        self._abbruch: Callable[[], None] | None = None
+        self._pruefung_offen = False
+        #: nach ``async_stop`` plant niemand mehr einen Zeitgeber (eine Prüfung im Hintergrund kann danach noch enden)
+        self._gestoppt = False
+        #: > 0: ein Vorgang (Verschieben, Zusammenführen) ändert Konfiguration und Bibliothek in mehreren Schritten; solange wird nicht gerechnet
+        self._pause = 0
+        #: Serien und Folgen, die HA selbst entfernt hat (sichere Gründe, 4.3 Punkt 2): wirken beim nächsten Rechnen sofort
+        self._sicher_serien: set[str] = set()
+        self._sicher_folgen: set[tuple[str, str]] = set()
+        self._grund: dict[str, tuple[str, str]] = {}
+        #: Revision -> Serien-IDs in der Reihenfolge der Auswahl (für „weggelassen“ aus dem Stand der Box)
+        self._historie: OrderedDict[int, list[str]] = OrderedDict()
+
+    # --- Datei ``auswahl.json`` ---------------------------------------------------------------------
+
+    @property
+    def pfad(self) -> Path:
+        return Path(self.hub.hass.config.path("tobibox", AUSWAHL_DATEI))
+
+    async def async_laden(self) -> None:
+        pfad = self.pfad
+
+        def lies() -> Any:
+            try:
+                return dateien.lese_json(pfad)
+            except (OSError, ValueError):
+                return None
+
+        roh = await self.hub.hass.async_add_executor_job(lies)
+        self._uebernehme(roh)
+
+    def _uebernehme(self, roh: Any) -> None:
+        if not isinstance(roh, dict) or roh.get("schema_version") != AUSWAHL_SCHEMA:
+            return
+        a = roh.get("auswahl_alter")
+        self.alter = a if ist_ganz(a) and 0 <= a <= AUSWAHL_ALTER_MAX else None
+        self.revision = roh["revision"] if ist_ganz(roh.get("revision")) and roh["revision"] >= 0 else 0
+        self.neu_ab = roh["neu_ab"] if parse_iso(roh.get("neu_ab")) is not None else None
+        self.ausstehend = roh.get("ausstehend") is True
+        v = roh.get("veroeffentlicht")
+        if (
+            isinstance(v, dict)
+            and ist_ganz(v.get("revision"))
+            and isinstance(v.get("liste_id"), str)
+            and isinstance(v.get("auswahl_id"), str)
+            and isinstance(v.get("eintraege"), list)
+            and all(_eintrag_ok(e) for e in v["eintraege"])
+        ):
+            self.veroeffentlicht = {
+                "revision": v["revision"],
+                "liste_id": v["liste_id"],
+                "auswahl_id": v["auswahl_id"],
+                "gekuerzt": v.get("gekuerzt") is True,
+                "eintraege": v["eintraege"],
+            }
+            self.revision = max(self.revision, v["revision"])
+            self._index_neu()
+        f = roh.get("fehlt")
+        self.fehlt = {k: n for k, n in f.items() if isinstance(k, str) and ist_ganz(n) and n > 0} if isinstance(f, dict) else {}
+
+    def _daten(self) -> dict[str, Any]:
+        return {
+            "schema_version": AUSWAHL_SCHEMA,
+            "auswahl_alter": self.alter,
+            "revision": self.revision,
+            "liste_id": self.veroeffentlicht["liste_id"] if self.veroeffentlicht else None,
+            "neu_ab": self.neu_ab,
+            "ausstehend": self.ausstehend,
+            "veroeffentlicht": self.veroeffentlicht,
+            "fehlt": self.fehlt,
+        }
+
+    async def speichern(self) -> None:
+        """Atomar (``data-model.md`` 1.2). Ein Fehler hier hält nichts auf: die Revision kommt ohnehin aus der Uhr."""
+        daten = self._daten()
+        pfad = self.pfad
+
+        def schreibe() -> None:
+            pfad.parent.mkdir(parents=True, exist_ok=True)
+            dateien.schreibe_json_atomar(pfad, daten)
+
+        try:
+            await self.hub.hass.async_add_executor_job(schreibe)
+        except OSError as err:
+            _LOGGER.warning("auswahl.json nicht geschrieben: %s", err)
+
+    async def async_stop(self) -> None:
+        self._gestoppt = True
+        if self._abbruch is not None:
+            self._abbruch()
+            self._abbruch = None
+
+    # --- Auslöser (4.3) -----------------------------------------------------------------------------------
+
+    def anfordern(self, *, pruefung: bool = False) -> None:
+        """Eine Änderung der Bibliothek: höchstens ein Lauf etwa alle ``AUSWAHL_BUENDEL_S`` Sekunden. ``pruefung``: es war eine ganze Prüfung."""
+        if self._gestoppt:
+            return
+        if pruefung:
+            self._pruefung_offen = True
+        if self._abbruch is None:
+            self._abbruch = self.hub.plane(AUSWAHL_BUENDEL_S, self._geplanter_lauf)
+
+    async def _geplanter_lauf(self, _jetzt: Any) -> None:
+        self._abbruch = None
+        pruefung, self._pruefung_offen = self._pruefung_offen, False
+        await self.neu_berechnen_sicher(pruefung=pruefung)
+
+    async def timer_taeglich(self, _jetzt: Any) -> None:
+        """Einmal täglich: damit „neu“ nach 30 Tagen ausläuft."""
+        await self.neu_berechnen_sicher()
+
+    def sicher_entfernt(self, serie_id: str, folge: str | None = None) -> None:
+        """HA hat eine Serie (oder Folge) selbst entfernt (Papierkorb, Zusammenführen, Verschieben, Löschen): kein Warten auf zwei Prüfungen."""
+        if folge is None:
+            self._sicher_serien.add(serie_id)
+        else:
+            self._sicher_folgen.add((serie_id, folge))
+
+    # --- Rechnen ---------------------------------------------------------------------------------------------------
+
+    def bereit(self) -> bool:
+        """Keine Berechnung ohne gültige Prüfung und ohne Zustand ``ok`` des Speichers (4.3, P9)."""
+        s = self.hub.store
+        return s.zustand == "ok" and s.konfig is not None and self.hub.medien.geprueft_am is not None
+
+    def _serien_daten(self) -> dict[str, SerieDaten]:
+        medien = self.hub.medien
+        alter = medien.eintrags_alter_je_serie()
+        aus: dict[str, SerieDaten] = {}
+        for sid, info in medien.serien.items():
+            s = info.serie
+            fb: dict[str, int] = {}
+            for o in info.folgen_objekte:
+                groesse = int(o.get("groesse_bytes") or 0)
+                fb[o["name"]] = groesse + (int(o.get("tracks") or 0) * AUSWAHL_TRACK_BYTES if o.get("art") == "ordner" and groesse > 0 else 0)
+            eingaenge = tuple(
+                t for n in s.folgen if isinstance(t := (s.folgen_info.get(n) or {}).get("eingang_am"), str) and parse_iso(t) is not None
+            )
+            aus[sid] = SerieDaten(
+                id=sid,
+                ordner=info.ordner,
+                typ=s.typ,
+                angelegt_am=s.angelegt_am,
+                folgen=tuple(s.folgen),
+                folge_bytes=fb,
+                auf_boxen=bool(s.auf_boxen),
+                auf_boxen_am=s.auf_boxen_am,
+                alter=alter.get(sid),
+                eingaenge=eingaenge,
+            )
+        return aus
+
+    async def neu_berechnen(self, *, pruefung: bool = False, jetzt: datetime | None = None) -> bool:
+        """``hub.auswahl_neu_berechnen()``: rechnet, veröffentlicht bei echter Änderung. ``True``, wenn eine neue Revision entstand."""
+        async with self._sperre:
+            geaendert = await self._rechne(pruefung, jetzt or jetzt_utc())
+        if geaendert:
+            self.geaendert_melden()
+        return geaendert
+
+    @contextlib.asynccontextmanager
+    async def angehalten(self):
+        """Solange der Block läuft, wird nicht gerechnet; am Ende rechnet HA einmal (``Medien.folge_verschieben`` und ``serien_zusammenfuehren`` ändern Konfiguration
+        und Bibliothek in mehreren Schritten: so geht nie eine Auswahl mit halb umgezogenem Ziel hinaus)."""
+        self._pause += 1
+        try:
+            yield
+        finally:
+            self._pause -= 1
+            if self._pause == 0:
+                await self.neu_berechnen_sicher()
+
+    async def neu_berechnen_sicher(self, *, pruefung: bool = False) -> bool:
+        """Wie ``neu_berechnen``; ein Fehler hier darf nie die Änderung stören, die ihn auslöst (Konfiguration, Bibliothek)."""
+        try:
+            return await self.neu_berechnen(pruefung=pruefung)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            _LOGGER.exception("Berechnung der Auswahl fehlgeschlagen")
+            return False
+
+    def _halten(self, alt: list[dict[str, Any]], b: Berechnung, serien: Mapping[str, SerieDaten], pruefung: bool) -> tuple[list[dict[str, Any]], bool]:
+        """Vorsichtiges Entfernen (4.3 Punkt 2 und 3): Einträge, die in der Bibliothek fehlen, bleiben, bis sie in **zwei Prüfungen in Folge** fehlen.
+        Sichere Gründe wirken sofort; Regeln, die nicht mehr zutreffen, auch. Gibt die Liste mit den gehaltenen Einträgen und ``True`` zurück, wenn sich die Zähler änderten.
+
+        AW2-Annahme: „Eine Prüfung mit unlesbaren Ordnern ändert die Auswahl nicht“ gilt hier so: solche Prüfungen zählen nicht für „fehlt in zwei Prüfungen“ und die
+        Einträge fehlender Serien bleiben; Hinzufügen und das Entfernen wegen einer nicht mehr zutreffenden Regel wirken auch dann (sonst bliebe die Auswahl bei
+        einem dauerhaft unlesbaren Ordner stehen). Gehaltene Einträge stehen am Ende ihrer Stufe, mit altem Grund und alten Bytes."""
+        neue = {schluessel(e) for e in b.eintraege}
+        unlesbar = self.hub.medien.unlesbare_ordner
+        zaehlt = pruefung and not unlesbar  # eine Prüfung mit unlesbaren Ordnern ändert die Auswahl nicht (4.3 Punkt 3)
+        gehalten: list[dict[str, Any]] = []
+        fehlt_neu: dict[str, int] = {}
+        for p in alt:
+            k = schluessel(p)
+            if k in neue:
+                continue
+            sid = p["serie"]
+            if sid in self._sicher_serien or (k[1] == "folgen" and p.get("folgen") and all((sid, f) in self._sicher_folgen for f in p["folgen"])):
+                continue
+            if sid in serien and k not in b.fehlend:
+                continue  # die Regel trifft nicht mehr zu: sofort weg
+            name = f"{k[0]}|{k[1]}"
+            n = self.fehlt.get(name, 0) + (1 if zaehlt else 0)
+            if n >= AUSWAHL_FEHLT_PRUEFUNGEN:
+                continue
+            if n:
+                fehlt_neu[name] = n
+            gehalten.append(p)
+        dirty = fehlt_neu != self.fehlt
+        self.fehlt = fehlt_neu
+        gemischt: list[dict[str, Any]] = []
+        for g in GRUENDE:
+            gemischt += [e for e in b.eintraege if e["grund"] == g] + [e for e in gehalten if e["grund"] == g]
+        return gemischt, dirty
+
+    async def _rechne(self, pruefung: bool, jetzt: datetime) -> bool:
+        if self._pause or not self.bereit():
+            return False
+        store = self.hub.store
+        konfig = store.konfig
+        assert konfig is not None
+        liste_id = konfig["liste_id"]
+        dirty = False
+        if self.neu_ab is None:
+            self.neu_ab = iso(jetzt)  # Stichtag: die erste Berechnung (O3)
+            dirty = True
+        serien = self._serien_daten()
+        b = berechne(serien, konfig["zuordnungen"], alter_grenze=self.alter, neu_ab=parse_iso(self.neu_ab), jetzt=jetzt)
+        if b.weggelassene_namen:
+            _LOGGER.warning("Auswahl: Namen, die die Box nicht annimmt, weggelassen (gekuerzt=true): %s", ", ".join(b.weggelassene_namen[:20]))
+        alt = self.veroeffentlicht["eintraege"] if self.veroeffentlicht else []
+        eintraege, zaehler_dirty = self._halten(alt, b, serien, pruefung)
+        dirty = dirty or zaehler_dirty
+        self._sicher_serien.clear()
+        self._sicher_folgen.clear()
+        if not eintraege:
+            # AW2-Annahme: eine leere Auswahl wird nie veröffentlicht (die Box hielte sie für ungültig, 5.1); der alte Stand bleibt
+            if dirty:
+                await self.speichern()
+            return False
+        eintraege = bytes_halten(alt, eintraege)
+        kandidat = naechste_revision(jetzt, self.revision)
+        nachricht = baue_nachricht(eintraege, revision=kandidat, liste_id=liste_id, gekuerzt_vorab=b.namen_weggelassen)
+        v = self.veroeffentlicht
+        if v is not None and v["liste_id"] == liste_id and v["eintraege"] == nachricht.eintraege and v["gekuerzt"] == nachricht.gekuerzt:
+            if dirty:
+                await self.speichern()
+            if self.ausstehend:  # keine neue Revision, aber die letzte wurde nie bestätigt (zum Beispiel Broker beim Start noch weg): jetzt nachholen
+                payload = self._nachricht_aus_stand()
+                if payload is not None:
+                    await self._veroeffentliche(payload)
+            return False
+        self.revision = kandidat
+        self.veroeffentlicht = {
+            "revision": kandidat,
+            "liste_id": liste_id,
+            "auswahl_id": nachricht.auswahl_id,
+            "gekuerzt": nachricht.gekuerzt,
+            "eintraege": nachricht.eintraege,
+        }
+        self.ausstehend = True
+        self._index_neu()
+        await self.speichern()
+        await self._veroeffentliche(nachricht.payload)
+        return True
+
+    async def _veroeffentliche(self, payload: str) -> None:
+        if await self.hub.mqtt.veroeffentliche_auswahl(payload):
+            self.ausstehend = False
+            await self.speichern()
+
+    def _nachricht_aus_stand(self) -> str | None:
+        v = self.veroeffentlicht
+        if v is None:
+            return None
+        return baue_nachricht(v["eintraege"], revision=v["revision"], liste_id=v["liste_id"], gekuerzt_vorab=v["gekuerzt"]).payload
+
+    async def nachholen(self) -> None:
+        """Der Broker ist wieder da (``Hub.nachholen``): eine nicht bestätigte Veröffentlichung nachholen; passt die Listen-ID nicht mehr, neu rechnen."""
+        async with self._sperre:
+            if not self.bereit():
+                return
+            v = self.veroeffentlicht
+            if v is not None and v["liste_id"] == self.hub.store.konfig["liste_id"] and self.ausstehend:  # type: ignore[index]
+                payload = self._nachricht_aus_stand()
+                if payload is not None:
+                    await self._veroeffentliche(payload)
+                return
+        await self.neu_berechnen_sicher()
+
+    def _index_neu(self) -> None:
+        grund: dict[str, tuple[str, str]] = {}
+        ids: list[str] = []
+        for e in (self.veroeffentlicht or {}).get("eintraege", []):
+            ids.append(e["serie"])
+            umfang = "folge" if "folgen" in e else "ganz"
+            if e["serie"] not in grund:
+                grund[e["serie"]] = (e["grund"], umfang)
+            elif umfang == "ganz":
+                grund[e["serie"]] = (grund[e["serie"]][0], "ganz")
+        self._grund = grund
+        if self.veroeffentlicht:
+            self._historie[self.veroeffentlicht["revision"]] = ids
+            self._historie.move_to_end(self.veroeffentlicht["revision"])
+            while len(self._historie) > AUSWAHL_HISTORIE_MAX:
+                self._historie.popitem(last=False)
+
+    # --- Ausgaben ---------------------------------------------------------------------------------------------------------
+
+    def grund_von(self, serie_id: str) -> tuple[str, str] | None:
+        """``(auswahl_grund, auswahl_umfang)`` der Serie-Kurzform (14.2); ``None``, wenn die Serie nicht in der Auswahl steht."""
+        return self._grund.get(serie_id)
+
+    def serien_in_auswahl(self) -> set[str]:
+        return set(self._grund)
+
+    def zusammenfassung(self) -> dict[str, Any]:
+        """Thema ``auswahl`` (4.12) und ``einstellungen/get``: die zuletzt veröffentlichte Auswahl.
+
+        AW2-Annahme: Gab es noch keine, sind alle Zahlen 0 und ``gekuerzt`` ist ``false`` (der Vertrag nennt für ``auswahl`` ein Objekt, nie ``null``)."""
+        v = self.veroeffentlicht
+        return {
+            "revision": v["revision"] if v else 0,
+            "anzahl": len(v["eintraege"]) if v else 0,
+            "bytes": sum(e["bytes"] for e in v["eintraege"]) if v else 0,
+            "gekuerzt": bool(v["gekuerzt"]) if v else False,
+        }
+
+    def einstellungen_felder(self) -> dict[str, Any]:
+        return {"auswahl_alter": self.alter, "auswahl": self.zusammenfassung()}
+
+    def snapshot(self) -> dict[str, Any]:
+        return {**self.zusammenfassung(), "auswahl_alter": self.alter}
+
+    def geaendert_melden(self) -> None:
+        self.hub.emit_gebuendelt(("auswahl",), "auswahl", "geaendert", self.snapshot)
+
+    def box_stand(self, status: Mapping[str, Any] | None) -> dict[str, Any] | None:
+        return box_stand(status)
+
+    def weggelassen_serien(self) -> set[str]:
+        """Einträge, die auf mindestens einer Box weggelassen sind (Vereinigung, GH-16): aus ``weggelassen_ab`` und ``uebersprungen`` des Stands der Box,
+        gelesen an der Auswahl mit der Revision der Box.
+
+        AW2-Annahme: Kennt HA die Revision der Box nicht mehr (HA hält die letzten ``AUSWAHL_HISTORIE_MAX`` Stände), zählt diese Box für den Filter nicht."""
+        aus: set[str] = set()
+        for z in self.hub.mqtt.boxen.values():
+            a = box_stand(z.status)
+            if a is None or a["revision"] is None:
+                continue
+            ids = self._historie.get(a["revision"])
+            if ids is None:
+                continue
+            pos = set(a["uebersprungen"])
+            if a["weggelassen_ab"] is not None:
+                pos |= set(range(a["weggelassen_ab"], len(ids)))
+            aus |= {ids[i] for i in pos if 0 <= i < len(ids)}
+        return aus
+
+    # --- Altersgrenze (4.6) ----------------------------------------------------------------------------------------------------
+
+    async def vorschau_alter(self, wert: int | None) -> dict[str, int]:
+        """``entfaellt`` bei ``nur_pruefen`` (3.11): wie viele Einträge (und Bytes nach der Schätzung von HA) mit dem neuen Wert aus der Auswahl wegfielen.
+
+        AW2-Annahme: verglichen wird die frisch gerechnete Auswahl mit dem jetzigen Wert gegen die mit dem neuen Wert (nicht gegen die veröffentlichte); Einträge, die HA nur
+        als „fehlt noch in der Prüfung“ hält, zählen nicht."""
+        if not self.bereit():
+            return {"anzahl": 0, "bytes": 0}
+        konfig = self.hub.store.konfig
+        assert konfig is not None
+        jetzt = jetzt_utc()
+        serien = self._serien_daten()
+        neu_ab = parse_iso(self.neu_ab) or jetzt
+        jetzt_stand = berechne(serien, konfig["zuordnungen"], alter_grenze=self.alter, neu_ab=neu_ab, jetzt=jetzt)
+        mit_wert = berechne(serien, konfig["zuordnungen"], alter_grenze=wert, neu_ab=neu_ab, jetzt=jetzt)
+        bleibt = {schluessel(e) for e in mit_wert.eintraege}
+        weg = [e for e in jetzt_stand.eintraege if schluessel(e) not in bleibt]
+        return {"anzahl": len(weg), "bytes": sum(e["bytes"] for e in weg)}
+
+    async def setze_alter(self, wert: int | None) -> bool:
+        """Speichert ``auswahl_alter`` in ``auswahl.json``, rechnet neu und veröffentlicht bei echter Änderung. ``True``, wenn sich der Wert änderte."""
+        async with self._sperre:
+            geaendert = wert != self.alter
+            if geaendert:
+                self.alter = wert
+                await self.speichern()
+            try:
+                neu = await self._rechne(False, jetzt_utc())
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                _LOGGER.exception("Berechnung der Auswahl fehlgeschlagen")
+                neu = False
+        if geaendert or neu:
+            self.geaendert_melden()
+        return geaendert
+
+
+__all__ = [
+    "Auswahl",
+    "Berechnung",
+    "Nachricht",
+    "SerieDaten",
+    "auswahl_id_von",
+    "baue_nachricht",
+    "berechne",
+    "box_stand",
+    "bytes_halten",
+    "folge_gueltig",
+    "naechste_revision",
+    "ordner_gueltig",
+    "schluessel",
+]

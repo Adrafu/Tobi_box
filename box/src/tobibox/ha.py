@@ -9,6 +9,8 @@ Das Modul ``ha`` ist die Stelle des Dienstes, die MQTT spricht. AP 3.7 tauscht d
 * **Konfiguration** (``tobibox/config``): Revisionsregel und Prüfung macht ``KonfigStore.annehmen`` (es ruft
   ``store.validiere_konfig``, die eine Funktion für Migration und Prüfung). Angenommen: ``KonfigGeladen``.
   Abgelehnt: ``event`` ``liste_abgelehnt`` (5.2).
+* **Auswahl** (``tobibox/auswahl``, seit 01.12.): eigene Größenprüfung (256 KiB), ``parse_auswahl``, Revisions- und Listen-ID-Regel (5.4),
+  ``AuswahlNeu`` und das Ereignis ``auswahl_abgelehnt``; ``loeschen_bestaetigen`` wird zu ``LoeschenBestaetigen`` (an ``app``).
 * **Unbekannte Kennungen:** ``melde(eintrag)`` veröffentlicht je Kennung dauerhaft. Das ``…/ack`` von HA wird zu
   ``Bestaetigt``. Der Eintrag bleibt in ``unknown.json``, bis HA bestätigt hat **und** die dauerhafte Nachricht auf dem Broker
   gelöscht ist (4.1, Schritt 4). Der PUBACK des Brokers bestätigt nichts.
@@ -28,6 +30,7 @@ import asyncio
 import collections
 import inspect
 import json
+import os
 import re
 import shutil
 import threading
@@ -39,6 +42,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from . import events as ev
+from .auswahl import MAX_AUSWAHL, Auswahl, AuswahlSpeicher, parse_auswahl
 from .clock import Uhr
 from .config import MqttKonfig
 from . import gehoert as gehoert_modul
@@ -57,7 +61,7 @@ MAX_NACHRICHT = 64 * 1024
 MAX_KONFIG = 256 * 1024
 NACHRICHT_VERSION = 1  # das ``v`` dieses Vertrags
 BEFEHL_IDS_GEMERKT = 50
-BEFEHLE = ("lernen", "lernen_abbrechen", "sync", "update")
+BEFEHLE = ("lernen", "lernen_abbrechen", "sync", "update", "loeschen_bestaetigen")
 ARTEN = ("unbekannt", "gelernt")
 ACK_GRUENDE = ("neu", "bekannt", "zugeordnet", "abgelehnt")
 GEHOERT_STATUS_WARTEN_S = 60.0  # solange die Box auf den Handshake wartet, meldet sie den Status alle 60 s neu (mqtt-v1 3.3)
@@ -81,6 +85,7 @@ class Themen:
     def __init__(self, box: str) -> None:
         self.box = box
         self.config = "tobibox/config"
+        self.auswahl = "tobibox/auswahl"
         self.online = f"tobibox/{box}/online"
         self.status = f"tobibox/{box}/status"
         self.event = f"tobibox/{box}/event"
@@ -104,7 +109,7 @@ class Themen:
         return f"homeassistant/{komponente}/tobibox_{self.box}/{objekt}/config"
 
     def abonnements(self) -> list[tuple[str, int]]:
-        return [(self.config, QOS), (self.cmd, QOS), (self.ack_filter, QOS), (self.ha_status, QOS)]
+        return [(self.config, QOS), (self.auswahl, QOS), (self.cmd, QOS), (self.ack_filter, QOS), (self.ha_status, QOS)]
 
 
 # --------------------------------------------------------------------------
@@ -172,6 +177,15 @@ def baue_discovery(box: str, anzeigename: str, version: str, serien: Sequence[ev
         sensor("speicher_frei", "Freier Speicher", "{{ value_json.speicher_frei_mb }}",
                unit_of_measurement="MB", device_class="data_size", state_class="measurement",
                suggested_unit_of_measurement="GB", suggested_display_precision=0),
+        sensor("auswahl", "Auswahl",
+               "{{ value_json.auswahl.weggelassen_anzahl if value_json.auswahl else 'unbekannt' }}",
+               json_attributes_topic=t.status,
+               json_attributes_template=(
+                   "{{ {'revision': value_json.auswahl.revision, 'genommen': value_json.auswahl.genommen, "
+                   "'fehlt_mb': value_json.auswahl.fehlt_mb, 'wartet': value_json.auswahl.wartet is not none, "
+                   "'abgelehnt_grund': value_json.auswahl.abgelehnt.grund if value_json.auswahl.abgelehnt else none} "
+                   "| tojson if value_json.auswahl else '{}' }}"
+               )),
         sensor("version", "Version", "{{ value_json.version }}", entity_category="diagnostic"),
         sensor("letzter_fehler", "Letzter Fehler",
                "{{ value_json.letzter_fehler.text if value_json.letzter_fehler else 'kein Fehler' }}",
@@ -359,6 +373,15 @@ def freier_speicher_mb(pfad: str | Path) -> int | None:
         return None
 
 
+def gesamter_speicher_mb(pfad: str | Path) -> int | None:
+    """Größe des Dateisystems des Medienordners in ganzen MB (abgerundet, ``statvfs``), ``None`` bei Fehler."""
+    try:
+        st = os.statvfs(pfad)
+    except OSError:
+        return None
+    return (st.f_blocks * st.f_frsize) // _MB
+
+
 class Ha:
     """MQTT-Seite des Dienstes. Eine Instanz je Dienst; ``start()`` und ``stop()`` in der Ereignisschleife."""
 
@@ -376,6 +399,8 @@ class Ha:
         klient: Klient | None = None,
         speicher_frei_mb: Callable[[], int | None] | None = None,
         gehoert: GehoertPuffer | None = None,
+        auswahl: AuswahlSpeicher | None = None,
+        speicher_gesamt_mb: Callable[[], int | None] | None = None,
     ) -> None:
         self.konfig = konfig
         self.themen = Themen(konfig.box_id)
@@ -406,8 +431,15 @@ class Ha:
         self._gehoert_los = False  # nach dem Handshake: alle Zeilen senden
         self._gehoert_zuletzt: float | None = None  # ``mono`` des letzten Sendens aller Zeilen
         self._gehoert_lauf: list[Mapping[str, Any]] = []  # Zeilen, die noch zu senden sind (höchstens 20 Nachrichten je Sekunde)
-        if gehoert is not None:
-            status.zusatz = self.gehoert_status
+        # Auswahl je Box (01.12.): Speicher ``var/auswahl.json``; eine zurückgestellte (fremde ``liste_id``) Nachricht wartet im Arbeitsspeicher
+        self.auswahl = auswahl
+        self._gesamt = speicher_gesamt_mb or (lambda: gesamter_speicher_mb(medien))
+        self._auswahl_wartend: Auswahl | None = None
+        self._letzte_auswahl_ablehnung: tuple[int, str] | None = None
+        if auswahl is not None:
+            status.auswahl_wartet = auswahl.wartet_aktiv
+        if gehoert is not None or auswahl is not None:
+            status.zusatz = self._zusatz
 
     # -- Lebenslauf ----------------------------------------------------------------
 
@@ -544,6 +576,18 @@ class Ha:
 
     def _veroeffentliche_json(self, thema: str, daten: Mapping[str, Any], retain: bool) -> int | None:
         return self._veroeffentliche(thema, json.dumps(daten, ensure_ascii=False, separators=(",", ":")).encode("utf-8"), retain)
+
+    def _zusatz(self) -> dict[str, Any]:
+        """Zusatzfelder des Status: „Gehört“ (Stufe B) und Auswahl je Box (``speicher_gesamt_mb``, ``auswahl``, ``mqtt-v1.md`` 3.3)."""
+        d: dict[str, Any] = {}
+        if self.gehoert is not None:
+            d.update(self.gehoert_status())
+        if self.auswahl is not None:
+            gesamt = self._gesamt()
+            if gesamt is not None:
+                d["speicher_gesamt_mb"] = gesamt
+            d["auswahl"] = self.auswahl.status()
+        return d
 
     def gehoert_status(self) -> dict[str, Any]:
         """Die Felder des Status für „Gehört“ (mqtt-v1 3.3): Fähigkeit, Handshake, verworfene Zeilen."""
@@ -749,6 +793,8 @@ class Ha:
         uid = t.uid_aus_ack(thema)
         if thema == t.config:
             await self._config(nutzlast)
+        elif thema == t.auswahl:
+            await self._auswahl(nutzlast)
         elif thema == t.cmd:
             await self._cmd(nutzlast)
         elif uid is not None:
@@ -807,6 +853,7 @@ class Ha:
             logge("ha", "INFO", "konfig", "angenommen",
                   daten={"revision": store.konfig.revision, "liste_id": store.konfig.liste_id})
             await self._gib(ev.KonfigGeladen(store.konfig))
+            await self._auswahl_nachreichen()  # eine wegen fremder ``liste_id`` zurückgestellte Auswahl passt jetzt vielleicht
         elif angenommen.grund != "gleich":  # gleich: dieselbe Fassung noch einmal (dauerhafte Nachricht), nichts zu tun
             self._liste_abgelehnt(roh, angenommen.grund)
 
@@ -826,6 +873,76 @@ class Ha:
         self._letzte_ablehnung = schluessel
         logge("ha", "WARNING", "liste_abgelehnt", grund, daten=daten)
         self.sende_event("liste_abgelehnt", daten)
+
+    # -- Auswahl (3.9, 5.4) ----------------------------------------------------------
+
+    async def _auswahl(self, nutzlast: bytes) -> None:
+        """``tobibox/auswahl``: prüfen, Revisions- und Listen-ID-Regel, annehmen. Eine leere Nachricht ändert nichts (P7); eine ungültige
+        überschreibt nie den gespeicherten Stand (P8)."""
+        sp = self.auswahl
+        if sp is None:
+            logge("ha", "INFO", "auswahl", "ohne_speicher")
+            return
+        if not nutzlast:
+            return  # dauerhafte Nachricht gelöscht: die Box behält ihren Stand
+        d = await self._lies_json(nutzlast, MAX_AUSWAHL, "auswahl")
+        if d is None:
+            sp.markiere_ungueltig()
+            return
+        erg = parse_auswahl(d)
+        if not erg.gueltig or erg.auswahl is None:
+            sp.markiere_ungueltig()
+            logge("ha", "WARNING", "auswahl", "ungueltig", daten={"grund": erg.grund})
+            # AW3-Annahme: Die „Meldung“ `auswahl_ungueltig` (5.6) ist ein ``fehler``-Ereignis mit ``baustein`` ``ha`` und diesem ``code`` (wie ``v_unbekannt``);
+            # ebenso ``auswahl_eintraege_ungueltig`` für einzelne übersprungene Einträge. Der Vertrag nennt keinen anderen Kanal.
+            self._fehler("auswahl_ungueltig", f"auswahl: Nachricht ungültig und verworfen ({erg.grund})")
+            return
+        if erg.auswahl.ungueltige:
+            logge("ha", "WARNING", "auswahl", "eintraege_uebersprungen", daten={"anzahl": erg.auswahl.ungueltige})
+            self._fehler("auswahl_eintraege_ungueltig", f"auswahl: {erg.auswahl.ungueltige} ungültige Einträge übersprungen")
+        await self._auswahl_annehmen(erg.auswahl)
+
+    async def _auswahl_annehmen(self, a: Auswahl) -> None:
+        sp = self.auswahl
+        assert sp is not None
+        liste_id = self.konfig_store.konfig.liste_id
+        if a.liste_id != liste_id:
+            self._auswahl_wartend = a  # sobald die Konfiguration dieselbe ``liste_id`` hat, setzt die Box sie um (5.4)
+            self._auswahl_abgelehnt(a.revision, "liste_id_fremd")
+            return
+        self._auswahl_wartend = None
+        alt = sp.auswahl
+        # AW3-Annahme: Wie bei ``KonfigStore.annehmen`` gilt die Revisionsregel nur innerhalb derselben ``liste_id``: Hat die gespeicherte Auswahl eine andere
+        # (die Konfiguration bekam nach „Liste neu ausrollen“ eine neue), wird die neue angenommen, auch wenn ihre Revision nicht größer ist.
+        if alt is not None and alt.liste_id == a.liste_id:
+            if a.revision == alt.revision:
+                return  # derselbe Stand (retained Nachricht bei jedem Verbinden): still
+            if a.revision < alt.revision:
+                self._auswahl_abgelehnt(a.revision, "revision_zu_niedrig")
+                return
+        self._letzte_auswahl_ablehnung = None
+        await asyncio.to_thread(sp.annehmen, a)
+        logge("ha", "INFO", "auswahl", "angenommen", daten={"revision": a.revision, "eintraege": len(a.eintraege), "gekuerzt": a.gekuerzt})
+        await self._gib(ev.AuswahlNeu(a.revision, a.liste_id, a))
+
+    async def _auswahl_nachreichen(self) -> None:
+        w = self._auswahl_wartend
+        if w is not None and self.auswahl is not None and w.liste_id == self.konfig_store.konfig.liste_id:
+            await self._auswahl_annehmen(w)
+
+    def _auswahl_abgelehnt(self, revision: int, grund: str) -> None:
+        """Status ``auswahl.abgelehnt`` und Ereignis ``auswahl_abgelehnt`` (einmal je Revision und Grund, wie ``liste_abgelehnt``)."""
+        assert self.auswahl is not None
+        self.auswahl.setze_abgelehnt(revision, grund)
+        if self._letzte_auswahl_ablehnung == (revision, grund):
+            return
+        self._letzte_auswahl_ablehnung = (revision, grund)
+        text = {
+            "revision_zu_niedrig": "Die Auswahl wurde abgelehnt: Revision zu niedrig.",
+            "liste_id_fremd": "Die Auswahl wurde abgelehnt: Sie gehört zu einer anderen Liste als die Konfiguration der Box.",
+        }[grund]
+        logge("ha", "WARNING", "auswahl_abgelehnt", grund, daten={"revision": revision})
+        self.sende_event("auswahl_abgelehnt", {"revision": revision, "grund": grund, "text": text})
 
     # -- Befehle (3.7) -------------------------------------------------------------
 
@@ -861,6 +978,13 @@ class Ha:
             self.sende_event("befehl_abgelehnt", {"befehl": "update", "befehl_id": bid, "grund": "bedingung",
                                                   "detail": "Die Version im Update-Befehl ist ungültig."})
             return
+        if befehl == "loeschen_bestaetigen":
+            werte = [daten.get(k) if isinstance(daten, dict) else None for k in ("revision", "bytes", "anzahl")]
+            if not all(isinstance(w, int) and not isinstance(w, bool) and w >= 0 for w in werte):
+                self._befehl_ids.append(bid)
+                logge("ha", "WARNING", "befehl", "daten_ungueltig", bid, daten={"befehl": befehl})
+                self._fehler("befehl_ungueltig", "loeschen_bestaetigen: revision, bytes oder anzahl fehlt oder ist ungültig")
+                return
         self._befehl_ids.append(bid)
         logge("ha", "INFO", "befehl", "angenommen", bid, daten={"befehl": befehl, "gueltig_bis": bis})
         if befehl == "lernen":
@@ -869,5 +993,7 @@ class Ha:
             await self._gib(ev.HaLernmodusAbbruch(bid, bis))
         elif befehl == "sync":
             await self._gib(ev.HaSyncAnstossen(bid, bis))
+        elif befehl == "loeschen_bestaetigen":
+            await self._gib(ev.LoeschenBestaetigen(daten["revision"], daten["bytes"], daten["anzahl"], bid, bis))  # type: ignore[index]
         else:
             await self._gib(ev.HaUpdateAnstossen(bid, str(version), bis))

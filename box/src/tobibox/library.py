@@ -245,6 +245,7 @@ def _serie_aus_ordner(ordner: Path, medien: Path) -> tuple[ev.Serie, str] | None
         tracks = {f: (ordner_tracks[f] if f in ordner_tracks else (f,)) for f in folgen}
         return ev.Serie(ordner.name, ordner.name, "normal", rel, folgen, tracks, _dauern(ordner, tracks)), ""
     gesehen: set[str] = set()
+    fehlend: list[str] = []
     folgen_l: list[str] = []
     tracks: dict[str, tuple[str, ...]] = {}
     for f in sj.folgen:
@@ -260,7 +261,13 @@ def _serie_aus_ordner(ordner: Path, medien: Path) -> tuple[ev.Serie, str] | None
         elif f in ordner_tracks:
             logge("library", "WARNING", "folge_leer", "uebersprungen", daten={"serie": sj.id, "folge": f})
         else:
-            logge("library", "WARNING", "folge_fehlt", "uebersprungen", daten={"serie": sj.id, "datei": f})
+            fehlend.append(f)
+    # Auswahl je Box (5.6, GB-19): Ein Folgen-Ziel-Ordner hat absichtlich nur einen Teil der Folgen; viele fehlende Folgen ergeben eine Zeile, nicht je Folge eine.
+    if len(fehlend) == 1:
+        logge("library", "WARNING", "folge_fehlt", "uebersprungen", daten={"serie": sj.id, "datei": fehlend[0]})
+    elif fehlend:
+        logge("library", "WARNING", "folge_fehlt", "uebersprungen",
+              daten={"serie": sj.id, "anzahl": len(fehlend), "beispiele": " | ".join(fehlend[:3])})
     return ev.Serie(sj.id, sj.name, sj.typ, rel, tuple(folgen_l), tracks, _dauern(ordner, tracks)), sj.angelegt_am  # type: ignore[arg-type]
 
 

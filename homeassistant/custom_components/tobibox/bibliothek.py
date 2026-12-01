@@ -256,6 +256,8 @@ class Bibliothek:
         online_vorschlag: set[str] | None = None,
         alter: int | str | None = None,
         alter_je_serie: dict[str, int | None] | None = None,
+        auf_boxen: set[str] | None = None,
+        weggelassen: set[str] | None = None,
     ) -> tuple[list[SerieInfo], int, bool, dict[str, int]]:
         """``(Einträge dieser Seite, gesamt nach Filter, weitere, Tobie-Zähler)``.
 
@@ -269,7 +271,10 @@ class Bibliothek:
         Online-Suche: ``online_vorschlag`` (Serien-IDs mit mindestens einem offenen, gültigen Vorschlag) gehört zum Filter ``online_vorschlag``.
 
         Altersfilter: ``alter`` (Zahl X oder ``"ohne"``) wirkt über ``alter_je_serie`` (Serien-ID -> Eintrags-Alter, je Anfrage gebildet, **nicht** im Index):
-        Zahl = nur Einträge mit Eintrags-Alter <= X; ``"ohne"`` = nur Einträge ohne."""
+        Zahl = nur Einträge mit Eintrags-Alter <= X; ``"ohne"`` = nur Einträge ohne.
+
+        Auswahl je Box (Fähigkeit ``auswahl``): ``auf_boxen`` (Serien-IDs der Auswahl) gehört zum Filter ``auf_boxen``, ``weggelassen`` (Serien-IDs, die auf
+        mindestens einer Box weggelassen sind) zum Filter ``weggelassen``."""
         filter_ = filter_ or []
         worte = suchworte(text) if text else []
         zaehler = self.tobie_zaehler()
@@ -292,6 +297,10 @@ class Bibliothek:
             if "favorit" in filter_ and (z.info.serie.id, None) not in (favoriten or ()):
                 continue
             if "online_vorschlag" in filter_ and z.info.serie.id not in (online_vorschlag or ()):
+                continue
+            if "auf_boxen" in filter_ and z.info.serie.id not in (auf_boxen or ()):
+                continue
+            if "weggelassen" in filter_ and z.info.serie.id not in (weggelassen or ()):
                 continue
             if alter is not None:
                 eintrag = alter_je_serie.get(z.info.serie.id)

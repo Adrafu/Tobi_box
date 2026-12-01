@@ -364,3 +364,11 @@ def test_systemordner_in_serie_sind_keine_folgen_und_systemdateien_keine_tracks(
     (tmp_path / "serie" / "Thumbs.db").write_bytes(b"x")
     s = lade_bibliothek(tmp_path).serie("serie")
     assert s.folgen == ("folge-1.wav",)
+
+
+def test_viele_fehlende_folgen_ergeben_eine_zeile(tmp_path, protokoll):
+    """Folgen-Ziel-Ordner (Auswahl je Box, 5.6): ein Ordner hat absichtlich nur einen Teil der Folgen."""
+    ordner = erzeuge_serie(tmp_path, "s", ["a.wav"], serie_id="s1")
+    schreibe_serie_json(ordner, "s1", "S", ["a.wav"] + [f"fehlt{i}.wav" for i in range(40)])
+    assert lade_bibliothek(tmp_path).serie("s1").folgen == ("a.wav",)
+    assert ereignisse(protokoll).count("folge_fehlt") == 1

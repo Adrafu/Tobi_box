@@ -62,6 +62,8 @@ HTTP_STATUS: Final = {
     "lauf_nicht_gefunden": 404,
     "lauf_laeuft_schon": 409,
     "online_nicht_erreichbar": 503,
+    "ueberraschung_immer": 409,
+    "nichts_wartet": 409,
 }
 
 

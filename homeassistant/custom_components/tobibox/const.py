@@ -118,7 +118,8 @@ ART_VORGABE: Final = "hoerspiel"
 #: ``favorit`` (Stufe B, Fähigkeit ``favoriten``): nur Einträge mit Stern
 FILTER_WERTE: Final = ("ohne_tobie", "neu", "pruefen", "sammlung", "einzeln", "favorit")
 #: ``serien/list`` kennt dazu ``online_vorschlag`` (Vertrag W, 14.2; nur Administratoren, nur mit Fähigkeit ``online_suche``)
-FILTER_WERTE_SERIEN: Final = (*FILTER_WERTE, "online_vorschlag")
+#: Fähigkeit ``auswahl`` (01.12.): dazu ``auf_boxen`` (alle Einträge der Auswahl) und ``weggelassen`` (auf mindestens einer Box weggelassen)
+FILTER_WERTE_SERIEN: Final = (*FILTER_WERTE, "online_vorschlag", "auf_boxen", "weggelassen")
 #: ``zuletzt_gehoert`` und ``meist_gehoert`` (Stufe B, Fähigkeit ``gehoert``; ohne Hördaten gilt die Reihenfolge nach Name)
 SERIEN_SORTIERUNGEN: Final = ("name", "neu", "angehoert", "zuletzt_gehoert", "meist_gehoert")
 FOLGEN_SORTIERUNGEN: Final = ("titel", "neu")
@@ -238,11 +239,15 @@ FAEHIGKEITEN: Final = (
     "online_lauf_liste",
     # 23.11., Altersfilter (AF1): Eingabe ``alter`` bei ``serien/list`` und Befehl 66 ``serie/alter_setzen``
     "alter",
+    # 01.12., Auswahl je Box (AW2, Vertrag W, 14.1): Befehle 67 und 68, ``auswahl_alter``/``nur_pruefen``, Filter ``auf_boxen``/``weggelassen``, Thema ``auswahl``
+    "auswahl",
 )
 
 # --- MQTT-Themen (``mqtt-v1.md`` Abschnitt 2) ----------------------------------
 THEMA_CONFIG: Final = "tobibox/config"
 THEMA_HA_STATUS: Final = "homeassistant/status"
+#: Die Auswahl je Box (``mqtt-v1.md`` 3.9): retained, QoS 1, HA schreibt, die Boxen lesen
+THEMA_AUSWAHL: Final = "tobibox/auswahl"
 
 # --- Ereignisthemen (Vertrag W, Abschnitt 4) -----------------------------------
 EREIGNIS_THEMEN: Final = (
@@ -259,6 +264,8 @@ EREIGNIS_THEMEN: Final = (
     "favoriten",
     # OS3 (Vertrag W, 4.11): nur für Administratoren
     "online",
+    # 01.12., Auswahl je Box (Vertrag W, 4.12): nur mit Fähigkeit ``auswahl`` (immer zugesagt)
+    "auswahl",
 )
 #: Themen, die nur Administratoren bekommen (Vertrag W, 4.11)
 NUR_ADMIN_THEMEN: Final = frozenset({"online"})
@@ -416,3 +423,30 @@ ONLINE_AENDERUNGEN_MAX: Final = 20
 ONLINE_LAUF_LISTE_MAX: Final = 500
 ONLINE_VERWORFEN_MAX: Final = 200
 ONLINE_STAND_BUENDEL_S: Final = 2.0
+
+
+# --- Auswahl je Box (Design ``docs/designs/auswahl-je-box.md``, Rev. 3; Vertrag W, 3.16; ``mqtt-v1.md`` 3.9) ---------------------------
+#: Die Stufen der Auswahl, stärkster Vorrang zuerst (Design 4.1)
+GRUENDE: Final = ("immer", "tobie", "haekchen", "alter", "neu")
+#: „Neu“ der Auswahl: in den letzten so vielen Tagen eingegangen (S4, F1); der Bibliotheksfilter ``neu`` bleibt bei ``NEU_TAGE`` (F4)
+AUSWAHL_NEU_TAGE: Final = 30
+#: eigene Obergrenze der Nachricht ``tobibox/auswahl`` (``mqtt-v1.md`` 1 und 3.9)
+AUSWAHL_MAX_BYTES: Final = 256 * 1024
+#: Größenschätzung (Design 4.2): ``serie.json`` und je Track eines Folgen-Ordners
+AUSWAHL_SERIE_JSON_BYTES: Final = 4096
+AUSWAHL_TRACK_BYTES: Final = 4096
+#: ``bytes`` zählt nur bei mehr als 1 % Änderung gegenüber dem zuletzt veröffentlichten Wert (Design 4.3)
+AUSWAHL_BYTES_TOLERANZ_PROZENT: Final = 1
+#: Änderungen der Bibliothek werden so lange gebündelt (Design 4.3)
+AUSWAHL_BUENDEL_S: Final = 5.0
+#: ein Eintrag, der in der Bibliothek fehlt, wird erst nach so vielen Prüfungen in Folge entfernt (Design 4.3)
+AUSWAHL_FEHLT_PRUEFUNGEN: Final = 2
+AUSWAHL_ALTER_MAX: Final = 18
+AUSWAHL_DATEI: Final = "auswahl.json"
+AUSWAHL_SCHEMA: Final = 1
+#: ``v`` der Nachricht ``tobibox/auswahl``
+THEMA_AUSWAHL_VERSION: Final = 1
+#: so viele Stände der Auswahl (nach Revision) merkt sich HA, um ``weggelassen_ab`` und ``uebersprungen`` einer Box zu deuten
+AUSWAHL_HISTORIE_MAX: Final = 8
+#: ``loeschen_bestaetigen`` (``mqtt-v1.md`` 3.7)
+AUSWAHL_BESTAETIGEN_TTL_S: Final = 120

@@ -53,6 +53,22 @@ Stand: Teile A-1a (Lesen und Abends), A-1b (Tobies) und A-1c (Hinzufügen und Co
 *   **Eigenes Cover:** „Cover ändern“ im Menü „⋯“ der Serie oder des Einzeltitels. Der Browser schneidet das Quadrat zu und sendet es als JPEG mit 1024 × 1024 Pixeln. Hochgeladen wird höchstens 3 MiB (`COVER_UPLOAD_MAX_BYTES`). Das Backend prüft Typ und Maße, bevor es ein Bild dekodiert, und verkleinert auf 512 px und 192 px. Die Originaldatei wird nie gespeichert. Grenze: 20 Cover je Stunde und Benutzer (`COVER_JE_STUNDE`). Eigene Cover bleiben bei „Cover neu suchen“ erhalten.
 *   **Cover auf den Boxen:** `cover*.jpg` wird nicht synchronisiert. Das Cover erscheint nur in der Seite.
 
+## Auswahl je Box (AW2)
+
+Die Bibliothek ist größer als die SD-Karte einer Box. HA berechnet deshalb, was auf die Boxen soll, und veröffentlicht es als **Auswahl** auf dem eigenen
+retained Thema `tobibox/auswahl` (Design `docs/designs/auswahl-je-box.md`, Rev. 3; Vertrag `docs/protocol/mqtt-v1.md`, 3.9). Die Box rechnet den Platz und setzt sie um. Der Code steht in `auswahl.py`
+(`hub.auswahl`, ein Aufruf `hub.auswahl_neu_berechnen()` für alle Auslöser).
+
+*   **Regeln, Vorrang:** `immer` (Überraschungs-Serie) vor `tobie` (jüngste Zuordnung zuerst; ein Folgen-Ziel holt nur die Folge) vor `haekchen` (ältere zuerst) vor `alter` vor `neu`
+    (in den letzten 30 Tagen eingegangen und nicht vor dem Stichtag `neu_ab`). Die reine Funktion `berechne` bekommt die Uhr als Parameter.
+*   **Auslöser:** jede Änderung der Konfiguration sofort; Änderungen der Bibliothek (`serien_geaendert`, Prüfung) etwa 5 s gebündelt; Häkchen und Altersgrenze sofort; Start (nach der ersten Prüfung); einmal täglich.
+    Ohne gültige Prüfung oder im Zustand `leer_neu` und `export_neuer` tut die Berechnung nichts.
+*   **Vorsichtiges Entfernen:** ein Eintrag, der in der Bibliothek fehlt, bleibt, bis er in zwei Prüfungen in Folge fehlt (Papierkorb, Zusammenführen, Verschieben und Löschen durch HA wirken sofort; Prüfungen mit unlesbaren Ordnern zählen nicht).
+*   **Revision** = Unix-Zeit, mindestens letzte + 1, nur bei echter Änderung (`bytes` zählt erst ab 1 % Änderung). Nachricht höchstens 256 KiB: darüber kürzt HA am Ende der Reihenfolge und setzt `gekuerzt`.
+*   **Datei `auswahl.json`** im Ordner `<config>/tobibox/` (Altersgrenze `auswahl_alter`, letzte Revision, zuletzt veröffentlichte Auswahl, `neu_ab`, Zähler „fehlt in Prüfung“); nicht im Export.
+*   **Befehle:** 67 `serie/auf_boxen_setzen` (Häkchen, Recht alltag), 68 `auswahl/loeschen_bestaetigen` (Recht admin, sendet `loeschen_bestaetigen` an die Box), `einstellungen/set` mit `auswahl_alter`
+    und `nur_pruefen` (nur Administratoren), `serien/list` mit den Filtern `auf_boxen` und `weggelassen`, Fähigkeit `auswahl`, Thema `auswahl`.
+
 ## Papierkorb: Punkt am Technik-Symbol (AC3)
 
 Es gibt **keine** Mitteilung in Home Assistant mehr und kein HA-Ereignis. Eine HA-Mitteilung sehen alle Benutzer, mit dem Namen der Person; das ist entfallen (Entscheidung AC3, `docs/egm/ha-ui/resolve.md`). Stattdessen zeigt die Seite Administratoren das Neue.
@@ -175,6 +191,7 @@ Schritte:
 | `hub.py` | gemeinsamer Zustand: Abos der Seite, Export, Start-Prüfung, Zuordnungen, `anfrage_id` |
 | `store.py` | Konfiguration im HA-Speicher, Prüfung wie auf der Box, Export lesen/schreiben |
 | `media.py` | `serie.json`, Prüfung der Freigabe, Serien/Folgen ändern, Papierkorb mit `meta.json` |
+| `auswahl.py` | Auswahl je Box: reine Berechnung (`berechne`, `baue_nachricht`), `auswahl.json`, Auslöser, Schutzregeln, Veröffentlichung auf `tobibox/auswahl` |
 | `eingang.py` | Eingang: Tags, Gruppieren, Serie bestimmen, Prüfsummen, Einsortieren |
 | `ffprobe.py` | `ffprobe` gehärtet (Liste von Argumenten, `-protocol_whitelist file`, erzwungenes Format, 30 s, 1 GiB) |
 | `namen.py` | Namensregeln (SMB), natürliche Sortierung, Tag-Werte, Folgen-Nummer |

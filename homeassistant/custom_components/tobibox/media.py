@@ -121,6 +121,9 @@ class Serie:
     einzeln: bool = False
     #: Alter von Hand (0 bis 18) oder ``None``; nur von Menschen gesetzt (Befehl 66, Zusammenführen), die Box ignoriert es, nicht im ``stand``
     alter_hand: int | None = None
+    #: Häkchen „Auf die Boxen“ (Auswahl je Box, ``data-model.md`` 5): nur von Menschen gesetzt (Befehl 67), die Box ignoriert es; ``auf_boxen_am`` = wann
+    auf_boxen: bool = False
+    auf_boxen_am: str | None = None
     #: unbekannte Felder der Datei, die beim Schreiben erhalten bleiben (data-model.md, 1.4)
     extra: dict[str, Any] = field(default_factory=dict)
     ordner: str = ""
@@ -151,6 +154,10 @@ class Serie:
             aus["einzeln"] = True
         if gueltiges_alter(self.alter_hand):
             aus["alter_hand"] = self.alter_hand
+        if self.auf_boxen:
+            aus["auf_boxen"] = True
+            if parse_iso(self.auf_boxen_am) is not None:
+                aus["auf_boxen_am"] = self.auf_boxen_am
         if self.folgen_info:
             aus["folgen_info"] = {n: self.folgen_info[n] for n in self.folgen if n in self.folgen_info}
         aus.update(self.extra)
@@ -168,7 +175,11 @@ class Serie:
             info = {k: v for k, v in self.folgen_info.get(name, {}).items() if k in STAND_FELDER}
             if info:
                 menschlich[name] = info
-        return fingerabdruck({"name": self.name, "folgen": self.folgen, "folgen_info": menschlich})
+        daten: dict[str, Any] = {"name": self.name, "folgen": self.folgen, "folgen_info": menschlich}
+        # AW2-Annahme: ``auf_boxen`` geht nur dann in den Fingerabdruck, wenn es ``true`` ist (der Vertrag nennt das Feld ohne Einzelheit); so bleibt jeder ``stand`` ohne Häkchen wie vorher
+        if self.auf_boxen:  # seit 01.12. (Auswahl je Box): das Häkchen gehört zum ``stand``; ohne Häkchen bleibt der alte Fingerabdruck
+            daten["auf_boxen"] = True
+        return fingerabdruck(daten)
 
     def info(self, name: str) -> dict[str, Any]:
         return self.folgen_info.get(name, {})
@@ -225,6 +236,8 @@ def _bereinige_info(roh: Any) -> dict[str, Any]:
         info.pop("nummer")
     if "datum" in info and not isinstance(info["datum"], str):
         info.pop("datum")
+    if "eingang_am" in info and parse_iso(info["eingang_am"]) is None:  # ungültig = fehlt (``data-model.md`` 5, Auswahl je Box)
+        info.pop("eingang_am")
     if "pruefen" in info and not isinstance(info["pruefen"], bool):
         info.pop("pruefen")
     if "pruefen_gruende" in info and not (
@@ -247,7 +260,7 @@ def serie_aus_json(roh: Any, ordner: str) -> Serie | None:
         return None
     bekannt = {
         "schema_version", "id", "name", "typ", "folgen", "angelegt_am", "pruefen", "pruefen_gruende", "folgen_info",
-        "art", "art_quelle", "einzeln", "alter_hand",
+        "art", "art_quelle", "einzeln", "alter_hand", "auf_boxen", "auf_boxen_am",
     }
     art = roh.get("art") if roh.get("art") in ARTEN else None
     # Eine Art ohne (gültige) Quelle hat ein Mensch von Hand eingetragen: sie gilt als ``manuell`` und wird nie überschrieben
@@ -269,6 +282,8 @@ def serie_aus_json(roh: Any, ordner: str) -> Serie | None:
         art_quelle=art_quelle,
         einzeln=roh.get("einzeln") is True,
         alter_hand=roh.get("alter_hand") if gueltiges_alter(roh.get("alter_hand")) else None,
+        auf_boxen=roh.get("auf_boxen") is True,  # ungültig (kein bool) = fehlt, wie ``alter_hand``
+        auf_boxen_am=roh.get("auf_boxen_am") if roh.get("auf_boxen") is True and parse_iso(roh.get("auf_boxen_am")) is not None else None,
         extra={k: v for k, v in roh.items() if k not in bekannt},
         ordner=ordner,
     )
@@ -599,6 +614,8 @@ class Medien:
         #: der Hinweis gilt, solange die Serie diesen Namen trägt (ein Umbenennen blendet ihn aus)
         self.zusatz_hinweise: dict[str, tuple[str, dict[str, Any]]] = {}
         self.geprueft_am: str | None = None
+        #: Ordner, die die letzte Prüfung nicht lesen konnte (``OSError``): die Auswahl hält deren Einträge und zählt die Prüfung nicht (Design 4.3 Punkt 3)
+        self.unlesbare_ordner: set[str] = set()
         self.pruefung_laeuft = False
         self._pruefung_task: asyncio.Task | None = None
         self._sperren: dict[str, asyncio.Lock] = {}
@@ -718,6 +735,11 @@ class Medien:
             aus["alter_ab"] = alter
         if s.alter_hand is not None:
             aus["alter_hand"] = s.alter_hand
+        # Auswahl je Box (14.2, Ausgabefelder ohne Fähigkeit): das Häkchen und, wenn der Eintrag in der Auswahl steht, Grund und Umfang
+        aus["auf_boxen"] = bool(s.auf_boxen)
+        grund = self.hub.auswahl.grund_von(s.id)
+        if grund is not None:
+            aus["auswahl_grund"], aus["auswahl_umfang"] = grund
         return aus
 
     def _eintrags_alter(self, s: Serie) -> int | None:
@@ -829,6 +851,7 @@ class Medien:
             alt = {sid: i.serie.stand for sid, i in stand_beginn.items()}
             gesehen: dict[str, tuple[Serie, list[dict[str, Any]]]] = {}
             ids_gesehen: dict[str, list[tuple[str, Serie]]] = {}
+            unlesbar: set[str] = set()
             for name in ordner:
                 try:
                     schnell_id = await self._executor(self._schnelle_id, name)
@@ -837,6 +860,7 @@ class Medien:
                         info = await self._executor(self._pruefe_ordner, name, bekannt)
                 except OSError as err:
                     _LOGGER.warning("Ordner %s nicht lesbar: %s", name, err)
+                    unlesbar.add(name)
                     continue
                 if info is None:
                     continue
@@ -847,6 +871,7 @@ class Medien:
                 ergebnis.entfernte_folgen += delta["entfernte_folgen"]
                 ids_gesehen.setdefault(s.id, []).append((name, s))
                 gesehen[name] = (s, hinweise)
+            self.unlesbare_ordner = unlesbar
             # Doppelte IDs: die jüngere Kopie bekommt eine neue ID (data-model.md, Abschnitt 5)
             for sid, kopien in ids_gesehen.items():
                 if len(kopien) < 2:
@@ -977,6 +1002,11 @@ class Medien:
         neue = [n for n in auf_platte if n not in set(serie.folgen)]
         delta["neue_folgen"] = len(neue)
         serie.folgen.extend(neue)  # neue Dateien und Folgen-Ordner hinten (Entscheidung F)
+        if neue:
+            # Auswahl je Box (Design 4.4, Setzstelle b): ein Mensch hat die Datei eben gebracht; bestehende Folgen bekommen kein ``eingang_am``
+            eingang_jetzt = jetzt_iso()
+            for n in neue:
+                serie.setze_info(n, eingang_am=eingang_jetzt)
         serie.bereinige()
         if serie.folgen != alt_folgen:
             geaendert = True
@@ -1044,6 +1074,8 @@ class Medien:
             ),
             alter=alter,
             alter_je_serie=alter_je_serie,
+            auf_boxen=self.hub.auswahl.serien_in_auswahl() if "auf_boxen" in (filter_ or ()) else None,
+            weggelassen=self.hub.auswahl.weggelassen_serien() if "weggelassen" in (filter_ or ()) else None,
         )
         await self.hub.gehoert.zwischenspeicher()  # für ``zuletzt_gehoert_am`` in der Kurzform
         return {
@@ -1114,6 +1146,40 @@ class Medien:
             info = await self._aktualisiere_cache(serie, pfad.name)
         if geaendert:
             self.hub.emit("medien", "serien_geaendert", {"serie_ids": [serie_id]})
+            await self.hub.auswahl.neu_berechnen_sicher()  # ``alter_hand`` ändert die Altersregel der Auswahl (Design 4.3): sofort
+        await self.hub.gehoert.zwischenspeicher()  # für ``zuletzt_gehoert_am`` in der Kurzform
+        return self.kurzform(info)
+
+    async def serie_auf_boxen_setzen(self, serie_id: str, auf_boxen: bool, nutzer: Nutzer | None = None) -> dict[str, Any]:
+        """``serie/auf_boxen_setzen`` (Vertrag W, Nr. 67): setzt oder nimmt das Häkchen „Auf die Boxen“ (``auf_boxen``, ``auf_boxen_am``).
+
+        Der Befehl ändert die **Auswahl**, nicht die Konfiguration (keine neue Revision der Liste). Mengenschutz für Nicht-Administratoren wie bei
+        den Änderungen der Liste (derselbe Zähler, 2.4); idempotent: ein gesetztes Häkchen behält sein ``auf_boxen_am``."""
+        if not isinstance(auf_boxen, bool):
+            raise TobiboxFehler("invalid_format")
+        # AW2-Annahme: der Mengenschutz bucht nur echte Änderungen (``liste_gebucht`` nach dem Schreiben), ein wiederholter gleicher Aufruf zählt nicht;
+        # gesperrt wird schon vor dem Schreiben, wenn die Grenze erreicht ist
+        await self._stelle_geprueft_sicher()
+        if self.finde(serie_id).serie.typ == "ueberraschung":
+            raise TobiboxFehler("ueberraschung_immer")  # sie ist immer in der Auswahl: ein Häkchen ist sinnlos
+        self.hub.schutz.liste_pruefen(nutzer)
+        async with self.sperren(serie_id):
+            serie, pfad = await self._frisch(serie_id)
+            if serie.typ == "ueberraschung":
+                raise TobiboxFehler("ueberraschung_immer")
+            geaendert = serie.auf_boxen != auf_boxen
+            if geaendert:
+                serie.auf_boxen = auf_boxen
+                serie.auf_boxen_am = jetzt_iso() if auf_boxen else None
+                try:
+                    await self._executor(schreibe_serie, pfad, serie)
+                except OSError as err:
+                    raise self._fehler_schreiben(err) from err
+            info = await self._aktualisiere_cache(serie, pfad.name)
+        if geaendert:
+            self.hub.schutz.liste_gebucht(nutzer)
+            self.hub.emit("medien", "serien_geaendert", {"serie_ids": [serie_id]})
+        await self.hub.auswahl.neu_berechnen_sicher()  # sofort: die Antwort trägt ``auswahl_grund`` des neuen Stands
         await self.hub.gehoert.zwischenspeicher()  # für ``zuletzt_gehoert_am`` in der Kurzform
         return self.kurzform(info)
 
@@ -1361,6 +1427,7 @@ class Medien:
                 raise self._fehler_schreiben(err) from err
             serie.folgen = [n for n in serie.folgen if n != folge]
             serie.folgen_info.pop(folge, None)
+            self.hub.auswahl.sicher_entfernt(serie_id, folge)  # Löschen durch HA selbst (Design 4.3)
             self._pruefergebnisse.pop((pfad.name, folge), None)
             self.hub.medieninfo.loesche_folge(serie_id, folge)  # Dauer der gelöschten Folge (eine neue Datei gleichen Namens wird neu gemessen)
             self.hub.online.loesche_folge(serie_id, folge)  # Store ``tobibox.online`` (Design 7.3)
@@ -1405,6 +1472,7 @@ class Medien:
                 self.hub.eingang.index_wiederherstellen(summen, f"{pfad.name}/")
                 raise self._fehler_schreiben(err) from err
             self.serien.pop(serie_id, None)
+            self.hub.auswahl.sicher_entfernt(serie_id)  # Löschen durch HA selbst: aus der Auswahl sofort, ohne zwei Prüfungen (Design 4.3)
             self.hub.medieninfo.loesche_serie_folgen(serie_id)
             self.hub.online.loesche_serie(serie_id)
             for k in [k for k in self._pruefergebnisse if k[0] == pfad.name]:
@@ -1436,7 +1504,7 @@ class Medien:
         if ziel_info.serie.typ == "ueberraschung" and not ist_admin(nutzer):
             # Die Überraschungs-Serie bestimmt, was die Box beim unbekannten Tobie spielt: nur Administratoren (Vertrag W, 2.4)
             raise TobiboxFehler("ziel_ungueltig")
-        async with self.hub.eingang.sperre, self.sperren(serie_id, ziel_serie_id):
+        async with self.hub.auswahl.angehalten(), self.hub.eingang.sperre, self.sperren(serie_id, ziel_serie_id):  # die Auswahl rechnet erst, wenn alles umgezogen ist
             quelle_serie, quelle_pfad = await self._frisch(serie_id)
             ziel_serie, ziel_pfad = await self._frisch(ziel_serie_id)
             self._pruefe_stand(quelle_serie, stand)
@@ -1467,6 +1535,7 @@ class Medien:
                 ziel_serie.folgen_info[neuer_name] = info_alt
             quelle_serie.folgen = [n for n in quelle_serie.folgen if n != folge]
             quelle_serie.folgen_info.pop(folge, None)
+            self.hub.auswahl.sicher_entfernt(serie_id, folge)  # Verschieben: sicherer Grund (Design 4.3)
             try:
                 await self._executor(schreibe_serie, ziel_pfad, ziel_serie)
                 await self._executor(schreibe_serie, quelle_pfad, quelle_serie)
@@ -1529,7 +1598,7 @@ class Medien:
         zinfo0 = self.finde(ziel_id)
         if qinfo0.serie.typ != "normal" or zinfo0.serie.typ != "normal":
             raise TobiboxFehler("ziel_ungueltig")
-        async with self.hub.eingang.sperre, self.sperren(quelle_id, ziel_id):
+        async with self.hub.auswahl.angehalten(), self.hub.eingang.sperre, self.sperren(quelle_id, ziel_id):  # die Auswahl rechnet erst, wenn alles umgezogen ist
             quelle, quelle_pfad = await self._frisch(quelle_id)
             ziel, ziel_pfad = await self._frisch(ziel_id)
             self._pruefe_stand(quelle, stand_quelle)
@@ -1544,6 +1613,11 @@ class Medien:
             fehler: BaseException | None = None
             if ziel.alter_hand is None and quelle.alter_hand is not None:
                 ziel.alter_hand = quelle.alter_hand  # Alter von Hand: das Ziel übernimmt das der Quelle, hat es eins, bleibt seins (Design 3.3)
+            if quelle.auf_boxen or ziel.auf_boxen:
+                # Auswahl je Box (Design 4.6): hat Quelle oder Ziel ein Häkchen, hat es das Ziel, mit dem älteren ``auf_boxen_am``
+                zeiten = [t for t in ((quelle.auf_boxen_am if quelle.auf_boxen else None), (ziel.auf_boxen_am if ziel.auf_boxen else None)) if parse_iso(t)]
+                ziel.auf_boxen = True
+                ziel.auf_boxen_am = min(zeiten, key=lambda t: parse_iso(t)) if zeiten else None
             for folge in list(quelle.folgen):
                 try:
                     if not await self._executor(os.path.lexists, quelle_pfad / folge):
@@ -1603,6 +1677,7 @@ class Medien:
             except OSError as err:
                 raise self._fehler_schreiben(err) from err
             self.serien.pop(quelle_id, None)
+            self.hub.auswahl.sicher_entfernt(quelle_id)  # Zusammenführen: sicherer Grund (Design 4.3)
             self.hub.medieninfo.loesche_serie_folgen(quelle_id)
             self.hub.online.serie_zusammengefuehrt(quelle_id, ziel_id, cover_kopiert)  # ``hand``/``zurueckgenommen`` des Covers ziehen mit, der Rest der Quelle fällt weg
             self.hub.favoriten.schreibe_um({}, (quelle_id, ziel_id))  # der Stern an der Serie selbst: erst, wenn die Quelle im Papierkorb liegt

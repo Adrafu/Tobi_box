@@ -99,6 +99,7 @@ async def test_hello(api, api_lesend, integration):
         "online_suche",  # 19.11., Paket OS3: Befehle 57 bis 64, Thema ``online``
         "online_lauf_liste",  # 19.11., T11: Befehl 65
         "alter",  # 23.11., Paket AF1: Eingabe ``alter`` bei ``serien/list``, Befehl 66
+        "auswahl",  # 01.12., Paket AW2: Befehle 67 und 68, ``auswahl_alter``/``nur_pruefen``, Filter ``auf_boxen``/``weggelassen``, Thema ``auswahl``
         "gehoert",  # 17.11., Paket B3: nur, wenn ``gehoert.sqlite`` offen ist
         "hoerkopie",  # 16.11., Paket A3c: nur, wenn ``ffmpeg`` da ist (die Tests brauchen es)
     ]
@@ -154,8 +155,8 @@ async def test_subscribe_snapshots_und_ende(hass, api, integration):
 async def test_subscribe_alle_themen_und_ungueltiges_thema(hass, api):
     await api.send_json_auto_id({"type": "tobibox/subscribe"})
     assert (await api.receive_json())["success"] is True
-    themen = [(await api.receive_json())["event"]["thema"] for _ in range(10)]
-    assert themen == ["boxen", "neue_tobies", "lernmodus", "medien", "eingang", "konfig", "upload", "warteschlange", "gehoert", "favoriten"]  # 13.11. mit ``warteschlange``, 17.11. mit ``gehoert`` und ``favoriten``
+    themen = [(await api.receive_json())["event"]["thema"] for _ in range(12)]
+    assert themen == ["boxen", "neue_tobies", "lernmodus", "medien", "eingang", "konfig", "upload", "warteschlange", "gehoert", "favoriten", "online", "auswahl"]  # 13.11. mit ``warteschlange``, 17.11. mit ``gehoert`` und ``favoriten``, 18.11. ``online`` (Administrator), 01.12. ``auswahl``
     assert await fehler(api, "subscribe", themen=["quatsch"]) == "invalid_format"
 
 
@@ -251,7 +252,7 @@ async def test_serien_list_und_serie_get(hass, api, nas, integration):
     assert r["pruefung_laeuft"] is False and r["geprueft_am"]
     rabe = next(s for s in r["serien"] if s["id"] == "rabe")
     assert rabe.keys() == {"id", "name", "typ", "ordner", "anzahl_folgen", "anzahl_tobies", "angelegt_am", "stand", "pruefen", "anzahl_pruefen", "hinweise",
-                           "art", "art_quelle", "einzeln", "cover_stand", "cover_quelle", "dauer_s", "kapitel_anzahl", "favorit", "zuletzt_gehoert_am", "online", "online_vorschlaege"}  # seit 12.11. (Pakete A3, A4, A3b, A3b3), seit 17.11. B3, seit 19.11. OS3
+                           "art", "art_quelle", "einzeln", "cover_stand", "cover_quelle", "dauer_s", "kapitel_anzahl", "favorit", "zuletzt_gehoert_am", "online", "online_vorschlaege", "auf_boxen"}  # seit 12.11. (Pakete A3, A4, A3b, A3b3), seit 17.11. B3, seit 19.11. OS3, seit 01.12. ``auf_boxen``
     assert (rabe["anzahl_folgen"], rabe["typ"], rabe["ordner"], rabe["pruefen"], rabe["anzahl_pruefen"]) == (2, "normal", "rabe", False, 0)
     assert (rabe["art"], rabe["art_quelle"], rabe["einzeln"]) == ("hoerspiel", "geraten", False)  # alte serie.json ohne art
     assert (r["gesamt"], r["weitere"]) == (3, False)
@@ -569,7 +570,7 @@ async def test_boxen_list(hass, api, box_fabrik, integration):
     r = await ok(api, "boxen/list")
     assert [x["box"] for x in r["boxen"]] == ["box1", "box2"]  # Reihenfolge der Einrichtung
     x = r["boxen"][0]
-    assert x.keys() == {"box", "anzeigename", "anzeige", "online", "status", "status_empfangen_am", "konfig_stand", "lernmodus", "akku_entitaet", "ereignisse"}
+    assert x.keys() == {"box", "anzeigename", "anzeige", "online", "status", "status_empfangen_am", "konfig_stand", "lernmodus", "akku_entitaet", "auswahl", "ereignisse"}  # seit 01.12. ``auswahl`` (Auswahl je Box)
     assert x["akku_entitaet"] is None  # kein Akku-Sensor angelegt
     assert x["anzeigename"] == "Kinderzimmer" and x["anzeige"] == "Kinderzimmer" and x["online"] is True and x["status"]["version"] == "1.0.0"
     assert x["ereignisse"][0].keys() == {"id", "ts", "art", "daten", "text"}

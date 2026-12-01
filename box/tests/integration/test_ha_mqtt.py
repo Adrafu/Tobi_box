@@ -49,7 +49,7 @@ async def test_verbinden_birth_discovery_und_status(tmp_path, broker, gegenstell
         s = gegenstelle.json_auf(STATUS)[0]
         assert s["v"] == 1 and isinstance(s["speicher_frei_mb"], int) and s["speicher_frei_mb"] > 0  # echter Platz
         discovery = {t for t in gegenstelle.themen() if t.startswith("homeassistant/")}
-        assert len(discovery) == 14 and all(f"/tobibox_{BOX}/" in t for t in discovery)
+        assert len(discovery) == 15 and all(f"/tobibox_{BOX}/" in t for t in discovery)
         assert a.typen(ev.HaVerbindung) == [ev.HaVerbindung(True)]
         # ein später hinzukommender Leser (neuer Abonnent) bekommt alles dauerhaft zugestellt
         spaeter = GegenstelleHa(broker.port)

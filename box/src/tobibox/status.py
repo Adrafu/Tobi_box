@@ -46,6 +46,9 @@ class Statussammler:
         #: Zusatzfelder des Status-JSON von ``ha`` (Stufe B: ``box_faehig``, ``gehoert_wartet``, ``gehoert_verworfen``, ``mqtt-v1.md`` 3.3);
         #: ``None``: keine (Box ohne ``[mqtt]``, Tests)
         self.zusatz: Callable[[], dict[str, Any]] | None = None
+        #: Auswahl je Box (01.12.): wartet die Box gerade auf die Bestätigung des Löschens? Dann endet ein Lauf mit ``sync.ergebnis="wartet_bestaetigung"``.
+        #: ``sync`` setzt ``wartet`` im Speicher, **bevor** es ``SyncFertig`` ausgibt.
+        self.auswahl_wartet: Callable[[], bool] | None = None
 
     @property
     def lader(self) -> bool | None:
@@ -80,11 +83,19 @@ class Statussammler:
             self.sync_fortschritt = {"prozent": e.prozent, "dateien": e.dateien}
         elif isinstance(e, ev.SyncFertig):
             self.sync_fortschritt = None
-            self.sync = {"zustand": "idle", "letzter_ende": zeitstempel(jetzt.wall), "ergebnis": "ok", "grund": None, "neu": e.neu}
+            wartet = self.auswahl_wartet is not None and self.auswahl_wartet()
+            self.sync = {
+                "zustand": "idle", "letzter_ende": zeitstempel(jetzt.wall), "ergebnis": "wartet_bestaetigung" if wartet else "ok",
+                "grund": None, "neu": e.neu,
+            }
         elif isinstance(e, ev.SyncAbgebrochen):
             self.sync_fortschritt = None
             # ``regel``: die Regel hat den Sync nicht zugelassen, ``nicht_eingerichtet``: kein ``[sync]``; beides ist kein Fehler (12.1)
-            zustand = "idle" if e.grund in ("regel", "nicht_eingerichtet") else "fehler"
+            zustand = "idle" if e.grund in ("regel", "nicht_eingerichtet", "nichts_zu_holen") else "fehler"
+            if e.grund == "nichts_zu_holen":
+                # AW3-Annahme: ``app`` unterdrückt ein ``ziel_fehlt`` (5.5) und beantwortet es so; das ist kein Ergebnis eines Laufs, die letzten Werte bleiben
+                self.sync = {**self.sync, "zustand": zustand}
+                return
             self.sync = {**self.sync, "zustand": zustand, "letzter_ende": zeitstempel(jetzt.wall), "ergebnis": "abgebrochen", "grund": e.grund}
         elif isinstance(e, ev.UpdateGestartet):
             self.update = {"zustand": "testing", "version": e.version, "grund": None}

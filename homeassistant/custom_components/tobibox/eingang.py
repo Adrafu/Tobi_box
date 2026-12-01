@@ -1259,7 +1259,7 @@ class Eingang:
                 if g.nummer is not None and nummern.count(g.nummer) > 1:
                     g.merke("nummer_doppelt")
             for g, endname in neue_folgen:
-                info: dict[str, Any] = {"anzeige": g.anzeige[:200]}
+                info: dict[str, Any] = {"anzeige": g.anzeige[:200], "eingang_am": jetzt_iso()}  # Auswahl je Box (Design 4.4, Setzstelle a)
                 if g.nummer is not None:
                     info["nummer"] = g.nummer
                 if g.datum:

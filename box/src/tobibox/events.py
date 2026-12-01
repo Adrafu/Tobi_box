@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Literal
+from typing import Any, Literal
 
 ZeitQuelle = Literal["system", "rtc", "ntp", "unbekannt"]
 
@@ -332,6 +332,30 @@ class HaUpdateAnstossen(Ereignis):
 
 
 @dataclass(frozen=True, slots=True)
+class AuswahlNeu(Ereignis):
+    """``ha`` hat eine neue, gültige Auswahl von ``tobibox/auswahl`` angenommen (``core-interface.md`` 3.4, 01.12.). Geht an ``app``,
+    nicht an den Kern. ``auswahl`` ist die geprüfte ``auswahl.Auswahl``."""
+
+    revision: int
+    liste_id: str
+    auswahl: Any
+
+
+@dataclass(frozen=True, slots=True)
+class LoeschenBestaetigen(Ereignis):
+    """Der Box-Befehl ``loeschen_bestaetigen`` ist bei ``ha`` eingetroffen (``mqtt-v1.md`` 3.7, 01.12.). Geht an ``app``, nicht an den Kern.
+
+    # AW3-Annahme: ``befehl_id`` und ``gueltig_bis`` kommen zu den drei Feldern des Vertrags dazu (mit Standardwerten), damit ``app``
+    Ablaufzeit und ``zeit_ok`` wie bei den anderen Befehlen prüfen kann (der Befehl läuft nicht durch ``idle``)."""
+
+    revision: int
+    bytes: int
+    anzahl: int
+    befehl_id: str = ""
+    gueltig_bis: float = float("inf")
+
+
+@dataclass(frozen=True, slots=True)
 class HaVerbindung(Ereignis):
     ok: bool
 
@@ -437,12 +461,14 @@ class SyncGestartet(Ereignis):
 @dataclass(frozen=True, slots=True)
 class SyncFertig(Ereignis):
     neu: int
-    geloescht: int
+    geloescht: int  # 01.12.: rsync **und** Aufräumen (Auswahl je Box)
+    weggelassen: int = 0  # 01.12.: Einträge, die wegen des Vorrangs nicht passten (übersprungen und streng weggelassen)
 
 
 @dataclass(frozen=True, slots=True)
 class SyncAbgebrochen(Ereignis):
     grund: str
+    geloescht: int = 0  # 01.12.: was der Lauf bis zum Abbruch gelöscht hat (``app`` liest dann die Bibliothek neu)
 
 
 @dataclass(frozen=True, slots=True)
@@ -672,7 +698,8 @@ class LeserPing(Befehl):
 @dataclass(frozen=True, slots=True)
 class SyncStarten(Befehl):
     #: ``konfig_neu`` und ``ziel_fehlt`` (12.11.): die Konfiguration oder ein aufgelegter Tobie zeigt auf Medien, die lokal fehlen
-    grund: Literal["ha", "start_lader", "konfig_neu", "ziel_fehlt"]
+    #: ``auswahl_neu`` und ``loeschen_bestaetigt`` (01.12., Auswahl je Box): ``app`` gibt sie selbst aus
+    grund: Literal["ha", "start_lader", "konfig_neu", "ziel_fehlt", "auswahl_neu", "loeschen_bestaetigt"]
 
 
 @dataclass(frozen=True, slots=True)

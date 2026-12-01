@@ -136,6 +136,12 @@
     "ueberraschung_existiert": {
       "message": "Es gibt schon eine Überraschungs-Serie."
     },
+    "ueberraschung_immer": {
+      "message": "Die Überraschungs-Serie ist immer auf den Boxen. Ein Häkchen braucht sie nicht."
+    },
+    "nichts_wartet": {
+      "message": "Die Box wartet auf keine Bestätigung."
+    },
     "lernmodus_laeuft": {
       "message": "Für diese Box läuft schon ein Lernmodus mit einem anderen Ziel. Bitte zuerst abbrechen."
     },
@@ -232,6 +238,9 @@
     "ereignis_liste_abgelehnt": {
       "message": "Die Box {box} hat die Liste (Revision {revision}) abgelehnt: {grund}."
     },
+    "ereignis_auswahl_abgelehnt": {
+      "message": "Die Box {box} hat die Auswahl (Revision {revision}) abgelehnt: {grund}."
+    },
     "ereignis_fehler": {
       "message": "Fehler auf der Box {box} ({baustein}): {text}"
     },
@@ -246,6 +255,9 @@
     },
     "grund_revision_zu_niedrig": {
       "message": "Die Revision ist niedriger als der Stand der Box"
+    },
+    "grund_liste_id_fremd": {
+      "message": "Die Auswahl gehört zu einer anderen Liste"
     },
     "grund_schema_ungueltig": {
       "message": "Die Liste ist ungültig"

@@ -60,6 +60,7 @@ from . import simzustand
 from . import sync as sync_modul
 from . import events as ev
 from .clock import SystemUhr, Uhr
+from .auswahl import AuswahlSpeicher, scanne_lokal, weicht_ab
 from .ausgang import Ausgang
 from .controls import Bedienung, GpioTreiber
 from .gehoert_puffer import GehoertPuffer
@@ -94,6 +95,8 @@ FRUEHTON_PRUEFEN_S = 0.1
 #: Vor dem Herunterfahren wartet ``App`` höchstens so lange auf den Ton ``akku_leer`` (B12).
 TON_VOR_HERUNTERFAHREN_S = 5.0
 UPDATE_NOCH_NICHT_TEXT = "Update kommt mit Stufe 3b."
+#: Auswahl je Box (5.5): mehrere ``konfig_neu`` und ``auswahl_neu`` kurz hintereinander fasst die Box zu einem Lauf zusammen.
+AUSWAHL_SAMMELN_S = 2.0
 ENV_KONFIG = "TOBIBOX_CONFIG"
 STANDARD_KONFIG = "tobibox.toml"
 STANDARD_TOENE = Path(__file__).resolve().parents[2] / "sounds"
@@ -173,9 +176,11 @@ class App:
         zustand = konfig.pfade.zustand
         self.resume = ResumeStore(zustand)
         self.konfig_store = KonfigStore(zustand)
+        self.auswahl = AuswahlSpeicher(zustand)  # ``var/auswahl.json`` (Auswahl je Box); ``ha`` und ``sync`` teilen ihn
         self.bibliothek = library.Bibliothek((), "keine")
         # ``leser.geraet = "sim"``: kein Leser, die Leser-Ereignisse kommen aus ``sim`` (12.2: ``simulation``)
         self.status = Statussammler(leser_simulation=konfig.leser.simulation)
+        self.status.auswahl_wartet = self.auswahl.wartet_aktiv  # ``sync.ergebnis = wartet_bestaetigung`` (12.1)
         self.ausgang = Ausgang(
             zustand, self.uhr, self.ereignisse_ein, self.konfig_store, self.status_auskunft, self.anzeige_auskunft,
             asynchron=True
@@ -215,6 +220,9 @@ class App:
         self._aufgaben: list[asyncio.Task] = []
         self._hintergrund: set[asyncio.Task] = set()  # kurze Aufgaben (Sync abbrechen, Bibliothek neu laden)
         self._bibliothek_laedt = False
+        #: Auswahl je Box (5.5): ein Lauf war gerade im Gange, als eine neue Revision oder eine Bestätigung kam; danach wird nachgeholt
+        self._nachlauf: str | None = None
+        self._auswahl_aufgabe: asyncio.Task | None = None
 
     def _baue_stufe_3a(self) -> None:
         """HA, Netz, Strom und Sync aus der Konfiguration (jeder Abschnitt ist optional)."""
@@ -262,7 +270,7 @@ class App:
             self.ha = Ha(
                 k.mqtt, konfig_store=self.konfig_store, outbox=self.outbox, status=self.status, uhr=self.uhr,
                 ausgabe=self.ereignisse_ein, medien=k.pfade.medien, serien=lambda: self.bibliothek.serien,
-                gehoert=self.gehoert,
+                gehoert=self.gehoert, auswahl=self.auswahl,
             )
             self.ausgang.ha = self.ha  # ab jetzt bestätigt HA, nicht der HA-Ersatz
         if k.sync is not None:
@@ -271,6 +279,8 @@ class App:
                 k.sync, k.pfade.medien, ausgabe=self.ereignisse_ein,
                 aktuelle_datei=haken.aktuelle_datei, einlesen=haken.einlesen,
                 rsync=k.sync.rsync or "rsync",
+                auswahl=self.auswahl, playlist_dateien=haken.playlist_dateien,
+                zeit=lambda: (lambda j: (j.wall, j.zeit_ok))(self.uhr.jetzt()),
             )
 
     def _systemuhr_pruefen_noetig(self) -> bool:
@@ -469,6 +479,12 @@ class App:
                 return ()
         if isinstance(e, SyncFortschritt):
             return ()  # nur Anzeige (Statussammler); der Kern kennt das Ereignis nicht
+        if isinstance(e, ev.AuswahlNeu):
+            self._sicher(lambda: self._auswahl_neu(e), "auswahl_neu")  # Auswahl je Box: ``app`` entscheidet, der Kern kennt sie nicht
+            return ()
+        if isinstance(e, ev.LoeschenBestaetigen):
+            self._sicher(lambda: self._loeschen_bestaetigen(e, jetzt), "loeschen_bestaetigen")
+            return ()
         self._sicher(lambda: self._melde_an_sync(e), "sync_eingabe")
         if isinstance(e, ev.Bestaetigt):
             # Zuerst die Outbox (``core-interface.md``, Abschnitt 3 und 7). Den Kern erreicht nur eine
@@ -554,6 +570,111 @@ class App:
             sy.setze_akku(e.prozent)
         elif isinstance(e, ev.SyncFertig) and (e.neu or e.geloescht):
             self._spawn(self._bibliothek_neu_laden(), "tobibox-bibliothek")  # neue Folgen sind auf der Platte
+        elif isinstance(e, ev.SyncAbgebrochen) and e.geloescht > 0:
+            self._spawn(self._bibliothek_neu_laden(), "tobibox-bibliothek")  # gelöscht, dann abgebrochen (G2-7)
+        if isinstance(e, ev.SyncFertig) or (
+            isinstance(e, ev.SyncAbgebrochen) and e.grund not in ("regel", "nicht_eingerichtet", "nichts_zu_holen")
+        ):
+            self._nach_lauf()
+
+    # ------------------------------------------------------------------
+    # Auswahl je Box (``auswahl-je-box.md`` 5.4, 5.5)
+    # ------------------------------------------------------------------
+
+    def _auswahl_neu(self, e: ev.AuswahlNeu) -> None:
+        """Neue Auswahl-Revision: Plan gegen die Bibliothek vergleichen und bei Abweichung ``SyncStarten("auswahl_neu")`` ausgeben.
+        Mehrere Revisionen kurz hintereinander werden zu einem Vergleich zusammengefasst."""
+        eventlog.logge("app", "INFO", "auswahl", "neu", daten={"revision": e.revision})
+        self._plane_auswahl_pruefung()
+
+    def _herunterfahren_laeuft(self) -> bool:
+        """Nach dem Entschluss zum Herunterfahren startet kein Sync mehr (B6), auch keiner, den ``app`` selbst anstößt."""
+        return self.kern.teil["idle"].modus == "herunterfahren"
+
+    def _plane_auswahl_pruefung(self) -> None:
+        if self.sync is None or self._herunterfahren_laeuft():
+            return
+        t = self._auswahl_aufgabe
+        if t is not None and not t.done():
+            return
+        self._auswahl_aufgabe = asyncio.get_running_loop().create_task(self._auswahl_pruefen(), name="tobibox-auswahl")
+        self._hintergrund.add(self._auswahl_aufgabe)
+        self._auswahl_aufgabe.add_done_callback(self._hintergrund.discard)
+
+    async def _auswahl_pruefen(self) -> None:
+        try:
+            await asyncio.sleep(AUSWAHL_SAMMELN_S)
+            sy, sp = self.sync, self.auswahl
+            a = sp.auswahl
+            if sy is None or a is None or self._herunterfahren_laeuft():
+                return
+            if sy.laeuft:
+                self._nachlauf = self._nachlauf or "auswahl_neu"  # der laufende Lauf endet normal, danach wird neu gerechnet (G2-14)
+                return
+            if sp.sperre == a.revision:
+                eventlog.logge("app", "INFO", "auswahl", "gesperrt", daten={"revision": a.revision})
+                return
+            if not sy.erlaubt():
+                eventlog.logge("app", "INFO", "auswahl", "sync_nicht_erlaubt", daten={"revision": a.revision})
+                return  # der Takt holt es nach, sobald ein Sync erlaubt ist
+            lokal = await asyncio.to_thread(scanne_lokal, self.konfig.pfade.medien)
+            if not weicht_ab(a, lokal, sp.stand.get("ignoriert", ())):
+                eventlog.logge("app", "INFO", "auswahl", "keine_abweichung", daten={"revision": a.revision})
+                return
+            self.befehle.put_nowait((ev.SyncStarten("auswahl_neu"), self.uhr.jetzt().mono))
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # noqa: BLE001
+            self._ausnahme("auswahl_pruefen")
+
+    def _loeschen_bestaetigen(self, e: ev.LoeschenBestaetigen, jetzt: ev.Jetzt) -> None:
+        """Box-Befehl ``loeschen_bestaetigen`` (``mqtt-v1.md`` 3.7): Ablaufzeit und ``zeit_ok`` wie bei den anderen Befehlen, dann gegen den
+        **wartenden** Plan prüfen. Die Fehlercodes ``nichts_wartet`` und ``stand_veraltet`` stehen nur im Protokoll: HA leitet sie aus dem Status ab.
+
+        # AW3-Annahme: Der Vertrag nennt keinen eigenen Rückkanal für diese Fehlercodes (``befehl_abgelehnt`` gilt dort nur für ``zeit_unsicher``)."""
+        daten = {"befehl_id": e.befehl_id, "revision": e.revision}
+        if jetzt.wall > e.gueltig_bis:
+            eventlog.logge("app", "WARNING", "loeschen_bestaetigen", "abgelaufen", daten=daten)
+            return
+        if not jetzt.zeit_ok:
+            eventlog.logge("app", "WARNING", "loeschen_bestaetigen", "abgelehnt", daten={**daten, "grund": "zeit_unsicher"})
+            self.befehle.put_nowait((ev.EreignisSenden("befehl_abgelehnt", {
+                "befehl": "loeschen_bestaetigen", "befehl_id": e.befehl_id, "grund": "zeit_unsicher"}), jetzt.mono))
+            return
+        fehler = self.auswahl.bestaetige(e.revision, e.bytes, e.anzahl)
+        if fehler is not None:
+            eventlog.logge("app", "WARNING", "loeschen_bestaetigen", fehler, daten=daten)
+            return
+        eventlog.logge("app", "INFO", "loeschen_bestaetigen", "angenommen", daten={**daten, "bytes": e.bytes, "anzahl": e.anzahl})
+        if self._herunterfahren_laeuft():
+            return  # die Bestätigung ist gespeichert; der nächste Lauf (Takt) setzt sie um
+        if self.sync is not None and self.sync.laeuft:
+            self._nachlauf = "loeschen_bestaetigt"  # der laufende Lauf endet normal, danach startet der bestätigte Lauf
+            return
+        self.befehle.put_nowait((ev.SyncStarten("loeschen_bestaetigt"), jetzt.mono))
+
+    def _nach_lauf(self) -> None:
+        """Ein Lauf ist zu Ende: eine Bestätigung oder neue Auswahl, die während des Laufs kam, wird jetzt behandelt."""
+        n, self._nachlauf = self._nachlauf, None
+        if self._herunterfahren_laeuft():
+            return
+        if n == "loeschen_bestaetigt":
+            self.befehle.put_nowait((ev.SyncStarten("loeschen_bestaetigt"), self.uhr.jetzt().mono))
+        elif n == "auswahl_neu":
+            self._plane_auswahl_pruefung()
+
+    def _ziel_fehlt_gesperrt(self) -> bool:
+        """``ziel_fehlt`` zählt nur Einträge, die der letzte Lauf nicht bewusst weggelassen hat (5.5): Hat der Lauf zu dieser Revision etwas weggelassen
+        oder wartet die Box, bleibt ``ziel_fehlt`` bis zur nächsten Revision oder Bestätigung gesperrt.
+
+        # AW3-Annahme: Die Entscheidung fällt in ``app``, ohne zu wissen, welches Ziel fehlt (``SyncBedarf`` trägt es nicht): Ist die Revision gesperrt
+        und wurde etwas weggelassen, nicht gefunden oder wartet die Box, startet ``ziel_fehlt`` keinen Lauf."""
+        sp = self.auswahl
+        a = sp.auswahl
+        if a is None or sp.sperre != a.revision:
+            return False
+        st = sp.stand
+        return bool(st.get("weggelassen_anzahl") or st.get("nicht_gefunden_anzahl") or sp.wartet_aktiv())
 
     async def _bibliothek_neu_laden(self) -> None:
         """Nach einem Sync: Medienordner neu lesen und als ``BibliothekGeladen`` in die Ereignisschleife geben."""
@@ -726,6 +847,11 @@ class App:
 
     async def _sync_starten(self, b: ev.SyncStarten) -> None:
         if self.sync is not None:
+            if b.grund == "ziel_fehlt" and self._ziel_fehlt_gesperrt():
+                eventlog.logge("app", "INFO", "sync", "ziel_fehlt_gesperrt")
+                # ``idle`` wartet auf eine Antwort (``sync_offen``): ein eigener Grund, den der Statussammler nicht als Ergebnis zählt
+                self.ereignisse.put_nowait(ev.SyncAbgebrochen("nichts_zu_holen"))
+                return
             if b.grund == "start_lader" and self.netz is not None and not self.sync.netz_bekannt:
                 # Die Netz-Klasse wird noch gemessen (``nmcli``, NAS): nicht mit ``regel`` abbrechen, sondern kurz warten.
                 # Eigene Aufgabe, damit der Ausführer (Pause, Zeiger) nicht wartet.
@@ -990,6 +1116,7 @@ class App:
         self._marker_uid = neustart_uid
         if neustart_uid is not None:
             eventlog.logge("app", "INFO", "start", "dienst_neustart", daten={"uid": neustart_uid})
+        await asyncio.to_thread(self.auswahl.laden)  # ``var/auswahl.json``: auch ohne Netz (5.1)
         for e in (
             replace(self.konfig.geraete_einstellungen(), neustart_uid=neustart_uid),
             self.konfig_store.laden(),

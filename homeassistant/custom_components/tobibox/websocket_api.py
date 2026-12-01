@@ -361,6 +361,12 @@ async def ws_serie_alter_setzen(hub: Hub, connection: Any, msg: dict[str, Any]) 
     return {"serie": await hub.medien.serie_alter_setzen(msg["serie_id"], msg["alter_hand"])}
 
 
+@befehl("serie/auf_boxen_setzen", {**SERIE_ID, vol.Required("auf_boxen"): _wahrheit}, recht="alltag")
+async def ws_serie_auf_boxen_setzen(hub: Hub, connection: Any, msg: dict[str, Any]) -> Any:
+    """Nr. 67 (Fähigkeit ``auswahl``): das Häkchen „Auf die Boxen“ setzen oder nehmen. Ändert die Auswahl, nicht die Konfiguration."""
+    return {"serie": await hub.medien.serie_auf_boxen_setzen(msg["serie_id"], msg["auf_boxen"], _nutzer(connection))}
+
+
 # --------------------------------------------------------------------------
 # 39 bis 42: Reinhören (Fähigkeit ``reinhoeren``, Vertrag W, 3.12, 14.5 und 14.6)
 # --------------------------------------------------------------------------
@@ -632,6 +638,16 @@ async def ws_box_sync(hub: Hub, connection: Any, msg: dict[str, Any]) -> Any:
     return await hub.mit_anfrage_id(msg.get("anfrage_id"), "box/sync", _felder(msg), tu)
 
 
+@befehl(
+    "auswahl/loeschen_bestaetigen",
+    {vol.Required("box"): _text, vol.Required("revision"): _ganz(0, 2**53), vol.Required("bytes"): _ganz(0, 2**53), vol.Required("anzahl"): _ganz(0, 2**53)},
+    recht="admin",
+)
+async def ws_auswahl_loeschen_bestaetigen(hub: Hub, connection: Any, msg: dict[str, Any]) -> Any:
+    """Nr. 68 (Fähigkeit ``auswahl``): bestätigt der wartenden Box das Löschen (Obergrenze; die Box prüft Revision, Bytes und Anzahl noch einmal)."""
+    return await hub.auswahl_loeschen_bestaetigen(msg["box"], msg["revision"], msg["bytes"], msg["anzahl"])
+
+
 # --------------------------------------------------------------------------
 # 23: Liste neu ausrollen
 # --------------------------------------------------------------------------
@@ -797,6 +813,9 @@ async def ws_einstellungen_get(hub: Hub, connection: Any, msg: dict[str, Any]) -
         vol.Optional("gute_nacht"): _beliebig,
         vol.Optional("lesezeichen_tage"): _beliebig,
         vol.Optional("erwartet_revision"): _ganz(0, 2**53),
+        # seit 01.12. (Fähigkeit ``auswahl``): nur Administratoren (Prüfung im ``Hub``, sonst ``unauthorized``)
+        vol.Optional("auswahl_alter"): _alter_oder_null,
+        vol.Optional("nur_pruefen"): _wahrheit,
     },
     recht="alltag",
 )
@@ -807,6 +826,8 @@ async def ws_einstellungen_set(hub: Hub, connection: Any, msg: dict[str, Any]) -
         msg["lesezeichen_tage"] if "lesezeichen_tage" in msg else FEHLT,
         nutzer=_nutzer(connection),
         erwartet_revision=msg.get("erwartet_revision"),
+        auswahl_alter=msg["auswahl_alter"] if "auswahl_alter" in msg else FEHLT,
+        nur_pruefen=msg["nur_pruefen"] if "nur_pruefen" in msg else FEHLT,
     )
 
 

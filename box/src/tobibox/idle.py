@@ -53,6 +53,11 @@ nur protokolliert; nach ``SIMULATION_RUECKKEHR_S`` kehrt ``idle`` in den normale
 demselben Grund, wenn der Sync-Regel (``syncregel.sync_erlaubt``: Netz-Klasse, Strom, Akku) genügt, die Box nicht herunterfährt, kein Update und kein
 Sync läuft oder offen ist; ``ziel_fehlt`` zusätzlich frühestens ``ZIEL_FEHLT_SPERRE_S`` nach dem letzten Versuch. Sonst nur Protokoll ``sync`` /
 ``nicht_erlaubt`` (oder ``ignoriert``) mit ``grund``. Ein offener Sync hält die Abschaltung wie jeder andere.
+
+**Auswahl je Box (01.12.).** ``SyncStarten("auswahl_neu")`` und ``SyncStarten("loeschen_bestaetigt")`` gibt ``app`` selbst aus (``AuswahlNeu`` und
+``LoeschenBestaetigen`` gehen an ``app``, nicht an den Kern); ``idle`` sieht sie nur als ``SyncGestartet`` und ``SyncFertig`` / ``SyncAbgebrochen``. Ein von
+``app`` unterdrücktes ``ziel_fehlt`` (der letzte Lauf hat das Ziel bewusst weggelassen) wird mit ``SyncAbgebrochen("nichts_zu_holen")`` beantwortet, damit
+``sync_offen`` nicht hängen bleibt.
 """
 
 from __future__ import annotations

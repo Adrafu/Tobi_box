@@ -32,6 +32,8 @@ from .const import (
     ANFRAGE_ID_ANZAHL,
     ANFRAGE_ID_DAUER_S,
     AUDIO_VERBINDUNGEN_JE_BENUTZER,
+    AUSWAHL_ALTER_MAX,
+    AUSWAHL_BESTAETIGEN_TTL_S,
     CONF_BOX_ANZEIGEN,
     CONF_BOXEN,
     CONF_MEDIEN_PFAD,
@@ -66,6 +68,7 @@ from .const import (
     WARTESCHLANGE_MAX,
     ENDUNGEN,
 )
+from .auswahl import Auswahl, box_stand
 from .bibliothek import passt, suchform, suchworte
 from .cover import CoverDienst
 from .dauer import DauerDienst
@@ -191,6 +194,7 @@ class Hub:
         self.store = TobiboxStore(hass)
         self.schutz = Schutz(self)
         self.medieninfo = MedienInfo(hass)
+        self.auswahl = Auswahl(self)  # Auswahl je Box (Design ``auswahl-je-box.md``); vor ``Medien``: ``media.py`` fragt sie
         self.cover = CoverDienst(self)
         self.dauer = DauerDienst(self)
         self.hoerkopie = HoerkopieDienst(self)
@@ -229,6 +233,7 @@ class Hub:
         self.version = version
         self.texte = await self.hass.async_add_executor_job(_lade_texte)
         await self.store.async_laden()
+        await self.auswahl.async_laden()
         await self.warteschlange.beim_start()
         await self.eingang.async_laden()
         await self.medieninfo.async_laden()
@@ -249,6 +254,8 @@ class Hub:
         # Papierkorb (BB1): einmal am Tag und einmal kurz nach dem Start; der Start wartet nicht darauf
         self._abmelden.append(async_track_time_interval(self.hass, self._timer_papierkorb, timedelta(days=1)))
         self.plane(PAPIERKORB_START_S, self._timer_papierkorb)
+        # Auswahl je Box: einmal am Tag neu rechnen, damit „neu“ nach 30 Tagen ausläuft (Design 4.3)
+        self._abmelden.append(async_track_time_interval(self.hass, self.auswahl.timer_taeglich, timedelta(days=1)))
 
     async def _ha_stop(self, _event: Event) -> None:
         with contextlib.suppress(Exception):
@@ -277,6 +284,7 @@ class Hub:
         for v in list(self.lernmodus.vorgaenge.values()):
             self.lernmodus._timer_loeschen(v)
         self.mqtt.async_stop()
+        await self.auswahl.async_stop()
         self.eingang.abbrechen()
         self.cover.abbrechen()
         self.dauer.abbrechen()
@@ -371,6 +379,12 @@ class Hub:
 
     def emit(self, thema: str, art: str, daten: dict[str, Any] | None = None, *, nutzer_id: str | None = None) -> None:
         """Sendet ein Ereignis an alle Abos, die das Thema abonniert haben (bei ``nutzer_id`` nur dessen Abos)."""
+        # AW2-Annahme: Die Auslöser aus der Bibliothek (jedes ``serien_geaendert`` und jede fertige Prüfung) hängen hier an einer Stelle, statt an jeder der rund 40 Stellen, die sie senden
+        if thema == "medien":  # Auslöser der Auswahl je Box (Design 4.3): Änderungen der Bibliothek, etwa 5 s gebündelt
+            if art == "serien_geaendert":
+                self.auswahl.anfordern()
+            elif art == "pruefung_fertig":
+                self.auswahl.anfordern(pruefung=True)
         for abo in list(self.abos):
             if thema in NUR_ADMIN_THEMEN and not abo.ist_admin:
                 continue  # Thema ``online``: nur Administratoren (Vertrag W, 4.11)
@@ -412,6 +426,8 @@ class Hub:
             return {"gesamt": len(self.store.warteschlange)}
         if thema == "online":
             return self.online.status()
+        if thema == "auswahl":
+            return self.auswahl.snapshot()
         return {}
 
     def box_geaendert(self, box: str) -> None:
@@ -456,6 +472,7 @@ class Hub:
             "konfig_stand": self.mqtt.konfig_stand_von(z),
             "lernmodus": v.zu_daten() if v else None,
             "akku_entitaet": self.akku_entitaet(box),
+            "auswahl": box_stand(z.status),  # Auswahl je Box (Vertrag W, 3.7): aus ``status.auswahl``, ``None`` ohne Meldung
         }
         if mit_ereignisse:
             aus["ereignisse"] = list(self.store.box_ereignisse.get(box, []))
@@ -473,6 +490,31 @@ class Hub:
             raise TobiboxFehler("box_offline")
         befehl_id = await self.mqtt.sende_befehl(box, "sync", SYNC_TTL_S)
         return {"befehl_id": befehl_id, "ttl_s": SYNC_TTL_S}
+
+    async def auswahl_loeschen_bestaetigen(self, box: str, revision: int, bytes_: int, anzahl: int) -> dict[str, Any]:
+        """Befehl 68 ``auswahl/loeschen_bestaetigen`` (Vertrag W, 3.16): bestätigt der wartenden Box das Löschen. Wie andere Box-Befehle: ``cmd`` mit ``ttl_s`` 120.
+
+        HA prüft vorab gegen den gemeldeten Stand (``status.auswahl.wartet``): ohne Warten ``nichts_wartet``, bei anderen Werten ``stand_veraltet``
+        (die Box prüft ebenso und bleibt maßgeblich, ``mqtt-v1.md`` 3.7)."""
+        # AW2-Annahme: HA prüft vorab gegen ``status.auswahl.wartet`` (``nichts_wartet``, ``stand_veraltet``), statt die Fehlerquittung der Box abzuwarten; wie bei
+        # ``box/sync`` endet der Befehl nach dem PUBACK, das Ergebnis kommt über den Status (Vertrag W, 3.16)
+        z = self.mqtt.boxen.get(box)
+        if z is None:
+            raise TobiboxFehler("box_unbekannt")
+        if z.online is not True:
+            raise TobiboxFehler("box_offline")
+        stand = box_stand(z.status)
+        wartet = stand["wartet"] if stand else None
+        if wartet is None:
+            raise TobiboxFehler("nichts_wartet")
+        if (wartet["revision"], wartet["bytes"], wartet["anzahl"]) != (revision, bytes_, anzahl):
+            raise TobiboxFehler("stand_veraltet")
+        await self.mqtt.sende_befehl(box, "loeschen_bestaetigen", AUSWAHL_BESTAETIGEN_TTL_S, {"revision": revision, "bytes": bytes_, "anzahl": anzahl})
+        return {}
+
+    async def auswahl_neu_berechnen(self, *, pruefung: bool = False) -> bool:
+        """Der eine Aufruf für alle Auslöser der Auswahl (Design 4.3, GH-7). Tut still nichts ohne gültige Prüfung oder im Zustand ungleich ``ok``."""
+        return await self.auswahl.neu_berechnen_sicher(pruefung=pruefung)
 
     async def ui_sync(self, box: str) -> None:
         try:
@@ -537,6 +579,7 @@ class Hub:
         veroeffentlicht = await self.mqtt.veroeffentliche_konfig()
         self.export_planen()
         self.konfig_geaendert()
+        await self.auswahl_neu_berechnen()  # Änderung der Konfiguration: die Auswahl sofort neu (Design 4.3, S3)
         return {"geaendert": True, "konfig": self.konfig_stand(), "veroeffentlicht": veroeffentlicht}
 
     async def stelle_veroeffentlicht_sicher(self) -> bool:
@@ -555,6 +598,7 @@ class Hub:
                 return
             if self.store.zustand == ZUSTAND_OK:
                 await self.stelle_veroeffentlicht_sicher()
+                await self.auswahl.nachholen()
             await self.lernmodus.nachholen()
 
     def export_planen(self) -> None:
@@ -630,6 +674,7 @@ class Hub:
         # die erste Prüfung der Freigabe und des Eingangs
         with contextlib.suppress(Exception):
             await self._timer_pruefung(None)
+        await self.auswahl_neu_berechnen()  # Start von HA (Design 4.3): erst nach der ersten Prüfung, vorher tut es still nichts
         self.cover.nachholen_beim_start()  # einmal, im Hintergrund, nur Einträge ohne Marke (Vertrag W, 14.3)
         self.dauer.nachholen_beim_start()  # einmal, im Hintergrund, nur Folgen mit unvollständigem Eintrag (Dauer, Kapitel, Codecs; Vertrag W, 14.7)
         try:
@@ -729,6 +774,7 @@ class Hub:
         veroeffentlicht = await self.mqtt.veroeffentliche_konfig()
         self.export_planen()
         self.konfig_geaendert()
+        await self.auswahl_neu_berechnen()  # neue Listen-ID: die Auswahl wird im selben Schritt neu gerechnet, nie aus einer Datei übernommen (4.5)
         return {
             "konfig": self.konfig_stand(),
             "veroeffentlicht": veroeffentlicht,
@@ -748,6 +794,7 @@ class Hub:
         veroeffentlicht = await self.mqtt.veroeffentliche_konfig()
         self.export_planen()
         self.konfig_geaendert()
+        await self.auswahl_neu_berechnen()  # neue Listen-ID: die Auswahl im selben Schritt neu (4.5)
         return {"konfig": self.konfig_stand(), "veroeffentlicht": veroeffentlicht}
 
     async def _setze_neue_liste(self, neu: dict[str, Any]) -> None:
@@ -1009,7 +1056,7 @@ class Hub:
         k = self.store.konfig
         if k is None:  # leerer Speicher (Zustand ``leer_neu``): es gibt noch nichts zu zeigen
             raise TobiboxFehler("konfig_nicht_bereit")
-        return {**einstellungen_aus(k), "konfig": self.konfig_stand()}
+        return {**einstellungen_aus(k), **self.auswahl.einstellungen_felder(), "konfig": self.konfig_stand()}
 
     async def einstellungen_setzen(
         self,
@@ -1020,22 +1067,50 @@ class Hub:
         teilweise: bool = False,
         nutzer: Nutzer | None = None,
         erwartet_revision: int | None = None,
+        auswahl_alter: Any = FEHLT,
+        nur_pruefen: Any = FEHLT,
     ) -> dict[str, Any]:
-        """``tobibox/einstellungen/set``: setzt ganze Objekte und/oder ``lesezeichen_tage``.
+        """``tobibox/einstellungen/set``: setzt ganze Objekte und/oder ``lesezeichen_tage`` und/oder ``auswahl_alter``.
 
         Die Prüfung ist die der Box (``store.pruefe_*``); ist irgendein Teil ungültig, wird **nichts** geändert
         (``einstellung_ungueltig``, der Pfad steht im Klartext). ``teilweise`` (HA-Aktionen): Felder, die fehlen,
         bleiben wie sie sind, statt dass die Aktion das ganze Objekt ersetzt. Eine Änderung erhöht die Revision
         und geht an ``tobibox/config``; dieselben Werte wie schon gespeichert ergeben ``geaendert=false``.
 
-        Schutz (Vertrag W, 2.4): ``lesezeichen_tage`` nur für Administratoren (sonst ``unauthorized``); für Nicht-Administratoren
-        bleibt die gespeicherte ``leise_zeiten.zeitzone`` (der Wert im Objekt wird ignoriert); ``erwartet_revision`` muss die
-        aktuelle Revision sein (``stand_veraltet``)."""
-        if leise_zeiten is FEHLT and gute_nacht is FEHLT and lesezeichen_tage is FEHLT:
+        Schutz (Vertrag W, 2.4): ``lesezeichen_tage``, ``auswahl_alter`` und ``nur_pruefen`` nur für Administratoren (sonst ``unauthorized``); für
+        Nicht-Administratoren bleibt die gespeicherte ``leise_zeiten.zeitzone`` (der Wert im Objekt wird ignoriert); ``erwartet_revision`` muss die
+        aktuelle Revision sein (``stand_veraltet``).
+
+        Auswahl je Box (3.11): ``auswahl_alter`` (0 bis 18 oder ``None`` = aus) liegt in ``auswahl.json``, **nicht** in der Konfiguration (keine neue
+        Revision, kein ``tobibox/config``, kein Export). ``nur_pruefen=True`` speichert und veröffentlicht nichts und liefert ``entfaellt``."""
+        if leise_zeiten is FEHLT and gute_nacht is FEHLT and lesezeichen_tage is FEHLT and auswahl_alter is FEHLT:
             raise TobiboxFehler("invalid_format")
-        if not ist_admin(nutzer) and lesezeichen_tage is not FEHLT:
+        if not ist_admin(nutzer) and (lesezeichen_tage is not FEHLT or auswahl_alter is not FEHLT or nur_pruefen is not FEHLT):
             raise TobiboxFehler("unauthorized")
-        if self.store.zustand == ZUSTAND_OK:
+        if auswahl_alter is not FEHLT and auswahl_alter is not None and not (
+            isinstance(auswahl_alter, int) and not isinstance(auswahl_alter, bool) and 0 <= auswahl_alter <= AUSWAHL_ALTER_MAX
+        ):
+            raise TobiboxFehler("invalid_format")
+        if nur_pruefen is not FEHLT and not isinstance(nur_pruefen, bool):
+            raise TobiboxFehler("invalid_format")
+        if nur_pruefen is True:
+            if auswahl_alter is FEHLT:
+                raise TobiboxFehler("invalid_format")  # es gibt nichts zu prüfen
+            k = self.store.konfig
+            if k is None:
+                raise TobiboxFehler("konfig_nicht_bereit")
+            return {
+                "geaendert": False,
+                "konfig": self.konfig_stand(),
+                "veroeffentlicht": None,
+                **einstellungen_aus(k),
+                "auswahl_alter": self.auswahl.alter,
+                "entfaellt": await self.auswahl.vorschau_alter(auswahl_alter),
+            }
+        # AW2-Annahme: ``nur_pruefen`` ohne ``auswahl_alter`` ist ``invalid_format`` (nichts zu prüfen); nur ``auswahl_alter`` außerhalb des Zustands ``ok`` gibt
+        # ``konfig_nicht_bereit`` (wie jede Einstellung); mit ``nur_pruefen`` bleiben die übrigen Eingaben unbeachtet
+        konfig_teil = not (leise_zeiten is FEHLT and gute_nacht is FEHLT and lesezeichen_tage is FEHLT)
+        if self.store.zustand == ZUSTAND_OK and konfig_teil:
             self.schutz.liste_pruefen(nutzer)
 
         def setze(k: dict[str, Any]) -> None:
@@ -1056,10 +1131,18 @@ class Hub:
             except Ungueltig as err:
                 raise TobiboxFehler("einstellung_ungueltig", pfad=err.pfad) from err
 
-        erg = await self.aendere_konfig(setze)
-        self.schutz.liste_gebucht(nutzer)
+        if konfig_teil:
+            erg = await self.aendere_konfig(setze)
+            self.schutz.liste_gebucht(nutzer)
+        else:  # nur ``auswahl_alter``: die Konfiguration bleibt unberührt (``konfig`` und ``veroeffentlicht`` betreffen allein sie)
+            if self.store.zustand != ZUSTAND_OK or self.store.konfig is None:
+                raise TobiboxFehler("konfig_nicht_bereit")
+            erg = {"geaendert": False, "konfig": self.konfig_stand(), "veroeffentlicht": None}
         assert self.store.konfig is not None  # aendere_konfig hat sonst konfig_nicht_bereit geworfen
-        return {**erg, **einstellungen_aus(self.store.konfig)}
+        if auswahl_alter is not FEHLT:
+            if await self.auswahl.setze_alter(auswahl_alter) and not konfig_teil:
+                erg = {**erg, "geaendert": True}
+        return {**erg, **einstellungen_aus(self.store.konfig), "auswahl_alter": self.auswahl.alter}
 
     # --- hello -------------------------------------------------------------------------------------------------------
 

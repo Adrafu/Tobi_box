@@ -24,6 +24,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from .const import (
     PUBACK_ZEITLIMIT_S,
     RE_UID,
+    THEMA_AUSWAHL,
     THEMA_CONFIG,
     THEMA_HA_STATUS,
     UPDATE_TTL_S,
@@ -157,6 +158,11 @@ class MqttSchicht:
                 store.veroeffentlicht_stand = [konfig["liste_id"], konfig["revision"]]
                 store.speichern_verzoegert(1.0)
             return ok
+
+    async def veroeffentliche_auswahl(self, payload: str) -> bool:
+        """``tobibox/auswahl`` (retained, QoS 1, ``mqtt-v1.md`` 3.9). ``True`` erst nach dem PUBACK; den Inhalt baut ``auswahl.py`` (höchstens 256 KiB)."""
+        async with self._pub_sperre:
+            return await self._sende(THEMA_AUSWAHL, payload, True)
 
     async def sende_befehl(self, box: str, befehl: str, ttl_s: int, daten: dict[str, Any] | None = None) -> str:
         """Befehl an genau eine Box, nicht retained, mit Ablaufzeit (``mqtt-v1.md`` 3.7). Gibt die ``id`` zurück."""
@@ -321,6 +327,13 @@ class MqttSchicht:
             )
         if art == "befehl_abgelehnt":
             return self._befehl_text(z, d)
+        if art == "auswahl_abgelehnt":  # seit 01.12. (Auswahl je Box, ``mqtt-v1.md`` 3.4)
+            return t(
+                "ereignis_auswahl_abgelehnt",
+                box=name,
+                revision=d.get("revision", "?"),
+                grund=t(f"grund_{d.get('grund')}") if d.get("grund") else "?",
+            )
         if art == "fehler":
             return t("ereignis_fehler", box=name, baustein=d.get("baustein", "?"), text=d.get("text", ""))
         return t("ereignis_unbekannt", box=name, art=art)
