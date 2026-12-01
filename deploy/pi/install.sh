@@ -3,7 +3,7 @@
 # Zielsystem: Raspberry Pi OS Lite (Legacy, 32 Bit), Debian 12 Bookworm, armhf, Python 3.11.
 #
 # Aufruf (im geklonten Repo, als root):
-#   sudo deploy/pi/install.sh [--ausgabe klinke|i2s] [--karte NAME]
+#   sudo deploy/pi/install.sh [--ausgabe klinke|i2s] [--karte NAME] [--testmedien]
 #
 # Tonweg (Schalter --ausgabe), beides als zwei Vorlagen, die zu /etc/asound.conf zusammengesetzt werden:
 #   asound.conf (gemeinsam: Regler "Tobi Hoerspiel" und "Tobi Ton", davor plug)
@@ -29,6 +29,7 @@ NEUSTART=0       # Neustart nötig (config.txt geändert)
 
 AUSGABE=klinke
 KARTE=""
+TESTMEDIEN=0
 
 schritt() { printf '\n==> %s\n' "$*"; }
 info()    { printf '    %s\n' "$*"; }
@@ -37,11 +38,13 @@ fehler()  { printf 'FEHLER: %s\n' "$*" >&2; exit 1; }
 
 hilfe() {
     cat <<'TEXT'
-Aufruf: sudo deploy/pi/install.sh [--ausgabe klinke|i2s] [--karte NAME]
+Aufruf: sudo deploy/pi/install.sh [--ausgabe klinke|i2s] [--karte NAME] [--testmedien]
 
   --ausgabe klinke   Ton über die Klinkenbuchse des Pi 3 A+ (ALSA-Karte "Headphones"). Vorgabe.
   --ausgabe i2s      Ton über den MAX98357A am I2S-Anschluss (setzt das Overlay in config.txt, Neustart nötig).
   --karte NAME       Name der ALSA-Karte erzwingen (nur wenn die Erkennung nicht passt).
+  --testmedien       Die gesprochenen Testserien aus box/medien-sprache/ nach /var/lib/tobibox/medien kopieren (nur Serien, die es dort
+                     noch nicht gibt; vorhandene Medien bleiben unberührt) und MPD die Datenbank neu einlesen lassen.
   --hilfe            Diese Hilfe.
 TEXT
 }
@@ -50,6 +53,7 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --ausgabe) [ $# -ge 2 ] || fehler "--ausgabe braucht klinke oder i2s"; AUSGABE="$2"; shift 2 ;;
         --karte)   [ $# -ge 2 ] || fehler "--karte braucht einen Namen"; KARTE="$2"; shift 2 ;;
+        --testmedien) TESTMEDIEN=1; shift ;;
         --hilfe|-h|--help) hilfe; exit 0 ;;
         *) hilfe >&2; fehler "unbekannter Schalter: $1" ;;
     esac
@@ -89,6 +93,8 @@ fi
 
 # ---------------------------------------------------------------------------------------------------------
 schritt "3/13 Benutzer, Gruppen und Verzeichnisse"
+# Zustandsverzeichnis zuerst: adduser warnt sonst, dass das Heimverzeichnis nicht erreichbar ist. Besitz und Rechte setzt install -d unten.
+install -d -o root -g root -m 0755 "$STATE"
 if ! id tobibox >/dev/null 2>&1; then
     adduser --system --group --home "$STATE" --no-create-home --shell /usr/sbin/nologin tobibox >/dev/null
     info "Benutzer tobibox angelegt"
@@ -336,6 +342,13 @@ else
     warnung "pisugar-server läuft nicht"
     TODO+=("pisugar-server mit dem Hersteller-Skript installieren (Modell: PiSugar 3), danach: sudo systemctl restart tobiboxd")
 fi
+# pisugar-poweroff.service schaltet den PiSugar nach "poweroff" ab (sonst bleibt der Akku am Pi hängen). Nur prüfen, nie ändern.
+if systemctl is-enabled --quiet pisugar-poweroff.service 2>/dev/null; then
+    info "pisugar-poweroff.service ist aktiviert"
+else
+    warnung "pisugar-poweroff.service ist nicht aktiviert"
+    TODO+=("pisugar-poweroff.service prüfen (systemctl is-enabled pisugar-poweroff): Er schaltet den PiSugar nach 'poweroff' ab; ohne ihn bleibt die Stromversorgung nach dem Herunterfahren an")
+fi
 if [ -e /dev/i2c-1 ]; then
     info "I2C ist an (/dev/i2c-1)"
 else
@@ -360,6 +373,36 @@ ipc_aufraeumen() {
     fi
     info "dmix-Reste aufgeräumt: $n"
 }
+TESTMEDIEN_NEU=0
+if [ "$TESTMEDIEN" -eq 1 ]; then
+    # Nur ganze Serienordner, die es im Medienordner noch nicht gibt. Nichts wird überschrieben oder gelöscht (kein --delete).
+    # --ignore-existing zusätzlich als Sicherung. Besitz tobibox (Sync schreibt dorthin), Ordner 755 und Dateien 644 (MPD liest als mpd).
+    for d in "$REPO"/box/medien-sprache/*/; do
+        [ -d "$d" ] || continue
+        name="$(basename "$d")"
+        if [ -e "$STATE/medien/$name" ]; then
+            info "Testmedien: $name gibt es schon, bleibt unberührt"
+        else
+            rsync -rt --ignore-existing --chown=tobibox:tobibox --chmod=D0755,F0644 "$d" "$STATE/medien/$name/"
+            TESTMEDIEN_NEU=$((TESTMEDIEN_NEU + 1))
+            info "Testmedien: $name kopiert"
+        fi
+    done
+fi
+mpd_aktualisieren() {
+    # auto_update ist aus (mpd.conf): neue Dateien kennt MPD erst nach "update". Antwort kommt sofort, das Einlesen läuft im Hintergrund.
+    local i
+    for i in 1 2 3 4 5 6 7 8 9 10; do
+        if "$OPT/venv/bin/python" -c 'from mpd import MPDClient
+c = MPDClient(); c.timeout = 5; c.connect("localhost", 6600); c.update(); c.disconnect()' 2>/dev/null; then
+            info "MPD liest die Medien neu ein (update)"
+            return 0
+        fi
+        sleep 1
+    done
+    warnung "MPD-Aktualisierung (update) ging nicht durch"
+    TODO+=("MPD die Medien einlesen lassen: sudo -u tobibox $OPT/venv/bin/python -c 'from mpd import MPDClient; c = MPDClient(); c.connect(\"localhost\", 6600); c.update()'")
+}
 if [ "$GEAENDERT_MPD" -eq 1 ]; then
     systemctl stop mpd.service || true
     ipc_aufraeumen
@@ -369,6 +412,8 @@ else
     ipc_aufraeumen
     systemctl start mpd.service || true
 fi
+# Die Box liest die Bibliothek beim Start (und nach einem Sync); der Neustart von tobiboxd unten holt die neuen Serien.
+if [ "$TESTMEDIEN" -eq 1 ]; then mpd_aktualisieren; fi
 if [ "$NEUSTART" -eq 1 ]; then
     info "tobiboxd wird erst nach dem Neustart gestartet"
 else

@@ -374,6 +374,34 @@ def test_install_sh_wlan_gibt_nie_auf_und_laesst_stromsparen_in_ruhe():
     assert zeilen == ["[main]", "autoconnect-retries-default=0"]
 
 
+def test_install_sh_legt_zustandsverzeichnis_vor_adduser_an():
+    text = (PI / "install.sh").read_text(encoding="utf-8")
+    mkdir = text.index('install -d -o root -g root -m 0755 "$STATE"')
+    assert mkdir < text.index("adduser --system")
+    assert 'install -d -o tobibox -g tobibox -m 0755 "$STATE" "$STATE/medien"' in text  # Besitz wie bisher
+
+
+def test_install_sh_testmedien_ueberschreiben_nichts():
+    text = (PI / "install.sh").read_text(encoding="utf-8")
+    assert "--testmedien" in text and "box/medien-sprache" in text
+    assert "--ignore-existing" in text and "--chown=tobibox:tobibox" in text
+    assert '[ -e "$STATE/medien/$name" ]' in text  # vorhandene Serienordner bleiben unberührt
+    block = text[text.index("TESTMEDIEN_NEU=0"):text.index("mpd_aktualisieren()")]
+    code = "\n".join(z for z in block.splitlines() if not z.lstrip().startswith("#"))
+    assert "--delete" not in code and "rm " not in code
+    assert "c.update()" in text  # auto_update ist aus: MPD muss neu einlesen
+    assert 'auto_update        "no"' in (PI / "mpd.conf").read_text(encoding="utf-8")
+    medien = REPO / "box" / "medien-sprache"
+    assert any((d / "serie.json").is_file() for d in medien.iterdir() if d.is_dir())
+
+
+def test_install_sh_prueft_pisugar_poweroff_nur_mit_hinweis():
+    text = (PI / "install.sh").read_text(encoding="utf-8")
+    m = re.search(r"systemctl is-enabled --quiet pisugar-poweroff\.service.*?\nfi\n", text, re.S)
+    assert m and "TODO+=" in m.group(0)
+    assert "systemctl enable pisugar" not in text  # prüfen, nie ändern
+
+
 def test_alle_skripte_ausfuehrbar():
     for name in ["install.sh", "tobibox-audio-init.sh"]:
         assert (PI / name).stat().st_mode & 0o111, name

@@ -29,6 +29,7 @@ Schalter:
 | `--ausgabe klinke` | Ton über die Klinkenbuchse (ALSA-Karte `Headphones`). Vorgabe. |
 | `--ausgabe i2s` | Ton über den MAX98357A: setzt `dtoverlay=max98357a` in `/boot/firmware/config.txt` und schaltet den Onboard-Ton aus. **Neustart nötig.** Nach dem Neustart `install.sh` noch einmal mit `--ausgabe i2s` starten, damit es den Kartennamen findet. |
 | `--karte NAME` | Kartenname erzwingen (nur falls die Erkennung nicht passt; Namen zeigt `cat /proc/asound/cards`). |
+| `--testmedien` | Kopiert die gesprochenen Testserien aus `box/medien-sprache/` nach `/var/lib/tobibox/medien` (siehe „Testmedien und Test-Tobies“). |
 
 Das Skript darf beliebig oft laufen. Es stellt keine Fragen und überschreibt nie eine vorhandene
 `/opt/tobibox/config/tobibox.toml`.
@@ -48,8 +49,8 @@ Das Skript darf beliebig oft laufen. Es stellt keine Fragen und überschreibt ni
 9. Installiert die Dienste `tobiboxd`, `tobibox-fruehton`, `tobibox-audio` und das Drop-in für MPD. Keiner wartet auf das Netz.
 10. Schaltet `NetworkManager-wait-online`, `e2scrub_reap`, `ModemManager`, `bluetooth`, `hciuart` und `keyboard-setup` ab (Startzeit).
 11. Stellt das WLAN so ein, dass NetworkManager nie aufgibt (siehe „WLAN“).
-12. Prüft `pisugar-server` und I²C.
-13. Startet MPD und `tobiboxd`.
+12. Prüft `pisugar-server`, `pisugar-poweroff.service` (schaltet den PiSugar nach `poweroff` ab; fehlt er, steht ein Hinweis unter „Noch zu tun“) und I²C.
+13. Kopiert mit `--testmedien` die Testserien, startet MPD (mit `update`) und `tobiboxd`.
 
 Am Ende steht eine Zusammenfassung mit dem, was du noch tun musst (zum Beispiel Neustart oder Leser anstecken).
 
@@ -66,6 +67,37 @@ ls -l /dev/tobibox-leser           # nur mit angestecktem Leser
 verbunden ist) und im Protokoll `bereit` steht.
 
 Ton-Regler ansehen: `amixer -c Headphones scontrols`. Es gibt `Tobi Hoerspiel` (Startlautstärke) und `Tobi Ton` (fest 100 %).
+
+## Testmedien und Test-Tobies
+
+Für den ersten Tobie-Test braucht der Pi ein Hörspiel. `sudo deploy/pi/install.sh --testmedien` kopiert die vier gesprochenen
+Serien aus `box/medien-sprache/` (wie am Mac, `docs/betrieb/mac-prototyp.md`) in `/var/lib/tobibox/medien`:
+`test-serie` (Serien-ID `5e1a0c7d9b31`), `lange-serie` (`7b3f2a6e8c14`), `track-test` (`9d4c1e5a2f68`), `ueberraschung` (`e2a8b6d0c397`).
+
+- Es kopiert nur Serienordner, die es dort **noch nicht gibt**. Vorhandenes wird weder überschrieben noch gelöscht. Besitz `tobibox`, für `mpd` lesbar.
+- MPD liest die Dateien danach neu ein (`update`; `auto_update` ist aus). Die Box liest die Bibliothek beim Start von `tobiboxd`;
+  das Skript startet ihn am Ende ohnehin neu. Wer Medien von Hand dazukopiert: `sudo systemctl restart tobiboxd`.
+- Die Serien haben eine `serie.json` mit fester Serien-ID. Ein Ordner ohne `serie.json` spielt auch, mit dem Ordnernamen als ID
+  (`box/src/tobibox/library.py`, `docs/data-model.md` Abschnitt 5).
+- `box/medien-beispiel/` (Piepser) wird bewusst nicht kopiert: Die Serie `ueberraschung` hätte dort einen anderen Inhalt und eine andere ID.
+
+**Einen Tobie einer Serie zuordnen** (am Pi, ohne HA). Die Kennung (UID) kommt vom echten Leser: Tobie auflegen. Ein unbekannter
+Tobie steht danach in `unknown.json`; Kennung und Meldung zeigt
+
+```
+sudo -u tobibox /opt/tobibox/venv/bin/tobibox status --config /opt/tobibox/config/tobibox.toml
+```
+
+(Zeile „Meldungen: KENNUNG (unbekannt, 1x) …“; die Kennung steht auch im Protokoll, `journalctl -u tobiboxd -b | grep aufgelegt`.) Zuordnen,
+solange der Dienst läuft (der Sim-Socket `/var/lib/tobibox/sim.sock` gehört `tobibox`, daher `sudo -u tobibox`):
+
+```
+sudo -u tobibox /opt/tobibox/venv/bin/tobibox sim card KENNUNG --serie 5e1a0c7d9b31 --config /opt/tobibox/config/tobibox.toml
+```
+
+Das schreibt `/var/lib/tobibox/config.json` (`tobibox sim card`, `box/src/tobibox/cli.py`; am Mac derselbe Befehl, `mac-prototyp.md` Abschnitt 6.2 und
+„Sprach-Töne und gesprochene Testmedien“). Für eine einzelne Folge zusätzlich `--folge folge-02.mp3`. Dann den Tobie abheben und wieder auflegen.
+`tobibox sim` kennt keinen Befehl, der einen Tobie „auflegt“; ohne echten Leser gibt es hier also keine UID zum Zuordnen.
 
 ## Ton: Klinke und I2S (Stand 01.12.)
 
