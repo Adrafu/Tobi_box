@@ -23,6 +23,7 @@
 *   **Änderung 11.11.:** HW1 und HW8 aus `docs/egm/hardware-pruefung/resolve.md` eingearbeitet (Ring beim Hören: nach 10 s schwaches Glühen; Start durch Strom: liegender Tobie bleibt still). Betroffen: CUJ 18, CUJ 20, CUJ 21, CUJ 23. Markiert mit „(HW1, 11.11.)“ und „(HW8, 11.11.)“.
 *   **Änderung 11.11.:** Entscheidung Y eingearbeitet (Hauptknopf lang bei laufendem Hörspiel: 2 s ausblenden, dann Pause, Zeiger speichern, Herunterfahren). Betroffen: CUJ 16, Tabelle „Strom / Leerlauf“. Markiert mit „(Entscheidung Y, 11.11.)“.
 *   **Änderung 11.11.:** Entscheidung Z eingearbeitet (Akku in zwei Stufen, Plan Rev. 3.20). Erste Stufe: bei 5 % ohne Strom die Durchsage `akku_leer`, dann 2 s ausblenden und herunterfahren. **Zweite Stufe:** bei 10 % ohne Strom einmal die Warnung `akku_warnung` („Mein Akku wird leer. Bitte bald laden.“); das Hörspiel läuft weiter, der Ring zeigt 5 s den Ladestand (neue Schwelle `warnung_prozent` in `[strom]`). Betroffen: CUJ 16, Tabelle „Strom / Leerlauf“. Markiert mit „(Entscheidung Z, 11.11.)“.
+*   **Änderung 01.12.:** Auswahl je Box eingearbeitet (Paket AW1, Vertragsänderungen von Tobias am 01.12. freigegeben; Design `docs/designs/auswahl-je-box.md`, Rev. 3). Im Baustein Sync (Abschnitt „Netz, Sync, Strom“) ersetzt eine **Auswahl** das Spiegeln des ganzen Ordners; der bisherige Modus bleibt nur als Rückfall (P7). Markiert mit „(Auswahl je Box, 01.12.)“.
 *   **Grundlage:** `concepts_brief.md` (gleicher Ordner) inkl. Entscheidungen
     Runde 1 und 2
 
@@ -1308,7 +1309,7 @@ Ein Prozess, `asyncio`, ein Paket `tobibox` mit klar getrennten Modulen:
 | `sounds` | kurze Rückmeldetöne über eigenes Kommando (Mac `afplay`, Pi `aplay`) | Prozess |
 | `outbox` | Ereignis-Ausgang mit Bestätigung: hält `unknown.json`, gibt Einträge frei, wenn die Bestätigung eintrifft | Dateisystem |
 | `ha` | MQTT-Anbindung (paho-mqtt ≥ 2, eigener Thread mit `loop_start`, Übergabe per `call_soon_threadsafe`), HA-Discovery, Zuordnungen empfangen, Status senden, Bestätigungen empfangen | Netz |
-| `sync` | rsync vom NAS nach den Regeln, danach MPD-Bibliothek aktualisieren | Prozess, Netz |
+| `sync` | rsync vom NAS nach den Regeln, danach MPD-Bibliothek aktualisieren; **(Auswahl je Box, 01.12.)** holt nur die von HA berechnete Auswahl (Thema `tobibox/auswahl`), löscht Abgewähltes nach den Löschgrenzen und meldet den Stand im Status | Prozess, Netz |
 | `update`, `selftest` | Update mit Rückfall und eingebaute Prüfroutine (siehe „Update“) | Prozess, Dateisystem |
 | `net`, `power` | Netz-Klasse (Heim / Hotspot / offline), Lader (Strom am Eingang, aus jeder Quelle; Ein/Aus, 10.11.), Akkustand, Zeitquelle | System bzw. Simulation |
 | `eventlog` | dünne Einrichtung von Python `logging`: JSON-Format; Pi: JSON-Zeilen nach stdout, vom Dienst-Manager in journald übernommen (dauerhaft), Mac: rotierende Datei (Konfiguration) | Dateisystem, journald |
@@ -1924,7 +1925,13 @@ Skripte, Automationen) liegt als Dateien im Repo unter `homeassistant/`.
     Dateiname ab; zwei Serien mit je einer `serie.json` kollidieren, der Sync bräche
     mit `rsync_fehler` ab. Ohne `--delay-updates` ist je Datei höchstens eine halbe
     Datei unterwegs, und zwar außerhalb des Medienordners.
-  - **Spiegelnd mit `--delete`, mit Schutz:** Der Sync bricht ab, wenn die
+  - **(Auswahl je Box, 01.12.) Auswahl statt Spiegeln des ganzen Ordners:** Der Sync **spiegelt nicht mehr den ganzen Ordner**
+    des NAS, sondern holt nur die **Auswahl**, die HA berechnet und auf dem Thema `tobibox/auswahl` veröffentlicht (`mqtt-v1.md`, 3.9): alles, worauf ein Tobie zeigt, alles mit Häkchen,
+    alles bis zu einer Altersgrenze und alles, was in den letzten 30 Tagen neu eingegangen ist, in dieser Reihenfolge des Vorrangs. Die Box rechnet den Platz mit den echten Größen, verdrängt bei Platzmangel
+    Niedrigeres, löscht Abgewähltes selbst (nie die spielende Serie, nie mehr als 25 % ohne Bestätigung aus HA; Befehl `loeschen_bestaetigen`) und meldet den Stand im Status (`auswahl`, `speicher_gesamt_mb`).
+    Lesezeichen und „Gehört“ bleiben erhalten. Einzelheiten: `docs/designs/auswahl-je-box.md`, Abschnitt 5. **Rückfall (P7):** Hat die Box nie eine Auswahl gesehen, gilt der bisherige Modus (unten);
+    hat sie einmal eine umgesetzt, behält sie deren Stand, auch wenn das Thema fehlt oder leer ist.
+  - **Spiegelnd mit `--delete`, mit Schutz (bis zur ersten Auswahl und als Rückfall, Auswahl je Box, 01.12.):** Der Sync bricht ab, wenn die
     Quelle fehlt, leer ist oder mehr als 20 % der vorhandenen Dateien löschen
     würde. Die 20-%-Grenze wird vorab mit `--dry-run --itemize-changes` gezählt
     (Zeilen `*deleting` gegen die Zahl der vorhandenen Dateien). Vorab prüft er

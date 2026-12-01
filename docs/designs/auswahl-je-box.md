@@ -189,7 +189,7 @@ Retained, QoS 1, HA schreibt, Boxen lesen. Kompaktes JSON (UTF-8, ohne `ensure_a
 
 - **Revision (G2-1)** ist die **Unix-Zeit in Sekunden** der Veröffentlichung, mindestens die zuletzt veröffentlichte Revision + 1 (`revision = max(jetzt_s, letzte + 1)`). Sie wird nur bei echter Änderung neu vergeben (4.3). Sie überlebt den Verlust von
   `auswahl.json` in HA, weil sie aus der Uhr kommt und nicht aus einem Zähler. **`liste_id`** ist die der Konfiguration; die Regel
-  der Box ist die von `mqtt-v1.md` 5.2 (Revision und Listen-ID): gleiche `liste_id` und Revision kleiner oder gleich dem gespeicherten Stand wird nicht angenommen. Die Box setzt eine Auswahl nur um, wenn ihre `liste_id` der der
+  der Box ist die von `mqtt-v1.md` 5.2 (Revision und Listen-ID): gleiche `liste_id` und Revision kleiner oder gleich dem gespeicherten Stand wird nicht angenommen. **Klargestellt (AW1, PL 01.12.):** Gleiche Revision ist derselbe Stand (still, keine Meldung); nur eine kleinere Revision erzeugt `auswahl_abgelehnt`. Die `liste_id` wird mit der der aktuellen Konfiguration verglichen. Die Box setzt eine Auswahl nur um, wenn ihre `liste_id` der der
   Konfiguration entspricht.
 - **Abgelehnt (G2-1):** Lehnt die Box eine Auswahl ab, erzeugt sie das Ereignis `auswahl_abgelehnt` mit Grund `revision_zu_niedrig` oder `liste_id_fremd` und schreibt es in den Status (5.6). Bei **fremder `liste_id`** bleibt der alte Stand in Kraft
   (nichts aus der neuen Nachricht wird geholt oder gelöscht), und der Status zeigt „Auswahl wartet auf passende Konfiguration“; sobald Konfiguration und Auswahl dieselbe `liste_id` haben (zum Beispiel nach „Liste neu ausrollen“), setzt die Box die Auswahl um. **`auswahl_id`** ist ein Hash über Reihenfolge, Serien, Gründe, Ordner und Folgen (ohne `bytes`);
@@ -229,7 +229,7 @@ bietet 0 bis 12 an (`serie.js:565`); die Altersgrenze erlaubt 0 bis 18.
 
 ### 5.1 Auswahl lesen, prüfen, speichern, zusammenfassen
 
-- **Lesen:** `ha.py` abonniert `tobibox/auswahl` (eigene Größenprüfung, 256 KiB). Neue Revision nach der Regel `mqtt-v1.md` 5.2; wird eine Nachricht wegen zu niedriger Revision oder fremder `liste_id` nicht angenommen, entsteht das Ereignis
+- **Lesen:** `ha.py` abonniert `tobibox/auswahl` (eigene Größenprüfung, 256 KiB). Neue Revision nach der Regel `mqtt-v1.md` 5.2 (gleiche Revision: still, kleinere: `auswahl_abgelehnt`; die `liste_id` wird mit der der **aktuellen Konfiguration** verglichen, AW1, PL 01.12.); wird eine Nachricht wegen zu niedriger Revision oder fremder `liste_id` nicht angenommen, entsteht das Ereignis
   `auswahl_abgelehnt` (4.5, G2-1). Eine leere oder fehlende Nachricht ändert nichts (P7). Die Auswahl und der Stand ihrer Umsetzung liegen in `var/auswahl.json` (Rechte 600, atomar geschrieben, `data-model.md` 1.6, nur bei Annahme, Sync-Ende und
   Warten auf Bestätigung, 1.7). Dort stehen auch die gespeicherte Bestätigung (5.4), das Löschprotokoll der letzten 24 Stunden (5.4) und die Sperre je Revision (5.5). Beim Start liest die Box die Datei, auch ohne Netz.
 - **Prüfen (`parse_auswahl`, nicht in `validiere_konfig`, GB-6):** Ergebnis „gültig / ungültig / fehlt“. Einzelne ungültige Einträge werden übersprungen und gemeldet. **Übersprungene ungültige Einträge schützen ihren lokalen Ordner wie
@@ -327,7 +327,7 @@ bietet 0 bis 12 an (`serie.js:565`); die Altersgrenze erlaubt 0 bis 18.
 Bibliothek ändert (ein ausgewählter Eintrag fehlt, ein nicht ausgewählter ist noch da). Mehrere `konfig_neu` und `auswahl_neu` kurz hintereinander fasst die Box zu einem Lauf zusammen. `ziel_fehlt` und `auswahl_neu` zählen **nur Einträge, die
 der letzte Lauf nicht bewusst weggelassen hat** (nicht in `weggelassen_ab` ff. und nicht in `uebersprungen`, 5.6); je Auswahl-Revision gibt es danach eine kleine Sperre, damit sich das nicht endlos wiederholt (GB-12). Im Zustand `wartet` gilt die Sperre für die ganze Revision. **Die Sperre setzen eine Bestätigung oder eine neue Revision zurück** (G2-14). Ein Tobie, dessen Ziel noch nicht in der gültigen Auswahl steht, löst `ziel_fehlt` nicht aus
 (die Auswahl folgt gleich, 4.3). Das ist auch bei einer abgelehnten Auswahl tragbar: Mit der Zeit-Revision tritt `revision_zu_niedrig` praktisch nur bei falsch gehender HA-Uhr auf, `liste_id_fremd` nur kurz nach „Liste neu ausrollen“ (HA rechnet im selben Schritt neu, 4.5);
-in beiden Fällen meldet der Status `abgelehnt` und HA warnt auf der Startseite.
+in beiden Fällen meldet der Status `abgelehnt` und HA warnt auf „Geräte“ (Box-Karte; AW1, PL 01.12.).
 
 **Konkurrenz (G2-14):** Kommt eine neue Revision während eines laufenden Syncs, wird der laufende Lauf **normal beendet** und danach neu gerechnet (kein Abbruch).
 
@@ -335,7 +335,7 @@ in beiden Fällen meldet der Status `abgelehnt` und HA warnt auf der Startseite.
 - `ha.py` liest `tobibox/auswahl` und meldet neue Ereignisse `ev.AuswahlNeu` (und `auswahl_abgelehnt`, 4.5); ein eigener Speicher (`var/auswahl.json`) hält Auswahl und Stand. `ev.Konfig` bleibt unverändert, `_KONFIG_FELDER` (`store.py:632-635`) und `validiere_konfig` kennen die Auswahl nicht.
 - `Sync.__init__` (`sync.py:196-210`, `app.py:269-274`) bekommt einen Haken `auswahl=lambda: …` und Zugriff auf die lokale Bibliothek.
 - Der Vergleich „Auswahl gegen Bibliothek“ liegt in `app.py` (Haken, nicht im Kern) und löst `SyncStarten("auswahl_neu")` aus.
-- Nachzuziehen: Literale und Felder `SyncStarten.grund` (`events.py:675`), `SyncBedarf.grund` (`events.py:499`), `idle.py`, `core-interface.md` 3.6 und 4, `status.als_dict` (`status.py:116`), `ha.py` `zusatz`, `SyncFertig(neu, geloescht, weggelassen)`, `SyncAbgebrochen(geloescht)`.
+- Nachzuziehen: Literale und Felder `SyncStarten.grund` (`events.py:675`), `idle.py`, `core-interface.md` 3.6 und 4, `status.als_dict` (`status.py:116`), `ha.py` `zusatz`, `SyncFertig(neu, geloescht, weggelassen)`, `SyncAbgebrochen(geloescht)`.
 
 ### 5.6 Was die Box meldet
 
@@ -351,8 +351,8 @@ Neue Felder im Status (`mqtt-v1.md` 3.3; klein halten, der Status ist retained u
   - `abgelehnt`: `null` oder `{ "revision": …, "grund": "revision_zu_niedrig" | "liste_id_fremd" }` (G2-1); bei `liste_id_fremd` zeigt HA „Auswahl wartet auf passende Konfiguration“.
 - Der Stand liegt in `var/auswahl.json` (5.1) und bleibt über Neustarts erhalten; vor dem ersten Lauf nach einem Neustart meldet die Box den gespeicherten Stand, nicht `null`. `null` nur, wenn nie eine Auswahl umgesetzt wurde.
 
-Neue Abbruchgründe (`core-interface.md`): `auswahl_ungueltig` (P8, zusätzlich zum Weiterarbeiten mit dem gespeicherten Stand); `kein_platz` bleibt für den Fall, dass schon die Überraschungs-Serie nicht passt, der Trockenlauf mehr braucht als `frei + geplantes Löschen − Reserve + Toleranz` oder nach dem Vorab-Löschen
-der Platz nicht reicht (5.3 Schritt 2); `wartet_bestaetigung` (kein Fehler, ein Ergebnis). Neues Ereignis `auswahl_abgelehnt` (4.5). Log: Für Folgen-Ziel-Ordner schreibt die Box eine zusammenfassende Zeile statt je fehlender Folge `folge_fehlt` (`library.py:261-263`, GB-19).
+Neuer Abbruchgrund (`core-interface.md`): `auswahl_ungueltig` (P8); `kein_platz` bleibt für den Fall, dass schon die Überraschungs-Serie nicht passt, der Trockenlauf mehr braucht als `frei + geplantes Löschen − Reserve + Toleranz` oder nach dem Vorab-Löschen
+der Platz nicht reicht (5.3 Schritt 2); `wartet_bestaetigung` ist **kein** Abbruchgrund, sondern der Wert `sync.ergebnis` eines Laufs, der wartet: Er holt, was ohne Löschen passt (O5), endet mit `SyncFertig` und der Status trägt `auswahl.wartet` (AW1, PL 01.12.); `auswahl_ungueltig` bricht nur ab, wenn kein gespeicherter Stand da ist, sonst läuft der Lauf mit dem alten Stand und es gibt nur die Meldung (AW1, PL 01.12.). Neues Ereignis `auswahl_abgelehnt` (4.5). Log: Für Folgen-Ziel-Ordner schreibt die Box eine zusammenfassende Zeile statt je fehlender Folge `folge_fehlt` (`library.py:261-263`, GB-19).
 Kleinere Abweichungen zwischen Trockenlauf und Rechnung (5.3 Schritt 2) stehen nur im Log.
 
 ### 5.7 Lesezeichen und „Gehört“
@@ -368,7 +368,7 @@ zurück, gilt der Zeiger wieder, mit dem Ablauf `lesezeichen_tage`. „Gehört�
   (Vereinigung; GH-16). Bei einem Folgen-Ziel steht `auswahl_umfang: "folge"`; die Plakette sagt dann „nur Folge“.
 - **Einstellungen** (`geraete.js`): Feld Altersgrenze (nur `admin`). `einstellungen/set` kennt dazu `nur_pruefen: true`: Antwort `entfaellt: { anzahl, bytes }` ohne zu speichern; die Seite zeigt bei einem Verlust ab 10 % der
   Auswahl „Das nimmt N Einträge (X GB) von den Boxen“ und fragt nach (GH-10). Darunter eine Zeile „Auswahl: 312 Einträge, 41,2 GB“ und je Box „passt“ oder „es fehlen 3,1 GB, 4 Einträge weggelassen“.
-- **Warnung (S5):** Meldet eine Box `weggelassen_anzahl > 0`, zeigt die Startseite (`start.js`) einen Hinweis mit Link auf den Filter „Weggelassen“. Ebenso „Auswahl gekürzt“, „Auswahl wartet auf passende Konfiguration“ (`abgelehnt.grund = liste_id_fremd`) und „Box wartet auf Bestätigung“ (Knopf „Bestätigen“, Befehl 68; fehlt `zeit_ok`, zusätzlich „Uhr der Box unsicher“, G2-13).
+- **Warnung (S5):** Meldet eine Box `weggelassen_anzahl > 0`, zeigt „Geräte“ (Box-Karte, `geraete.js`; nicht die Startseite, AW1, PL 01.12.) einen Hinweis mit Link auf den Filter „Weggelassen“. Ebenso „Auswahl gekürzt“, „Auswahl wartet auf passende Konfiguration“ (`abgelehnt.grund = liste_id_fremd`) und „Box wartet auf Bestätigung“ (Knopf „Bestätigen“, Befehl 68; fehlt `zeit_ok`, zusätzlich „Uhr der Box unsicher“, G2-13).
   Den Filter „Weggelassen“ und die Plakette berechnet HA aus `weggelassen_ab` und `uebersprungen` (5.6).
 - Neue Fähigkeit `auswahl` (WS 14.1, am Ende von `FAEHIGKEITEN`; deckt Befehle 67 und 68, `auswahl_alter`, `nur_pruefen`, die neuen Filter und die Warnungen).
 
@@ -395,11 +395,11 @@ zurück, gilt der Zeiger wieder, mit dem Ablauf `lesezeichen_tage`. „Gehört�
 | `data-model.md` 1.6, 1.7 | neue Datei `var/auswahl.json` (Stand, gespeicherte Bestätigung als Obergrenze mit Namensmenge, Löschprotokoll 24 h, Sperre je Revision) und `var/auswahl.filter` (alle Filterregeln in fester Reihenfolge, vor jedem rsync neu) der Box, Schreibregeln und Schreibbudget; `auswahl.json` der HA-Integration (`auswahl_alter`, letzte Revision, `liste_id`-Bezug, zuletzt veröffentlichte Auswahl, `neu_ab`, Zähler „fehlt in Prüfung“) |
 | `data-model.md` 5 | `serie.json`: `auf_boxen`, `auf_boxen_am`, `folgen_info.<f>.eingang_am` (optional; die Box ignoriert sie; Zeile 623 erweitern); `ordner`/`folgen` im Thema sind Dateinamen, keine Muster |
 | `data-model.md` 2 | **keine** Änderung an `config.json` (R1) |
-| `ha-websocket-v1.md` | Befehle 67 und 68 (Übersicht `:392`, Stufentabelle `:245`, Beschreibung 3.15 und Fehlercodes); `einstellungen/get|set` (3.11, `:1401`) mit `auswahl_alter`, `nur_pruefen`, `entfaellt`; `boxen/list`; `serien/list` Filter und Kurzform; Fähigkeit `auswahl` (14.1, `:3005`); Ereignis `auswahl.geaendert` |
-| `core-interface.md` 3.6, 4 | `SyncBedarf("auswahl_neu")`, `SyncStarten("auswahl_neu" und "loeschen_bestaetigt")`; Abbruchgrund `auswahl_ungueltig`; `SyncFertig.weggelassen` und `geloescht` inklusive Aufräumen; `ev.AuswahlNeu`; Ereignis `auswahl_abgelehnt`; `SyncAbgebrochen.geloescht` (Neu einlesen auch nach Abbruch, `app.py:555`); Ergebnis `wartet_bestaetigung`; Abbruchgrund `kein_platz` auch bei Platzmangel nach dem Vorab-Löschen |
+| `ha-websocket-v1.md` | Befehle 67 und 68 (Übersicht `:392`, Stufentabelle `:245`, Beschreibung 3.16 (AW1, PL 01.12.) und Fehlercodes); `einstellungen/get|set` (3.11, `:1401`) mit `auswahl_alter`, `nur_pruefen`, `entfaellt`; `boxen/list`; `serien/list` Filter und Kurzform; Fähigkeit `auswahl` (14.1, `:3005`); Ereignis `auswahl.geaendert` |
+| `core-interface.md` 3.6, 4 | `SyncStarten("auswahl_neu" und "loeschen_bestaetigt")`; Abbruchgrund `auswahl_ungueltig` (nur ohne gespeicherten Stand); `SyncFertig.weggelassen` und `geloescht` inklusive Aufräumen; `ev.AuswahlNeu`, `ev.LoeschenBestaetigen` (`ha` an `app`; AW1, PL 01.12.); Ereignis `auswahl_abgelehnt`; `SyncAbgebrochen.geloescht` (Neu einlesen auch nach Abbruch, `app.py:555`); `sync.ergebnis` `wartet_bestaetigung` (kein Abbruchgrund); Abbruchgrund `kein_platz` auch bei Platzmangel nach dem Vorab-Löschen |
 | `docs/designs/altersfilter.md` | Nachtrag zu Nicht-Ziel „Änderungen an Box, MQTT oder Sync“ (Zeile 22): Die Altersgrenze der Auswahl wirkt auf Box und Sync, die Filter der Bibliothek weiterhin nicht |
 | `docs/designs/box-software.md` | Baustein Sync: „spiegelt den ganzen Ordner“ ersetzen durch Auswahl (P7 für den Rückfall) |
-| `docs/designs/ha-oberflaeche.md` | Seiten Bibliothek, Serie, Geräte, Start (Filter, Häkchen, Altersgrenze, Warnungen, Bestätigen) |
+| `docs/designs/ha-oberflaeche.md` | Seiten Bibliothek, Serie, Geräte (Filter, Häkchen, Altersgrenze, Warnungen, Bestätigen; nicht Start, AW1, PL 01.12.) |
 
 ## 8. Tests (Auszug)
 

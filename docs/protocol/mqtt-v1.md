@@ -6,6 +6,12 @@
 *   **Gilt für:** Modul `ha` des Box-Dienstes und `mqtt.py` der
     HA-Integration `tobibox`. Schemas der Inhalte: `data-model.md`. Ereignisse
     und Befehle im Kern: `core-interface.md`.
+*   **Änderung 01.12. (Auswahl je Box, AW1; Grundlage `docs/designs/auswahl-je-box.md` Rev. 3, Abschnitte 4.5, 5.1 bis 5.6, 7; Vertragsänderungen von Tobias am 01.12. freigegeben; alles additiv, `v` bleibt 1):**
+    Neu sind: das retained Thema `tobibox/auswahl` (HA → Boxen, Schema und eigene Obergrenze 256 KiB, neuer Abschnitt 3.9; Themenbaum 2); die `status`-Felder `speicher_gesamt_mb` und `auswahl` (3.3);
+    der Box-Befehl `loeschen_bestaetigen` mit `ttl_s` 120 und den Fehlercodes `stand_veraltet` und `nichts_wartet` (3.7); das Ereignis `auswahl_abgelehnt` (3.4);
+    die Revisionsregel für `tobibox/auswahl` (Unix-Zeit in Sekunden, mindestens letzte + 1) und die Listen-ID (neuer Abschnitt 5.4); der Discovery-Sensor „Auswahl“ (6.2);
+    das Leserecht des Box-Kontos auf `tobibox/auswahl` (Abschnitt 7). Eine Box ohne diese Änderung ignoriert das neue Thema (sie abonniert es nicht) und beantwortet
+    `loeschen_bestaetigen` mit `befehl_unbekannt` (Abschnitt 8). Ein neues Thema ändert keinen vorhandenen Themennamen.
 *   **Änderung 16.11. (Stufe B „Gehört“, Paket B0; Entwurf, wartet auf die Freigabe durch Tobias; alles additiv, `v` bleibt 1):**
     Grundlage `docs/egm/stufe-b/design_draft.md` (Rev. 3.1, Abschnitte 3.3 bis 3.7, 4 bis 6, 8, 11) und `docs/egm/stufe-b/resolve.md`.
     Neu sind: die optionalen `status`-Felder `box_faehig`, `gehoert_wartet` und `gehoert_verworfen` und das Neumelden des `status` alle 60 s, solange
@@ -69,7 +75,8 @@
     Home Assistant) und die leere Nutzlast, die eine dauerhafte Nachricht
     löscht. Zeitstempel wie in `data-model.md`
     (`2026-11-05T09:30:00Z`). Unbekannte Felder werden ignoriert. Höchstens
-    64 KiB je Nachricht, `tobibox/config` höchstens 256 KiB.
+    64 KiB je Nachricht, `tobibox/config` höchstens 256 KiB. **(01.12.)** Auch `tobibox/auswahl` darf höchstens 256 KiB
+    tragen (eigene Prüfung auf der Box, getrennt von `tobibox/config`, Abschnitt 3.9).
 *   **Box-Name** `<box>`: `[a-z0-9][a-z0-9_-]{1,23}`, in `tobibox.toml`
     (`box_id`), z. B. `box1`, `box2`. Er ist zugleich der MQTT-Benutzername.
     Zugangsdaten stehen nie im Repo.
@@ -81,6 +88,7 @@
 | Thema | Richtung | Veröffentlicht von | Abonniert von | QoS | retained | Zweck |
 |---|---|---|---|---|---|---|
 | `tobibox/config` | HA → Boxen | HA-Integration | alle Boxen | 1 | **ja** | ganze Konfiguration mit Revision und Listen-ID |
+| `tobibox/auswahl` | HA → Boxen | HA-Integration | alle Boxen | 1 | **ja** | (01.12.) die von HA berechnete, geordnete Auswahl der Einträge, die auf die Boxen sollen, mit eigener Revision (3.9) |
 | `tobibox/<box>/online` | Box → HA | Box (Birth) und Broker (Will) | HA | 1 | **ja** | Erreichbarkeit der Box |
 | `tobibox/<box>/status` | Box → HA | Box | HA | 1 | **ja** | Zustand für Sensoren |
 | `tobibox/<box>/event` | Box → HA | Box | HA | 1 | nein | Ereignisse ohne Bestätigung: abgelehnte Liste, Fehler, abgelehnter Befehl; seit 16.11. die gespielten Sitzungen (`gespielt`, 3.4) |
@@ -92,7 +100,7 @@
 | `homeassistant/status` | HA → alle | Home Assistant | Box | – | – | HA meldet `online` nach dem Start; die Box veröffentlicht daraufhin die Discovery erneut |
 
 Es gibt keine weiteren Themen. Die Box schreibt nie auf `tobibox/config`,
-`…/cmd`, `…/ack` oder `…/ui/…`.
+`tobibox/auswahl`, `…/cmd`, `…/ack` oder `…/ui/…`.
 
 ## 3. Nachrichten
 
@@ -174,8 +182,9 @@ und woher jedes Feld stammt (einschließlich der Abbildung von `leser`), steht i
 | `akku_prozent` | int 0–100 oder `null` | `null`, wenn unbekannt (z. B. am Mac ohne Simulation) |
 | `lader` | bool oder `null` | Strom am Eingang der Box, aus jeder Quelle (Netzteil, Sockel, Kabel, Powerbank; Ein/Aus, 10.11.); `null`, solange keine Quelle einen Wert geliefert hat |
 | `netz` | string | `home`, `hotspot` oder `offline` |
-| `sync` | object | `{"zustand": "idle"\|"laeuft"\|"fehler", "letzter_ende": <Zeitstempel oder null>, "ergebnis": "ok"\|"abgebrochen"\|null, "grund": <Text oder null>, "neu": <int>}` |
+| `sync` | object | `{"zustand": "idle"\|"laeuft"\|"fehler", "letzter_ende": <Zeitstempel oder null>, "ergebnis": "ok"\|"abgebrochen"\|"wartet_bestaetigung"\|null, "grund": <Text oder null>, "neu": <int>}` |
 | `speicher_frei_mb` | int | freier Platz auf dem Medien-Dateisystem in MB |
+| `speicher_gesamt_mb` (optional, seit 01.12.) | int | Größe des Medien-Dateisystems in MB. Fehlt bei einer Box ohne Auswahl je Box |
 | `version` | string | Version des Dienstes (`manifest.json`) |
 | `firmware` | string oder `null` | `fw` des Lesers aus dem `HELLO`, `null` ohne Verbindung |
 | `protokoll` | int | Hauptversion des Leser-Protokolls, die der Dienst spricht |
@@ -187,7 +196,43 @@ und woher jedes Feld stammt (einschließlich der Abbildung von `leser`), steht i
 | `update` | object | `{"zustand": "ok"\|"testing"\|"failed", "version": <string>, "grund": <Text oder null>}` |
 | `box_faehig` (optional, seit 16.11.) | Liste von string | Fähigkeiten der Box-Software für diesen Vertrag; ab Stufe B `["gehoert"]`. Fehlt bei einer Box ohne Stufe B. **Nicht zu verwechseln** mit `hello.faehigkeiten` (die sagt das HA-Backend der Seite zu, `ha-websocket-v1.md`). Empfänger ignorieren unbekannte Werte (8) |
 | `gehoert_wartet` (optional, seit 16.11.) | bool | `true` ab jedem Verbinden und bei jedem `homeassistant/status` `online`, bis eine Quittung von HA (3.7) eingetroffen ist; solange sendet die Box kein `gespielt` (4.5). Fehlt bei einer Box ohne Stufe B |
+| `auswahl` (optional, seit 01.12.) | object oder `null` | Stand der Umsetzung der Auswahl (3.9), siehe unter der Tabelle. `null` nur, wenn nie eine Auswahl umgesetzt wurde. Fehlt bei einer Box ohne Auswahl je Box |
 | `gehoert_verworfen` (optional, seit 16.11.) | int ≥ 0 | Gesamtzahl der gespielten Sitzungen, die die Box beim Überlauf ihres Puffers (500 Zeilen) verworfen hat (`data-model.md`, 1.6); wächst nur, geht mit dem Verlust der Puffer-Datei auf 0 zurück |
+
+**`auswahl` (seit 01.12.).** Der Status ist retained und wird bei jeder Änderung gesendet; das Objekt bleibt deshalb klein (höchstens 64 KiB je Nachricht, Abschnitt 1). Aufbau:
+
+```json
+{
+  "revision": 1764547200,
+  "auswahl_id": "9c1f…",
+  "genommen": 120,
+  "weggelassen_anzahl": 4,
+  "weggelassen_ab": 118,
+  "uebersprungen": [3],
+  "weggelassen_beispiele": ["…"],
+  "nicht_gefunden_anzahl": 0,
+  "fehlt_mb": 3100,
+  "wartet": null,
+  "abgelehnt": null
+}
+```
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `revision` | int | Revision der Auswahl, die die Box umgesetzt hat (3.9) |
+| `auswahl_id` | string | `auswahl_id` dieser Auswahl; HA und Box erkennen daran Gleichheit |
+| `genommen` | int | Anzahl der Einträge, die passen und geholt bzw. behalten werden |
+| `weggelassen_anzahl` | int | Anzahl der übersprungenen **und** der streng weggelassenen Einträge |
+| `weggelassen_ab` | int oder `null` | Position (0-basiert, Index im Array `eintraege`) des ersten Eintrags ab der Stufe `haekchen`, der nicht passte; ab dieser Position ist alles weggelassen. `null`, wenn kein Eintrag ab `haekchen` wegfiel |
+| `uebersprungen` | Liste von int | **vollständige** Liste der Positionen (0-basiert), die in den Stufen `immer` und `tobie` übersprungen wurden (höchstens so viele wie Tobies plus Überraschungs-Serien). HA leitet aus `uebersprungen` und `weggelassen_ab` ab, welche Einträge weggelassen sind |
+| `weggelassen_beispiele` | Liste von string | höchstens **20** Serien-IDs weggelassener Einträge |
+| `nicht_gefunden_anzahl` | int | Anzahl der Einträge, die auf der Quelle fehlen (Grund `nicht_gefunden`; die Box löscht dafür nichts) |
+| `fehlt_mb` | int | Summe der Größen der weggelassenen Einträge in MB (Platz, der zusätzlich nötig wäre, damit alles passt); übersprungene Einträge zählen mit |
+| `wartet` | object oder `null` | `{"revision": <int>, "bytes": <int>, "anzahl": <int>, "grund": "auswahl" \| "rsync"}`: Die Box wartet auf die Bestätigung des Löschens (Befehl `loeschen_bestaetigen`, 3.7). Im Zustand `wartet` stehen die übrigen Felder weiter mit dem **vollen berechneten Plan** (als wäre bestätigt) |
+| `abgelehnt` | object oder `null` | `{"revision": <int>, "grund": "revision_zu_niedrig" \| "liste_id_fremd"}`: die zuletzt abgelehnte Auswahl (5.4). Bei `liste_id_fremd` zeigt HA „Auswahl wartet auf passende Konfiguration“ |
+
+Der Stand liegt auf der Box in `var/auswahl.json` (`data-model.md`, 1.6) und bleibt über Neustarts erhalten; vor dem ersten Lauf nach einem Neustart meldet die Box den
+gespeicherten Stand, nicht `null`.
 
 Beispiel:
 
@@ -210,6 +255,7 @@ Beispiel:
     "neu": 3
   },
   "speicher_frei_mb": 5120,
+  "speicher_gesamt_mb": 59000,
   "version": "1.2.0",
   "firmware": "1.0.0",
   "protokoll": 1,
@@ -221,7 +267,20 @@ Beispiel:
   "update": { "zustand": "ok", "version": "1.2.0", "grund": null },
   "box_faehig": ["gehoert"],
   "gehoert_wartet": false,
-  "gehoert_verworfen": 0
+  "gehoert_verworfen": 0,
+  "auswahl": {
+    "revision": 1764547200,
+    "auswahl_id": "9c1f0a7e",
+    "genommen": 120,
+    "weggelassen_anzahl": 0,
+    "weggelassen_ab": null,
+    "uebersprungen": [],
+    "weggelassen_beispiele": [],
+    "nicht_gefunden_anzahl": 0,
+    "fehlt_mb": 0,
+    "wartet": null,
+    "abgelehnt": null
+  }
 }
 ```
 
@@ -234,7 +293,7 @@ Einmalige Meldungen ohne Bestätigung.
 | `v` | int | `1` |
 | `id` | string | zufällige Kennung der Meldung (UUID); HA wertet doppelte `id` einmal aus |
 | `ts` | string | Zeitpunkt |
-| `art` | string | `liste_abgelehnt`, `fehler`, `befehl_abgelehnt` oder (seit 16.11.) `gespielt` |
+| `art` | string | `liste_abgelehnt`, `fehler`, `befehl_abgelehnt`, (seit 16.11.) `gespielt` oder (seit 01.12.) `auswahl_abgelehnt` |
 | `daten` | object | je nach `art` |
 
 `daten` je Art:
@@ -243,8 +302,9 @@ Einmalige Meldungen ohne Bestätigung.
 |---|---|
 | `liste_abgelehnt` | `liste_id`, `revision` (der abgelehnten Liste), `gespeichert_liste_id`, `gespeichert_revision` (was die Box hat), `grund` ∈ `revision_zu_niedrig`, `schema_ungueltig`, `schema_zu_neu` |
 | `fehler` | `baustein` (string), `code` (string), `text` (string). Beispiel: der Update-Rückfall nach `failed` meldet `baustein="update"`, `code="rueckfall"`, `text=<Grund>`. Codes der Box (09.11., Rev. 3.17): `baustein="kopfhoerer"`, `code="kopfhoerer_unlesbar"` (der Schaltkontakt der Buchse ist nicht lesbar; bis er es wieder ist, gilt die Kopfhörer-Grenze; einmal je Störung) und `baustein="power"`, `code="herunterfahren_fehlgeschlagen"` (das Abschalt-Kommando hat nicht gewirkt; die Box läuft weiter, `text` nennt den Grund). Weitere Codes: `v_unbekannt`, `befehl_unbekannt` (`ha`). |
-| `befehl_abgelehnt` | `befehl` ∈ `lernen`, `sync`, `update`, `befehl_id`, `grund` ∈ `bedingung`, `zeit_unsicher`, optional `detail` (Texte für `detail` im Abschnitt darunter; 09.11., AP 4.8) |
+| `befehl_abgelehnt` | `befehl` ∈ `lernen`, `sync`, `update` (seit 01.12. auch `loeschen_bestaetigen`, nur mit `grund` `zeit_unsicher`), `befehl_id`, `grund` ∈ `bedingung`, `zeit_unsicher`, optional `detail` (Texte für `detail` im Abschnitt darunter; 09.11., AP 4.8) |
 | `gespielt` (seit 16.11.) | `boot_id`, `gesendet_boot_s`, `sitzungen` (Liste, 1 bis 20; Aufbau und Grenzen in der Tabelle unter „`gespielt`“ weiter unten) |
+| `auswahl_abgelehnt` (seit 01.12.) | `revision` (der abgelehnten Auswahl), `grund` ∈ `revision_zu_niedrig`, `liste_id_fremd` (Regel in 5.4), `text` (kurzer deutscher Klartext, zum Beispiel „Die Auswahl wurde abgelehnt: Revision zu niedrig.“). `revision` und `grund` schreibt die Box auch in `status.auswahl.abgelehnt` (3.3) |
 
 Beispiel:
 
@@ -326,9 +386,9 @@ Abgelaufene Befehle (`jetzt > erzeugt + ttl_s`) erzeugen **keine** Meldung, nur
 einen Protokolleintrag auf der Box (Design: „ignorieren, protokollieren“).
 
 **HA nimmt `gespielt` vor der Liste der Meldungen ab** (`box_ereignisse`, `ha-websocket-v1.md`, Befehl 21): Eine gespielte Sitzung erscheint nie in
-`boxen/list.ereignisse`. Die Meldungen `liste_abgelehnt`, `fehler` mit `code` `v_unbekannt` oder
+`boxen/list.ereignisse`. Die Meldungen `liste_abgelehnt`, `auswahl_abgelehnt` (seit 01.12.), `fehler` mit `code` `v_unbekannt` oder
 `befehl_unbekannt` und `befehl_abgelehnt` veröffentlicht das Modul `ha` der Box;
-die ersten drei entstehen dort selbst (Revisionsregel, Nachrichtenversion und
+`liste_abgelehnt`, `auswahl_abgelehnt` und die beiden `fehler` entstehen dort selbst (Revisionsregel, Nachrichtenversion und
 Befehlsname liegen außerhalb des Kerns), `befehl_abgelehnt` kommt als Befehl
 `EreignisSenden` aus dem Kern (`core-interface.md`, Abschnitt 9, Punkt 9).
 
@@ -421,10 +481,10 @@ Ablaufzeit.
 |---|---|---|
 | `v` | int | `1` |
 | `id` | string | zufällige Kennung des Befehls (UUID) |
-| `befehl` | string | `lernen`, `lernen_abbrechen`, `sync`, `update`, (seit 16.11.) `gehoert_quittung` |
+| `befehl` | string | `lernen`, `lernen_abbrechen`, `sync`, `update`, (seit 16.11.) `gehoert_quittung`, (seit 01.12.) `loeschen_bestaetigen` |
 | `erzeugt` | string | Zeitpunkt, an dem HA den Befehl erzeugt hat (Wanduhr von HA) |
 | `ttl_s` | int 1–3600 | Lebensdauer in Sekunden |
-| `daten` | object | `{}`; bei `update` `{"version": "<MAJOR.MINOR.PATCH>"}`; bei `gehoert_quittung` `{"sitzungen": [<UUID>…]}` |
+| `daten` | object | `{}`; bei `update` `{"version": "<MAJOR.MINOR.PATCH>"}`; bei `gehoert_quittung` `{"sitzungen": [<UUID>…]}`; bei `loeschen_bestaetigen` `{"revision": <int>, "bytes": <int>, "anzahl": <int>}` |
 
 Gültigkeit: Das Modul `ha` der Box berechnet `gueltig_bis = erzeugt + ttl_s` und
 gibt es mit dem Ereignis an den Kern; **der Kern** (`learn`, `idle`) prüft mit
@@ -437,7 +497,7 @@ eine Ablaufzeit, wird aber auch bei unsicherer Uhr ausgeführt (die Ablaufzeit
 wird dann nicht geprüft), wird nie mit `befehl_abgelehnt` beantwortet und ist im
 Zustand „Lernmodus aus“ wirkungslos.
 Voreinstellungen der Integration: `lernen` 60 s, `lernen_abbrechen` 30 s,
-`sync` 300 s, `update` 300 s, `gehoert_quittung` 3600 s.
+`sync` 300 s, `update` 300 s, `gehoert_quittung` 3600 s, `loeschen_bestaetigen` 120 s (seit 01.12.).
 
 Hat ein Befehl bei Ankunft die Ablaufzeit nicht erreicht, aber die Box war
 offline (dauerhafte Sitzung stellt Nachrichten später zu), sorgt die
@@ -451,6 +511,7 @@ erkannt (die Box merkt sich die letzten 50 `id`).
 | `sync` | Ereignis `HaSyncAnstossen` |
 | `update` | Ereignis `HaUpdateAnstossen` mit `daten.version` |
 | `gehoert_quittung` (seit 16.11.) | **Sonderregel:** Das Modul `ha` der Box behandelt ihn **selbst**, der Kern bekommt ihn nicht. Er ist ein Befehl wie die anderen (Hülle `v`, `id`, `befehl`, `erzeugt`, `ttl_s` 3600), aber `ha` prüft dafür **weder die Ablaufzeit noch `zeit_ok`** (die Quittung muss auch bei unsicherer Uhr und nach langer Offline-Zeit wirken), führt ihn **idempotent** aus und nimmt ihn **nicht** in die 50 gemerkten `id` auf. `daten.sitzungen`: Liste von UUIDs, 0 bis 100. Die Box löscht aus ihrem Puffer **genau** die Zeilen mit diesen `sitzung`s (`data-model.md`, 1.6), unbekannte UUIDs ignoriert sie. Eine Liste mit 0 Einträgen ist der Handshake (4.5). Kein `befehl_abgelehnt`, nie |
+| `loeschen_bestaetigen` (seit 01.12.) | Die Box wartet auf die Bestätigung, ein Plan zu löschen (`status.auswahl.wartet`, 3.3), und HA bestätigt ihn (`ha-websocket-v1.md`, Befehl 68). `daten`: `revision` (der Auswahl), `bytes` und `anzahl` des **wartenden** Plans; `anzahl` = Zahl der Ordner bzw. Folgen-Ziele der Löschliste. `ttl_s` ist **120**. Ablaufzeit und `zeit_ok` gelten wie bei den anderen Befehlen (bei unsicherer Uhr `zeit_unsicher`, oben). Die Box nimmt ihn **nur an, wenn gerade ein `wartet` besteht**, sonst Fehlercode `nichts_wartet`; stimmen `revision`, `bytes` und `anzahl` nicht genau mit dem wartenden Plan überein, Fehlercode `stand_veraltet`. So trifft eine alte Zustellung nach dem Wiederverbinden keinen später gleich aussehenden Plan. Angenommen speichert die Box die Bestätigung als **Obergrenze** (`bytes` + 2 % und die Menge der Namen der zu löschenden Ordner bzw. Folgen, `data-model.md`, 1.6) und startet einen Sync (`SyncStarten("loeschen_bestaetigt")`, `core-interface.md`, Abschnitt 4); `sync_erlaubt` gilt weiter. Die Bestätigung gilt für diese Revision, bis der Plan ausgeführt ist; ändert sich die Auswahl vor der Bestätigung, verfällt das Warten. Quittung und Fehlercode laufen auf demselben Weg wie bei den übrigen Befehlen dieses Abschnitts; Ablaufzeit und `zeit_ok` prüft die Box wie bei diesen (bei unsicherer Uhr `befehl_abgelehnt` mit `zeit_unsicher`, 3.4). Kern-Ereignis: `LoeschenBestaetigen` an `app` (`core-interface.md`, 3.4) |
 
 Beispiel:
 
@@ -508,6 +569,61 @@ Typ und Folge wählt Tobias immer in der Aktion. Die Auswahl enthält nur Serien
 Aktion darf jede Serie der HA-Medienverwaltung nehmen, auch eine noch nicht
 synchronisierte (dann spielt die Box die Überraschungs-Serie, bis sie da ist,
 `data-model.md`, Abschnitt 2).
+
+### 3.9 `tobibox/auswahl` (retained, seit 01.12.)
+
+Die **Auswahl**: die von HA berechnete, geordnete Liste der Einträge (Serien, bei einem Folgen-Ziel einzelne Folgen), die auf die Boxen sollen. Grundlage und Regeln der
+Berechnung: `docs/designs/auswahl-je-box.md` (4.5 und 5.1). QoS 1, **retained**; HA schreibt, alle Boxen lesen. Eigenes Thema und eigene Revision, nicht Teil von
+`tobibox/config`: Die Revision der Konfiguration behält ihre Bedeutung „ein Mensch hat etwas geändert“. Die Auswahl wird nie exportiert und nie aus einer Datei gelesen;
+HA rechnet sie bei „Aus dem Export holen“ und „Liste neu ausrollen“ neu.
+
+Kompaktes JSON (UTF-8, ohne `ensure_ascii`):
+
+```json
+{
+  "v": 1,
+  "revision": 1764547200,
+  "liste_id": "a3f9c1e07b2d4856",
+  "auswahl_id": "9c1f0a7e5d3b4c21",
+  "gekuerzt": false,
+  "eintraege": [
+    { "serie": "e2a8b6d0c397", "ordner": "ueberraschung", "grund": "immer", "bytes": 52428800 },
+    { "serie": "5e1a0c7d9b31", "ordner": "test-serie",    "grund": "tobie", "bytes": 734003200 },
+    { "serie": "8c21d5e9a0b7", "ordner": "irgendwas",     "grund": "tobie", "bytes": 41943040,
+      "folgen": ["folge-03.mp3", "folge-07.mp3"] },
+    { "serie": "7b3f2a6e8c14", "ordner": "lange-serie",   "grund": "neu",   "bytes": 2147483648 }
+  ]
+}
+```
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `v` | int | `1` |
+| `revision` | int | **Unix-Zeit in Sekunden** der Veröffentlichung, mindestens die zuletzt veröffentlichte Revision + 1 (5.4). HA vergibt sie nur bei echter Änderung der Auswahl |
+| `liste_id` | string | die Listen-ID der Konfiguration (5.1); die Box setzt eine Auswahl nur um, wenn sie der ihrer gespeicherten Konfiguration entspricht (5.4) |
+| `auswahl_id` | string | Hash über Reihenfolge, Serien, Gründe, Ordner und Folgen (ohne `bytes`); Box und HA erkennen damit Gleichheit |
+| `gekuerzt` | bool | `true`, wenn HA am Ende der Reihenfolge (niedrigster Vorrang) gekürzt hat, auch wenn es Namen weggelassen hat, die JSON nicht trägt (ungültiges UTF-8). Dann behandelt die Box lokale Ordner, die nicht in der Liste stehen, als Weggelassenes, nicht als Abgewähltes |
+| `eintraege` | Liste | **Reihenfolge = Vorrang** (höchster zuerst) |
+| ↳ `serie` | string | Serien-ID |
+| ↳ `ordner` | string | relativer Ordnername auf dem NAS (kann von der ID abweichen, `data-model.md`, Abschnitt 5) |
+| ↳ `grund` | string | `immer` (Überraschungs-Serie), `tobie`, `haekchen`, `alter`, `neu` |
+| ↳ `bytes` | int | Schätzung von HA, nur zur Anzeige; die Box rechnet mit den echten Größen aus ihrem `--list-only`-Lauf |
+| ↳ `folgen` (optional) | Liste von string | nur bei einem Folgen-Ziel: die Dateinamen der Folgen, die die Box holt (plus `serie.json`) |
+
+**`ordner` und `folgen` sind Dateinamen, keine Muster.** Die Box vergleicht alle Namen unverändert (kein `casefold`, keine Normalisierung) und maskiert sie im rsync-Filter.
+Ein `ordner` ist gültig, wenn er nichtleer ist, höchstens 255 Bytes hat, kein `/` und kein `\` enthält, nicht `.` oder `..` heißt, kein Steuerzeichen enthält, nicht mit `.`, `@`, `#`,
+`$` oder `_` beginnt und nicht `eingang` heißt (ohne Rücksicht auf Groß/Klein); `folgen` sind Dateinamen ohne `/` und `\`.
+
+**Größe:** höchstens **256 KiB** je Nachricht (eigene Ausnahme zu den 64 KiB, Abschnitt 1; eigene Prüfung auf der Box, getrennt von `tobibox/config`). HA misst die tatsächlich
+veröffentlichten (kompakten) Bytes, kürzt am Ende der Reihenfolge und setzt `gekuerzt: true`. Die Zahl der Einträge ist durch die Bytes begrenzt, nicht durch eine feste Zahl.
+
+**Prüfung auf der Box:** getrennt von `config` (eine eigene Funktion `parse_auswahl`; ein Fehler darin kann die Zuordnungen nicht verwerfen). Ungültige Einträge werden einzeln
+übersprungen und gemeldet; sie schützen ihren lokalen Ordner vor dem Löschen. Sind **mehr als 1 %** der Einträge ungültig **und mindestens 3**, oder bleibt kein gültiger Eintrag,
+ist die ganze Nachricht ungültig: Die Box verwirft sie, **überschreibt nie den gespeicherten Stand**, arbeitet mit dem gespeicherten Stand weiter und meldet `auswahl_ungueltig`
+(`core-interface.md`, 3.6). Eine leere oder fehlende Nachricht ändert nichts. Eine Box, die nie eine Auswahl gesehen hat, spiegelt weiter alles; hat sie einmal eine umgesetzt, behält
+sie deren Stand, auch wenn das Thema fehlt oder leer ist.
+
+Die Revisionsregel steht in 5.4, die Rechte in Abschnitt 7.
 
 ## 4. Abläufe
 
@@ -602,12 +718,12 @@ synchronisierte (dann spielt die Box die Überraschungs-Serie, bis sie da ist,
 Reihenfolge bei jedem Verbinden der Box:
 
 1.  Verbinden mit Will `offline`.
-2.  Abonnieren: `tobibox/config`, `tobibox/<box>/cmd`,
+2.  Abonnieren: `tobibox/config`, `tobibox/auswahl` (seit 01.12.), `tobibox/<box>/cmd`,
     `tobibox/<box>/unknown/+/ack`, `homeassistant/status`.
 3.  `online` (retained) veröffentlichen.
 4.  Discovery veröffentlichen (Abschnitt 6) und `status` (seit 16.11. mit `gehoert_wartet` `true`, wenn die Box Stufe B kann; 4.5).
 5.  Offene Einträge aus `unknown.json` veröffentlichen.
-6.  Die retained `tobibox/config` trifft ein und wird nach 5.2 behandelt.
+6.  Die retained `tobibox/config` trifft ein und wird nach 5.2 behandelt; ebenso die retained `tobibox/auswahl` nach 5.4 (seit 01.12.).
 
 ### 4.5 Gehört melden: Handshake, Senden, Quittung (seit 16.11., Stufe B)
 
@@ -703,6 +819,26 @@ gespeichert wird danach Version 2 (Entscheidung F, 05.11.).
     es beschreibt.
 *   Die Box merkt sich nur die jeweils gespeicherte Liste, keine Historie.
 
+### 5.4 Revision und Listen-ID der Auswahl (seit 01.12.)
+
+Für `tobibox/auswahl` (3.9) gelten Revision und Listen-ID so (`docs/designs/auswahl-je-box.md`, 4.5):
+
+*   **Revision (Unix-Zeit):** Der **Wert** ist die Unix-Zeit in Sekunden der Veröffentlichung, mindestens die zuletzt veröffentlichte Revision + 1
+    (`revision = max(jetzt_s, letzte + 1)`). Sie wird nur bei echter Änderung der Auswahl neu vergeben (Reihenfolge, Serien, Gründe, Folgen; kein Zeitstempel im Vergleich).
+    Sie überlebt den Verlust des HA-Speichers der Auswahl, weil sie aus der Uhr kommt und nicht aus einem Zähler. Die Revision der Konfiguration (5.1) ist davon unabhängig.
+*   **Regel auf der Box:** Die Regel ist die von 5.2: Bei gleicher `liste_id` wird eine Revision **kleiner oder gleich** dem gespeicherten Stand der Auswahl (`var/auswahl.json`) **nicht angenommen**;
+    bei **gleicher** Revision ist es derselbe Stand (zum Beispiel die erneute Zustellung der retained Nachricht bei jedem Verbinden): nichts zu tun, **keine Meldung** (wie in 5.2).
+    Die Box setzt eine Auswahl nur um, wenn ihre `liste_id` der `liste_id` der **gespeicherten Konfiguration** entspricht.
+
+| Fall | Wirkung |
+|---|---|
+| `liste_id` ≠ `liste_id` der Konfiguration | **abgelehnt**, Ereignis `auswahl_abgelehnt` mit Grund `liste_id_fremd` und Eintrag in `status.auswahl.abgelehnt` (3.3). Der alte Stand bleibt in Kraft (nichts aus der neuen Nachricht wird geholt oder gelöscht); HA zeigt „Auswahl wartet auf passende Konfiguration“. Sobald Konfiguration und Auswahl dieselbe `liste_id` haben (zum Beispiel nach „Liste neu ausrollen“), setzt die Box die Auswahl um |
+| gleiche `liste_id`, Revision **kleiner** als der gespeicherte Stand | **nicht angenommen**, Ereignis `auswahl_abgelehnt` mit Grund `revision_zu_niedrig` und Eintrag in `status.auswahl.abgelehnt` |
+| gleiche `liste_id`, Revision **gleich** dem gespeicherten Stand | nichts zu tun, keine Meldung (derselbe Stand) |
+| gleiche `liste_id`, Revision größer | **angenommen**; es entsteht `AuswahlNeu` (`core-interface.md`, 3.6) |
+
+**Listen-ID:** Es ist die der Konfiguration (5.1); HA ändert sie nur in den dort genannten Fällen und rechnet die Auswahl im selben Schritt neu.
+
 ## 6. Home-Assistant-Discovery (Entitäten je Box)
 
 Die Box veröffentlicht je Entität eine retained Nachricht auf
@@ -745,6 +881,7 @@ mit `value_template` aus.
 | `sensor` | `netz` | Netz | `{{ value_json.netz }}` | `device_class` `enum`, Optionen `home`, `hotspot`, `offline` |
 | `sensor` | `sync` | Sync-Stand | `{{ value_json.sync.zustand }}` | `json_attributes_topic` = Status, `json_attributes_template` `{{ value_json.sync \| tojson }}` (zeigt Zeitpunkt, Ergebnis, Grund) |
 | `sensor` | `speicher_frei` | Freier Speicher | `{{ value_json.speicher_frei_mb }}` | Einheit `MB`, `device_class` `data_size`, `state_class` `measurement`; Anzeige (11.11.): `suggested_unit_of_measurement` `GB`, `suggested_display_precision` `0` (HA zeigt „445 GB“ statt „456.194,00 MB“; der gesendete Wert bleibt in MB). Hat HA die Entität schon angelegt, übernimmt es den Vorschlag nicht immer: dann einmalig in den Entitätseinstellungen die Anzeigeeinheit auf GB stellen |
+| `sensor` | `auswahl` | Auswahl | `{{ value_json.auswahl.weggelassen_anzahl if value_json.auswahl else 'unbekannt' }}` (seit 01.12.: Zahl der weggelassenen Einträge) | Attribute **klein** (unter 16 KB): `revision`, `genommen`, `fehlt_mb`, `wartet` (true/false), `abgelehnt_grund` (aus `status.auswahl`). Eine Taste „Löschen bestätigen“ gibt es **nicht**: die Bestätigung läuft über die HA-Oberfläche (`ha-websocket-v1.md`, Befehl 68) |
 | `sensor` | `version` | Version | `{{ value_json.version }}` | `entity_category` `diagnostic` |
 | `sensor` | `letzter_fehler` | Letzter Fehler | `{{ value_json.letzter_fehler.text if value_json.letzter_fehler else 'kein Fehler' }}` | Attribute: Zeit |
 | `sensor` | `zeitquelle` | Zeitquelle | `{{ value_json.zeitquelle }}` | Attribut `zeit_ok` (`json_attributes_template` `{{ {'zeit_ok': value_json.zeit_ok} \| tojson }}`); `entity_category` `diagnostic`. Erklärt, warum die Box Lernmodus, Sync und Update ablehnt (3.4) |
@@ -818,6 +955,7 @@ Rechte für das Konto `box1` (für `box2` entsprechend; ein Konto je Box):
 ```
 user box1
 topic read tobibox/config
+topic read tobibox/auswahl
 topic read tobibox/box1/cmd
 topic read tobibox/box1/unknown/+/ack
 topic read homeassistant/status
@@ -828,7 +966,7 @@ topic write tobibox/box1/unknown/+
 topic write homeassistant/+/tobibox_box1/+/config
 ```
 
-*   Die Box darf **nicht**: `tobibox/config` schreiben, `…/cmd`, `…/ack` und
+*   Die Box darf **nicht**: `tobibox/config` und `tobibox/auswahl` schreiben, `…/cmd`, `…/ack` und
     `…/ui/…` schreiben, Themen anderer Boxen lesen oder schreiben, Themen unter
     `homeassistant/` außer der eigenen Discovery schreiben.
 *   `topic write tobibox/box1/unknown/+` erlaubt auch das Löschen der
@@ -845,10 +983,11 @@ topic write homeassistant/+/tobibox_box1/+/config
     pattern write tobibox/%u/unknown/+
     pattern write homeassistant/+/tobibox_%u/+/config
     pattern read tobibox/config
+    pattern read tobibox/auswahl
     pattern read homeassistant/status
     ```
 
-    Wichtig (Änderung 09.11.): Die beiden letzten Zeilen müssen `pattern` sein.
+    Wichtig (Änderung 09.11.): Die drei letzten Zeilen müssen `pattern` sein (`tobibox/auswahl` seit 01.12.).
     Eine Zeile `topic …` ohne eigenes `user` rechnet Mosquitto dem zuletzt
     genannten `user` zu (oder, vor dem ersten `user`, allen anonymen
     Verbindungen). Als `topic read tobibox/config` neben den `pattern`-Zeilen
@@ -858,6 +997,10 @@ topic write homeassistant/+/tobibox_box1/+/config
     richtig.
 *   Passwörter der Box-Konten stehen nur auf der Box (`tobibox.toml`,
     gitignored) und im Add-on, nie im Repo.
+*   **Auswahl je Box (01.12.):** Das Konto jeder Box darf `tobibox/auswahl` **lesen**, nie schreiben; die HA-Integration (Konto `homeassistant`, unbeschränkt) schreibt. Neu ist
+    die Zeile `topic read tobibox/auswahl` je Box-Block bzw. `pattern read tobibox/auswahl` in der Form mit `pattern` (oben). Die Beispieldatei
+    `homeassistant/mosquitto/accesscontrollist.example` und `docs/betrieb/mqtt-konten.md` sind nachgezogen; auf dem HA-Rechner die Datei `accesscontrollist` entsprechend ergänzen
+    und das Add-on neu starten. Der Befehl `loeschen_bestaetigen` und das Ereignis `auswahl_abgelehnt` brauchen **keine** neue Regel (`…/cmd` und `…/event` stehen schon in der Liste).
 *   Stufe B (16.11.) braucht **keine** neue Regel: `gespielt` geht auf `tobibox/<box>/event`, die Quittung auf `tobibox/<box>/cmd` (beide stehen schon
     in der Liste).
 
@@ -868,7 +1011,7 @@ topic write homeassistant/+/tobibox_box1/+/config
     `homeassistant/status` und die Discovery-Nachrichten sind Text bzw. Format
     von Home Assistant). Beide Versionen sind hier `1`.
 *   **Ohne Erhöhung** erlaubt: neue optionale Felder, neue `art`-Werte in
-    `event`, neue Entitäten, neue `befehl`-Werte. Empfänger ignorieren
+    `event`, neue Entitäten, neue `befehl`-Werte, **(01.12.)** ein neues Thema, das alte Boxen nicht abonnieren (`tobibox/auswahl`, 3.9). Empfänger ignorieren
     Unbekanntes: unbekannte Felder werden ignoriert, ein unbekannter `befehl`
     wird mit `event` `art="fehler"` (`code="befehl_unbekannt"`) beantwortet und
     sonst verworfen. **Neu zugesichert (16.11.):** Ein Empfänger **ignoriert** auch eine unbekannte `art` in `event`
@@ -958,3 +1101,6 @@ Projektleitung (P) entschieden oder aus dem Goldfisch-Review übernommen
 18. **Stufe B „Gehört“ (16.11., Entwurf B0; Entscheidungen R1 bis R4 Tobias, Rest Projektleitung, `docs/egm/stufe-b/resolve.md`):** `gespielt` auf
     `…/event`, Quittung als `befehl` auf `…/cmd`, Handshake über `status.gehoert_wartet`, Puffer auf der Box (`data-model.md`, 1.6), Quittung über die
     Sitzungs-UUIDs statt über Nummern. Additiv, `v` bleibt 1; Abschnitt 8 sichert das Ignorieren unbekannter `art` neu zu.
+19. **Auswahl je Box (01.12., AW1; Design `docs/designs/auswahl-je-box.md` Rev. 3, Entscheidungen von Tobias am 01.12. freigegeben):** eigenes retained Thema `tobibox/auswahl`
+    (3.9) mit Revision als Unix-Zeit (5.4), `status.auswahl` und `status.speicher_gesamt_mb` (3.3), Box-Befehl `loeschen_bestaetigen` (3.7), Ereignis `auswahl_abgelehnt` (3.4),
+    Sensor „Auswahl“ (6.2), Leserecht (7). Additiv, `v` bleibt 1.

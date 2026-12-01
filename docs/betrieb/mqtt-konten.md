@@ -30,6 +30,7 @@ Die Rechte stehen als Vertrag in `docs/protocol/mqtt-v1.md`, Abschnitt 7. Für `
 | Thema | Recht | Warum |
 |---|---|---|
 | `tobibox/config` | lesen | HA-Konfiguration (Zuordnungen) holen |
+| `tobibox/auswahl` | lesen | Auswahl je Box (was auf die Box soll) holen, seit 01.12. |
 | `tobibox/box1/cmd` | lesen | Befehle von HA (Lernen, Sync, Update) |
 | `tobibox/box1/unknown/+/ack` | lesen | Bestätigung unbekannter Tobies |
 | `homeassistant/status` | lesen | Neustart von HA erkennen |
@@ -39,11 +40,11 @@ Die Rechte stehen als Vertrag in `docs/protocol/mqtt-v1.md`, Abschnitt 7. Für `
 | `tobibox/box1/unknown/+` | schreiben | unbekannte Tobies melden (auch löschen) |
 | `homeassistant/+/tobibox_box1/+/config` | schreiben | eigene Discovery |
 
-Die Box darf **nicht**: `tobibox/config` schreiben, `…/cmd`, `…/ack` oder `…/ui/…` schreiben, Themen der anderen Box anfassen, Discovery anderer Boxen oder andere Teile unter `homeassistant/` schreiben.
+Die Box darf **nicht**: `tobibox/config` und `tobibox/auswahl` schreiben, `…/cmd`, `…/ack` oder `…/ui/…` schreiben, Themen der anderen Box anfassen, Discovery anderer Boxen oder andere Teile unter `homeassistant/` schreiben.
 
 Alternative in einer Regel (mit `%u` = Benutzername): Die Vorlage in `mqtt-v1.md`, Abschnitt 7, zeigt sie. Eine Form genügt. **Bitte am Gerät prüfen**, ob das Add-on die Form `pattern` in seiner Mosquitto-Version annimmt. Im Zweifel die Form mit einer Zeile je Thema nehmen.
 
-**Achtung bei der `pattern`-Form:** Die Zeilen `pattern read tobibox/config` und `pattern read homeassistant/status` müssen **`pattern`** heißen. Eine Zeile `topic read …` ohne eigenes `user` gehört zum zuletzt genannten Konto (oder vor dem ersten `user` zu allen anonymen Verbindungen). Dann bekommt die Box weder die Konfiguration noch den HA-Status. Bei der `topic`-Form steht jede Zeile unter `user box1`, also im richtigen Block.
+**Achtung bei der `pattern`-Form:** Die Zeilen `pattern read tobibox/config`, `pattern read tobibox/auswahl` und `pattern read homeassistant/status` müssen **`pattern`** heißen. Eine Zeile `topic read …` ohne eigenes `user` gehört zum zuletzt genannten Konto (oder vor dem ersten `user` zu allen anonymen Verbindungen). Dann bekommt die Box weder die Konfiguration noch den HA-Status. Bei der `topic`-Form steht jede Zeile unter `user box1`, also im richtigen Block.
 
 ## 4. Einstellung im Mosquitto-Add-on (HA)
 

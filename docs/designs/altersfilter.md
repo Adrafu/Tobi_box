@@ -3,6 +3,7 @@
 Rev. 2 · 23.11. · **Angenommen (Tobias, 23.11.)** · Grundlage: `docs/egm/altersfilter/concepts_brief.md` (Entscheidungen A1 bis A8 von Tobias, Messung vom
 23.11.). Rev. 2 = Befunde des Goldfisch-Reviews (`docs/egm/altersfilter/review_goldfisch.md`) eingearbeitet, Entscheidungen in `resolve.md`
 Runde 1.
+Nachtrag 01.12.: Nicht-Ziel „Änderungen an Box, MQTT oder Sync“ ergänzt (Auswahl je Box, AW1; Abschnitt 1).
 
 Bezüge: Vertrag W `docs/protocol/ha-websocket-v1.md` (3 `serien/list`, 4 `serie/get`, 27 `serien/zusammenfuehren`,
 38 `serie/art_setzen`, 14.1 Fähigkeiten, 14.2 Kurzform und Eingaben), `docs/data-model.md` (1.4 unbekannte Felder,
@@ -20,6 +21,10 @@ Shop-Angabe filterbar werden. Mit der Wahl „Ohne Altersangabe“ findet man ge
 
 Nicht Ziel: Filter in Suche oder Start (A7), Merken der Wahl (A8), Alter oder Geburtsdatum der Kinder (keine
 Personendaten), Alter je Folge von Hand, Änderungen an Box, MQTT oder Sync.
+
+**Nachtrag 01.12. (Auswahl je Box, AW1):** Das Nicht-Ziel „Änderungen an Box, MQTT oder Sync“ gilt für **diesen** Filter weiter: Die Filter der Bibliothek (Abschnitt 4) wirken nicht auf Box, MQTT oder Sync. Neu ist eine
+**eigene** Altersgrenze `auswahl_alter` (0 bis 18 oder „aus“, nur Administratoren), die **auf Box und Sync wirkt**: Sie bestimmt mit, welche Einträge auf die Boxen kommen (Grund `alter`, gleiche Regel für das Eintrags-Alter, ein Eintrag ohne Eintrags-Alter passt nicht).
+Sie ist unabhängig von der Wahl im Filter der Bibliothek und liegt in der HA-Datei `auswahl.json`, nicht in der Konfiguration. Siehe `docs/designs/auswahl-je-box.md` (4.1, 4.6, 7).
 
 ## 2. Begriffe
 

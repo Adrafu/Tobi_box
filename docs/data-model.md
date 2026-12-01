@@ -7,6 +7,10 @@
     `guard.py`, seit 16.11. der Beobachter `gehoert`) und die HA-Integration (`media.py`, `store.py`, `mqtt.py`, seit 16.11. der Speicher für „Gehört“, seit 18.11. der Speicher der Online-Suche).
 *   Ein AP, das ein Schema einführt oder ändert, ergänzt dieses Dokument
     (siehe Umsetzungsplan).
+*   **Änderung 01.12. (Auswahl je Box, Paket AW1; von Tobias freigegeben am 01.12.; alles additiv, `schema_version` bleibt):** Grundlage `docs/designs/auswahl-je-box.md` (Rev. 3, Abschnitte 4.4 bis 4.6, 5.1 bis 5.6, 7).
+    **Box:** neue Zustandsdateien `var/auswahl.json` (Auswahl und Stand ihrer Umsetzung) und `var/auswahl.filter` (rsync-Filter), Schreibregeln und Schreibbudget (1.6, 1.7).
+    **HA:** neue Datei `auswahl.json` der Integration (nicht in `config.json`, nicht im Export). **`serie.json`:** neue optionale Felder `auf_boxen`, `auf_boxen_am` und `folgen_info.<folge>.eingang_am`
+    (Abschnitt 5); die Box ignoriert sie. **Keine Änderung an `config.json`** (Abschnitt 2): Die Auswahl hat ein eigenes Thema `tobibox/auswahl` (`mqtt-v1.md`, 3.9).
 *   **Änderung 23.11. (Altersfilter, Paket AF0; von Tobias freigegeben am 23.11.; additiv, `schema_version` bleibt):** Grundlage `docs/designs/altersfilter.md` (Rev. 2, Abschnitte 3 und 4.4).
     **`serie.json`:** neues optionales Feld `alter_hand` (int 0 bis 18; Abschnitt 5), nur von Menschen gesetzt (Befehl 66, Vertrag W 3.15) und beim Zusammenführen übernommen. Ein ungültiger Wert gilt als fehlend und
     verschwindet beim nächsten Schreiben. Die Box ignoriert das Feld; es zählt nicht zum `stand`. Eine ältere Integration legt es in `extra` und schreibt es unverändert zurück (1.4). Kein anderes Format ändert sich.
@@ -188,6 +192,9 @@ Beim Start (und bei jedem Lesen) in dieser Reihenfolge:
 | `tobibox.favoriten` (16.11.) | HA, `.storage/` (HA-`Store`), nicht auf dem NAS | HA-Integration | HA-Integration | **nie**; Teil der HA-Sicherung (Abschnitt 12.2) |
 | `cover-online.jpg` (18.11.) | NAS, `medien/<ordner>/` | HA-Integration (Online-Suche; Befehl `online/uebernehmen`, Vertrag W, 3.15) | HA-Integration | **nie** (vom Sync ausgenommen, `cover*.jpg`, Abschnitt 5) |
 | `tobibox.online` (18.11.) | HA, `.storage/` (HA-`Store`), nicht auf dem NAS | HA-Integration (Online-Suche) | HA-Integration | **nie**; Teil der HA-Sicherung; nicht neu berechenbar (Abschnitt 5b) |
+| `var/auswahl.json` (01.12.) | Box, Zustandsverzeichnis (`var/`) | Box: `sync` (Rechte 600, atomar, Verfahren 1.2 mit `.bak`, 1.3) | Box: `app` (beim Start, auch ohne Netz), `sync`, `ha` (Status) | **nie**; **nicht** in der Rückfall-Sicherung des Updates (Abschnitt 7; lässt sich neu rechnen); Beschreibung unten |
+| `var/auswahl.filter` (01.12.) | Box, Zustandsverzeichnis (`var/`) | Box: `sync` (Rechte 600, atomar), vor **jedem** rsync neu | rsync (`--include-from`) | **nie** |
+| `auswahl.json` (01.12.) | HA, `<config>/tobibox/` (wie `gehoert.sqlite`) | HA-Integration | HA-Integration | **nie**; nicht im Export (`export/config.json`) und nicht in früheren Ständen; Beschreibung unten |
 | `tonies.json` (18.11.) | HA, `<config>/tobibox/` (nicht `.storage/`, nicht auf dem NAS) | HA-Integration (Online-Suche, Abruf der Tonie-Liste) | HA-Integration | **nie**; darf fehlen (Abschnitt 13) |
 
 *   `update.json` schreiben zwei Programme, aber nie gleichzeitig: `guard.py`
@@ -269,6 +276,33 @@ Datei bedeutet Einschalten (CUJ 20). Kein `schema_version`, nicht im Sync, nicht
 *   Die Datei steht **nicht** in der Rückfall-Sicherung des Updates (Abschnitt 7): Ein Rückfall spielt nur `config.json`, `resume.json`, `unknown.json` zurück; ein
     alter Stand von `gehoert.json` würde bereits quittierte Zeilen noch einmal senden. Sie wird nie gesynct.
 
+**Auswahl je Box (01.12.; `docs/designs/auswahl-je-box.md`, 4.5, 4.6, 5.1, 5.3, 5.4, 5.6):**
+
+*   **`var/auswahl.json` (Box):** Die zuletzt angenommene Auswahl (`tobibox/auswahl`, `mqtt-v1.md`, 3.9) und der Stand ihrer Umsetzung. Schreiber ist der Baustein `sync`; `schema_version` 1 als erstes Feld (1.1); Lesen mit Rückfall auf `.bak` wie die anderen `var/`-Dateien (1.3). Sie steht **nicht** in der Rückfall-Sicherung des Updates (Abschnitt 7), weil sich der Stand neu rechnen lässt. Aufbau:
+
+    ```json
+    {
+      "schema_version": 1,
+      "auswahl": { "revision": 1764547200, "liste_id": "a3f9c1e07b2d4856", "auswahl_id": "9c1f0a7e5d3b4c21", "gekuerzt": false, "eintraege": [] },
+      "stand": { "genommen": 120, "weggelassen_anzahl": 4, "weggelassen_ab": 118, "uebersprungen": [3], "weggelassen_beispiele": [], "nicht_gefunden_anzahl": 0, "fehlt_mb": 3100, "wartet": null, "abgelehnt": null },
+      "bestaetigung": { "revision": 1764547200, "bytes_max": 13464000000, "ordner": ["serie-a", "serie-b/folge-03.mp3"] },
+      "loeschprotokoll": [ { "zeit": "2026-12-01T09:00:00Z", "bytes": 734003200 } ],
+      "sperre": { "revision": 1764547200 }
+    }
+    ```
+
+    `auswahl` ist die Nachricht von `tobibox/auswahl` unverändert (Felder wie in `mqtt-v1.md`, 3.9); `stand` hat die Felder von `status.auswahl` ohne `revision` und `auswahl_id` (3.3 dort); `bestaetigung` ist `null` oder die gespeicherte Bestätigung des Löschens als **Obergrenze** (`bytes_max` = bestätigte `bytes` + 2 % und die **Menge der Namen** `ordner` der zu löschenden Ordner bzw. Folgen); `loeschprotokoll` zählt, was die Box in den letzten 24 Stunden gelöscht hat (für die Grenze von 25 % je 24 Stunden, nur bei `zeit_ok`); `sperre` ist `null` oder die Revision, für die `ziel_fehlt` und `auswahl_neu` gesperrt sind (gegen endlose Wiederholung). Die Feldnamen sind ein Entwurf der Projektleitung (01.12.).
+    Rechte 600. Sie wird **nur bei Annahme einer Auswahl, am Ende eines Syncs und beim Warten auf Bestätigung** geschrieben (1.7). Beim Start liest die Box die Datei, auch ohne Netz; vor dem
+    ersten Lauf nach einem Neustart meldet sie den gespeicherten Stand. Eine ungültige Auswahl-Nachricht überschreibt sie nie. Fehlt die Datei, hat die Box nie eine Auswahl umgesetzt (sie spiegelt wie bisher alles,
+    mit Platzprüfung und 20-%-Schutz); hat sie einmal eine umgesetzt, behält sie deren Stand, auch wenn das Thema fehlt oder leer ist.
+*   **`var/auswahl.filter` (Box):** **Alle** Filterregeln des rsync in fester Reihenfolge: (1) Ausnahme für die spielende Datei, (2) `AUSSCHLUESSE`, (3) `NIE_AUF_DIE_BOX`, (4) die Includes der Auswahl,
+    (5) als letzte Regel `- *`. Rechte 600, atomar geschrieben. Die Box schreibt sie vor **jedem** rsync neu (Trockenlauf und echter Lauf; Zeile (1) kann sich dazwischen ändern); im Auswahl-Modus hängt sie keine eigenen
+    `--exclude` mehr an. Beim Warten auf Bestätigung enthält sie nur die Includes der Ziele aus den Stufen `immer` und `tobie`, die ohne Löschen passen. Namen darin stehen unverändert und sind maskiert (`*`, `?`, `[`, `\`).
+*   **`auswahl.json` (HA):** Eigene Datei der Integration, **nicht** in `config.json`, nicht im Export und nicht in früheren Ständen. Inhalt: `auswahl_alter` (0 bis 18 oder `null` = aus), die letzte veröffentlichte Revision (Untergrenze für
+    `max(jetzt_s, letzte + 1)`), der Bezug zur `liste_id`, die zuletzt veröffentlichte Auswahl (für den 1-%-Vergleich der Größe), der Stichtag `neu_ab` (ISO-Zeit, einmal bei der ersten Berechnung gesetzt, danach nie geändert; was davor
+    angelegt oder eingegangen ist, gilt nie als „neu“) und die Zähler „fehlt in Prüfung n“. Geht die Datei verloren, bleibt die nächste Revision wegen der Uhr trotzdem höher als die der Box; `neu_ab` wird bei der nächsten
+    Berechnung neu auf heute gesetzt.
+
 ### 1.7 Schreibbudget
 
 *   `resume.json` (Entscheidung N, 09.11.): Der Zeitstempel `benutzt_am` verlangt keine zusätzlichen Schreibungen,
@@ -286,6 +320,8 @@ Datei bedeutet Einschalten (CUJ 20). Kein `schema_version`, nicht im Sync, nicht
     Wiedergabe schreibt der Beobachter die offene Sitzung **höchstens alle 2 Minuten**, also höchstens **30 Schreibungen je Stunde** Wiedergabe. Quittungen werden mit dem
     nächsten Schreibvorgang oder spätestens nach 10 Minuten gesammelt geschrieben (mehrere Quittungen, ein Schreibvorgang). Bei `herunterfahren` und `dienst_ende` kommt
     je eine synchrone Schreibung dazu. Die Obergrenze von 320 Schreibungen am Tag für `resume.json` gilt daneben unverändert und zählt diese Datei nicht mit.
+*   `var/auswahl.json` (01.12.): eine Schreibung je angenommener Auswahl, je Sync-Ende und je Wechsel in den Zustand „wartet auf Bestätigung“ (und bei der gespeicherten Bestätigung). `var/auswahl.filter`:
+    eine Schreibung je rsync-Lauf, also zwei je Sync (Trockenlauf und echter Lauf).
 *   `unknown.json`: eine Schreibung je neuer Meldung und je Bestätigung.
 *   `config.json`: eine Schreibung je angenommener Liste.
 *   `update.json`: je Start im Zustand `testing` eine Schreibung (Zähler).
@@ -561,7 +597,9 @@ HA-Integration legt sie an und pflegt sie; die Boxen lesen sie nur.
 | `art_quelle` | `"tags"`, `"geraten"`, `"manuell"`, `"online"` | nein | **(12.11.)** woher `art` kommt; `"manuell"` wird nie überschrieben; fehlt = `"geraten"`, wenn `art` fehlt. **(18.11.)** `"online"` = von der Online-Suche übernommen (nur HA setzt es, Vertrag W, 3.15). **Rückfall:** Eine ältere Integration kennt `"online"` nicht und liest es als `"manuell"` (`serie_aus_json`); die Art bleibt, gilt dann aber als von Hand gesetzt. Die Box ignoriert `art_quelle` |
 | `einzeln` | bool | nein | **(12.11.)** Einzeltitel: genau eine Folge, steht für sich, keine neuen Folgen; fehlt = `false`. Ein Tobie auf einen Einzeltitel zeigt auf die **Folge** (`ziel.typ="folge"`). |
 | `alter_hand` | int 0 bis 18 | nein | **(23.11., Altersfilter)** Alter des Eintrags von Hand („ab X Jahren“); fehlt = keins gesetzt. Nur von Menschen gesetzt (Vertrag W, Nr. 66) und beim Zusammenführen vom Ziel übernommen, wenn es selbst keins hat; **nicht** im `stand`. Ungültig (kein int, bool, außerhalb 0 bis 18) = fehlt und verschwindet beim nächsten Schreiben der Datei. Die Box ignoriert das Feld. Das Shop-Alter je Folge steht nicht hier, sondern im Store `tobibox.online` (5b) |
-| `folgen_info` | object | nein | **(09.11.)** Schlüssel = Name einer Folge aus `folgen`; Wert = Objekt mit den optionalen Feldern `anzeige` (string, 1–200 Zeichen: Anzeigename), `nummer` (int ≥ 0: Folgen-Nummer aus den Tags oder dem Albumnamen), `datum` (string `YYYY-MM-DD`: Erscheinungsdatum), `pruefen` (bool) und `pruefen_gruende` (array von string). Nur die HA-Integration schreibt es. Einträge für Namen, die nicht in `folgen` stehen, sind bedeutungslos und werden beim nächsten Schreiben entfernt. |
+| `auf_boxen` | bool | nein | **(01.12., Auswahl je Box)** Häkchen „Auf die Boxen“: Der Eintrag gehört in die Auswahl (Grund `haekchen`). Fehlt = `false`. Nur von Menschen gesetzt (Befehl 67, `ha-websocket-v1.md`). Ungültig (kein bool) = fehlt (wie `alter_hand`). Beim Zusammenführen: Hat Quelle oder Ziel ein Häkchen, hat es das Ziel (mit dem älteren `auf_boxen_am`); im Papierkorb geht das Häkchen mit und kommt zurück. Bei der Überraschungs-Serie sinnlos (sie ist immer dabei). Die Box ignoriert das Feld |
+| `auf_boxen_am` | string (Zeitstempel) | nein | **(01.12.)** wann das Häkchen gesetzt wurde (ISO); Sortierschlüssel der Stufe `haekchen` (ältere zuerst). Die Box ignoriert das Feld |
+| `folgen_info` | object | nein | **(09.11.)** Schlüssel = Name einer Folge aus `folgen`; Wert = Objekt mit den optionalen Feldern `anzeige` (string, 1–200 Zeichen: Anzeigename), `nummer` (int ≥ 0: Folgen-Nummer aus den Tags oder dem Albumnamen), `datum` (string `YYYY-MM-DD`: Erscheinungsdatum), `eingang_am` (string, ISO-Zeit; **01.12.**: wann die Folge in die Bibliothek eingegangen ist, gesetzt beim Einsortieren aus dem Eingang und beim Aufnehmen einer von Hand abgelegten Datei als neue Folge; bestehende Folgen haben keins und gelten als alt; ein Wert, der keine gültige ISO-Zeit ist, gilt als fehlend; wandert beim Verschieben, Zusammenführen und im Papierkorb mit), `pruefen` (bool) und `pruefen_gruende` (array von string). Nur die HA-Integration schreibt es. Einträge für Namen, die nicht in `folgen` stehen, sind bedeutungslos und werden beim nächsten Schreiben entfernt. |
 
 Regeln (aus dem Design, hier zusammengefasst):
 
@@ -620,7 +658,7 @@ Regeln (aus dem Design, hier zusammengefasst):
 
     Beispiele (aufsteigend): `folge-2.mp3`, `folge-10.mp3`; `a1.mp3`, `a1b.mp3`;
     `01.mp3`, `1.mp3`, `2.mp3`, `10.mp3`; `Folge.mp3`, `folge.mp3`.
-*   **Die Box ignoriert `pruefen`, `pruefen_gruende`, `folgen_info`, `art`, `art_quelle`, `einzeln` und `alter_hand`** (1.4); sie
+*   **Die Box ignoriert `pruefen`, `pruefen_gruende`, `folgen_info` (auch `eingang_am`), `art`, `art_quelle`, `einzeln`, `alter_hand`, `auf_boxen` und `auf_boxen_am`** (1.4); sie
     spielt nach Dateinamen und `folgen`. Das **Umbenennen** einer Serie oder Folge in
     HA ändert nur `name` bzw. `folgen_info.<name>.anzeige`, nie einen Datei- oder
     Ordnernamen; Zeiger und Zuordnungen bleiben gültig. Der **Sortierschlüssel**
@@ -636,6 +674,8 @@ Regeln (aus dem Design, hier zusammengefasst):
     Ordner: Vertrag W, Abschnitt 12.
 *   **Reservierte Dateinamen im Serien-Ordner (12.11., additiv):** `cover.jpg` (automatisches Cover, aus den Tags oder einer mitgelieferten Bilddatei **kopiert**) und `cover-eigen.jpg` (Foto aus der Seite, hat Vorrang vor `cover.jpg`). **(18.11.)** Dazu `cover-online.jpg` (Cover aus der Online-Suche, aus dem Bild des Treffers erzeugt, JPEG): **Vorrang `cover-eigen.jpg` vor `cover-online.jpg` vor `cover.jpg`**; `cover_quelle` (Vertrag W, 14.2) nennt die Quelle der angezeigten Datei (`eigen`, `online`, `auto`). Als **Quelle** gelesen, nie geschrieben: `folder.jpg`, `cover.png`. Es sind keine Folgen (die Endung ist keine Audioendung; die Bibliothek der Box liest nur Audioendungen). Beim **Zusammenführen** übernimmt die Ziel-Serie das Cover der Quelle, wenn sie selbst keines hat (**seit 19.11., T9:** kopiert HA **alle vorhandenen** Cover-Dateien der Quelle, `cover-eigen.jpg`, `cover-online.jpg` und `cover.jpg`, je unter ihrem Namen; angezeigt wird nach dem Vorrang dieselbe Datei wie in der Quelle; die Einträge `hand.cover` und `zurueckgenommen.cover` ziehen im Store mit, GO-17); im **Papierkorb** wandern die Dateien mit dem Ordner (sie sind eine Kopie des Originals und mit dem Eintrag wiederherstellbar); beim **Umbenennen** bleiben Ordnername und ID, also auch die Cover. Ein Cover (auch `cover-online.jpg`) ist höchstens 512 px je Seite (JPEG); die kleine Ansicht (192 px) rechnet die Integration bei Bedarf aus dieser Datei.
 *   **Sync (12.11.):** Der Sync der Box (`box/src/tobibox/sync.py`) nimmt zusätzlich zu den Systemdateien und `_upload`, `_papierkorb`, `eingang` auch `cover*.jpg` (damit seit 18.11. auch `cover-online.jpg`), `cover*.png` und `folder.jpg` aus (an jeder Tiefe, Groß-/Kleinschreibung egal; `--exclude` schützt sie auch vor `--delete`). Grund: Die Box hat kein Display; 500 Cover à 150 KiB wären 75 MB SD-Platz und Schreibvorgänge für nichts. Ein späteres Display bräuchte eine neue Entscheidung. Einzeltitel sind 300 kleine Ordner mit je einer Datei und einer `serie.json` (etwa 300 Byte); `rsync` braucht dafür keine Sonderregel. Hörkopien liegen nicht in `medien/` (Abschnitt 11), also gibt es dort nichts auszunehmen.
+*   **Auswahl je Box (01.12.):** Ein Eintrag der Auswahl (`mqtt-v1.md`, 3.9) ist eine Serie im Sinne dieser Datei; sein `ordner` und seine `folgen` im Thema sind **Dateinamen, keine Muster**
+    (Name des Serien-Ordners bzw. der Folge nach 1.1, nicht die ID). Die Box vergleicht sie unverändert mit den Namen auf dem NAS und der SD-Karte.
 *   **Ungültige `serie.json`:** behandelt die Box wie eine fehlende; die Datei
     wird nicht repariert, aber protokolliert. (Die Integration repariert sie.)
 *   **Überraschungs-Serie:** genau eine Serie mit `typ="ueberraschung"`. Keine,
