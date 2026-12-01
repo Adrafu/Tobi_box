@@ -65,3 +65,9 @@ Umgesetzt in `design_draft.md` Rev. 2 (01.12.). Abschnittsnummern beziehen sich 
 
 **Zählung:** 42 Befunde: 39 eingearbeitet (darunter zwei mit abgelehntem Teil: GB-3 Karenz, GH-3 Punkt 4), 3 mit offenem Rest für Tobias (GB-12, GH-11, GH-13), keiner ganz abgelehnt. Dazu die neuen offenen Punkte O4 (Recht für Bestätigung), O5 (Verhalten beim Warten), O6 (Rückweg zum Spiegeln) und O7 (Speicherort Altersgrenze).
 
+
+## Runde 2 (01.12.) — Entscheidungen von Tobias zu O1–O7
+
+Alle sieben wie vorgeschlagen: O1 überspringen innerhalb `immer`/`tobie`; O2 ältere zuerst bei `haekchen`/`alter`;
+O3 Stichtag = Tag der Freigabe; O4 Bestätigen nur `admin`; O5 beim Warten nichts tun; O6 kein „Alles spiegeln“;
+O7 Altersgrenze in eigener HA-Datei. Eingetragen in `design_draft.md` Abschnitt 11. Damit ist nichts mehr offen.

@@ -384,19 +384,17 @@ zurück, gilt der Zeiger wieder, mit dem Ablauf `lesezeichen_tage`. „Gehört�
 | F5 | Reicht der Platz erst nach dem Löschen: zuerst löschen? | **ja, zuerst Abgewähltes löschen**, dann holen (nur wenn nötig) | 5.3 Schritt 2 |
 | F6 | Vorgabe der Altersgrenze | am Anfang **aus** | 4.6 |
 
-## 11. Offen für Tobias
+## 11. Entschieden (Punkte O1 bis O7, Tobias, 01.12.)
 
-Befunde, die eine Entscheidung brauchen, die S, F und R nicht decken. Der Entwurf gilt mit dem Vorschlag, bis Tobias anders entscheidet.
-
-| Nr. | Frage | Vorschlag PL | Befund |
-|---|---|---|---|
-| O1 | Passt ein großes Tobie-Ziel nicht, bräche F3 alle späteren Einträge ab, auch kleinere Tobie-Ziele. Innerhalb der Stufen `immer` und `tobie` überspringen und weiternehmen? Ab `haekchen` bleibt es streng (F3). | ja, nur innerhalb `immer` und `tobie` (S3 „sofort holen“); dann meldet die Box die Zahl der weggelassenen Einträge selbst | GB-12 |
-| O2 | Reihenfolge in `haekchen` und `alter` (4.1 Tabelle): „ältere zuerst“ nach `auf_boxen_am` bzw. `angelegt_am`, damit neue Einträge nichts verdrängen. Bei `tobie` gilt R4 (jüngste zuerst). Passt das? | ja | GH-11 |
-| O3 | Die Bibliothek kam im November in HA; fast jede Serie gilt dann in den ersten Wochen als „neu“ (30 Tage), die Stufe nützt zum Start nichts. Vor dem ersten Sync Verteilung von `angelegt_am` am NAS prüfen; Soll `neu` erst ab einem Stichtag (Einführung der Funktion) zählen? | Verteilung prüfen; Stichtag = Tag der Freigabe | GH-13 |
-| O4 | Wer darf in HA das Löschen bestätigen (Befehl 68)? | `admin`, wie die Altersgrenze | R2 (neu) |
-| O5 | Wartet die Box auf Bestätigung, tut sie in diesem Lauf **gar nichts** (auch kein Holen von Tobie-Zielen, die ohne Löschen passen). Soll sie dennoch holen, was ohne Löschen passt? | nein, nichts (einfach); Tobias bestätigt dann zügig | R2 |
-| O6 | Es gibt keinen bewussten „Spiegelmodus“ mehr, sobald die Box eine Auswahl gesehen hat (P7). Für eine spätere größere Karte: Schalter „Alles spiegeln“ in HA? | später, nicht in diesem Stand | GH-5 |
-| O7 | Speicherort der Altersgrenze: eigene Datei `auswahl.json` in HA (nicht im Export, nicht in früheren Ständen, 4.6). Recht gilt R3. Ok? | ja | GH-8 |
+| Nr. | Entscheidung | Befund |
+|---|---|---|
+| O1 | Innerhalb der Stufen `immer` und `tobie` **überspringen**: Passt ein großes Tobie-Ziel nicht, werden kleinere spätere Tobie-Ziele (und die Überraschungs-Serie) trotzdem genommen. Ab `haekchen` bleibt es streng (F3) | GB-12 |
+| O2 | In `haekchen` und `alter` kommen **ältere Einträge zuerst** (`auf_boxen_am` bzw. `angelegt_am`), Neues verdrängt nichts; bei `tobie` jüngste zuerst (R4) | GH-11 |
+| O3 | „Neu“ zählt erst **ab einem Stichtag = Tag der Freigabe** der Auswahl; vorher Eingegangenes gilt als alt. Vor dem ersten Sync die Verteilung von `angelegt_am` am NAS prüfen | GH-13 |
+| O4 | Löschen bestätigen (Befehl 68): **nur `admin`** | R2 |
+| O5 | Wartet die Box auf Bestätigung, tut sie in diesem Lauf **nichts** | R2 |
+| O6 | **Kein** Schalter „Alles spiegeln“ in diesem Stand | GH-5 |
+| O7 | Altersgrenze in **eigener HA-Datei `auswahl.json`** (nicht im Export, nicht in früheren Ständen) | GH-8 |
 
 ## 12. Risiken
 
