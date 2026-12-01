@@ -16,4 +16,52 @@ Dazu die Antworten F1–F6 (Tobias, 01.12.) im `concepts_brief.md`.
 
 ## Runde 1 — Festlegungen der Projektleitung (PL)
 
-Folgen in Rev. 2 des Entwurfs; Zuordnung je Befund siehe Tabelle unten (wird mit Rev. 2 ergänzt).
+Umgesetzt in `design_draft.md` Rev. 2 (01.12.). Abschnittsnummern beziehen sich darauf. „E“ = eingearbeitet, „(PL)“ = eigene Festlegung der Projektleitung, „O1“ bis „O7“ = offen für Tobias (Abschnitt 11 des Entwurfs).
+
+| Nr. | Befund | Erledigung |
+|---|---|---|
+| GB-1 | Reihenfolge der Filterregeln fehlt, Cover und Systemdateien kämen mit | E: 5.3 Schritt 3 (Regelreihenfolge, `--exclude=*` am Ende); Test 8 |
+| GB-2 | `--exclude=/*` hält Geschwister-Folgen nicht draußen | E: 5.3 Schritt 3 (letzte Regel `--exclude=*`) |
+| GB-3 | Aufräumen ohne Schutz gegen gültige, aber falsche Auswahl | E über R2: 5.4 (Grenze 25 %, Bestätigung). Karenz (b) abgelehnt, weil R2 sie ersetzt; (c) Wechsel `liste_id` durch 5.4 gedeckt (PL) |
+| GB-4 | Platzrechnung widerspricht Reihenfolge, Vorrang nicht durchsetzbar | E über R4/F5: 5.2, 5.3 (Verdrängen, Löschen vor Holen nur wenn nötig, Löschreihenfolge) |
+| GB-5 | `auswahl` kann 256 KiB reißen | E über R1: 4.5 (eigenes Thema, eigene Grenze, Kürzen am Ende, `gekuerzt`); Test |
+| GB-6 | Fehler in `auswahl` darf Konfiguration nicht ablehnen; Prüfregeln fehlen | E: 4.5 (getrennte Prüfung), 5.1 (`parse_auswahl`, Prüfregeln für `ordner`) |
+| GB-7 | Sonderzeichen: Maskieren und Gleichheit | E: 5.1 (`_maskiere`, unveränderter Vergleich), 4.5 (nicht darstellbare Namen weglassen); Tests |
+| GB-8 | Quelle der Größen, Abweichung, `f_bavail` | E: 5.2 Punkte 1 und 3 (Größen aus `--list-only`, `max(0, …)`, `f_bavail`), 5.3 Schritt 2 (Trockenlauf als Sicherheitsnetz) |
+| GB-9 | Ordner fehlt auf dem NAS: keine Meldung, alte Kopie gelöscht | E: 5.2 Punkt 2 (`nicht_gefunden`) |
+| GB-10 | Aufräum-Löschungen erreichen die Bibliothek nicht | E: 5.3 Schritt 5 (`SyncFertig.geloescht` inkl. Aufräumen, `weggelassen`) |
+| GB-11 | Mehrere Einträge je Ordner; Definition „Folge“ beim Löschen | E: 5.1 (Zusammenfassen je Ordner), 5.3 Schritt 4 (nur Audio und Unterordner mit Audio) |
+| GB-12 | Strenge Reihenfolge widerspricht S3; Dauerauslöser | E für den Auslöser: 5.5 (Weggelassenes zählt nicht, Sperre je Revision). **Offen O1** für das Überspringen in `immer`/`tobie` |
+| GB-13 | Verdrahtung auf der Box nicht beschrieben | E: 5.5 (`ev.AuswahlNeu`, Haken, `app.py`, Literale, Status), 7 |
+| GB-14 | Status `auswahl`: Haltbarkeit und Größe | E: 5.6 (`var/auswahl.json`, begrenzte Beispiele), 7 (`data-model.md` 1.6/1.7) |
+| GB-15 | Aufräumen: Abbruch, Netzverlust, spielende Serie, MPD | E: 5.3 Schritte 0 und 4 (Umbenennen in `.loeschen-<n>`, `currentsong` und `playlistinfo` vor jedem Ordner, `netz_weg` ignoriert) |
+| GB-16 | Reste in `.rsync-partial` und `.rsync-tmp` belegen Platz | E: 5.3 Schritt 0, 5.2 Punkt 3 |
+| GB-17 | Befehlszeile mit bis zu 4 000 Regeln | E: 5.3 Schritt 3 (`--include-from`, `var/auswahl.filter`, 600, atomar) |
+| GB-18 | Nenner des 20-%-Schutzes; Sperre blockiert S3 | E: 5.3 Schritt 3 (Nenner = Dateien in eingeschlossenen Ordnern; Warten auf Bestätigung statt Dauerblock), 5.4 |
+| GB-19 | Log-Lärm durch Folgen-Ziele | E: 5.6 (zusammenfassende Zeile) |
+| GB-20 | P7: fehlendes Feld kippt in „alles spiegeln“ | E: P7 neu gefasst (hat die Box schon einmal eine Auswahl umgesetzt, behält sie ihren Stand), 5.1 |
+| GB-21 | Faktenprüfung, Widersprüche, Fundstellen | E: Fundstellen korrigiert (`mqtt-v1.md` 3.1/3.3/3.7/6.2/7, `core-interface.md` 3.6/4, `app.py:558-568`, `data-model.md` 3 als Beleg für Zeiger); Widersprüche aufgelöst, `fehlt_mb` definiert (5.2 Punkt 6) |
+| GB-22 | Testlücken | E: Abschnitt 8 erweitert |
+| GH-1 | `stand` erzeugt bei jeder Rechnung eine Revision | E über R1: 4.3, 4.5 (kein Zeitstempel, `auswahl_id`, 1-%-Regel gegen den zuletzt veröffentlichten Wert) |
+| GH-2 | 2 000 Einträge sprengen die Grenze, `konfig_zu_gross` sperrt Änderungen | E über R1: 4.5 (eigenes Budget 256 KiB, Kürzen am Ende, Warnung) |
+| GH-3 | Unvollständige Prüfung führt zu Auswahl, die die Box löscht | E: 4.3 (Punkte 1 bis 4, P9) und über R2. Punkt 4 (HA hält alte Auswahl bei großem Verlust) abgelehnt, weil die Box mit 25 % und Bestätigung schützt (5.4) |
+| GH-4 | Auswahl verbraucht frühere Stände und Export | E über R1: eigenes Thema (Variante b) |
+| GH-5 | `aus_export` und `neu_ausrollen` verlieren die Auswahl; P7 spiegelt alles | E: 4.5 (nie aus Export, im selben Schritt neu rechnen, `liste_id`), P7. **Offen O6** (Rückweg zum Spiegeln) |
+| GH-6 | Mehr automatische Revisionen, mehr `stand_veraltet` | E über R1: Konfigurations-Revision ändert sich nicht (4.6); kein Konfliktschutz für die Altersgrenze nötig |
+| GH-7 | Rechnung nicht atomar, Auslöserliste unvollständig | E: 4.3 (ein Aufruf `hub.auswahl_neu_berechnen()`, vollständige Auslöser, sofort bei Konfigurationsänderung, Bündelung 5 s, Zustände `leer_neu`/`export_neuer`); gemeinsame Revision durch R1 nicht mehr nötig (PL) |
+| GH-8 | `auswahl_alter` hat keinen Speicherort | E: 4.6 (eigene Datei `auswahl.json` in HA, Wertebereich 0 bis 18) (PL). Bestätigung **O7** |
+| GH-9 | Rechte: `alltag` trennt nichts | E über R3: 4.6 (Befehl 67 `alltag` mit Mengenschutz, `auswahl_alter` `admin`). Befehl 68 `admin` (PL), **Offen O4** |
+| GH-10 | Keine Vorschau, was eine Änderung löscht | E: 6 (`nur_pruefen`, `entfaellt`, Hinweis ab 10 %) (PL) und 5.4 über R2 |
+| GH-11 | Reihenfolge in den Stufen nicht stabil | E: 4.1 Tabelle (`auf_boxen_am`, `angelegt_am`, Zuordnung ohne Zeit zuletzt), `tobie` jüngste zuerst über R4. **Offen O2** (Richtung bei `haekchen` und `alter`) |
+| GH-12 | Folgen-Ziele: Mehrfachziele, Doppelte, Gemischtes | E: 4.1 (Schlüssel Serie, Liste `folgen`, gemischter Fall zerfällt), 4.5, 5.1, 5.6 |
+| GH-13 | `eingang_am`: Setzstellen, Altdaten, Start der 30 Tage | E: 4.4 (Setzstellen, ungültig = fehlt, Verschieben/Zusammenführen/Papierkorb). **Offen O3** (Altdaten, Verteilung prüfen, Stichtag) |
+| GH-14 | `auf_boxen`: Datenmodell und Befehl 67 unvollständig | E: 4.6 (Feld, Prüfung, Zusammenführen „oder“, Papierkorb, Überraschungs-Serie, Befehl 67) |
+| GH-15 | Größen verfügbar, aber mit Einschränkungen | E: 4.2 (`tracks × 4 KiB`, `vorhanden = false` zählt 0, 4 KiB für `serie.json`) |
+| GH-16 | HA-Seite: Datenquellen und Ausgaben nicht festgelegt | E: 6 (Tabelle der Ausgaben; Weggelassen = Vereinigung (PL); Plakette „Auf Box: neu“ (PL); `auswahl_umfang`) |
+| GH-17 | `weggelassen` ohne Obergrenze | E: 5.6 (`weggelassen_anzahl`, höchstens 20 Beispiele) |
+| GH-18 | Vertragsliste unvollständig | E: Abschnitt 7 erweitert (Altersfilter-Nachtrag, `ha-websocket-v1.md`-Stellen, `data-model.md`, `box-software.md`, `ha-oberflaeche.md`, `mqtt-v1.md`) |
+| GH-19 | Kleine Ungenauigkeiten in 4.1 | E: 4.1 und P4 (gesperrte Tobies, Aktionen, `mehrere` Überraschungs-Serien) |
+| GH-20 | Testlücken HA | E: Abschnitt 8 erweitert |
+
+**Zählung:** 42 Befunde: 39 eingearbeitet (darunter zwei mit abgelehntem Teil: GB-3 Karenz, GH-3 Punkt 4), 3 mit offenem Rest für Tobias (GB-12, GH-11, GH-13), keiner ganz abgelehnt. Dazu die neuen offenen Punkte O4 (Recht für Bestätigung), O5 (Verhalten beim Warten), O6 (Rückweg zum Spiegeln) und O7 (Speicherort Altersgrenze).
+
