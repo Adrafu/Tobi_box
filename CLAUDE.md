@@ -39,6 +39,8 @@ EGM artifact directory: docs/egm
   `docs/egm/online-suche/`). Gebaut und abgenommen (OS5, 22.11.), Rev. 2.8; eingespielt. Einspielen künftig über das HA-Terminal direkt von GitHub, nicht per Upload vom Mac.
 - Angenommenes Design Altersfilter der Bibliothek: `docs/designs/altersfilter.md` (Entstehung und Reviews:
   `docs/egm/altersfilter/`). Gebaut und abgenommen (AF3, 23.11.); eingespielt (93f0c02).
+- Angenommenes Design Auswahl je Box (was vom NAS auf die Boxen kommt): `docs/designs/auswahl-je-box.md` (Entstehung und Reviews:
+  `docs/egm/auswahl-je-box/`). Bau ab AW1 (Verträge, nur mit Zustimmung von Tobias).
 - Verträge (Stufe 0): `docs/protocol/`, `docs/data-model.md`. Agents ändern
   sie nicht eigenmächtig.
 
