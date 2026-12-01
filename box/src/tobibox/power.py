@@ -168,9 +168,12 @@ class PiSugarStrom:
         """Lässt ``pisugar-server`` die Systemuhr aus der RTC setzen (er läuft mit den nötigen Rechten)."""
         await self._frage("rtc_rtc2pi")
 
-    async def taste_abfragen(self, befehl: str) -> str:
-        """Die Antwort des ``pisugar-server`` auf einen frei einstellbaren Befehl (``[strom] taste_befehl``). **Am Pi zu prüfen.**"""
-        return await self._frage(befehl)
+    async def oeffne_strom(self) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
+        """Eine eigene, dauerhaft offene Verbindung (Tastenmeldungen, B2): der Server schickt ``single``/``double``/``long`` von selbst."""
+        try:
+            return await asyncio.wait_for(asyncio.open_connection(self.host, self.port), self.frist_s)
+        except (OSError, asyncio.TimeoutError) as e:
+            raise PiSugarFehler(f"pisugar-server nicht erreichbar: {e!r}") from e
 
     async def herunterfahren(self, grund: str) -> None:
         """Abschalt-Kommando ausführen und prüfen (B1): Rückgabecode 0 und innerhalb ``ABSCHALT_FRIST_S``.
@@ -208,8 +211,9 @@ class Power:
         tiefstand_prozent: int = 5,
         warnung_prozent: int = 10,
         intervall_s: float = 10.0,
-        taste_befehl: str | None = None,
-        taste_intervall_s: float = 0.5,
+        taste_pisugar: bool = False,
+        taste_warte_start_s: float = 1.0,
+        taste_warte_max_s: float = 30.0,
         mono: Callable[[], float] = time.monotonic,
     ) -> None:
         self.treiber = treiber
@@ -223,8 +227,9 @@ class Power:
         self._tiefstand_gemeldet = False
         self._warnung_gemeldet = False  # Entscheidung Z, zweite Stufe (11.11.)
         self._tiefstand_wieder_ab: float | None = None  # mono; nach einem fehlgeschlagenen Herunterfahren
-        self.taste_befehl = taste_befehl
-        self.taste_intervall_s = taste_intervall_s
+        self.taste_pisugar = taste_pisugar
+        self.taste_warte_start_s = taste_warte_start_s
+        self.taste_warte_max_s = taste_warte_max_s
         self._mono = mono
 
     @classmethod
@@ -239,7 +244,7 @@ class Power:
         return cls(
             treiber, ausgabe, zeit, tiefstand_prozent=konfig.tiefstand_prozent,
             warnung_prozent=konfig.warnung_prozent, intervall_s=konfig.intervall_s,
-            taste_befehl=konfig.taste_befehl, taste_intervall_s=konfig.taste_intervall_s,
+            taste_pisugar=konfig.taste_pisugar,
         )
 
     async def _gib(self, e: ev.Ereignis, neu: list[ev.Ereignis]) -> None:
@@ -355,25 +360,51 @@ class Power:
         return neu
 
     async def taste_lauf(self) -> None:
-        """Dauerlauf (nur mit ``[strom] taste_befehl``): fragt den ``pisugar-server`` nach der Taste und ruft ``taste`` auf.
+        """Dauerlauf (nur mit ``[strom] taste_pisugar``): hält eine eigene Verbindung zum ``pisugar-server`` offen und ruft ``taste`` auf.
 
-        **Am Pi zu prüfen (B2):** In der Dokumentation des ``pisugar-server`` ist kein Befehl belegt, der Tastenereignisse liefert
-        (Abfrage oder Abonnement). Dieser Weg ist deshalb ausgeschaltet, bis am Gerät ein Befehl gefunden ist, dessen Antwort
-        ``parse_taste`` versteht. Siehe ``docs/betrieb/pisugar-wecker.md``, Abschnitt „Hauptknopf“."""
-        abfrage = getattr(self.treiber, "taste_abfragen", None)
-        if self.taste_befehl is None or abfrage is None:
+        Befund am Pi (01.12.): Der Server schickt bei Druck auf BTN von sich aus eine Zeile ``single``, ``double`` oder ``long`` an jeden
+        offenen Client. Der Hauptknopf liegt parallel zu BTN (Entscheidung Tobias, Weg B): ``single`` = kurz, ``long`` = lang,
+        ``double`` ohne Bedeutung. Bricht die Verbindung ab oder fehlt der Server, wird mit steigender Wartezeit neu verbunden
+        (``taste_warte_start_s`` bis ``taste_warte_max_s``); je Ausfall eine Warnung, die Wiederverbindung als INFO."""
+        oeffne = getattr(self.treiber, "oeffne_strom", None)
+        if not self.taste_pisugar or oeffne is None:
             return
+        warte = self.taste_warte_start_s
+        gestoert = False
         while True:
+            schreiber = None
             try:
-                art = parse_taste(await abfrage(self.taste_befehl))
-                if art is not None:
-                    await self.taste(art)
+                leser, schreiber = await oeffne()
+                if gestoert:
+                    logge("power", "INFO", "taste", "wieder_verbunden")
+                    gestoert = False
+                warte = self.taste_warte_start_s
+                while True:
+                    zeile = await leser.readline()
+                    if not zeile:
+                        raise PiSugarFehler("pisugar-server hat die Verbindung geschlossen")
+                    text = zeile.decode("utf-8", "replace")
+                    art = parse_taste(text)
+                    if art is None:
+                        logge("power", "DEBUG", "taste", "ignoriert", daten={"zeile": text.strip()[:80]})
+                        continue
+                    try:
+                        await self.taste(art)
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception as e:  # noqa: BLE001 - ein Fehler beim Weitergeben beendet nicht die Verbindung
+                        logge("power", "ERROR", "taste", "fehler", daten={"detail": repr(e)[:200]})
             except asyncio.CancelledError:
                 raise
             except Exception as e:  # noqa: BLE001 - der Dauerlauf darf nie stehen bleiben
-                logge("power", "WARNING", "taste", "fehler", daten={"detail": repr(e)[:200]})
-                await asyncio.sleep(max(self.taste_intervall_s, 5.0))  # bei Fehlern seltener fragen
-            await asyncio.sleep(self.taste_intervall_s)
+                if not gestoert:
+                    gestoert = True
+                    logge("power", "WARNING", "taste", "verbindung_verloren", daten={"detail": repr(e)[:200]})
+            finally:
+                if schreiber is not None:
+                    schreiber.close()
+            await asyncio.sleep(warte)
+            warte = min(warte * 2, self.taste_warte_max_s)
 
     async def fuehre_aus(self, befehl: ev.Befehl) -> bool:
         """Führt ``Herunterfahren`` aus (in der Simulation nur protokolliert). Andere Befehle: nicht seine Sache.
@@ -401,10 +432,10 @@ class Power:
 
 
 def parse_taste(text: str) -> Literal["kurz", "lang"] | None:
-    """Antwort des ``pisugar-server`` auf die Tasten-Abfrage als ``kurz`` / ``lang``; ``None``: keine Taste. **Am Pi zu prüfen.**
+    """Eine Zeile des ``pisugar-server`` als ``kurz`` / ``lang``; ``None``: keine Taste (auch ``double``).
 
-    Verstanden werden die Wörter ``long`` / ``lang`` und ``single`` / ``short`` / ``kurz`` hinter dem Doppelpunkt der Antwortzeile
-    (``name: wert``). Alles andere (auch ``double``) ist keine Taste."""
+    Der Server schickt die nackten Wörter ``single``, ``double`` und ``long`` (Befund am Pi, 01.12.). Leerzeichen und Groß-/Kleinschreibung
+    zählen nicht; ein Präfix ``name: wert`` wird ebenfalls verstanden. Zusätzlich: ``short``, ``kurz``, ``lang``."""
     t = text.strip().lower()
     wert = t.split(":", 1)[1].strip() if ":" in t else t
     if wert in ("long", "lang"):

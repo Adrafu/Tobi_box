@@ -95,7 +95,7 @@ diese TCP-Befehle.
 - **BTN** meldet `single`, `double` und `long` als eigene Zeile an **jeden offenen TCP-Client** auf 8423 (`nc -d 127.0.0.1 8423`).
   Es gibt keinen Abfrage-Befehl; man muss verbunden bleiben und zuhören. Ein langer Druck meldet nur `long`, kein zusätzliches
   `single`. Das gilt auch mit `button_enable … false` (das schaltet nur die Shell-Befehle `button_shell` ab, die leer sind).
-  Damit ist der Platzhalter `taste_befehl = "get button_event"` falsch: Die Box muss den Strom **abonnieren**, nicht abfragen.
+  Damit war der frühere Platzhalter `taste_befehl = "get button_event"` falsch: Die Box muss den Strom **abonnieren**, nicht abfragen (umgesetzt, siehe unten).
 - **Power** meldet über TCP **nichts**. Kurz: Akkustand-LEDs. Kurz und dann lang: einschalten. Lang: **hart aus** (Vorgabe
   `soft_poweroff: false`).
 - **Soft-Poweroff** (`set_soft_poweroff true`, `set_soft_poweroff_shell <befehl>`): Lang auf Power schaltet **nicht** ab, der
@@ -106,39 +106,37 @@ diese TCP-Befehle.
 - BTN schaltet einen ausgeschalteten PiSugar **nicht** ein (geprüft nach `sudo poweroff` und Power lang).
 - **Entscheidung Tobias (01.12.), Weg B:** Der Arcade-Hauptknopf liegt parallel zu **BTN**. Kurz und lang kommen als `single` und
   `long` über den TCP-Strom. Der ESP32 liest dieselbe BTN-Leitung als Weckquelle und drückt im Zustand Aus den Power-Taster.
-  Soft-Poweroff bleibt aus. Offen: Spannung der BTN-Leitung messen (Breadboard), Box-Software auf Abonnieren umstellen.
+  Soft-Poweroff bleibt aus. Offen: Spannung der BTN-Leitung messen (Breadboard). Die Box-Software abonniert den Strom (`[strom] taste_pisugar`).
 
-Das Modul `power.py` hat eine Methode `taste(art)`, die ein `Hauptknopf`-Ereignis (kurz oder lang) in den Kern gibt. Nur gab es im
-Dienst keinen, der sie aufruft. Die Recherche (README `PiSugar/pisugar-power-manager-rs`, Stand 09.11.) ergibt:
+Das Modul `power.py` hat eine Methode `taste(art)`, die ein `Hauptknopf`-Ereignis (kurz oder lang) in den Kern gibt. Die Recherche
+vom 09.11. (README `PiSugar/pisugar-power-manager-rs`) fand keinen Befehl für Tastenereignisse; der Befund am Pi (oben) zeigt den
+richtigen Weg: den Strom abonnieren.
 
-- Der `pisugar-server` kennt `get button_enable`, `set_button_enable <single|double|long> <0|1>` und `get button_shell`. Die Tasten
-  führen **Shell-Befehle** aus (Plan, Punkt 4).
-- Es ist **kein** Befehl belegt, der ein Tastenereignis meldet (weder Abfrage noch Abonnement, auch nicht über WebSocket 8422 oder
-  HTTP). Die Namen der Konfigurationsschlüssel für die Shell-Befehle in `/etc/pisugar-server/config.json` sind in der Quelle nicht
-  sicher belegt.
-
-Deshalb ist der Weg in der Box **hinter einer Einstellung** und standardmäßig aus:
+Die Box macht das so (Weg B), eingeschaltet mit `[strom] taste_pisugar` (Vorgabe: an bei `quelle = "pisugar"`, sonst aus):
 
 ```toml
 [strom]
 quelle = "pisugar"
-# taste_befehl = "get button_event"   # PLATZHALTER, am Pi prüfen: Befehl, dessen Antwort die Taste nennt
-# taste_intervall_s = 0.5
+# taste_pisugar = true     # Vorgabe bei quelle = "pisugar"; false schaltet den Tastenstrom ab
 ```
 
-`power.taste_lauf` schickt `taste_befehl` alle `taste_intervall_s` an den `pisugar-server` und versteht in der Antwortzeile
-(`name: wert`) die Werte `long`/`lang` (Hauptknopf lang) und `single`/`short`/`kurz` (Hauptknopf kurz). **Am Pi zu prüfen:** Gibt es
-überhaupt so einen Befehl (`help xx` am Server fragen), und wie heißt die Antwort? Passt sie nicht, bleibt die Taste stumm; dann muss
-`parse_taste` in `power.py` angepasst werden.
+`power.taste_lauf` hält eine **eigene, dauerhaft offene** Verbindung zum `pisugar-server` (`pisugar_host`/`pisugar_port`, dieselben
+wie für die Abfragen) und liest Zeile um Zeile: `single` ist Hauptknopf kurz (Pause/Weiter), `long` ist Hauptknopf lang
+(Herunterfahren). `double` und alles andere haben keine Bedeutung (nur eine DEBUG-Zeile im Protokoll). Leerzeichen und
+Groß-/Kleinschreibung zählen nicht. Bricht die Verbindung ab oder ist der Server nicht erreichbar, verbindet die Box neu, mit
+Wartezeiten von 1 s bis höchstens 30 s. Das Protokoll bekommt je Ausfall eine Warnung (`taste`/`verbindung_verloren`) und bei der
+Wiederverbindung eine INFO-Zeile (`wieder_verbunden`).
 
-Zwei sichere Wege ohne diese Abfrage:
+Die alten Schlüssel `taste_befehl` und `taste_intervall_s` (Abfrage) sind **veraltet**: Sie werden beim Laden der Konfiguration
+angenommen, aber ignoriert, mit einer Warnung (`veraltete_schluessel`).
 
-1. **Knopf am GPIO:** Der Arcade-Knopf liegt nach Plan 3.2.4 parallel zum PiSugar-Taster. Hängt er zusätzlich an einem GPIO,
-   steht `[tasten] pin_haupt` (dann kommt der Hauptknopf über `controls`).
-2. **Shell-Befehl des PiSugar:** Der PiSugar ruft bei Einfach- und Langdruck einen Befehl auf (z. B. `tobibox sim key haupt`, wenn
-   `[sim] erlauben = true` gesetzt ist). Das ist ein Behelf und noch nicht erprobt.
+Prüfen am Pi: Protokoll der Box mitlesen, dann BTN (oder den Arcade-Knopf) kurz und lang drücken; die Box muss pausieren
+beziehungsweise herunterfahren. Mit `nc -d 127.0.0.1 8423` sieht man dieselben Zeilen.
 
-Fehlen `taste_befehl` **und** `pin_haupt` bei `[tasten] quelle = "gpio"`, schreibt der Dienst beim Start die Warnung
+Ein zweiter, davon unabhängiger Weg: **Knopf am GPIO.** Hängt der Arcade-Knopf zusätzlich an einem GPIO, steht `[tasten] pin_haupt`
+(dann kommt der Hauptknopf über `controls`).
+
+Fehlen `taste_pisugar` (aus) **und** `pin_haupt` bei `[tasten] quelle = "gpio"`, schreibt der Dienst beim Start die Warnung
 `hauptknopf`/`ohne_quelle` ins Protokoll: Dann gehen Pause, Weiter und Abschalten per Hauptknopf nicht.
 
 ## 4. Der Wecker: Idee und Ablauf

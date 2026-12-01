@@ -1074,7 +1074,7 @@ class App:
             self._aufgaben.append(asyncio.create_task(self._systemuhr_lauf(), name="tobibox-systemuhr"))
         if self.power is not None:
             self._aufgaben.append(asyncio.create_task(self._strom_lauf(), name="tobibox-strom"))
-            if self.power.taste_befehl is not None:  # B2: Hauptknopf über den PiSugar, **am Pi zu prüfen**
+            if self.power.taste_pisugar:  # B2: Hauptknopf über den Tastenstrom des PiSugar (Weg B)
                 self._aufgaben.append(asyncio.create_task(self.power.taste_lauf(), name="tobibox-taste"))
 
     def _starte_stufe_4(self) -> None:
@@ -1082,10 +1082,10 @@ class App:
         self._aufgaben.append(asyncio.create_task(self._led_lauf(), name="tobibox-led"))
         self._aufgaben.append(asyncio.create_task(self.buchse.lauf(), name="tobibox-kopfhoerer"))
         k = self.konfig
-        if not k.tasten.simulation and k.tasten.pin_haupt is None and (self.power is None or self.power.taste_befehl is None):
+        if not k.tasten.simulation and k.tasten.pin_haupt is None and (self.power is None or not self.power.taste_pisugar):
             eventlog.logge(
                 "app", "WARNING", "hauptknopf", "ohne_quelle",
-                meldung="Der Hauptknopf hat keine Quelle: [tasten] pin_haupt fehlt und [strom] taste_befehl ist nicht gesetzt "
+                meldung="Der Hauptknopf hat keine Quelle: [tasten] pin_haupt fehlt und [strom] taste_pisugar ist aus "
                         "(Pause, Weiter und Abschalten per Hauptknopf gehen nicht; docs/betrieb/pisugar-wecker.md).",
             )
         if self.gpio_tasten is not None:

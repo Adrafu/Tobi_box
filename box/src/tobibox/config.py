@@ -246,9 +246,8 @@ class StromKonfig:
     warnung_prozent: int = 10  # Entscheidung Z, zweite Stufe (11.11.): einmal „Mein Akku wird leer“; muss größer als ``tiefstand_prozent`` sein
     intervall_s: int = 10
     abschalt_kommando: tuple[str, ...] = STANDARD_ABSCHALT_KOMMANDO
-    #: Befehl an den ``pisugar-server``, der die Taste meldet (B2). ``None``: aus. **Am Pi zu prüfen**, siehe ``power.taste_lauf``.
-    taste_befehl: str | None = None
-    taste_intervall_s: float = 0.5
+    #: Hauptknopf über den Tastenstrom des ``pisugar-server`` (B2, Weg B), siehe ``power.taste_lauf``. Vorgabe: an bei ``quelle = "pisugar"``.
+    taste_pisugar: bool = False
 
     @property
     def simulation(self) -> bool:
@@ -259,8 +258,10 @@ _MQTT_SCHLUESSEL = {"box_id", "host", "port", "benutzer", "passwort", "passwort_
 _NETZ_SCHLUESSEL = {"quelle", "heim_ssid", "hotspot_ssid", "nas_host", "nas_port", "intervall_s"}
 _STROM_SCHLUESSEL = {
     "quelle", "pisugar_host", "pisugar_port", "tiefstand_prozent", "warnung_prozent", "intervall_s", "abschalt_kommando",
-    "taste_befehl", "taste_intervall_s",
+    "taste_pisugar",
+    "taste_befehl", "taste_intervall_s",  # veraltet (bis 01.12.): angenommen und ignoriert, siehe ``_pruefe_strom``
 }
+_STROM_VERALTET = ("taste_befehl", "taste_intervall_s")
 
 
 def _mqtt_passwort(a: dict[str, Any], basis: Path) -> str | None:
@@ -366,6 +367,14 @@ def _pruefe_strom(roh: dict[str, Any]) -> StromKonfig | None:
     warnung = _ganz(a, "strom", "warnung_prozent", 10, 1, 100)
     if warnung <= tiefstand:
         raise KonfigFehler(f"[strom] warnung_prozent ({warnung}) muss größer sein als tiefstand_prozent ({tiefstand})")
+    veraltet = sorted(k for k in _STROM_VERALTET if k in a)
+    if veraltet:
+        logge("config", "WARNING", "veraltete_schluessel", "ignoriert",
+              meldung=f"[strom] {', '.join(veraltet)}: veraltet, wird ignoriert (neu: taste_pisugar)",
+              daten={"abschnitt": "strom", "schluessel": veraltet})
+    taste_pisugar = a.get("taste_pisugar", quelle == "pisugar")
+    if not isinstance(taste_pisugar, bool):
+        raise KonfigFehler("[strom] taste_pisugar muss true oder false sein")
     return StromKonfig(
         quelle=quelle or "sim",
         pisugar_host=host,
@@ -374,8 +383,7 @@ def _pruefe_strom(roh: dict[str, Any]) -> StromKonfig | None:
         warnung_prozent=warnung,
         intervall_s=_ganz(a, "strom", "intervall_s", 10, 1, 3600),
         abschalt_kommando=tuple(kommando),
-        taste_befehl=_text(a, "strom", "taste_befehl", None),
-        taste_intervall_s=_kommazahl(a, "strom", "taste_intervall_s", 0.5, 0.1, 60.0),
+        taste_pisugar=taste_pisugar,
     )
 # --- Ende [mqtt], [netz], [strom] ----------------------------------------------------------------------
 

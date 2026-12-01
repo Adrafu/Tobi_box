@@ -195,48 +195,152 @@ async def test_b1_app_ohne_strom_abschnitt_ist_auch_simuliert(tmp_path, kurz, mo
 
 
 def test_b2_parse_taste():
-    assert parse_taste("button_event: long") == "lang"
+    assert parse_taste("long") == "lang"
+    assert parse_taste("single") == "kurz"
+    assert parse_taste("  Single \r\n") == "kurz"
+    assert parse_taste("LONG") == "lang"
+    assert parse_taste("button_event: long") == "lang"  # ein mögliches ``name: wert``
     assert parse_taste("button_event: single") == "kurz"
+    assert parse_taste("double") is None
     assert parse_taste("button_event: none") is None
-    assert parse_taste("button_event: double") is None
+    assert parse_taste("irgendwas") is None
     assert parse_taste("") is None
 
 
-async def test_b2_taste_lauf_fragt_ab_und_sendet_hauptknopf():
-    antworten = iter(["x: none", "x: single", "x: long", "x: none"])
+class _Server:
+    """Ein kleiner TCP-Server auf 127.0.0.1, der je Verbindung die nächste Zeilenfolge schickt und dann (``halte=False``) schließt."""
+
+    def __init__(self, folgen: list[bytes], halte: bool = True) -> None:
+        self.folgen = list(folgen)
+        self.halte = halte
+        self.verbindungen = 0
+        self._offen: list = []
+
+    async def _bei(self, leser, schreiber):
+        self.verbindungen += 1
+        daten = self.folgen.pop(0) if self.folgen else b""
+        schreiber.write(daten)
+        await schreiber.drain()
+        if self.halte and not self.folgen:
+            self._offen.append(schreiber)  # die letzte Verbindung bleibt offen
+            return
+        schreiber.close()
+
+    async def __aenter__(self):
+        self.server = await asyncio.start_server(self._bei, "127.0.0.1", 0)
+        self.port = self.server.sockets[0].getsockname()[1]
+        return self
+
+    async def __aexit__(self, *a):
+        for w in self._offen:
+            w.close()
+        self.server.close()
+        await self.server.wait_closed()
+
+
+async def _warte(bedingung, frist=3.0):
+    t = asyncio.get_running_loop().time() + frist
+    while not bedingung():
+        assert asyncio.get_running_loop().time() < t, "Zeitüberschreitung im Test"
+        await asyncio.sleep(0.01)
+
+
+def _taste_power(port, gesehen, **kw):
+    treiber = PiSugarStrom("127.0.0.1", port, ("true",), frist_s=1.0)
+    return Power(treiber, gesehen.append, taste_pisugar=True, taste_warte_start_s=0.01, taste_warte_max_s=0.05, **kw)
+
+
+async def test_b2_taste_lauf_liest_den_strom_und_sendet_hauptknopf():
     gesehen: list = []
-
-    class T(SimStrom):
-        async def taste_abfragen(self, befehl):
-            assert befehl == "get taste"
-            try:
-                return next(antworten)
-            except StopIteration:
-                raise asyncio.CancelledError from None
-
-    p = Power(T(), gesehen.append, taste_befehl="get taste", taste_intervall_s=0.001)
-    with pytest.raises(asyncio.CancelledError):
-        await p.taste_lauf()
-    assert gesehen == [ev.Hauptknopf("kurz"), ev.Hauptknopf("lang")]
+    async with _Server([b"single\ndouble\nlong\nquatsch\n"]) as srv:
+        p = _taste_power(srv.port, gesehen)
+        t = asyncio.create_task(p.taste_lauf())
+        try:
+            await _warte(lambda: len(gesehen) >= 2)
+            await asyncio.sleep(0.05)
+            assert gesehen == [ev.Hauptknopf("kurz"), ev.Hauptknopf("lang")]  # double und Unbekanntes: nichts
+        finally:
+            t.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await t
 
 
-async def test_b2_ohne_taste_befehl_tut_taste_lauf_nichts():
+async def test_b2_taste_lauf_verbindet_nach_abbruch_neu(caplog):
+    caplog.set_level("INFO")
+    gesehen: list = []
+    async with _Server([b"single\n", b"long\n"]) as srv:  # die erste Verbindung wird vom Server geschlossen
+        p = _taste_power(srv.port, gesehen)
+        t = asyncio.create_task(p.taste_lauf())
+        try:
+            await _warte(lambda: len(gesehen) >= 2)
+            assert gesehen == [ev.Hauptknopf("kurz"), ev.Hauptknopf("lang")]
+            assert srv.verbindungen == 2
+        finally:
+            t.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await t
+    warnungen = [r for r in caplog.records if getattr(r, "ereignis", "") == "taste" and r.levelname == "WARNING"]
+    assert len(warnungen) == 1
+    infos = [r for r in caplog.records if getattr(r, "ereignis", "") == "taste" and r.levelname == "INFO"]
+    assert len(infos) == 1
+
+
+async def test_b2_taste_lauf_ohne_server_warnt_nur_einmal_und_verbindet_spaeter(caplog):
+    gesehen: list = []
+    s0 = await asyncio.start_server(lambda r, w: None, "127.0.0.1", 0)
+    port = s0.sockets[0].getsockname()[1]
+    s0.close()
+    await s0.wait_closed()  # freier Port, niemand hört zu
+    p = _taste_power(port, gesehen)
+    t = asyncio.create_task(p.taste_lauf())
+    try:
+        await asyncio.sleep(0.3)  # viele Versuche
+        warnungen = [r for r in caplog.records if getattr(r, "ereignis", "") == "taste" and r.levelname == "WARNING"]
+        assert len(warnungen) == 1
+        server = await asyncio.start_server(lambda r, w: (w.write(b"long\n"), None)[1], "127.0.0.1", port)
+        try:
+            await _warte(lambda: gesehen == [ev.Hauptknopf("lang")])
+        finally:
+            server.close()
+    finally:
+        t.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await t
+
+
+async def test_b2_ohne_taste_pisugar_tut_taste_lauf_nichts():
     p = Power(SimStrom(), lambda e: None)
     await asyncio.wait_for(p.taste_lauf(), 1.0)  # kehrt sofort zurück
+    p = Power(PiSugarStrom("127.0.0.1", 1, ("true",)), lambda e: None)  # taste_pisugar aus
+    await asyncio.wait_for(p.taste_lauf(), 1.0)
 
 
-def test_b2_konfiguration_taste_befehl():
+def test_b2_konfiguration_taste_pisugar(caplog):
+    basis = {"pfade": {"zustand": "/tmp/z", "medien": "/tmp/m"}}
+    k = konfig_modul.pruefe({**basis, "strom": {"quelle": "pisugar"}})
+    assert k.strom.taste_pisugar is True  # Vorgabe bei pisugar: an
+    k = konfig_modul.pruefe({**basis, "strom": {"quelle": "sim"}})
+    assert k.strom.taste_pisugar is False  # sonst aus
+    k = konfig_modul.pruefe({**basis, "strom": {"quelle": "pisugar", "taste_pisugar": False}})
+    assert k.strom.taste_pisugar is False
+    k = konfig_modul.pruefe({**basis, "strom": {"quelle": "sim", "taste_pisugar": True}})
+    assert k.strom.taste_pisugar is True
+    with pytest.raises(konfig_modul.KonfigFehler):
+        konfig_modul.pruefe({**basis, "strom": {"quelle": "sim", "taste_pisugar": "ja"}})
+
+
+def test_b2_alte_schluessel_werden_ignoriert_mit_warnung(caplog):
     k = konfig_modul.pruefe({
         "pfade": {"zustand": "/tmp/z", "medien": "/tmp/m"},
         "strom": {"quelle": "sim", "taste_befehl": "get button_event", "taste_intervall_s": 1.0},
     })
-    assert k.strom.taste_befehl == "get button_event" and k.strom.taste_intervall_s == 1.0
-    k = konfig_modul.pruefe({"pfade": {"zustand": "/tmp/z", "medien": "/tmp/m"}, "strom": {"quelle": "sim"}})
-    assert k.strom.taste_befehl is None  # Vorgabe: aus
+    assert k.strom.taste_pisugar is False
+    zeilen = [r for r in caplog.records if getattr(r, "ereignis", "") == "veraltete_schluessel"]
+    assert len(zeilen) == 1 and "veraltet, wird ignoriert" in zeilen[0].meldung
 
 
 async def test_b2_app_startet_den_tastendienst_nur_mit_konfiguration(tmp_path, kurz, monkeypatch):
-    dienst = baue_dienst(tmp_path, kurz, monkeypatch, '[netz]\nquelle = "sim"\n[strom]\nquelle = "sim"\ntaste_befehl = "get x"\n')
+    dienst = baue_dienst(tmp_path, kurz, monkeypatch, '[netz]\nquelle = "sim"\n[strom]\nquelle = "sim"\ntaste_pisugar = true\n')
     a = dienst.app
     aufgerufen: list = []
 

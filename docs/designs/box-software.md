@@ -569,9 +569,11 @@ Alternativen“.
         `idle` verlässt `herunterfahren`, zählt neu, schreibt ins Protokoll und meldet es HA (`code="herunterfahren_fehlgeschlagen"`).
         Am Mac (Simulation, auch ohne `[strom]`) ist das Herunterfahren nur protokolliert; `idle` kehrt nach 10 s in den normalen
         Zustand zurück.
-    *   **B2 — Hauptknopf am Pi.** Der `pisugar-server` hat nach der Dokumentation keinen Befehl für Tastenereignisse. Die Abfrage ist
-        hinter `[strom] taste_befehl` verdrahtet (Vorgabe: aus) und **am Pi zu prüfen**; sonst braucht der Hauptknopf `[tasten] pin_haupt`.
-        Ohne beides warnt der Dienst beim Start (`docs/betrieb/pisugar-wecker.md`).
+    *   **B2 — Hauptknopf am Pi.** Befund am Pi (01.12.), Entscheidung Tobias (Weg B): Der `pisugar-server` schickt die Tastenereignisse von BTN
+        (`single`, `double`, `long`) von sich aus an jeden offenen TCP-Client; einen Abfrage-Befehl gibt es nicht. `power.taste_lauf` hält deshalb
+        eine eigene Verbindung offen (Wiederverbindung mit steigender Wartezeit), `single` = Hauptknopf kurz, `long` = lang, `double` ohne
+        Bedeutung. Eingeschaltet mit `[strom] taste_pisugar` (Vorgabe: an bei `quelle = "pisugar"`); alternativ `[tasten] pin_haupt`.
+        Die alten Schlüssel `taste_befehl` und `taste_intervall_s` sind veraltet und werden mit Warnung ignoriert. Ohne Quelle warnt der Dienst beim Start (`docs/betrieb/pisugar-wecker.md`).
     *   **B4 — Kopfhörer-Kontakt lesen.** Vorrang hat `gpiozero` (Pull-up ausdrücklich, kein Prozess je Messung, unabhängig von der
         libgpiod-Version); Rückfall `gpioget --bias=…` mit erkannter Version (1.x: `gpioget <chip> <pin>`, 2.x: `gpioget -c <chip> <pin>`),
         dann höchstens eine Messung je Sekunde.

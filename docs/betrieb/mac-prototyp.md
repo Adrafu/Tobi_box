@@ -1753,7 +1753,7 @@ mv ~/Tobi_box/box/config/tobibox.toml.vor-13 ~/Tobi_box/box/config/tobibox.toml
 
 Das geht am Mac nicht oder nicht aussagekräftig. Es gehört in den Pi-Probelauf:
 
-- Der Hauptknopf über die Taste des PiSugar (welcher Befehl und welche Antwort `taste_befehl` braucht, oder ein Knopf direkt am GPIO, Befund B2).
+- Der Hauptknopf über die Taste des PiSugar (`[strom] taste_pisugar`: `single` und `long` aus dem TCP-Strom des `pisugar-server`, oder ein Knopf direkt am GPIO; Befund B2, am Pi 01.12. geklärt).
 - Echte GPIO-Eingänge: Vor, Zurück, Drehregler (Pins, Richtung, Prellen) und der Hauptknopf, falls er am GPIO hängt.
 - Der Schaltkontakt der Kopfhörer-Buchse: Pin, Pegel, Pull-up (`aktiv_niedrig`) und das Lesen mit `gpiozero`, im Rückfall mit `gpioget` (Befund B4).
 - Entscheidung P: nicht lesbarer Kontakt gilt als „Kopfhörer steckt“ (Grenze 30), samt Hinweis an HA.
