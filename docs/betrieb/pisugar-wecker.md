@@ -103,7 +103,10 @@ diese TCP-Befehle.
   wieder abgeschaltet wird (gemessen: 36 Aufrufe in 20 s, mehr als eine Minute lang). Über TCP kommt dabei keine Meldung.
   Ein Befehl dort muss also mehrfaches Aufrufen vertragen (einmal auslösen, dann nichts mehr). Nach dem Test wieder `false`.
 - Weitere Vorgaben ab Werk: `auto_power_on: false`, `safe_shutdown_level: 0`, `safe_shutdown_delay: 0`.
-- Wie der Arcade-Hauptknopf an Power und BTN angeschlossen wird, ist **offen** (Entscheidung Tobias).
+- BTN schaltet einen ausgeschalteten PiSugar **nicht** ein (geprüft nach `sudo poweroff` und Power lang).
+- **Entscheidung Tobias (01.12.), Weg B:** Der Arcade-Hauptknopf liegt parallel zu **BTN**. Kurz und lang kommen als `single` und
+  `long` über den TCP-Strom. Der ESP32 liest dieselbe BTN-Leitung als Weckquelle und drückt im Zustand Aus den Power-Taster.
+  Soft-Poweroff bleibt aus. Offen: Spannung der BTN-Leitung messen (Breadboard), Box-Software auf Abonnieren umstellen.
 
 Das Modul `power.py` hat eine Methode `taste(art)`, die ein `Hauptknopf`-Ereignis (kurz oder lang) in den Kern gibt. Nur gab es im
 Dienst keinen, der sie aufruft. Die Recherche (README `PiSugar/pisugar-power-manager-rs`, Stand 09.11.) ergibt:
