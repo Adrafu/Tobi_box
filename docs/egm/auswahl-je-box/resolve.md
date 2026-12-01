@@ -71,3 +71,27 @@ Umgesetzt in `design_draft.md` Rev. 2 (01.12.). Abschnittsnummern beziehen sich 
 Alle sieben wie vorgeschlagen: O1 überspringen innerhalb `immer`/`tobie`; O2 ältere zuerst bei `haekchen`/`alter`;
 O3 Stichtag = Tag der Freigabe; O4 Bestätigen nur `admin`; O5 beim Warten nichts tun; O6 kein „Alles spiegeln“;
 O7 Altersgrenze in eigener HA-Datei. Eingetragen in `design_draft.md` Abschnitt 11. Damit ist nichts mehr offen.
+
+## Runde 3 (01.12.) — Goldfisch-Review Rev. 2 (G2-1 bis G2-14)
+
+Bericht: `review_goldfisch_rev2.md`. Belege für G2-2 (`sync.py:397`), G2-7 (`app.py:555`) und G2-8 vom PL nachgeprüft.
+Entscheidung von Tobias: **O5 neu**. Alles andere hat der PL festgelegt (PL).
+
+| Befund | Entscheidung |
+|---|---|
+| G2-1 | Die Revision der Auswahl ist die **Unix-Zeit in Sekunden** der Veröffentlichung, mindestens letzte Revision + 1 (HA). Sie überlebt den Verlust von `auswahl.json`. Neues Box-Ereignis `auswahl_abgelehnt` (Gründe `revision_zu_niedrig`, `liste_id_fremd`), steht auch im Status. Bei fremder `liste_id` bleibt der alte Stand, und der Status zeigt „Auswahl wartet auf passende Konfiguration“. (PL) |
+| G2-2 | Im Auswahl-Modus entfällt die alte Platzprüfung des Trockenlaufs. Neue Prüfung: `frei + geplantes Löschen ≥ Trockenlauf-Bytes + Reserve`. Abbruch mit `kein_platz` nur, wenn der Trockenlauf mehr braucht als die Rechnung plus max(2 %, 200 MB). Kleinere Abweichungen kommen nur ins Log. Nach dem Löschen `frei` neu lesen und vor dem Holen noch einmal prüfen. (PL) |
+| G2-3 | Kapazität zählt nur **wirklich löschbare** Ordner, also nicht die spielende Serie, keine Ordner der Warteschlange und keine `nicht_gefunden`-Ordner. Reicht `frei` nach dem Vorab-Löschen nicht, endet der Lauf mit `kein_platz` vor dem Holen. Das Vorab-Löschen nutzt denselben Schutz (`currentsong`, `playlistinfo`) wie das Aufräumen. (PL) |
+| G2-4 | (a) Eine ungültige Nachricht überschreibt nie den gespeicherten Stand. Die Box arbeitet mit dem alten Stand weiter und meldet `auswahl_ungueltig` zusätzlich. (b) Übersprungene ungültige Einträge schützen ihren lokalen Ordner wie `nicht_gefunden`. Sind mehr als 1 % der Einträge ungültig, gilt die ganze Nachricht als ungültig. (PL) |
+| G2-5 | Bei `gekuerzt: true` gelten lokale Ordner, die nicht in der Liste stehen, als **Weggelassenes** und werden nur bei Platzbedarf gelöscht, nicht als Abgewähltes. HA setzt `gekuerzt` auch, wenn es Namen weglässt (UTF-8). (PL) |
+| G2-6 | Die Bestätigung speichert `bytes` als **Obergrenze** (+ 2 %) und die Menge der zu löschenden Ordnernamen. Geht ein späterer Plan darüber hinaus, wartet die Box erneut. `anzahl` = Zahl der Ordner bzw. Folgen-Ziele. `ttl_s` = 120. Der Befehl wird nur angenommen, wenn gerade ein `wartet` besteht. (PL) **O5 neu (Tobias):** Während die Box wartet, holt sie trotzdem Ziele der Stufen `immer` und `tobie`, die **ohne Löschen** passen. Gelöscht wird erst nach der Bestätigung. |
+| G2-7 | Nach **jedem** Lauf, der etwas gelöscht hat, auch nach einem Abbruch, werden Bibliothek und MPD neu eingelesen (`SyncAbgebrochen.geloescht`). (PL) |
+| G2-8 | O1 und O3 werden in den Text eingearbeitet. Die Positionsregel entfällt. Der Status meldet dafür `weggelassen_ab` (ab dieser Position ist alles weggelassen, streng nach F3) und `uebersprungen` (Positionen, die in `immer`/`tobie` übersprungen wurden, kurze Liste). O3: Das Feld `neu_ab` in `auswahl.json` wird bei der ersten Berechnung gesetzt (= Freigabe). Tests laufen mit der Uhr als Parameter. (PL) |
+| G2-9 | Alle Regeln (1) bis (5) stehen in dieser Reihenfolge in `var/auswahl.filter`. `befehl()` hängt im Auswahl-Modus keine eigenen `--exclude` an. Die Datei wird vor **jedem** rsync neu geschrieben. Der Quellen-Lauf `--list-only -r` läuft ohne Auswahl-Regeln (nur `AUSSCHLUESSE`). (PL) |
+| G2-10 | „Fast leer“ heißt: Medien-Bytes unter 1 GB, dann gibt es keine Grenze. Zusätzlich zur Grenze je Lauf gilt höchstens 25 % je 24 Stunden (nur bei `zeit_ok`, sonst nur je Lauf). Beide Schutzgrenzen werden im Text getrennt benannt, jede mit ihrem Nenner: Auswahl in Bytes, rsync-`--delete` in Dateien. (PL) |
+| G2-11 | Spielende Serie und Ordner der Warteschlange fallen aus Kapazität **und** Summe heraus. Ihre lokale Größe wird von `frei` abgezogen. Test: Mit und ohne spielende Serie kommt derselbe Plan heraus. (PL) |
+| G2-12 | Schritt 0 gleicht nach Dateinamen gegen die Vereinigung aller genommenen Dateinamen ab. Bei gleichen Namen darf die Wiederaufnahme verloren gehen. (PL) |
+| G2-13 | Teildateien werden nach Alter nur bei `zeit_ok` gelöscht, sonst gar nicht. HA zeigt bei `wartet` ohne `zeit_ok` „Uhr der Box unsicher“. Ein Test mit falscher Box-Uhr kommt dazu. (PL) |
+| G2-14 | Größenformat von `--list-only`: Parser mit Tests am Probebaum (Tausendertrennzeichen, Leerzeichen, Escapes, Unterordner). Im Zustand `wartet` sind `genommen`/`weggelassen` leer. Die Sperre setzen Bestätigung oder eine neue Revision zurück. `loeschen_bestaetigt` umgeht `sync_erlaubt` nicht. Kommt eine neue Revision während eines Laufs, wird der Lauf normal beendet und danach neu gerechnet. Ein Tap auf einen Ordner, der gerade umbenannt wird, läuft den normalen `ziel_fehlt`-Weg. Lesezeichen laufen nach `lesezeichen_tage` (14) auch für Abgewähltes aus; das kommt als bekannte Folge von S7 in die Eltern-Anleitung. (PL) |
+
+**Zählung:** 14 Befunde, alle angenommen. G2-1 nimmt die Variante „Zeit als Revision“. G2-10 übernimmt die 24-Stunden-Grenze. Bei G2-6 ändert sich O5.
