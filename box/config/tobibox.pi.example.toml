@@ -1,0 +1,69 @@
+# Beispiel-Konfiguration für den Pi 3 A+ (AP P.1). install.sh kopiert sie nach /opt/tobibox/config/tobibox.toml,
+# aber nur, wenn es diese Datei noch nicht gibt (nie überschreiben). Alles Geheime und alle echten Namen gehören nur in die Kopie auf dem Pi.
+# Vorbild: tobibox.mac.example.toml. Absolute Pfade, kein Mac.
+
+[pfade]
+zustand = "/var/lib/tobibox"           # Laufzeitdaten (resume.json, config.json, ...); Datenmodell, Schreibbudget
+medien = "/var/lib/tobibox/medien"     # Serienordner; MPD liest dieselben Dateien (music_directory in mpd.conf)
+
+[leser]
+# Fester Name aus der udev-Regel (deploy/pi/99-tobibox-reader.rules.example, SYMLINK). Muss dazu passen.
+geraet = "/dev/tobibox-leser"
+
+[toene]
+# Der Code liegt als Paket in der Python-Umgebung; deshalb der Tonordner ausdrücklich (sonst sucht der Dienst neben dem Quellbaum).
+ordner = "/opt/tobibox/app/box/sounds/sprache"
+# Töne über das zweite softvol-Gerät "tobi_ton" (asound.conf), das fest auf 100 % steht und dasselbe max_dB wie das Hörspiel hat.
+kommando = ["aplay", "-q", "-D", "tobi_ton", "{datei}"]
+kennlinie = "alsa_softvol"
+softvol_bereich_db = 51.0              # = max_dB - min_dB in /etc/asound.conf (-12 - -63); Test prüft das
+
+[mpd]
+host = "localhost"
+port = 6600
+
+[lautstaerke]
+# Platzhalter wie am Mac. Am Pi mit Ohr und Messung festlegen (P.2). Die harte Kappung ist max_dB in asound.conf.
+max = 40
+start = 20
+kopfhoerer = 30
+
+[protokoll]
+ziel = "stdout"                        # Pi: nach journald (journalctl -u tobiboxd); dauerhaft durch journald-tobibox.conf
+ebene = "INFO"
+
+[strom]
+# Akku, Lader, RTC und Hauptknopf über den pisugar-server (127.0.0.1:8423).
+quelle = "pisugar"
+# taste_pisugar: Vorgabe an, weil quelle = "pisugar". Der Hauptknopf kommt als kurz/lang über den Tastenstrom des
+# pisugar-server (docs/betrieb/pisugar-wecker.md, 3a), deshalb hier keine Zeile nötig. Ausschalten nur mit: taste_pisugar = false
+# Der Dienst läuft als Benutzer tobibox und darf nicht selbst herunterfahren; die Regel /etc/sudoers.d/tobibox (install.sh)
+# erlaubt genau diesen einen Befehl.
+abschalt_kommando = ["sudo", "-n", "/usr/bin/systemctl", "poweroff"]
+# tiefstand_prozent = 5
+# warnung_prozent = 10
+
+# --- Alles ab hier kommt erst in späteren Stufen. Ohne diese Abschnitte läuft der Dienst ohne Sync, ohne HA und ohne WLAN-Klassen. ---
+
+# [netz]
+# quelle = "networkmanager"            # braucht heim_ssid und/oder hotspot_ssid (sonst Fehler beim Start); die Namen nur in die Kopie auf dem Pi
+# heim_ssid = "<Name des Heim-WLAN>"
+# hotspot_ssid = "<Name des Handy-Hotspots>"
+
+# [mqtt]
+# box_id = "box1"
+# host = "broker.example.ts.net"
+# passwort = "<Passwort der Box>"      # nur in der Kopie auf dem Pi
+
+# [sync]
+# host = "qnap.example.ts.net"
+# modul = "tobibox"
+# pfad = "medien"
+# benutzer = "<gemeinsames Konto>"
+# passwort_datei = "/opt/tobibox/config/sync.pw"   # Rechte 600, nie im Repo
+# partial_dir = "/var/lib/tobibox/.rsync-partial"
+
+# [kopfhoerer]
+# quelle = "gpio"                      # Pin noch nicht bekannt
+# [tasten]
+# quelle = "gpio"                      # Pins noch nicht bekannt

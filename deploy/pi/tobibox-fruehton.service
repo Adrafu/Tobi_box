@@ -17,7 +17,9 @@
 [Unit]
 Description=Tobi Box: früher Start-Ton
 # Kein Before=tobiboxd.service. After=sound.target genügt, damit der Ausgang (ALSA) da ist.
-After=sound.target local-fs.target
+After=sound.target local-fs.target tobibox-audio.service
+# Der Ton-Regler (softvol "Tobi Ton") muss stehen, sonst bleibt der Frühton still (AP P.1). Der Dienst braucht unter einer Sekunde.
+Wants=tobibox-audio.service
 DefaultDependencies=no
 ConditionPathExists=/opt/tobibox/config/tobibox.toml
 

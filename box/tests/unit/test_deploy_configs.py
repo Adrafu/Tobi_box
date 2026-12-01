@@ -1,0 +1,298 @@
+"""AP P.1: Konfigurationsdateien für den Pi (``deploy/pi/``, ``box/config/tobibox.pi.example.toml``).
+
+Geprüft wird nur der Text der Dateien, nicht der Pi: ob die Kappung am Ausgang hält, zeigt erst der Pi-Probelauf (P.2).
+Die echten ``tobibox.toml*`` werden hier nie geöffnet.
+"""
+
+from __future__ import annotations
+
+import re
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from tobibox import config
+
+REPO = Path(__file__).resolve().parents[3]
+PI = REPO / "deploy" / "pi"
+BEISPIEL = REPO / "box" / "config" / "tobibox.pi.example.toml"
+
+BOX_UNITS = ["tobiboxd.service", "tobibox-fruehton.service", "tobibox-audio.service", "mpd.service.d/startvolume.conf"]
+
+
+def lies_unit(name: str) -> dict[str, dict[str, list[str]]]:
+    """Unit-Datei lesen: Abschnitt -> Schlüssel -> Liste der Werte (Schlüssel dürfen sich wiederholen; ``configparser`` kann das nicht)."""
+    ergebnis: dict[str, dict[str, list[str]]] = {}
+    abschnitt = ""
+    for zeile in (PI / name).read_text(encoding="utf-8").splitlines():
+        zeile = zeile.strip()
+        if not zeile or zeile.startswith(("#", ";")):
+            continue
+        if zeile.startswith("[") and zeile.endswith("]"):
+            abschnitt = zeile[1:-1]
+            ergebnis.setdefault(abschnitt, {})
+            continue
+        schluessel, _, wert = zeile.partition("=")
+        ergebnis[abschnitt].setdefault(schluessel.strip(), []).append(wert.strip())
+    return ergebnis
+
+
+def werte(unit: dict[str, dict[str, list[str]]], abschnitt: str, schluessel: str) -> list[str]:
+    """Alle Werte, jeder mit Leerzeichen getrennte Eintrag einzeln (``After=a b`` und ``After=c``)."""
+    ausgabe: list[str] = []
+    for w in unit.get(abschnitt, {}).get(schluessel, []):
+        ausgabe.extend(w.split())
+    return ausgabe
+
+
+def lies_asound() -> tuple[dict[str, float], dict[str, float]]:
+    """``max_dB`` und ``min_dB`` je softvol-Gerät aus ``asound.conf``."""
+    text = (PI / "asound.conf").read_text(encoding="utf-8")
+    text = "\n".join(z for z in text.splitlines() if not z.lstrip().startswith("#"))
+    maxdb: dict[str, float] = {}
+    mindb: dict[str, float] = {}
+    for m in re.finditer(r"pcm\.(\w+)\s*\{(.*?)\n\}", text, re.S):
+        name, rumpf = m.group(1), m.group(2)
+        if "type softvol" not in rumpf:
+            continue
+        maxdb[name] = float(re.search(r"max_dB\s+(-?[\d.]+)", rumpf).group(1))
+        mindb[name] = float(re.search(r"min_dB\s+(-?[\d.]+)", rumpf).group(1))
+    return maxdb, mindb
+
+
+# --- asound.conf ---------------------------------------------------------------------------------------------
+
+def test_asound_beide_regler_mit_gleichem_max_db():
+    maxdb, mindb = lies_asound()
+    assert set(maxdb) == {"tobi_hoerspiel", "tobi_ton"}
+    assert maxdb["tobi_hoerspiel"] == maxdb["tobi_ton"]
+    assert mindb["tobi_hoerspiel"] == mindb["tobi_ton"]
+
+
+def test_asound_max_db_ist_eine_kappung_nicht_ueber_null():
+    maxdb, _ = lies_asound()
+    assert all(-40.0 <= v <= 0.0 for v in maxdb.values())
+
+
+def test_asound_karte_nur_mit_platzhalter_nie_mit_nummer():
+    text = (PI / "asound.conf").read_text(encoding="utf-8")
+    code = "\n".join(z for z in text.splitlines() if not z.lstrip().startswith("#"))
+    assert "@KARTE@" in code
+    assert not re.search(r"hw:\d", code)
+    assert not re.search(r"card\s+\d", code)
+
+
+def test_asound_dmix_fuer_beide_benutzer():
+    text = (PI / "asound.conf").read_text(encoding="utf-8")
+    assert "type dmix" in text
+    assert "ipc_gid audio" in text and "ipc_perm 0660" in text
+
+
+def test_softvol_bereich_passt_zu_asound():
+    maxdb, mindb = lies_asound()
+    bereich = maxdb["tobi_hoerspiel"] - mindb["tobi_hoerspiel"]
+    konfig = config.lade(BEISPIEL)
+    assert konfig.toene.softvol_bereich_db == pytest.approx(bereich)
+    assert konfig.toene.kennlinie == config.KENNLINIE_ALSA_SOFTVOL
+
+
+# --- mpd.conf --------------------------------------------------------------------------------------------------
+
+def mpd_zeilen() -> list[str]:
+    return [z.strip() for z in (PI / "mpd.conf").read_text(encoding="utf-8").splitlines() if z.strip() and not z.strip().startswith("#")]
+
+
+def test_mpd_replaygain_zeilen():
+    z = mpd_zeilen()
+    assert any(x.split() == ["replaygain", '"track"'] for x in z)
+    assert any(x.split() == ["replaygain_preamp", '"0"'] for x in z)
+    assert any(x.split() == ["replaygain_missing_preamp", '"-6"'] for x in z)
+    assert any(x.split() == ["replaygain_limit", '"yes"'] for x in z)
+
+
+def test_mpd_puffer_und_nie_von_selbst_weiterspielen():
+    z = mpd_zeilen()
+    assert any(x.split() == ["audio_buffer_size", '"1024"'] for x in z)
+    assert not any(x.startswith("buffer_before_play") for x in z)  # timing.md: in MPD 0.23 veraltet
+    assert not any(x.startswith("state_file") for x in z)
+    assert any(x.split() == ["restore_paused", '"yes"'] for x in z)
+    assert any(x.split() == ["auto_update", '"no"'] for x in z)
+
+
+def test_mpd_ausgabe_ueber_softvol_mit_hardware_mixer():
+    text = "\n".join(mpd_zeilen())
+    assert 'device       "tobi_hoerspiel"' in text
+    assert 'mixer_type   "hardware"' in text
+    assert 'mixer_control "Tobi Hoerspiel"' in text
+    assert 'buffer_time  "100000"' in text
+
+
+def test_mpd_musikordner_ist_medienordner_der_box():
+    konfig = config.lade(BEISPIEL)
+    m = re.search(r'music_directory\s+"([^"]+)"', (PI / "mpd.conf").read_text(encoding="utf-8"))
+    assert m and Path(m.group(1)) == konfig.pfade.medien
+
+
+def test_mpd_dropin_ordnet_nach_ton_und_setzt_startlautstaerke():
+    u = lies_unit("mpd.service.d/startvolume.conf")
+    assert {"sound.target", "local-fs.target"} <= set(werte(u, "Unit", "After"))
+    assert any("tobibox-audio-init.sh startvolume" in w for w in u["Service"]["ExecStartPost"])
+    assert "Description" not in u.get("Unit", {}) and "ExecStart" not in u.get("Service", {})  # ersetzt die Debian-Unit nicht
+
+
+# --- tobiboxd.service ----------------------------------------------------------------------------------------------
+
+def test_tobiboxd_notify_und_neustartwerte():
+    u = lies_unit("tobiboxd.service")
+    assert u["Service"]["Type"] == ["notify"]
+    assert u["Service"]["Restart"] == ["on-failure"]
+    assert u["Service"]["RestartSec"] == ["3"]
+    assert u["Service"]["TimeoutStartSec"] == ["300"]
+    assert u["Service"]["StandardOutput"] == ["journal"]
+    assert u["Unit"]["StartLimitIntervalSec"] == ["120"]
+    assert u["Unit"]["StartLimitBurst"] == ["5"]
+
+
+def test_tobiboxd_laufzeitverzeichnis_bleibt_bestehen():
+    u = lies_unit("tobiboxd.service")
+    assert u["Service"]["RuntimeDirectory"] == ["tobibox"]
+    assert u["Service"]["RuntimeDirectoryPreserve"] == ["yes"]
+    f = lies_unit("tobibox-fruehton.service")
+    assert f["Service"]["RuntimeDirectory"] == u["Service"]["RuntimeDirectory"]
+    assert f["Service"]["RuntimeDirectoryPreserve"] == ["yes"]
+
+
+def test_tobiboxd_reihenfolge_nach_ton_und_mpd_ohne_netz():
+    u = lies_unit("tobiboxd.service")
+    assert {"local-fs.target", "sound.target", "mpd.service"} <= set(werte(u, "Unit", "After"))
+    assert "mpd.service" in werte(u, "Unit", "Wants")
+    assert werte(u, "Install", "WantedBy") == ["multi-user.target"]
+    assert u["Unit"].get("DefaultDependencies") is None  # Vorgabe-Abhängigkeiten bleiben
+
+
+def test_tobiboxd_pfade_wie_fruehdienst():
+    u = lies_unit("tobiboxd.service")
+    f = lies_unit("tobibox-fruehton.service")
+    assert u["Service"]["User"] == f["Service"]["User"] == ["tobibox"]
+    assert u["Service"]["Environment"][0] == f["Service"]["Environment"][0]  # TOBIBOX_CONFIG
+    assert u["Service"]["ExecStart"][0].startswith("/opt/tobibox/venv/bin/tobiboxd --config /opt/tobibox/config/tobibox.toml")
+    assert f["Service"]["ExecStart"][0].startswith("/opt/tobibox/venv/bin/python -m tobibox.fruehton")
+    assert u["Unit"]["ConditionPathExists"] == f["Unit"]["ConditionPathExists"] == ["/opt/tobibox/config/tobibox.toml"]
+
+
+def test_tobiboxd_startet_python_direkt_ohne_shell():
+    ex = lies_unit("tobiboxd.service")["Service"]["ExecStart"][0]
+    assert not re.search(r"(^|/)(sh|bash)\b", ex.split()[0])
+
+
+@pytest.mark.parametrize("name", BOX_UNITS)
+def test_box_einheiten_warten_nicht_auf_das_netz(name):
+    text = (PI / name).read_text(encoding="utf-8")
+    code = "\n".join(z for z in text.splitlines() if not z.lstrip().startswith("#"))
+    assert "network-online.target" not in code
+    assert "NetworkManager-wait-online" not in code
+
+
+@pytest.mark.parametrize("name", ["tobibox-fruehton.service", "tobibox-audio.service"])
+def test_fruehe_einheiten_nach_ton_ausgang(name):
+    u = lies_unit(name)
+    assert "sound.target" in werte(u, "Unit", "After")
+
+
+def test_fruehdienst_wartet_auf_ton_regler_ohne_before_tobiboxd():
+    f = lies_unit("tobibox-fruehton.service")
+    assert "tobibox-audio.service" in werte(f, "Unit", "After")
+    assert "Before" not in f["Unit"]
+
+
+def test_ton_regler_dienst_ist_oneshot():
+    u = lies_unit("tobibox-audio.service")
+    assert u["Service"]["Type"] == ["oneshot"]
+    assert u["Service"]["ExecStart"][0].endswith("tobibox-audio-init.sh init")
+
+
+# --- tobiboxd meldet READY=1 ---------------------------------------------------------------------------------------
+
+def test_tobiboxd_meldet_ready_per_sd_notify():
+    app = (REPO / "box" / "src" / "tobibox" / "app.py").read_text(encoding="utf-8")
+    assert "notify.bereit()" in app
+    assert re.search(r"melde_bereit: bool = True", app)  # der Dienst (main) meldet vorgabemäßig
+    notify = (REPO / "box" / "src" / "tobibox" / "notify.py").read_text(encoding="utf-8")
+    assert '"READY=1"' in notify
+
+
+# --- Pi-Beispielkonfiguration ----------------------------------------------------------------------------------------
+
+def test_pi_beispiel_laedt_ohne_warnung(capfd):
+    konfig = config.lade(BEISPIEL)
+    ausgabe = capfd.readouterr()
+    assert "unbekannte_schluessel" not in ausgabe.out + ausgabe.err
+    assert "unbekannte_abschnitte" not in ausgabe.out + ausgabe.err
+    assert konfig.strom is not None and konfig.strom.quelle == "pisugar"
+    assert konfig.strom.taste_pisugar is True  # Vorgabe wegen quelle = "pisugar"
+    assert konfig.protokoll.ziel == "stdout"
+    assert konfig.lautstaerke.start <= konfig.lautstaerke.max
+    assert konfig.netz is None and konfig.mqtt is None and konfig.sync is None
+
+
+def test_pi_beispiel_pfade_und_ton():
+    konfig = config.lade(BEISPIEL)
+    assert konfig.pfade.zustand == Path("/var/lib/tobibox")
+    assert konfig.pfade.medien == Path("/var/lib/tobibox/medien")
+    assert konfig.toene.ordner == Path("/opt/tobibox/app/box/sounds/sprache")
+    assert list(konfig.toene.kommando[:4]) == ["aplay", "-q", "-D", "tobi_ton"]
+    assert "{datei}" in konfig.toene.kommando
+    assert (REPO / "box" / "sounds" / "sprache" / "start.wav").is_file()
+
+
+def test_pi_beispiel_leser_name_passt_zur_udev_regel():
+    konfig = config.lade(BEISPIEL)
+    regel = (PI / "99-tobibox-reader.rules.example").read_text(encoding="utf-8")
+    m = re.search(r'SYMLINK\+="([^"]+)"', regel)
+    assert m and konfig.leser.geraet == "/dev/" + m.group(1)
+    assert 'ATTRS{idVendor}=="303a"' in regel and "SERIENNUMMER" in regel
+    assert "tobibox-leser" in regel
+
+
+def test_pi_beispiel_ohne_geheimnisse_und_echte_namen():
+    for datei in [BEISPIEL, *PI.glob("*")]:
+        if not datei.is_file():
+            continue
+        text = datei.read_text(encoding="utf-8")
+        assert not re.search(r"(?im)^\s*(passwort|password)\s*=\s*\"(?!<)", text), datei
+        assert not re.search(r"(?im)^\s*[a-z_]*ssid\s*=", text), datei  # nur auskommentiert, mit Platzhalter
+
+
+def test_pi_abschaltkommando_passt_zur_sudoers_regel():
+    konfig = config.lade(BEISPIEL)
+    k = list(konfig.strom.abschalt_kommando)
+    assert k[:2] == ["sudo", "-n"]
+    install = (PI / "install.sh").read_text(encoding="utf-8")
+    assert " ".join(k[2:]) in install  # dieselbe Zeile steht in der sudoers-Regel von install.sh
+
+
+# --- install.sh ---------------------------------------------------------------------------------------------------
+
+def test_install_sh_syntax_und_schalter():
+    pfad = PI / "install.sh"
+    subprocess.run(["bash", "-n", str(pfad)], check=True)
+    text = pfad.read_text(encoding="utf-8")
+    assert "set -euo pipefail" in text
+    assert "--ausgabe" in text and "klinke" in text and "i2s" in text
+    assert "dtoverlay=max98357a" in text
+    assert "pisugar-server" in text and "apt-get install" in text
+    assert "pisugar" not in re.findall(r"PAKETE=\(([^)]*)\)", text)[0]  # wird nicht installiert
+    for dienst in ["NetworkManager-wait-online", "e2scrub_reap", "ModemManager", "bluetooth", "hciuart", "keyboard-setup"]:
+        assert dienst in text
+
+
+def test_install_sh_ueberschreibt_vorhandene_konfiguration_nie():
+    text = (PI / "install.sh").read_text(encoding="utf-8")
+    m = re.search(r'if \[ -e "\$OPT/config/tobibox.toml" \]; then(.*?)\nelse(.*?)\nfi\n', text, re.S)
+    assert m and "bleibt unverändert" in m.group(1) and "tobibox.pi.example.toml" in m.group(2)
+
+
+def test_alle_skripte_ausfuehrbar():
+    for name in ["install.sh", "tobibox-audio-init.sh"]:
+        assert (PI / name).stat().st_mode & 0o111, name

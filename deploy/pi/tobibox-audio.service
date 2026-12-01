@@ -1,0 +1,18 @@
+# Ton-Regler vorbereiten (AP P.1): öffnet die softvol-Geräte einmal still und setzt die Regler (tobibox-audio-init.sh).
+# Muss vor dem ersten Ton da sein, sonst wäre der Regler "Tobi Ton" nach dem Einschalten still (softvol-Regler entstehen erst beim Öffnen).
+# Kein Netz, kein multi-user: Start nach Dateisystem und Ton-Ausgang. Dauer: unter einer Sekunde.
+[Unit]
+Description=Tobi Box: Ton-Regler vorbereiten
+DefaultDependencies=no
+After=sound.target local-fs.target
+ConditionPathExists=/opt/tobibox/config/audio.env
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+EnvironmentFile=/opt/tobibox/config/audio.env
+ExecStart=/opt/tobibox/bin/tobibox-audio-init.sh init
+TimeoutStartSec=20
+
+[Install]
+WantedBy=sysinit.target

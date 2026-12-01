@@ -1,0 +1,37 @@
+# Tobi Box: Box-Dienst (AP P.1). Installiert von deploy/pi/install.sh nach /etc/systemd/system/.
+#
+# Der Dienst wartet NICHT auf Netz und nicht auf multi-user: Er startet nach dem Dateisystem, dem Ton-Ausgang und MPD
+# (Entscheidung Tobias, 01.12.; Ziel 8,5 s ab 5 V bis "bereit", docs/timing.md). WLAN, Sync und MQTT holt der Dienst selbst nach.
+# Kein After=/Wants=network-online.target hier und in den anderen Box-Einheiten (der Test test_deploy_configs.py prüft das).
+#
+# Type=notify: tobiboxd meldet READY=1 (box/src/tobibox/notify.py), sobald MPD verbunden ist und "Bereit" gilt.
+# Der Dienst läuft aus der Python-Umgebung /opt/tobibox/venv (dort ist das Paket "tobibox" installiert), deshalb kein PYTHONPATH.
+
+[Unit]
+Description=Tobi Box: Box-Dienst
+After=local-fs.target sound.target mpd.service tobibox-audio.service
+Wants=mpd.service tobibox-audio.service
+ConditionPathExists=/opt/tobibox/config/tobibox.toml
+StartLimitIntervalSec=120
+StartLimitBurst=5
+
+[Service]
+Type=notify
+NotifyAccess=main
+User=tobibox
+Group=tobibox
+Environment=TOBIBOX_CONFIG=/opt/tobibox/config/tobibox.toml
+Environment=PYTHONUNBUFFERED=1
+# Gleiches Verzeichnis wie im Frühdienst (Marke /run/tobibox/fruehton); es bleibt bestehen, wenn einer der beiden endet.
+RuntimeDirectory=tobibox
+RuntimeDirectoryMode=0755
+RuntimeDirectoryPreserve=yes
+ExecStart=/opt/tobibox/venv/bin/tobiboxd --config /opt/tobibox/config/tobibox.toml
+Restart=on-failure
+RestartSec=3
+TimeoutStartSec=300
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

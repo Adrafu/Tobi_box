@@ -1,0 +1,326 @@
+#!/usr/bin/env bash
+# Tobi Box: Installation auf einem Raspberry Pi (AP P.1).
+# Zielsystem: Raspberry Pi OS Lite (Legacy, 32 Bit), Debian 12 Bookworm, armhf, Python 3.11.
+#
+# Aufruf (im geklonten Repo, als root):
+#   sudo deploy/pi/install.sh [--ausgabe klinke|i2s] [--karte NAME]
+#
+# Das Skript ist idempotent: Es darf nach jedem "git pull" erneut laufen und aktualisiert den Code.
+# Es stellt nie Fragen. Eine vorhandene /opt/tobibox/config/tobibox.toml wird nie überschrieben.
+# pisugar-server installiert es NICHT (Hersteller-Skript, Modell "PiSugar 3"); es prüft nur, ob er läuft.
+set -euo pipefail
+
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+DEPLOY="$REPO/deploy/pi"
+OPT=/opt/tobibox
+STATE=/var/lib/tobibox
+TODO=()          # Was der Mensch noch tun muss (Zusammenfassung am Ende)
+NEUSTART=0       # Neustart nötig (config.txt geändert)
+
+AUSGABE=klinke
+KARTE=""
+
+schritt() { printf '\n==> %s\n' "$*"; }
+info()    { printf '    %s\n' "$*"; }
+warnung() { printf '    WARNUNG: %s\n' "$*" >&2; }
+fehler()  { printf 'FEHLER: %s\n' "$*" >&2; exit 1; }
+
+hilfe() {
+    cat <<'TEXT'
+Aufruf: sudo deploy/pi/install.sh [--ausgabe klinke|i2s] [--karte NAME]
+
+  --ausgabe klinke   Ton über die Klinkenbuchse des Pi 3 A+ (ALSA-Karte "Headphones"). Vorgabe.
+  --ausgabe i2s      Ton über den MAX98357A am I2S-Anschluss (setzt das Overlay in config.txt, Neustart nötig).
+  --karte NAME       Name der ALSA-Karte erzwingen (nur wenn die Erkennung nicht passt).
+  --hilfe            Diese Hilfe.
+TEXT
+}
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --ausgabe) [ $# -ge 2 ] || fehler "--ausgabe braucht klinke oder i2s"; AUSGABE="$2"; shift 2 ;;
+        --karte)   [ $# -ge 2 ] || fehler "--karte braucht einen Namen"; KARTE="$2"; shift 2 ;;
+        --hilfe|-h|--help) hilfe; exit 0 ;;
+        *) hilfe >&2; fehler "unbekannter Schalter: $1" ;;
+    esac
+done
+case "$AUSGABE" in klinke|i2s) ;; *) fehler "--ausgabe muss klinke oder i2s sein, nicht '$AUSGABE'" ;; esac
+case "$KARTE" in *[!A-Za-z0-9_-]*) fehler "--karte darf nur Buchstaben, Ziffern, _ und - enthalten" ;; esac
+
+# ---------------------------------------------------------------------------------------------------------
+schritt "1/12 Voraussetzungen prüfen"
+[ "$(id -u)" -eq 0 ] || fehler "bitte als root starten: sudo deploy/pi/install.sh"
+# shellcheck disable=SC1091
+. /etc/os-release
+[ "${ID:-}" = "debian" ] || [ "${ID_LIKE:-}" = "debian" ] || fehler "kein Debian/Raspberry Pi OS (ID=${ID:-?})"
+[ "${VERSION_ID:-}" = "12" ] || fehler "Debian 12 (Bookworm) nötig, gefunden: ${VERSION_ID:-?}"
+ARCH="$(dpkg --print-architecture)"
+[ "$ARCH" = "armhf" ] || fehler "armhf (32 Bit) nötig, gefunden: $ARCH"
+command -v python3 >/dev/null || fehler "python3 fehlt"
+python3 -c 'import sys; sys.exit(0 if sys.version_info[:2] == (3, 11) else 1)' \
+    || fehler "Python 3.11 nötig, gefunden: $(python3 -V 2>&1)"
+[ -d "$REPO/box/src/tobibox" ] || fehler "Repo nicht gefunden unter $REPO (box/src/tobibox fehlt)"
+info "Debian 12, armhf, $(python3 -V), Ausgabe: $AUSGABE"
+
+# ---------------------------------------------------------------------------------------------------------
+schritt "2/12 Pakete (MPD, ALSA-Werkzeuge, Python-venv, rsync, minisign)"
+PAKETE=(mpd alsa-utils python3-venv rsync minisign sudo)
+FEHLEN=()
+for p in "${PAKETE[@]}"; do
+    dpkg -s "$p" >/dev/null 2>&1 || FEHLEN+=("$p")
+done
+if [ "${#FEHLEN[@]}" -gt 0 ]; then
+    info "installiere: ${FEHLEN[*]}"
+    apt-get update -qq
+    DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends "${FEHLEN[@]}"
+else
+    info "alles schon da"
+fi
+
+# ---------------------------------------------------------------------------------------------------------
+schritt "3/12 Benutzer, Gruppen und Verzeichnisse"
+if ! id tobibox >/dev/null 2>&1; then
+    adduser --system --group --home "$STATE" --no-create-home --shell /usr/sbin/nologin tobibox >/dev/null
+    info "Benutzer tobibox angelegt"
+fi
+usermod -aG audio,dialout tobibox
+install -d -o root -g root -m 0755 "$OPT" "$OPT/bin" "$OPT/app"
+install -d -o root -g tobibox -m 0750 "$OPT/config"
+install -d -o tobibox -g tobibox -m 0755 "$STATE" "$STATE/medien" "$STATE/.rsync-partial"
+info "Code: $OPT, Zustand und Medien: $STATE"
+
+# Zustandsverzeichnis mit noatime (jedes Lesen schreibt sonst auf die SD-Karte). Pi OS hat es auf / meist schon.
+if findmnt -no OPTIONS --target "$STATE" | tr ',' '\n' | grep -qx noatime; then
+    info "Dateisystem von $STATE ist mit noatime eingebunden"
+else
+    MP="$(findmnt -no TARGET --target "$STATE")"
+    if [ ! -e /etc/fstab.vor-tobibox ]; then cp -a /etc/fstab /etc/fstab.vor-tobibox; fi
+    if awk -v mp="$MP" '$1 !~ /^#/ && $2 == mp {found=1} END {exit !found}' /etc/fstab; then
+        awk -v mp="$MP" 'BEGIN{OFS="\t"} $1 !~ /^#/ && $2 == mp && $4 !~ /noatime/ {$4 = $4 ",noatime"} {print}' /etc/fstab >/etc/fstab.neu
+        mv /etc/fstab.neu /etc/fstab
+        mount -o remount,noatime "$MP" || warnung "remount mit noatime fehlgeschlagen; gilt nach dem nächsten Neustart"
+        info "noatime für $MP in /etc/fstab ergänzt (Sicherung: /etc/fstab.vor-tobibox)"
+    else
+        warnung "$MP steht nicht in /etc/fstab; noatime bitte von Hand setzen"
+        TODO+=("noatime für $MP in /etc/fstab setzen (Schreibbudget)")
+    fi
+fi
+
+# ---------------------------------------------------------------------------------------------------------
+schritt "4/12 Code nach $OPT/app kopieren und Python-Umgebung bauen"
+# Eigener Unterordner app/: --delete kann config/, venv/ und den Zustand nie berühren.
+# Nicht kopiert: Tests, lokale Testmedien, Laufzeitdaten und die Konfigurationen (config/ enthält lokale Dateien mit Passwörtern).
+mkdir -p "$OPT/app/box"
+rsync -a --delete \
+    --exclude '__pycache__/' --exclude '*.pyc' --exclude '*.egg-info/' --exclude 'build/' \
+    --exclude 'tests/' --exclude 'var/' --exclude 'config/' --exclude 'medien-beispiel/' --exclude 'medien-sprache/' \
+    "$REPO/box/" "$OPT/app/box/"
+if [ ! -x "$OPT/venv/bin/python" ]; then
+    python3 -m venv "$OPT/venv"
+    info "venv angelegt"
+fi
+# Erst die festen Abhängigkeiten (pyproject.toml), dann das Paket selbst neu (gleiche Versionsnummer: --force-reinstall).
+"$OPT/venv/bin/pip" install --quiet --disable-pip-version-check "$OPT/app/box"
+"$OPT/venv/bin/pip" install --quiet --disable-pip-version-check --force-reinstall --no-deps "$OPT/app/box"
+rm -rf "$OPT/app/box/build" "$OPT/app/box/src/tobibox.egg-info"
+info "Paket tobibox installiert: $("$OPT/venv/bin/python" -c 'import tobibox; print(tobibox.__version__)')"
+
+# ---------------------------------------------------------------------------------------------------------
+schritt "5/12 ALSA-Karte und Ausgabe ($AUSGABE)"
+CONFIG_TXT=/boot/firmware/config.txt
+[ -f "$CONFIG_TXT" ] || CONFIG_TXT=/boot/config.txt
+config_txt_aendern() {   # $1 = neuer Inhalt liegt in /tmp-Datei $2
+    if ! cmp -s "$CONFIG_TXT" "$1"; then
+        [ -e "$CONFIG_TXT.vor-tobibox" ] || cp -a "$CONFIG_TXT" "$CONFIG_TXT.vor-tobibox"
+        cat "$1" >"$CONFIG_TXT"
+        NEUSTART=1
+        return 0
+    fi
+    return 1
+}
+NEU="$(mktemp)"
+if [ "$AUSGABE" = "i2s" ]; then
+    # Overlay "max98357a" (raspberrypi/linux, overlays/README: "Configures the Maxim MAX98357A I2S DAC"; Adafruit nennt für diesen
+    # Chip dasselbe Overlay) ist der Treiber für genau diesen Verstärker. Es braucht keine eigene Karte "hifiberry-dac".
+    # Parameter: no-sdmode (SD_MODE-Pin nicht verwalten), sdmode-pin (Vorgabe GPIO4). Pin und Verdrahtung sind noch offen (Breadboard).
+    # Onboard-Audio aus: sonst gäbe es zwei Karten und die Nummern verschöben sich.
+    sed -e 's/^dtparam=audio=on[[:space:]]*$/#dtparam=audio=on # tobibox/' "$CONFIG_TXT" \
+        | grep -v '^dtoverlay=max98357a # tobibox$' >"$NEU"
+    printf 'dtoverlay=max98357a # tobibox\n' >>"$NEU"
+else
+    # Klinke: eigene Zeilen zurücknehmen (falls vorher i2s gewählt war).
+    sed -e 's/^#dtparam=audio=on # tobibox$/dtparam=audio=on/' "$CONFIG_TXT" | grep -v '^dtoverlay=max98357a # tobibox$' >"$NEU"
+fi
+if config_txt_aendern "$NEU"; then
+    info "$CONFIG_TXT geändert (Sicherung: $CONFIG_TXT.vor-tobibox)"
+    TODO+=("Pi neu starten (sudo reboot): $CONFIG_TXT wurde für die Ausgabe '$AUSGABE' geändert")
+else
+    info "$CONFIG_TXT passt schon"
+fi
+rm -f "$NEU"
+
+if [ -z "$KARTE" ]; then
+    if [ "$AUSGABE" = "klinke" ]; then
+        KARTE=Headphones
+    else
+        # Name der I2S-Karte: erste Karte, die weder Klinke noch HDMI ist. Gibt es sie noch nicht (vor dem Neustart), steht ein Platzhalter.
+        KARTE="$(sed -n 's/^ *[0-9]* \[\([A-Za-z0-9_-]*\) *\].*/\1/p' /proc/asound/cards 2>/dev/null | grep -v -e '^Headphones$' -e '^vc4hdmi' | head -n 1 || true)"
+        if [ -z "$KARTE" ]; then
+            KARTE=MAX98357A
+            warnung "I2S-Karte noch nicht sichtbar (vor dem Neustart normal); vorläufiger Name: $KARTE"
+            TODO+=("Nach dem Neustart 'cat /proc/asound/cards' ansehen und install.sh noch einmal mit --ausgabe i2s --karte <Name> starten")
+        fi
+    fi
+fi
+info "ALSA-Karte: $KARTE"
+if ! grep -q "\[$KARTE *\]" /proc/asound/cards 2>/dev/null; then
+    warnung "Karte '$KARTE' ist im Moment nicht in /proc/asound/cards"
+fi
+
+# ---------------------------------------------------------------------------------------------------------
+schritt "6/12 Konfigurationsdateien (ALSA, MPD, journald, Ton-Regler)"
+installiere() {   # $1 Quelle, $2 Ziel, $3 Modus; ersetzt @KARTE@; gibt 0 zurück, wenn sich etwas geändert hat
+    local quelle="$1" ziel="$2" modus="${3:-0644}" tmp
+    tmp="$(mktemp)"
+    sed "s/@KARTE@/$KARTE/g" "$quelle" >"$tmp"
+    install -d "$(dirname "$ziel")"
+    if [ -f "$ziel" ] && cmp -s "$tmp" "$ziel"; then rm -f "$tmp"; return 1; fi
+    install -m "$modus" -o root -g root "$tmp" "$ziel"
+    rm -f "$tmp"
+    info "geschrieben: $ziel"
+    return 0
+}
+GEAENDERT_MPD=0
+if [ -f /etc/mpd.conf ] && [ ! -e /etc/mpd.conf.vor-tobibox ]; then cp -a /etc/mpd.conf /etc/mpd.conf.vor-tobibox; fi
+[ -f /etc/asound.conf ] && [ ! -e /etc/asound.conf.vor-tobibox ] && ! grep -q 'tobi_hoerspiel' /etc/asound.conf && cp -a /etc/asound.conf /etc/asound.conf.vor-tobibox
+installiere "$DEPLOY/asound.conf" /etc/asound.conf && GEAENDERT_MPD=1
+installiere "$DEPLOY/mpd.conf" /etc/mpd.conf && GEAENDERT_MPD=1
+installiere "$DEPLOY/journald-tobibox.conf" /etc/systemd/journald.conf.d/tobibox.conf && systemctl restart systemd-journald
+installiere "$DEPLOY/tobibox-audio-init.sh" "$OPT/bin/tobibox-audio-init.sh" 0755 || true
+printf 'TOBIBOX_KARTE=%s\nTOBIBOX_START_PROZENT=20\n' "$KARTE" >"$OPT/config/audio.env.neu"
+if ! cmp -s "$OPT/config/audio.env.neu" "$OPT/config/audio.env" 2>/dev/null; then
+    mv "$OPT/config/audio.env.neu" "$OPT/config/audio.env"; GEAENDERT_MPD=1
+else
+    rm -f "$OPT/config/audio.env.neu"
+fi
+chown root:tobibox "$OPT/config/audio.env"; chmod 0640 "$OPT/config/audio.env"
+
+# ---------------------------------------------------------------------------------------------------------
+schritt "7/12 Konfiguration der Box"
+if [ -e "$OPT/config/tobibox.toml" ]; then
+    info "$OPT/config/tobibox.toml gibt es schon: bleibt unverändert"
+else
+    install -m 0640 -o root -g tobibox "$REPO/box/config/tobibox.pi.example.toml" "$OPT/config/tobibox.toml"
+    info "Beispiel kopiert nach $OPT/config/tobibox.toml"
+    TODO+=("$OPT/config/tobibox.toml prüfen (Lautstärke, später [netz], [mqtt], [sync]); Passwörter nur dort eintragen")
+fi
+# Der Dienst darf genau einen Befehl als root: herunterfahren (Akku-Tiefstand, Hauptknopf lang).
+SUDOERS_TMP="$(mktemp)"
+printf '# Tobi Box: der Box-Dienst darf herunterfahren (abschalt_kommando in tobibox.toml)\ntobibox ALL=(root) NOPASSWD: /usr/bin/systemctl poweroff\n' >"$SUDOERS_TMP"
+if visudo -cqf "$SUDOERS_TMP"; then
+    if ! cmp -s "$SUDOERS_TMP" /etc/sudoers.d/tobibox 2>/dev/null; then
+        install -m 0440 -o root -g root "$SUDOERS_TMP" /etc/sudoers.d/tobibox
+        info "geschrieben: /etc/sudoers.d/tobibox"
+    fi
+else
+    warnung "sudoers-Regel ungültig, nicht installiert"
+fi
+rm -f "$SUDOERS_TMP"
+KONFIG_FEHLER="$(mktemp)"
+if runuser -u tobibox -- "$OPT/venv/bin/python" -c \
+    'from tobibox import config; config.lade("/opt/tobibox/config/tobibox.toml")' 2>"$KONFIG_FEHLER"; then
+    info "Konfiguration lässt sich laden"
+else
+    warnung "Konfiguration fehlerhaft: $(tail -n 1 "$KONFIG_FEHLER")"
+    TODO+=("$OPT/config/tobibox.toml korrigieren (siehe Warnung oben)")
+fi
+rm -f "$KONFIG_FEHLER"
+
+# ---------------------------------------------------------------------------------------------------------
+schritt "8/12 Leser (ESP32-S3): udev-Regel"
+ESP=()
+for d in /sys/bus/usb/devices/*; do
+    [ -r "$d/idVendor" ] && [ -r "$d/idProduct" ] || continue
+    if [ "$(cat "$d/idVendor")" = "303a" ] && [ "$(cat "$d/idProduct")" = "1001" ]; then
+        [ -r "$d/serial" ] && ESP+=("$(cat "$d/serial")")
+    fi
+done
+if [ "${#ESP[@]}" -eq 1 ]; then
+    sed "s/SERIENNUMMER/${ESP[0]}/" "$DEPLOY/99-tobibox-reader.rules.example" >/etc/udev/rules.d/99-tobibox-reader.rules
+    udevadm control --reload-rules
+    udevadm trigger --subsystem-match=tty --action=add
+    info "Regel geschrieben (Seriennummer ${ESP[0]}); Gerät: /dev/tobibox-leser"
+elif [ "${#ESP[@]}" -gt 1 ]; then
+    warnung "${#ESP[@]} ESP32 angesteckt: Seriennummer nicht eindeutig, es wird keine Regel geschrieben"
+    TODO+=("Nur den Leser anstecken und install.sh noch einmal ausführen (udev-Regel für /dev/tobibox-leser)")
+else
+    info "kein ESP32 angesteckt: keine udev-Regel (Vorlage: deploy/pi/99-tobibox-reader.rules.example)"
+    TODO+=("Leser (ESP32) anstecken und install.sh noch einmal ausführen: es setzt dann die Seriennummer in die udev-Regel ein")
+fi
+
+# ---------------------------------------------------------------------------------------------------------
+schritt "9/12 systemd-Einheiten"
+install -m 0644 "$DEPLOY/tobiboxd.service" /etc/systemd/system/tobiboxd.service
+install -m 0644 "$DEPLOY/tobibox-fruehton.service" /etc/systemd/system/tobibox-fruehton.service
+install -m 0644 "$DEPLOY/tobibox-audio.service" /etc/systemd/system/tobibox-audio.service
+install -d /etc/systemd/system/mpd.service.d
+install -m 0644 "$DEPLOY/mpd.service.d/startvolume.conf" /etc/systemd/system/mpd.service.d/startvolume.conf
+systemctl daemon-reload
+systemctl enable tobibox-audio.service tobibox-fruehton.service tobiboxd.service mpd.service >/dev/null 2>&1
+info "aktiviert: tobibox-audio, tobibox-fruehton, tobiboxd, mpd (alle ohne Warten auf Netz)"
+
+# ---------------------------------------------------------------------------------------------------------
+schritt "10/12 Dienste abschalten, die die Startzeit kosten"
+for u in NetworkManager-wait-online e2scrub_reap ModemManager bluetooth hciuart keyboard-setup; do
+    if systemctl list-unit-files "$u.service" 2>/dev/null | grep -q "^$u.service"; then
+        systemctl disable "$u.service" >/dev/null 2>&1 || true
+        info "abgeschaltet: $u"
+    fi
+done
+
+# ---------------------------------------------------------------------------------------------------------
+schritt "11/12 PiSugar und I2C prüfen (wird nicht installiert)"
+if systemctl is-active --quiet pisugar-server; then
+    info "pisugar-server läuft"
+else
+    warnung "pisugar-server läuft nicht"
+    TODO+=("pisugar-server mit dem Hersteller-Skript installieren (Modell: PiSugar 3), danach: sudo systemctl restart tobiboxd")
+fi
+if [ -e /dev/i2c-1 ]; then
+    info "I2C ist an (/dev/i2c-1)"
+else
+    warnung "I2C ist aus"
+    TODO+=("I2C einschalten: sudo raspi-config nonint do_i2c 0, dann neu starten")
+fi
+
+# ---------------------------------------------------------------------------------------------------------
+schritt "12/12 Dienste starten"
+if [ "$GEAENDERT_MPD" -eq 1 ]; then
+    systemctl restart tobibox-audio.service || warnung "tobibox-audio.service ließ sich nicht starten"
+    systemctl restart mpd.service || warnung "mpd.service ließ sich nicht starten (journalctl -u mpd)"
+else
+    systemctl start mpd.service || true
+fi
+if [ "$NEUSTART" -eq 1 ]; then
+    info "tobiboxd wird erst nach dem Neustart gestartet"
+else
+    systemctl restart tobiboxd.service || warnung "tobiboxd.service ließ sich nicht starten (journalctl -u tobiboxd)"
+fi
+
+# ---------------------------------------------------------------------------------------------------------
+printf '\n=========================================================\n'
+printf 'Zusammenfassung\n'
+printf '=========================================================\n'
+printf '  Code:           %s/app/box  (Umgebung: %s/venv)\n' "$OPT" "$OPT"
+printf '  Konfiguration:  %s/config/tobibox.toml\n' "$OPT"
+printf '  Zustand/Medien: %s, %s/medien\n' "$STATE" "$STATE"
+printf '  Ton:            %s, Karte %s\n' "$AUSGABE" "$KARTE"
+printf '  Prüfen:         systemctl status tobiboxd mpd ; journalctl -u tobiboxd -f\n'
+printf '  Aktualisieren:  cd <Repo> && git pull && sudo deploy/pi/install.sh\n'
+if [ "${#TODO[@]}" -gt 0 ]; then
+    printf '\nNoch zu tun:\n'
+    n=1
+    for t in "${TODO[@]}"; do printf '  %d. %s\n' "$n" "$t"; n=$((n + 1)); done
+else
+    printf '\nNichts mehr zu tun.\n'
+fi

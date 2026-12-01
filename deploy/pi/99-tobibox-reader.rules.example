@@ -1,0 +1,7 @@
+# Fester Gerätename für den Leser (ESP32-S3 SuperMini, USB-Serial/JTAG, Espressif VID 303a, PID 1001).
+# Beispiel mit Platzhalter. deploy/pi/install.sh setzt die Seriennummer des angesteckten ESP32 ein und legt die Regel
+# als /etc/udev/rules.d/99-tobibox-reader.rules ab. Ist beim Installieren kein ESP32 angesteckt (oder sind es mehrere),
+# bleibt es bei diesem Beispiel: Leser anstecken und install.sh noch einmal ausführen.
+# Seriennummer von Hand: udevadm info -a -n /dev/ttyACM0 | grep serial
+# Der Name unter SYMLINK muss zu [leser] geraet in tobibox.toml passen (/dev/tobibox-leser).
+SUBSYSTEM=="tty", ATTRS{idVendor}=="303a", ATTRS{idProduct}=="1001", ATTRS{serial}=="SERIENNUMMER", SYMLINK+="tobibox-leser", GROUP="dialout", MODE="0660"
