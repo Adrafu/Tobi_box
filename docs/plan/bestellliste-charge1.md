@@ -125,4 +125,5 @@ Berrybase entfällt damit ganz.
 - Ein **USB-C-auf-USB-A-Datenkabel** (ESP32-S3 an den Pi) ist nicht auf der
   Liste; ein vorhandenes reicht, wenn es Daten überträgt.
 - Hat der Mac keinen SD-Schlitz, braucht es einen USB-SD-Kartenleser.
-- Der PiSugar kommt erst nach dem ersten Probelauf mit Netzteil auf den Pi.
+- ~~Der PiSugar kommt erst nach dem ersten Probelauf mit Netzteil auf den Pi.~~
+  Geändert 01.12. (Tobias): Probelauf gleich mit dem Pi 3 A+ auf dem PiSugar.
