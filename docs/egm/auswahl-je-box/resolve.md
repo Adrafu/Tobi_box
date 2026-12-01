@@ -111,3 +111,29 @@ Der Agent, der Rev. 3 schreibt, hat 11 Unklarheiten gemeldet. Der PL hat sie so 
 9. **Neuer Fehlercode:** `nichts_wartet` (Vertragsänderung).
 10. **`ziel_fehlt`:** Für Ziele außerhalb der gültigen Auswahl wird es weiter nicht ausgelöst. Grund: Abgelehnt wird in der Praxis nur bei falscher HA-Uhr oder kurz nach „Liste neu ausrollen“. Der Status zeigt dann `abgelehnt`, und HA warnt.
 11. **`auswahl.json` verloren:** `neu_ab` wird neu auf heute gesetzt. Was in den letzten 30 Tagen neu war, gilt dann als alt. Das ist ein bekanntes Risiko und steht in Abschnitt 12.
+
+## Runde 4 (01.12.): Code-Reviews AW2/AW3
+
+Berichte: `review_code_ha.md` (CH-1 bis CH-10) und `review_code_box.md` (CB-1 bis CB-10). Entschieden hat der PL.
+
+| Befund | Entscheidung |
+|---|---|
+| CH-1 | `auswahl.json` in HA bekommt `.bak` und wird atomar geschrieben. Ist die Datei kaputt, liest HA die `.bak`. Fehlen beide, obwohl schon einmal eine Auswahl veröffentlicht wurde (erkennbar an einer zurückgehaltenen Nachricht auf `tobibox/auswahl` oder an einem Box-Status mit Revision > 0), dann ist die Auswahl **gesperrt**: HA rechnet und veröffentlicht nicht, protokolliert einen ERROR, und die Box behält ihren Stand. Aufheben kann die Sperre nur ein Admin, indem er die Altersgrenze neu setzt (`einstellungen/set`). Dabei wird `neu_ab` = jetzt − 30 Tage. Design 4.6 und 12 werden korrigiert. |
+| CH-2 | `nur_pruefen`, wenn HA nicht rechnen kann: Fehler `konfig_nicht_bereit` statt `entfaellt {0,0}`. |
+| CH-3 | Namen, die die Box ablehnen würde, setzen **nicht** `gekuerzt`, sondern erzeugen nur eine WARNING mit der Serien-ID. Die Box löscht solche Ordner ohnehin nie (AW3-Annahme 14). |
+| CH-4 | Abgelehnt: Gegen starkes Schrumpfen schützt die Grenze auf der Box (R2). |
+| CH-5 | Die Zwei-Prüfungen-Regel gilt auch für einzelne Folgen eines Folgen-Ziels. |
+| CH-6 | `neu_ab` wird verwendet als min(`neu_ab`, jetzt). |
+| CH-7 | Ein unlesbarer Ordner hält nur die Einträge der betroffenen Serie. |
+| CH-8 | Gemeinsames `einstellungen/set` ergibt eine Rechnung und eine Revision. |
+| CH-9 | Sperre vor dem Warten auf PUBACK freigeben, wenn ohne Risiko möglich. |
+| CH-10 | Vertragstext 3.16: Nr. 68 antwortet nach dem PUBACK, wie `box/sync` (Vertragsklärung, Zustimmung Tobias). |
+| CB-1 | Ohne MPD-Auskunft läuft der Holen-Lauf **ohne** `--delete`. |
+| CB-2 | `gekuerzt` im gemischten Fall: Die übrigen Folgen gelten als Weggelassenes. |
+| CB-3 | Vor jedem Ordner, der vorab oder beim Aufräumen gelöscht wird, wird die Revision geprüft. Ist sie neu, wird nichts mehr gelöscht, der Lauf beendet sich und rechnet neu. |
+| CB-4 | 5.5 wird richtig gebaut: Kein `ziel_fehlt`-Lauf für ein Ziel außerhalb der gültigen Auswahl. Die Sperre gilt je Ziel, nicht für alle Tobies. Wenn nötig, bekommt `SyncBedarf` ein optionales Feld `ziel` (Vertragsklärung, Zustimmung Tobias). |
+| CB-5, CB-6, CB-7 | Die Zeitfenster schließen. |
+| CB-8 | Mit `[mqtt]` wartet der erste Sync nach dem Start auf die zurückgehaltene Auswahl, höchstens 60 s. Erst danach gilt „nie gesehen“ (P7). |
+| CB-9 | MPD-Aufrufe im Sync bekommen eine Zeitgrenze von 10 s. Läuft sie ab, gilt „keine Auskunft“, und es wird nichts gelöscht. |
+| CB-10 | Das 24-Stunden-Protokoll wird nach jedem Löschschritt in `var/auswahl.json` geschrieben. |
+| CB-Annahme | Zusatzfelder in `var/auswahl.json` (`stand.revision`, `stand.auswahl_id`, `stand.ignoriert`, `stand.wartet_ordner`, `bestaetigung_rsync` usw.) werden in `data-model.md` nachgetragen (Vertragsklärung, Zustimmung Tobias). |
