@@ -49,6 +49,17 @@ Box den ganzen Ordner `medien/` (Design Box-Software, Sync; `box/src/tobibox/syn
 | S7 | Abwählen | **Beim nächsten Sync löschen.** Lesezeichen und „Gehört“ bleiben erhalten und gelten wieder, wenn der Eintrag zurückkommt |
 | S8 | Wo und von wem | **In der Bibliothek der HA-Seite**, Häkchen „auf die Boxen“ an Serie bzw. Eintrag; Altersgrenze in den Einstellungen; nur wer bearbeiten darf |
 
+### Antworten auf die Fragen F1–F6 des Entwurfs (Tobias, 01.12.)
+
+| Nr. | Entscheidung |
+|---|---|
+| F1 | Neue Folge in alter Serie: die **ganze Serie** gilt 30 Tage als neu |
+| F2 | Tobie auf eine Folge: **nur diese Folge** (plus `serie.json`) auf die Box |
+| F3 | Platzmangel: **streng nach Vorrang**, keine Lücken mit kleineren späteren Einträgen füllen |
+| F4 | Bibliotheksfilter „neu“ bleibt 14 Tage, Auswahl „neu“ 30 Tage |
+| F5 | Reicht der Platz erst nach dem Löschen: **zuerst Abgewähltes löschen**, dann holen |
+| F6 | Altersgrenze am Anfang **aus** |
+
 ## Folgen und Fragen für den Entwurf (PL)
 
 - Die Auswahl rechnet HA aus (es kennt Zuordnungen, Alter, Eingangsdatum und Größen). Die Box braucht nur die
