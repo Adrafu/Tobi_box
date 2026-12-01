@@ -58,7 +58,7 @@ case "$AUSGABE" in klinke|i2s) ;; *) fehler "--ausgabe muss klinke oder i2s sein
 case "$KARTE" in *[!A-Za-z0-9_-]*) fehler "--karte darf nur Buchstaben, Ziffern, _ und - enthalten" ;; esac
 
 # ---------------------------------------------------------------------------------------------------------
-schritt "1/12 Voraussetzungen prüfen"
+schritt "1/13 Voraussetzungen prüfen"
 [ "$(id -u)" -eq 0 ] || fehler "bitte als root starten: sudo deploy/pi/install.sh"
 # shellcheck disable=SC1091
 . /etc/os-release
@@ -73,7 +73,7 @@ python3 -c 'import sys; sys.exit(0 if sys.version_info[:2] == (3, 11) else 1)' \
 info "Debian 12, armhf, $(python3 -V), Ausgabe: $AUSGABE"
 
 # ---------------------------------------------------------------------------------------------------------
-schritt "2/12 Pakete (MPD, ALSA-Werkzeuge, Python-venv, rsync, minisign)"
+schritt "2/13 Pakete (MPD, ALSA-Werkzeuge, Python-venv, rsync, minisign)"
 PAKETE=(mpd alsa-utils python3-venv rsync minisign sudo)
 FEHLEN=()
 for p in "${PAKETE[@]}"; do
@@ -88,7 +88,7 @@ else
 fi
 
 # ---------------------------------------------------------------------------------------------------------
-schritt "3/12 Benutzer, Gruppen und Verzeichnisse"
+schritt "3/13 Benutzer, Gruppen und Verzeichnisse"
 if ! id tobibox >/dev/null 2>&1; then
     adduser --system --group --home "$STATE" --no-create-home --shell /usr/sbin/nologin tobibox >/dev/null
     info "Benutzer tobibox angelegt"
@@ -123,7 +123,7 @@ else
 fi
 
 # ---------------------------------------------------------------------------------------------------------
-schritt "4/12 Code nach $OPT/app kopieren und Python-Umgebung bauen"
+schritt "4/13 Code nach $OPT/app kopieren und Python-Umgebung bauen"
 # Eigener Unterordner app/: --delete kann config/, venv/ und den Zustand nie berühren.
 # Nicht kopiert: Tests, lokale Testmedien, Laufzeitdaten und die Konfigurationen (config/ enthält lokale Dateien mit Passwörtern).
 mkdir -p "$OPT/app/box"
@@ -142,7 +142,7 @@ rm -rf "$OPT/app/box/build" "$OPT/app/box/src/tobibox.egg-info"
 info "Paket tobibox installiert: $("$OPT/venv/bin/python" -c 'import tobibox; print(tobibox.__version__)')"
 
 # ---------------------------------------------------------------------------------------------------------
-schritt "5/12 ALSA-Karte und Ausgabe ($AUSGABE)"
+schritt "5/13 ALSA-Karte und Ausgabe ($AUSGABE)"
 CONFIG_TXT=/boot/firmware/config.txt
 [ -f "$CONFIG_TXT" ] || CONFIG_TXT=/boot/config.txt
 config_txt_aendern() {   # $1 = neuer Inhalt liegt in /tmp-Datei $2
@@ -194,7 +194,7 @@ if ! grep -q "\[$KARTE *\]" /proc/asound/cards 2>/dev/null; then
 fi
 
 # ---------------------------------------------------------------------------------------------------------
-schritt "6/12 Konfigurationsdateien (ALSA, MPD, journald, Ton-Regler)"
+schritt "6/13 Konfigurationsdateien (ALSA, MPD, journald, Ton-Regler)"
 installiere() {   # $1 Quelle, $2 Ziel, $3 Modus; ersetzt @KARTE@; gibt 0 zurück, wenn sich etwas geändert hat
     local quelle="$1" ziel="$2" modus="${3:-0644}" tmp
     tmp="$(mktemp)"
@@ -225,7 +225,7 @@ fi
 chown root:tobibox "$OPT/config/audio.env"; chmod 0640 "$OPT/config/audio.env"
 
 # ---------------------------------------------------------------------------------------------------------
-schritt "7/12 Konfiguration der Box"
+schritt "7/13 Konfiguration der Box"
 if [ -e "$OPT/config/tobibox.toml" ]; then
     info "$OPT/config/tobibox.toml gibt es schon: bleibt unverändert"
 else
@@ -256,7 +256,7 @@ fi
 rm -f "$KONFIG_FEHLER"
 
 # ---------------------------------------------------------------------------------------------------------
-schritt "8/12 Leser (ESP32-S3): udev-Regel"
+schritt "8/13 Leser (ESP32-S3): udev-Regel"
 ESP=()
 for d in /sys/bus/usb/devices/*; do
     [ -r "$d/idVendor" ] && [ -r "$d/idProduct" ] || continue
@@ -278,7 +278,7 @@ else
 fi
 
 # ---------------------------------------------------------------------------------------------------------
-schritt "9/12 systemd-Einheiten"
+schritt "9/13 systemd-Einheiten"
 install -m 0644 "$DEPLOY/tobiboxd.service" /etc/systemd/system/tobiboxd.service
 install -m 0644 "$DEPLOY/tobibox-fruehton.service" /etc/systemd/system/tobibox-fruehton.service
 install -m 0644 "$DEPLOY/tobibox-audio.service" /etc/systemd/system/tobibox-audio.service
@@ -289,7 +289,7 @@ systemctl enable tobibox-audio.service tobibox-fruehton.service tobiboxd.service
 info "aktiviert: tobibox-audio, tobibox-fruehton, tobiboxd, mpd (alle ohne Warten auf Netz)"
 
 # ---------------------------------------------------------------------------------------------------------
-schritt "10/12 Dienste abschalten, die die Startzeit kosten"
+schritt "10/13 Dienste abschalten, die die Startzeit kosten"
 for u in NetworkManager-wait-online e2scrub_reap ModemManager bluetooth hciuart keyboard-setup; do
     if systemctl list-unit-files "$u.service" 2>/dev/null | grep -q "^$u.service"; then
         systemctl disable "$u.service" >/dev/null 2>&1 || true
@@ -298,7 +298,38 @@ for u in NetworkManager-wait-online e2scrub_reap ModemManager bluetooth hciuart 
 done
 
 # ---------------------------------------------------------------------------------------------------------
-schritt "11/12 PiSugar und I2C prüfen (wird nicht installiert)"
+schritt "11/13 WLAN: nie aufgeben (NetworkManager)"
+# Befund am Pi (01.12.): NetworkManager probiert ein Profil nach der Vorgabe nur 4-mal (autoconnect-retries -1 = 4) und gibt dann
+# auf ("config -> failed, reason no-secrets"); der Pi blieb offline, obwohl der Hotspot wieder da war. 0 heißt: unbegrenzt.
+# Gilt für alle WLAN-Profile, egal wie sie heißen. Die WLAN-Stromsparfunktion bleibt bewusst auf der Systemvorgabe (Messung P.2).
+# Für künftige Profile: [main] autoconnect-retries-default=0 (networkmanager-tobibox.conf). Der Schlüssel [connection] kennt
+# connection.autoconnect-retries NICHT (Liste "Supported Properties" der NetworkManager.conf 1.42).
+if systemctl is-active --quiet NetworkManager && command -v nmcli >/dev/null; then
+    if installiere "$DEPLOY/networkmanager-tobibox.conf" /etc/NetworkManager/conf.d/tobibox.conf; then
+        systemctl reload NetworkManager || warnung "NetworkManager ließ sich nicht neu einlesen"
+    fi
+    WLAN_ANZAHL=0
+    while IFS=: read -r uuid typ; do
+        [ "$typ" = "802-11-wireless" ] || continue
+        WLAN_ANZAHL=$((WLAN_ANZAHL + 1))
+        aktuell="$(nmcli -g connection.autoconnect-retries connection show uuid "$uuid" 2>/dev/null || true)"
+        if [ "$aktuell" = "0" ]; then
+            info "WLAN-Profil $uuid: probiert schon unbegrenzt"
+        elif nmcli connection modify uuid "$uuid" connection.autoconnect-retries 0; then
+            info "WLAN-Profil $uuid: probiert jetzt unbegrenzt (war: ${aktuell:-?})"
+        else
+            warnung "WLAN-Profil $uuid ließ sich nicht ändern"
+        fi
+    done < <(nmcli -t -f UUID,TYPE connection show 2>/dev/null || true)
+    if [ "$WLAN_ANZAHL" -eq 0 ]; then
+        info "kein WLAN-Profil vorhanden (noch nichts einzustellen; neue Profile erben die Vorgabe aus der conf.d-Datei)"
+    fi
+else
+    info "NetworkManager läuft nicht (oder nmcli fehlt): WLAN-Einstellung übersprungen"
+fi
+
+# ---------------------------------------------------------------------------------------------------------
+schritt "12/13 PiSugar und I2C prüfen (wird nicht installiert)"
 if systemctl is-active --quiet pisugar-server; then
     info "pisugar-server läuft"
 else
@@ -313,7 +344,7 @@ else
 fi
 
 # ---------------------------------------------------------------------------------------------------------
-schritt "12/12 Dienste starten"
+schritt "13/13 Dienste starten"
 ipc_aufraeumen() {
     # Reste von dmix (Schlüssel 5978293 = 0x005b38b5 und der nächste) wegräumen, wenn niemand angehängt ist (nattch 0).
     # Sie gehören sonst root mit falschen Rechten und blockieren oder verwirren das nächste dmix. Läuft ohne Reste leer durch.
@@ -352,6 +383,7 @@ printf '  Code:           %s/app/box  (Umgebung: %s/venv)\n' "$OPT" "$OPT"
 printf '  Konfiguration:  %s/config/tobibox.toml\n' "$OPT"
 printf '  Zustand/Medien: %s, %s/medien\n' "$STATE" "$STATE"
 printf '  Ton:            %s, Karte %s\n' "$AUSGABE" "$KARTE"
+printf '  WLAN:           NetworkManager gibt nie auf (autoconnect-retries 0)\n'
 printf '  Prüfen:         systemctl status tobiboxd mpd ; journalctl -u tobiboxd -f\n'
 printf '  Aktualisieren:  cd <Repo> && git pull && sudo deploy/pi/install.sh\n'
 if [ "${#TODO[@]}" -gt 0 ]; then

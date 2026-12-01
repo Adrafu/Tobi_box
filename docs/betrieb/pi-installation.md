@@ -47,8 +47,9 @@ Das Skript darf beliebig oft laufen. Es stellt keine Fragen und überschreibt ni
 8. Schreibt die udev-Regel `/dev/tobibox-leser` mit der Seriennummer des angesteckten ESP32 (genau einer muss stecken).
 9. Installiert die Dienste `tobiboxd`, `tobibox-fruehton`, `tobibox-audio` und das Drop-in für MPD. Keiner wartet auf das Netz.
 10. Schaltet `NetworkManager-wait-online`, `e2scrub_reap`, `ModemManager`, `bluetooth`, `hciuart` und `keyboard-setup` ab (Startzeit).
-11. Prüft `pisugar-server` und I²C.
-12. Startet MPD und `tobiboxd`.
+11. Stellt das WLAN so ein, dass NetworkManager nie aufgibt (siehe „WLAN“).
+12. Prüft `pisugar-server` und I²C.
+13. Startet MPD und `tobiboxd`.
 
 Am Ende steht eine Zusammenfassung mit dem, was du noch tun musst (zum Beispiel Neustart oder Leser anstecken).
 
@@ -74,6 +75,17 @@ Ton-Regler ansehen: `amixer -c Headphones scontrols`. Es gibt `Tobi Hoerspiel` (
   „Device or resource busy“ und die Box protokolliert `kommando_fehler`. Es blockiert nie, die Box beendet `aplay` ohnehin nach einer Zeitgrenze.
 - **I2S (`--ausgabe i2s`):** bleibt mit dmix (feste 48000 Hz), beides gleichzeitig. Am Pi noch ungeprüft.
 - `install.sh` räumt alte dmix-Reste im Speicher (`ipcs`) selbst auf, wenn niemand daran hängt.
+
+## WLAN (Stand 01.12.)
+
+- **Was passiert ist:** Das Profil `preconfigured` (aus dem Raspberry Pi Imager) wird von NetworkManager nur 4-mal automatisch
+  versucht. Der Hotspot antwortete nicht, NetworkManager gab auf (`config -> failed`, `no-secrets`) und versuchte es minutenlang
+  nicht mehr. Der Pi blieb offline, obwohl der Hotspot wieder da war.
+- **Was `install.sh` setzt (Schritt 11):** `connection.autoconnect-retries 0` (unbegrenzt) bei **allen** WLAN-Profilen, egal wie sie heißen,
+  nur wo es noch nicht so ist. Für künftige Profile gilt `autoconnect-retries-default=0` in `/etc/NetworkManager/conf.d/tobibox.conf`
+  (Vorlage `deploy/pi/networkmanager-tobibox.conf`). Der Abschnitt `[connection]` kennt diese Eigenschaft nicht, deshalb steht sie unter `[main]`.
+- **Stromsparfunktion:** bleibt **bewusst** auf der Systemvorgabe. Das Skript fasst sie nicht an. Ob sie Probleme macht, messen wir im Dauerlauf (P.2).
+- **iPhone-Hotspot:** Er ist für den Pi am zuverlässigsten sichtbar, solange die Einstellungsseite „Persönlicher Hotspot“ auf dem iPhone offen ist.
 
 ## Aktualisieren
 

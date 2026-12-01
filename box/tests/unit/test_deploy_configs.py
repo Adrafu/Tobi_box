@@ -363,6 +363,17 @@ def test_install_sh_ueberschreibt_vorhandene_konfiguration_nie():
     assert m and "bleibt unverändert" in m.group(1) and "tobibox.pi.example.toml" in m.group(2)
 
 
+def test_install_sh_wlan_gibt_nie_auf_und_laesst_stromsparen_in_ruhe():
+    text = (PI / "install.sh").read_text(encoding="utf-8")
+    assert "connection.autoconnect-retries 0" in text
+    assert "802-11-wireless" in text
+    assert "networkmanager-tobibox.conf" in text
+    assert "powersave" not in text.lower()  # Stromsparfunktion bleibt auf der Systemvorgabe
+    conf = (PI / "networkmanager-tobibox.conf").read_text(encoding="utf-8")
+    zeilen = [z.strip() for z in conf.splitlines() if z.strip() and not z.strip().startswith("#")]
+    assert zeilen == ["[main]", "autoconnect-retries-default=0"]
+
+
 def test_alle_skripte_ausfuehrbar():
     for name in ["install.sh", "tobibox-audio-init.sh"]:
         assert (PI / name).stat().st_mode & 0o111, name
