@@ -343,3 +343,22 @@ test('Altersfilter: Texte aus Design 5.5, „1 Jahr“ als Ausnahme', () => {
   assert.equal(ALTER.entfernt, 'Alter entfernt');
   assert.deepEqual(BIB.blatt.alter, { titel: 'Alter', alle: 'Alle', fuer: 'Für ein Kind mit … Jahren', ohne: 'Ohne Altersangabe' });
 });
+
+test('Auswahl je Box (AW4): Texte aus Design 6, Einzahl und Mehrzahl, Begriff „Tobie“', () => {
+  const { AUSWAHL, BIB, FEHLER } = texte;
+  assert.equal(AUSWAHL.haekchen.menue, 'Auf die Boxen');
+  assert.equal(BIB.blatt.nur_wahl.auf_boxen, 'Auf den Boxen');
+  assert.equal(BIB.blatt.nur_wahl.weggelassen, 'Weggelassen');
+  assert.deepEqual(['tobie', 'haekchen', 'alter', 'neu'].map((g) => AUSWAHL.plakette[g]), ['Auf Box: Tobie', 'Auf Box: Häkchen', 'Auf Box: Alter', 'Auf Box: neu']);
+  assert.equal(fuellen(AUSWAHL.plakette_folge, { text: AUSWAHL.plakette.tobie }), 'Auf Box: Tobie · nur Folge');
+  assert.equal(fuellen(AUSWAHL.summe, { anzahl: 312, gb: '41,2' }), 'Auswahl: 312 Einträge, 41,2 GB');
+  assert.equal(fuellen(AUSWAHL.box_fehlt.mehr, { box: 'Box 1', gb: '3,1', anzahl: 4 }), 'Box 1: es fehlen 3,1 GB, 4 Einträge weggelassen');
+  assert.equal(fuellen(AUSWAHL.box_fehlt.eins, { box: 'Box 1', gb: '0,5', anzahl: 1 }), 'Box 1: es fehlen 0,5 GB, 1 Eintrag weggelassen');
+  assert.equal(fuellen(AUSWAHL.alter.entfaellt, { anzahl: 40, gb: '5,5' }), 'Das nimmt 40 Einträge (5,5 GB) von den Boxen.');
+  assert.equal(AUSWAHL.warnung.wartet, 'Box wartet auf Bestätigung');
+  assert.equal(AUSWAHL.warnung.bestaetigen, 'Bestätigen');
+  assert.equal(AUSWAHL.warnung.uhr, 'Uhr der Box unsicher');
+  assert.equal(AUSWAHL.warnung.abgelehnt_fremd, 'Auswahl wartet auf passende Konfiguration.');
+  assert.ok(FEHLER.ueberraschung_immer && FEHLER.nichts_wartet);
+  assert.doesNotMatch(JSON.stringify(AUSWAHL), /Tonie|NFC/, 'Eltern-Texte sagen Tobie');
+});

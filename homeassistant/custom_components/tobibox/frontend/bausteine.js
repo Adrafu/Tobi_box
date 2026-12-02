@@ -50,7 +50,7 @@
  *   bausteinStil()              das CSS dazu; die App hängt es vor die Stile der Seiten.
  *   Reine Funktionen: norm, zaehle, dauerText, uhr, untertitel, fortschritt, coverKlasse, teile, ladeMitGrenze.
  */
-import { fuellen, ZEILE, PLAYER, STERN, ALTER } from './texte.js';
+import { fuellen, ZEILE, PLAYER, STERN, ALTER, AUSWAHL } from './texte.js';
 
 /* Lit steckt in lebenden Bindungen: Ohne DOM sind sie `undefined`. Wer das Modul ohne DOM lädt (Tests der reinen Funktionen),
  * bekommt sie mit `initLit(lit)` nachgereicht; tobibox-app.js ruft das, sobald es Lit geladen hat. Stile sind darum Funktionen. */
@@ -313,13 +313,20 @@ export function markiert(text, term) {
 
 const marke = (s) => (s.pruefen ? html`<span class="badge">${ZEILE.bitte_ansehen}</span>` : nothing);
 
-export function listenZeile(s, { term = '' } = {}) {
+/* Plakette „Auf Box: Tobie“ (Auswahl je Box, Design 6): nur mit `plakette` (Filter „Auf den Boxen“) und einem bekannten Grund; `auswahl_umfang: "folge"` heißt „nur Folge“. */
+export function auswahlPlakette(s) {
+  const text = AUSWAHL.plakette[s.auswahl_grund];
+  if (!text) return nothing;
+  return html`<span class="aplak" data-auswahl-grund=${s.auswahl_grund}>${s.auswahl_umfang === 'folge' ? fuellen(AUSWAHL.plakette_folge, { text }) : text}</span>`;
+}
+
+export function listenZeile(s, { term = '', plakette = false } = {}) {
   const f = fortschritt(s);
   const tobies = s.anzahl_tobies ?? 0;
   return html`<a class="lrow" href=${`#serie-${s.id}`} data-serie=${s.id}>${cover(s, 'lr')}<span class="grow">
       <span class="lt">${markiert(s.name, term)}${sternKlein(s)}</span><span class="ls">${untertitel(s)}</span>
       ${f ? html`<span class="pbar" role="progressbar" aria-label=${ZEILE.fortschritt} aria-valuemin="0" aria-valuemax="100" aria-valuenow=${Math.round(f.anteil * 100)}><i style=${`width:${Math.round(f.anteil * 100)}%`}></i></span><span class="ls">${f.text}</span>` : nothing}
-      ${marke(s)}</span>
+      ${marke(s)}${plakette ? auswahlPlakette(s) : nothing}</span>
     ${eqSerie(s.id)}${tobies ? html`<span class="tbadge" role="img" aria-label=${zaehle(ZEILE.tobies, tobies)}>${ic('tag', 16)}${tobies}</span>` : nothing}</a>`;
 }
 
@@ -334,12 +341,12 @@ export function schnellKachel(s) {
 
 /* Karte im Cover-Raster der Bibliothek (Computer, AB3): Cover, darunter Titel und Untertitel; auf dem Cover das Tobie-Symbol mit
  * der Zahl und, wenn nötig, die Marke „bitte ansehen“. Fortschritt als dünner Balken unter dem Cover. */
-export function rasterKachel(s, { term = '' } = {}) {
+export function rasterKachel(s, { term = '', plakette = false } = {}) {
   const f = fortschritt(s);
   const tobies = s.anzahl_tobies ?? 0;
   return html`<a class="rcard" href=${`#serie-${s.id}`} data-serie=${s.id}><span class="rpos">${cover(s)}${marke(s)}${eqSerie(s.id)}${sternKlein(s)}
       ${tobies ? html`<span class="tbadge on" role="img" aria-label=${zaehle(ZEILE.tobies, tobies)}>${ic('tag', 16)}${tobies}</span>` : nothing}</span>
-    <span class="rt">${markiert(s.name, term)}</span><span class="rs">${untertitel(s, { dauer: false })}</span>
+    <span class="rt">${markiert(s.name, term)}</span><span class="rs">${untertitel(s, { dauer: false })}</span>${plakette ? auswahlPlakette(s) : nothing}
     ${f ? html`<span class="pbar" role="progressbar" aria-label=${ZEILE.fortschritt} aria-valuemin="0" aria-valuemax="100" aria-valuenow=${Math.round(f.anteil * 100)}><i style=${`width:${Math.round(f.anteil * 100)}%`}></i></span>` : nothing}</a>`;
 }
 
@@ -427,6 +434,8 @@ export const bausteinStil = () => css`
   .pos > .sternchen, .rpos > .sternchen { position: absolute; top: 6px; right: 6px; margin: 0; width: 24px; height: 24px; border-radius: 12px; background: var(--card); box-shadow: 0 1px 3px var(--shadow); vertical-align: baseline; }
   .qt > .sternchen { margin: 0 6px 0 0; align-self: center; }
   mark { background: var(--primary-soft); color: var(--text); border-radius: 3px; padding: 0 1px; }
+  .aplak { display: inline-block; justify-self: start; margin-top: 2px; font-size: 13px; font-weight: 500; padding: 2px 10px; border-radius: 12px; background: var(--primary-soft); color: var(--primary-ink); }
+  .rcard .aplak { display: block; width: fit-content; margin-top: 4px; }
   .badge { display: inline-block; font-size: 13px; font-weight: 500; padding: 2px 10px; border-radius: 12px; background: var(--warn-bg); color: var(--warn); }
   .count { font-size: 14px; color: var(--text2); margin: 4px 0 12px; }
   .rowh { font-size: 17px; font-weight: 500; margin: 16px 0 6px; }

@@ -53,6 +53,8 @@ test('Das Modul lädt, auch ohne DOM, und trägt die feste Lit-Version im Kopf',
 
 // Vertrag W, Änderung 12.11.: Texte kommen mit der neuen Seite (Design ha-oberflaeche, Paket A5)
 const NEU_FUER_NEUE_SEITE = [
+  'ueberraschung_immer', // Auswahl je Box (AW4, 01.12.): Befehl 67
+  'nichts_wartet', // Auswahl je Box (AW4, 01.12.): Befehl 68
   'zu_viele_aenderungen',
   'cover_ungueltig',
   'cover_nicht_gefunden',

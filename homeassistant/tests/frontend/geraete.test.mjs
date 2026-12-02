@@ -17,8 +17,9 @@ const W_NACHT = { id: 'nacht', tage: [7, 1, 2, 3, 4], von: '19:30', bis: '06:30'
 const W_MITTAG = { id: 'mittag', tage: [1, 2, 3, 4, 5], von: '13:00', bis: '14:00', wirkung: 'leiser', grenze: 25 };
 
 /* Seite „Geräte“; `fenster` und `zone` stehen im Backend, bevor die Seite lädt. */
-async function geraete({ fenster = [], zone, ...opts } = {}) {
+async function geraete({ fenster = [], zone, aw = null, ...opts } = {}) {
   const s = await seite({ faehigkeiten: ALLE, hash: '#start', ...opts });
+  if (aw) Object.assign(s.m.backend, aw); // Auswahl je Box: auswahlInfo, auswahlAlter, auswahlEntfaellt
   s.m.backend.einstellungen.leise_zeiten.fenster = structuredClone(fenster);
   if (zone) s.m.backend.einstellungen.leise_zeiten.zeitzone = zone;
   await geheZu(s, '#geraete');
@@ -697,5 +698,293 @@ test('Neu laden nach Wiederverbinden: Einstellungen frisch', MIT_DOM, async () =
   await s.flush(10);
   assert.equal(s.qa('.hit[data-fenster="mittag"]').length, 5, 'neuer Stand');
   assert.equal(s.q('.seg2 [data-wert="30"]').getAttribute('aria-pressed'), 'true');
+  weg();
+});
+
+/* ------------------------------------------------------------------ Auswahl je Box (AW4, Design auswahl-je-box.md 6) */
+
+const MIT_AW = [...ALLE, 'auswahl'];
+const INFO = { revision: 5, anzahl: 312, bytes: 41.2e9, gekuerzt: false, gesperrt: false };
+const aw = (teil = {}, alter = null) => ({ auswahlInfo: { ...INFO, ...teil }, auswahlAlter: alter });
+const AUSWAHL_BOX = { revision: 10, auswahl_id: 'x', genommen: 10, weggelassen_anzahl: 0, weggelassen_ab: null, uebersprungen: [], nicht_gefunden_anzahl: 0, fehlt_mb: 0, wartet: null, abgelehnt: null };
+const mitAuswahl = (s, teil, id = 'kueche', extra = {}) => sende(s, { ...box(s, id), ...extra, auswahl: { ...AUSWAHL_BOX, ...teil } });
+const hinweise = (s, id = 'kueche') => s.q(`[data-warnungen="${id}"]`);
+const hinweisText = (s, art, id = 'kueche') => hinweise(s, id)?.querySelector(`[data-hinweis="${art}"]`)?.textContent.replace(/\s+/g, ' ').trim();
+const toastText = (s) => s.qa('.toast').map((t) => t.textContent).join('|');
+const alterFeld = (s) => s.q('select[data-auswahl-alter]');
+const waehle = async (s, wert) => { const f = alterFeld(s); f.value = wert; f.dispatchEvent(new window.Event('change', { bubbles: true })); await warte(20); await s.flush(10); };
+const sets = (s) => s.m.aufrufe('tobibox/einstellungen/set');
+
+test('Auswahl: gbText und fragtNach; Hinweise einer Box in fester Reihenfolge, veraltetes „abgelehnt“ fällt weg', () => {
+  assert.equal(G.gbText(41.2e9), '41,2');
+  assert.equal(G.gbText(0), '0');
+  assert.equal(G.gbAusMb(3100), '3,1');
+  assert.equal(G.fragtNach({ anzahl: 32, bytes: 1 }, 312), true, '32 von 312 sind mehr als 10 %');
+  assert.equal(G.fragtNach({ anzahl: 31, bytes: 1 }, 312), false, '31 von 312 sind knapp darunter');
+  assert.equal(G.fragtNach({ anzahl: 0, bytes: 0 }, 312), false);
+  assert.equal(G.fragtNach({ anzahl: 3, bytes: 1 }, 0), true, 'unbekannte Größe: lieber nachfragen');
+  assert.equal(G.fragtNach(null, 10), false);
+  assert.deepEqual(G.auswahlHinweise({ auswahl: null }), []);
+  const h = G.auswahlHinweise({ status: { zeit_ok: true }, auswahl: { ...AUSWAHL_BOX, weggelassen_anzahl: 2, wartet: { revision: 1, bytes: 2, anzahl: 3, grund: 'auswahl' }, abgelehnt: { revision: 11, grund: 'liste_id_fremd' } } });
+  assert.deepEqual(h.map((x) => x.art), ['wartet', 'abgelehnt', 'weggelassen']);
+  assert.equal(h[1].grund, 'liste_id_fremd');
+  assert.equal(h[0].uhr, false);
+  assert.deepEqual(G.auswahlHinweise({ auswahl: { ...AUSWAHL_BOX, abgelehnt: { revision: 11, grund: 'revision_zu_niedrig' } } }), [{ art: 'abgelehnt', grund: 'revision_zu_niedrig' }]);
+  assert.deepEqual(G.auswahlHinweise({ auswahl: { ...AUSWAHL_BOX, abgelehnt: { revision: 11, grund: 'unbekannt' } } }), [], 'ein unbekannter Grund ist kein Hinweis');
+});
+
+test('Auswahl: ohne die Fähigkeit keine Zeilen, keine Hinweise, kein Feld', MIT_DOM, async () => {
+  const s = await geraete({ aw: aw() });
+  await mitAuswahl(s, { weggelassen_anzahl: 4, wartet: { revision: 10, bytes: 1e9, anzahl: 3, grund: 'auswahl' } });
+  assert.equal(s.q('[data-abschnitt="auswahl"]'), null);
+  assert.equal(hinweise(s), null);
+  assert.equal(alterFeld(s), null);
+  weg();
+});
+
+test('Auswahl: Zeile „Auswahl: 312 Einträge, 41,2 GB“, je Box „passt“ oder „es fehlen 3,1 GB, 4 Einträge weggelassen“', MIT_DOM, async () => {
+  const s = await geraete({ faehigkeiten: MIT_AW, aw: aw() });
+  await mitAuswahl(s, { weggelassen_anzahl: 4, fehlt_mb: 3100 });
+  await mitAuswahl(s, {}, 'kinderzimmer');
+  assert.equal(s.q('[data-auswahl-summe]').textContent, 'Auswahl: 312 Einträge, 41,2 GB');
+  assert.equal(s.q('[data-auswahl-box="kueche"]').textContent, 'Küche: es fehlen 3,1 GB, 4 Einträge weggelassen');
+  assert.equal(s.q('[data-auswahl-box="kinderzimmer"]').textContent.replace(/^.*?:/, ''), ' passt');
+  await mitAuswahl(s, { weggelassen_anzahl: 1, fehlt_mb: 500 });
+  assert.equal(s.q('[data-auswahl-box="kueche"]').textContent, 'Küche: es fehlen 0,5 GB, 1 Eintrag weggelassen');
+  weg();
+});
+
+test('Auswahl: eine Box ohne Meldung, noch keine Auswahl und Ereignis `auswahl` aktualisieren die Zeile', MIT_DOM, async () => {
+  const s = await geraete({ faehigkeiten: MIT_AW });
+  assert.equal(s.q('[data-auswahl-summe]').textContent, 'Noch keine Auswahl berechnet.'.replace('Noch keine Auswahl berechnet.', 'Auswahl: 0 Einträge, 0 GB'), 'der Mock beginnt mit 0');
+  assert.match(s.q('[data-auswahl-box="kueche"]').textContent, /meldet noch keine Auswahl/);
+  s.m.emit('auswahl', 'geaendert', { revision: 6, anzahl: 1, bytes: 2.5e9, gekuerzt: true, gesperrt: false, auswahl_alter: 4 });
+  await s.flush(10);
+  s.m.emit('auswahl', 'geaendert', { revision: 7, anzahl: 1, bytes: 2.5e9, gekuerzt: true, gesperrt: false }); // ohne `auswahl_alter`: der Wert bleibt
+  await s.flush(10);
+  assert.equal(s.q('[data-auswahl-summe]').textContent, 'Auswahl: 1 Eintrag, 2,5 GB');
+  assert.match(s.q('[data-auswahl-gekuerzt]').textContent, /^Auswahl gekürzt/);
+  assert.equal(alterFeld(s).value, '4', 'die Altersgrenze kommt mit dem Ereignis');
+  weg();
+});
+
+test('Auswahl: Hinweis „weggelassen“ unter der Box-Karte mit Link auf den Filter „Weggelassen“, nicht auf der Startseite', MIT_DOM, async () => {
+  const s = await geraete({ faehigkeiten: MIT_AW, aw: aw() });
+  await mitAuswahl(s, { weggelassen_anzahl: 4, fehlt_mb: 3100 });
+  assert.equal(hinweisText(s, 'weggelassen').startsWith('Auf Küche ist nicht genug Platz: 4 Einträge fehlen.'), true, hinweisText(s, 'weggelassen'));
+  const link = hinweise(s).querySelector('[data-weggelassen-link]');
+  assert.equal(link.getAttribute('href'), '#bibliothek?filter=weggelassen');
+  assert.equal(hinweise(s, 'kinderzimmer'), null, 'die andere Box hat nichts');
+  assert.equal(karte(s).querySelector('[data-weggelassen-link]'), null, 'nicht in der Karte (Link in Link)');
+  await mitAuswahl(s, { weggelassen_anzahl: 0 });
+  assert.equal(hinweise(s), null, 'nichts mehr weggelassen: kein Hinweis');
+  await geheZu(s, '#start'); await s.flush(10);
+  assert.equal(s.q('[data-hinweis]'), null, 'die Startseite zeigt es nicht');
+  weg();
+});
+
+test('Auswahl: „Auswahl wartet auf passende Konfiguration“ bei abgelehnt.grund = liste_id_fremd', MIT_DOM, async () => {
+  const s = await geraete({ faehigkeiten: MIT_AW, aw: aw() });
+  await mitAuswahl(s, { abgelehnt: { revision: 11, grund: 'liste_id_fremd' } });
+  assert.equal(hinweisText(s, 'abgelehnt'), 'Auswahl wartet auf passende Konfiguration.');
+  await mitAuswahl(s, { abgelehnt: { revision: 11, grund: 'revision_zu_niedrig' } });
+  assert.match(hinweisText(s, 'abgelehnt'), /^Küche hat die Auswahl abgelehnt.*Uhr von Home Assistant prüfen/);
+  await mitAuswahl(s, { abgelehnt: null });
+  assert.equal(hinweise(s), null, 'die Box setzt `abgelehnt` zurück, sobald sie eine neue Auswahl annimmt');
+  weg();
+});
+
+test('Auswahl: „Box wartet auf Bestätigung“: Administrator bestätigt mit Revision, Bytes und Anzahl aus `wartet` (Befehl 68)', MIT_DOM, async () => {
+  const s = await geraete({ faehigkeiten: MIT_AW, aw: aw() });
+  const wartet = { revision: 10, bytes: 12.3e9, anzahl: 31, grund: 'auswahl' };
+  s.m.backend.boxen.find((b) => b.box === 'kueche').status.auswahl = { ...AUSWAHL_BOX, wartet };
+  await mitAuswahl(s, { wartet });
+  assert.match(hinweise(s).querySelector('[data-hinweis="wartet"] strong').textContent, /Box wartet auf Bestätigung/);
+  assert.equal(hinweisText(s, 'wartet').includes('Küche will 12,3 GB (31 Einträge) löschen.'), true, hinweisText(s, 'wartet'));
+  assert.ok(s.q('[data-hinweis-uhr]'), 'ohne `zeit_ok` steht „Uhr der Box unsicher“ dabei');
+  assert.equal(s.q('[data-hinweis-uhr]').textContent, 'Uhr der Box unsicher');
+  const knopf = s.q('[data-bestaetigen="kueche"]');
+  assert.equal(knopf.textContent.trim(), 'Bestätigen');
+  await klick(s, knopf);
+  assert.deepEqual(s.m.aufrufe('tobibox/auswahl/loeschen_bestaetigen').map(({ id, type, ...r }) => r), [{ box: 'kueche', revision: 10, bytes: 12.3e9, anzahl: 31 }]);
+  assert.match(toastText(s), /Bestätigt/);
+  weg();
+});
+
+test('Auswahl: bei Grund `rsync` zählt `anzahl` keine Einträge, der Satz nennt sie nicht', MIT_DOM, async () => {
+  const s = await geraete({ faehigkeiten: MIT_AW, aw: aw() });
+  await mitAuswahl(s, { wartet: { revision: 10, bytes: 2.5e9, anzahl: 400, grund: 'rsync' } });
+  assert.equal(hinweisText(s, 'wartet').includes('Küche will viele Dateien löschen (2,5 GB).'), true, hinweisText(s, 'wartet'));
+  assert.ok(!hinweisText(s, 'wartet').includes('400'));
+  weg();
+});
+
+test('Auswahl: mit `zeit_ok` steht „Uhr der Box unsicher“ nicht da; ein Nicht-Administrator sieht keinen Knopf „Bestätigen“', MIT_DOM, async () => {
+  const s = await geraete({ faehigkeiten: MIT_AW, aw: aw() });
+  await mitAuswahl(s, { wartet: { revision: 10, bytes: 1e9, anzahl: 1, grund: 'rsync' } }, 'kueche', { status: { ...box(s).status, zeit_ok: true } });
+  assert.equal(s.q('[data-hinweis-uhr]'), null);
+  assert.ok(s.q('[data-bestaetigen="kueche"]'));
+  weg();
+  const t = await geraete({ faehigkeiten: MIT_AW, aw: aw(), istAdmin: false });
+  await mitAuswahl(t, { wartet: { revision: 10, bytes: 1e9, anzahl: 1, grund: 'auswahl' } });
+  assert.equal(t.q('[data-bestaetigen]'), null);
+  assert.match(hinweisText(t, 'wartet'), /nur ein Administrator bestätigen/);
+  weg();
+});
+
+test('Auswahl: „Bestätigen“ mit Fehler `nichts_wartet` oder `stand_veraltet`: verständlicher Text, die Boxen werden neu geladen', MIT_DOM, async () => {
+  const s = await geraete({ faehigkeiten: MIT_AW, aw: aw() });
+  const alt = { revision: 10, bytes: 5e9, anzahl: 4, grund: 'auswahl' };
+  // Die Box hat inzwischen nichts mehr zu warten (Stand im Backend ohne `wartet`), die Seite zeigt noch den alten.
+  await mitAuswahl(s, { wartet: alt });
+  const vorher = s.m.aufrufe('tobibox/boxen/list').length;
+  await klick(s, s.q('[data-bestaetigen="kueche"]'));
+  assert.match(toastText(s), /wartet auf nichts mehr/);
+  assert.equal(s.m.aufrufe('tobibox/boxen/list').length, vorher + 1, 'frischer Stand');
+  assert.equal(hinweise(s), null, 'nach dem Neuladen wartet nichts mehr');
+  // Die Box wartet jetzt auf einen anderen Plan: die Zahlen passen nicht mehr.
+  s.m.backend.boxen.find((b) => b.box === 'kueche').status.auswahl = { ...AUSWAHL_BOX, wartet: { revision: 11, bytes: 6e9, anzahl: 5, grund: 'auswahl' } };
+  await mitAuswahl(s, { wartet: alt });
+  await klick(s, s.q('[data-bestaetigen="kueche"]'));
+  assert.match(toastText(s), /Die Auswahl hat sich inzwischen geändert/);
+  assert.equal(hinweisText(s, 'wartet').includes('6 GB (5 Einträge)'), true, 'die Seite zeigt jetzt den neuen Plan');
+  assert.equal(s.m.aufrufe('tobibox/auswahl/loeschen_bestaetigen').length, 2);
+  weg();
+});
+
+test('Auswahl: Altersgrenze nur für Administratoren; Optionen „Aus“ und 0 bis 18, zeigt den gespeicherten Wert', MIT_DOM, async () => {
+  const s = await geraete({ faehigkeiten: MIT_AW, aw: aw({}, 7) });
+  const f = alterFeld(s);
+  assert.equal(f.value, '7');
+  assert.deepEqual([...f.options].map((o) => o.textContent.trim()).slice(0, 3), ['Aus', '0 Jahre', '1 Jahr']);
+  assert.equal(f.options.length, 20);
+  assert.equal(s.q('label[for="aw-alter"]').textContent, 'Altersgrenze');
+  weg();
+  const t = await geraete({ faehigkeiten: MIT_AW, aw: aw(), istAdmin: false });
+  assert.equal(alterFeld(t), null, 'Alltag sieht das Feld nicht');
+  assert.ok(t.q('[data-auswahl-summe]'), 'die Zeile mit der Auswahl schon');
+  weg();
+});
+
+test('Auswahl: kleine Änderung der Altersgrenze: erst `nur_pruefen`, dann gleich speichern ohne Rückfrage', MIT_DOM, async () => {
+  const s = await geraete({ faehigkeiten: MIT_AW, aw: { ...aw(), auswahlEntfaellt: { anzahl: 3, bytes: 1e9 } } });
+  await waehle(s, '5');
+  const a = sets(s).map(({ id, type, ...r }) => r);
+  assert.deepEqual(a, [{ auswahl_alter: 5, nur_pruefen: true }, { auswahl_alter: 5 }], 'keine erwartet_revision: die Konfiguration bleibt unberührt');
+  assert.equal(s.m.backend.auswahlAlter, 5);
+  assert.equal(s.q('dialog.blatt[open]'), null, 'ohne Rückfrage');
+  assert.match(toastText(s), /Altersgrenze gespeichert/);
+  await waehle(s, '');
+  assert.deepEqual(sets(s).at(-1).auswahl_alter, null, '„Aus“ sendet null');
+  assert.equal(s.m.backend.auswahlAlter, null);
+  weg();
+});
+
+test('Auswahl: fällt ab 10 % weg, fragt die Seite „Das nimmt N Einträge (X GB) von den Boxen“; „Abbrechen“ speichert nichts und das Feld springt zurück', MIT_DOM, async () => {
+  const s = await geraete({ faehigkeiten: MIT_AW, aw: { ...aw({}, 12), auswahlEntfaellt: { anzahl: 40, bytes: 5.5e9 } } });
+  await waehle(s, '3');
+  assert.equal(sets(s).length, 1, 'nur geprüft');
+  assert.deepEqual(sets(s)[0].nur_pruefen, true);
+  assert.equal(s.q('dialog.blatt[open] [data-entfaellt]').textContent, 'Das nimmt 40 Einträge (5,5 GB) von den Boxen.');
+  await klick(s, s.q('dialog.blatt[open] .knoepfe button:not(.primary)'));
+  await s.flush(10);
+  assert.equal(sets(s).length, 1, 'abgebrochen: nichts gespeichert');
+  assert.equal(s.m.backend.auswahlAlter, 12);
+  assert.equal(alterFeld(s).value, '12', 'das Feld zeigt wieder den gespeicherten Wert');
+  await waehle(s, '3');
+  await klick(s, s.q('dialog.blatt[open] .knoepfe button.primary'));
+  await s.flush(10);
+  assert.deepEqual(sets(s).at(-1), { ...sets(s).at(-1), auswahl_alter: 3 });
+  assert.ok(!('nur_pruefen' in sets(s).at(-1)));
+  assert.equal(s.m.backend.auswahlAlter, 3);
+  assert.equal(alterFeld(s).value, '3');
+  weg();
+});
+
+test('Auswahl: genau 10 % fragen nach, wenige darunter nicht; Fehler bei der Prüfung zeigt den Text und speichert nichts', MIT_DOM, async () => {
+  const s = await geraete({ faehigkeiten: MIT_AW, aw: { ...aw({ anzahl: 100 }), auswahlEntfaellt: { anzahl: 10, bytes: 1e9 } } });
+  await waehle(s, '4');
+  assert.ok(s.q('dialog.blatt[open] [data-entfaellt]'), '10 von 100 fragen nach');
+  await klick(s, s.q('dialog.blatt[open] .knoepfe button:not(.primary)'));
+  s.m.failNext('tobibox/einstellungen/set', 'konfig_nicht_bereit');
+  await waehle(s, '5');
+  assert.match(toastText(s), /gerade gesperrt/);
+  assert.equal(sets(s).filter((x) => !x.nur_pruefen).length, 0, 'nichts gespeichert');
+  assert.equal(alterFeld(s).value, '', 'das Feld springt zurück');
+  weg();
+});
+
+test('Auswahl: gesperrt: Hinweis, kein eigener Knopf; die Wahl im Feld (auch „Aus“) öffnet die Rückfrage mit dem Wert, ohne Vorschau', MIT_DOM, async () => {
+  const s = await geraete({ faehigkeiten: MIT_AW, aw: aw({ gesperrt: true }, null) });
+  const h = s.q('[data-auswahl-gesperrt]');
+  assert.match(h.textContent, /Auswahl gesperrt/);
+  assert.match(h.textContent, /seine Datei mit der Auswahl verloren/);
+  assert.match(h.textContent, /Die Boxen behalten ihren Stand/);
+  assert.equal(s.q('[data-sperre-aufheben]'), null, 'kein Knopf „Sperre aufheben“ auf der Seite');
+  assert.equal(alterFeld(s).value, 'wahl', 'keine Wahl vorgegeben');
+  await waehle(s, '');
+  assert.equal(s.q('dialog.blatt[open] [data-sperre-wert]').textContent, 'Altersgrenze: Aus. Damit hebst du die Sperre auf.', '„Aus“ ist eine Wahl');
+  await klick(s, s.q('dialog.blatt[open] .knoepfe button:not(.primary)'));
+  assert.equal(sets(s).length, 0, 'abgebrochen: nichts gesendet');
+  await waehle(s, '6');
+  assert.equal(s.q('dialog.blatt[open] [data-sperre-wert]').textContent, 'Altersgrenze: 6 Jahre. Damit hebst du die Sperre auf.');
+  assert.equal(sets(s).length, 0, 'gesperrt: keine Vorschau');
+  await klick(s, s.q('dialog.blatt[open] .knoepfe button.primary'));
+  await s.flush(10);
+  assert.deepEqual(sets(s).map(({ id, type, ...r }) => r), [{ auswahl_alter: 6 }]);
+  assert.equal(s.m.backend.auswahlAlter, 6);
+  assert.equal(s.q('[data-auswahl-gesperrt]'), null);
+  assert.equal(alterFeld(s).value, '6');
+  weg();
+  const t = await geraete({ faehigkeiten: MIT_AW, aw: aw({ gesperrt: true }), istAdmin: false });
+  assert.ok(t.q('[data-auswahl-gesperrt]'));
+  assert.equal(alterFeld(t), null);
+  assert.match(t.q('[data-auswahl-gesperrt]').textContent, /Bescheid sagen/);
+  weg();
+});
+
+test('Auswahl: nach gelungenem „Bestätigen“ bleibt der Knopf gesperrt („Bestätigt, die Box löscht gleich“); frei erst ohne `wartet` oder bei anderer Revision', MIT_DOM, async () => {
+  const s = await geraete({ faehigkeiten: MIT_AW, aw: aw() });
+  const wartet = { revision: 10, bytes: 5e9, anzahl: 4, grund: 'auswahl' };
+  s.m.backend.boxen.find((b) => b.box === 'kueche').status.auswahl = { ...AUSWAHL_BOX, wartet };
+  await mitAuswahl(s, { wartet });
+  const knopf = () => s.q('[data-bestaetigen="kueche"]');
+  await klick(s, knopf());
+  assert.equal(knopf().textContent.trim(), 'Bestätigt, die Box löscht gleich');
+  assert.equal(knopf().disabled, true);
+  knopf().click(); await warte(20); await s.flush(10);
+  assert.equal(s.m.aufrufe('tobibox/auswahl/loeschen_bestaetigen').length, 1, 'Doppeltipp nach Erfolg: nur ein Befehl 68');
+  await mitAuswahl(s, { wartet }); // derselbe Plan, neuer Status: bleibt gesperrt
+  assert.equal(knopf().disabled, true);
+  await mitAuswahl(s, { wartet: { ...wartet, revision: 11 } }); // anderer Plan: frei
+  assert.equal(knopf().disabled, false);
+  assert.equal(knopf().textContent.trim(), 'Bestätigen');
+  await mitAuswahl(s, { wartet: null });
+  assert.equal(hinweise(s), null, 'Hinweis weg nach `boxen.geaendert` ohne `wartet`');
+  await mitAuswahl(s, { wartet }); // wartet wieder mit der alten Revision: frei, weil der Status dazwischen kein `wartet` hatte
+  assert.equal(knopf().disabled, false);
+  weg();
+});
+
+test('Auswahl: Fehler bei Nr. 68 (`konfig_nicht_bereit`, `box_offline`, `unauthorized`) zeigen Text, der Knopf bleibt frei', MIT_DOM, async () => {
+  const s = await geraete({ faehigkeiten: MIT_AW, aw: aw() });
+  await mitAuswahl(s, { wartet: { revision: 10, bytes: 5e9, anzahl: 4, grund: 'auswahl' } });
+  for (const [code, muster] of [['konfig_nicht_bereit', /gerade gesperrt/], ['box_offline', /Küche ist aus oder nicht im WLAN/], ['unauthorized', /fehlt dir die Berechtigung/]]) {
+    s.m.failNext('tobibox/auswahl/loeschen_bestaetigen', code);
+    await klick(s, s.q('[data-bestaetigen="kueche"]'));
+    assert.match(toastText(s), muster, code);
+    assert.equal(s.q('[data-bestaetigen="kueche"]').disabled, false, `${code}: Knopf wieder frei`);
+  }
+  assert.equal(s.m.backend.auswahlAlter, null);
+  weg();
+});
+
+test('Auswahl: `konfig_nicht_bereit` bei der Prüfung der Altersgrenze: Text, nichts gespeichert, Feld springt zurück', MIT_DOM, async () => {
+  const s = await geraete({ faehigkeiten: MIT_AW, aw: aw({}, 8) });
+  s.m.failNext('tobibox/einstellungen/set', 'konfig_nicht_bereit');
+  await waehle(s, '2');
+  assert.match(toastText(s), /gerade gesperrt/);
+  assert.equal(sets(s).filter((x) => !x.nur_pruefen).length, 0);
+  assert.equal(alterFeld(s).value, '8');
   weg();
 });

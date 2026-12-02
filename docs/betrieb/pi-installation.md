@@ -93,12 +93,14 @@ sudo -u tobibox /opt/tobibox/venv/bin/tobibox status --config /opt/tobibox/confi
 solange der Dienst läuft (der Sim-Socket `/var/lib/tobibox/sim.sock` gehört `tobibox`, daher `sudo -u tobibox`):
 
 ```
-sudo -u tobibox /opt/tobibox/venv/bin/tobibox sim card KENNUNG --serie 5e1a0c7d9b31 --config /opt/tobibox/config/tobibox.toml
+sudo -u tobibox /opt/tobibox/venv/bin/tobibox sim --config /opt/tobibox/config/tobibox.toml card KENNUNG --serie 5e1a0c7d9b31
 ```
 
 Das schreibt `/var/lib/tobibox/config.json` (`tobibox sim card`, `box/src/tobibox/cli.py`; am Mac derselbe Befehl, `mac-prototyp.md` Abschnitt 6.2 und
 „Sprach-Töne und gesprochene Testmedien“). Für eine einzelne Folge zusätzlich `--folge folge-02.mp3`. Dann den Tobie abheben und wieder auflegen.
 `tobibox sim` kennt keinen Befehl, der einen Tobie „auflegt“; ohne echten Leser gibt es hier also keine UID zum Zuordnen.
+`--config` steht hinter `sim`, nicht am Ende. **Nur ohne `[mqtt]`:** Ist die Box mit HA verbunden, ordnet nur HA zu; `sim card`
+antwortet dann `quelle_nicht_sim` (gewollt, B9). Die Testserien kennt HA nicht; mit HA geht der Test über echte Serien vom NAS.
 
 ## Ton: Klinke und I2S (Stand 01.12.)
 

@@ -12,7 +12,7 @@
  * sie nicht auf `Europe/Berlin` zurückfällt. Schnittstelle zur App: siehe bausteine.js.
  */
 import { html, nothing, css, ic, cover, segment, ladeMitGrenze } from '../bausteine.js';
-import { GERAETE, GERAETE_SEITE, ABENDS, LEISE, SEITE, TOBIES, statusSatz, fuellen } from '../texte.js';
+import { GERAETE, GERAETE_SEITE, ABENDS, LEISE, SEITE, TOBIES, AUSWAHL, statusSatz, fuellen, fehlerText } from '../texte.js';
 import { geraeteKarten, pruefePlatz } from './tobies.js';
 
 export const TAGE = [1, 2, 3, 4, 5, 6, 7]; // ISO: 1 Montag bis 7 Sonntag
@@ -238,6 +238,35 @@ export function boxKarte(d, { link = true } = {}) {
     : html`<div class=${klasse} data-box=${d.id} data-lage=${d.lage}>${inhalt}</div>`;
 }
 
+/* ------------------------------------------------------------------ Auswahl je Box (AW4, Design 6) */
+
+export const AUSWAHL_ALTER_MAX = 18; // Altersgrenze: 0 bis 18 (Vertrag 3.11), `null` = aus
+export const ENTFAELLT_ANTEIL = 0.1; // ab 10 % der Auswahl fragt die Seite nach (GH-10)
+
+/* „41,2“: Gigabyte mit einer Nachkommastelle, deutsch. `bytes` als Zahl der Bytes (Schätzung von HA); `mb` für `fehlt_mb`. */
+export const gbText = (bytes) => (Math.max(0, Number(bytes) || 0) / 1e9).toLocaleString('de-DE', { maximumFractionDigits: 1 });
+export const gbAusMb = (mb) => gbText((Number(mb) || 0) * 1e6);
+
+/* Fällt so viel weg, dass die Seite nachfragt? `entfaellt` = { anzahl, bytes } aus `einstellungen/set` mit `nur_pruefen`; `gesamt` = Zahl der Einträge der Auswahl. */
+export function fragtNach(entfaellt, gesamt) {
+  const n = entfaellt?.anzahl;
+  if (!Number.isInteger(n) || n <= 0) return false;
+  return !(gesamt > 0) || n >= gesamt * ENTFAELLT_ANTEIL;
+}
+
+/* Hinweise einer Box zur Auswahl (Design 6, S5): was die Karte unter sich zeigt. Rein, damit sich die Regeln prüfen lassen.
+ * `box` = Objekt aus `boxen/list`; Ergebnis: Liste { art, ... } in fester Reihenfolge. */
+export function auswahlHinweise(box) {
+  const a = box?.auswahl;
+  if (!a) return [];
+  const aus = [];
+  if (a.wartet) aus.push({ art: 'wartet', wartet: a.wartet, uhr: box.status?.zeit_ok !== true });
+  const grund = a.abgelehnt?.grund; // die Box setzt `abgelehnt` zurück, sobald sie eine neue Auswahl annimmt (box/auswahl.py)
+  if (grund === 'liste_id_fremd' || grund === 'revision_zu_niedrig') aus.push({ art: 'abgelehnt', grund });
+  if (Number.isInteger(a.weggelassen_anzahl) && a.weggelassen_anzahl > 0) aus.push({ art: 'weggelassen', anzahl: a.weggelassen_anzahl });
+  return aus;
+}
+
 /* ------------------------------------------------------------------ Seite */
 
 class GeraeteSeite {
@@ -248,6 +277,10 @@ class GeraeteSeite {
     this.e = { leise_zeiten: { zeitzone: 'Europe/Berlin', fenster: [] }, revision: null };
     this.gn = { timer: 30, gespeichert: 30, ausblenden: 60, hatTobie: null };
     this.b = null; // Blatt „Leise-Zeit“
+    this.aw = { alter: null, info: null }; // Auswahl je Box (Fähigkeit `auswahl`): Altersgrenze und { revision, anzahl, bytes, gekuerzt, gesperrt }
+    this._awBusy = false;
+    this._bestaetigt = new Map(); // Box -> `wartet.revision`, deren „Bestätigen“ läuft oder gelungen ist (frei, sobald der Status kein `wartet` oder eine andere Revision meldet)
+    this._bestLaeuft = new Set();
     this.jetzt = () => new Date(); // Uhr der Wochenansicht (in Tests ersetzbar)
     this._lauf = 0;
     this._speichert = false;
@@ -259,6 +292,10 @@ class GeraeteSeite {
     this._uhr = setInterval(() => this.ctx.neuZeichnen(), 60000); // die Marke „jetzt“ wandert
     this._uhr.unref?.();
     pruefePlatz(this.ctx); // Karte „Platz bekommen“ weg, wenn der Tobie schon einen Namen hat
+    this._awAb?.();
+    this._awAb = this.ctx.faehig('auswahl')
+      ? this.ctx.ereignis?.((ev) => { if (ev?.thema === 'auswahl' && (ev.art === 'geaendert' || ev.art === 'snapshot')) this._auswahlEreignis(ev.daten); }) ?? null
+      : null; // Thema `auswahl` (Vertrag 4.12): Zahlen und Sperre; die Boxen kommen mit `boxen.geaendert`
     this.laden(this.z.phase === 'bereit' || this.z.phase === 'ohne'); // schon Daten da: still auffrischen
   }
 
@@ -268,10 +305,17 @@ class GeraeteSeite {
     this._lauf += 1;
     clearInterval(this._uhr);
     this._uhr = null;
+    this._awAb?.();
+    this._awAb = null;
     this.status.stoppen();
   }
 
-  nachRender() { this.status.beobachte(Object.values(this.ctx.boxen())); }
+  nachRender(wurzel) {
+    this.status.beobachte(Object.values(this.ctx.boxen()));
+    const feld = wurzel?.querySelector?.('select[data-auswahl-alter]'); // das Feld zeigt immer den gespeicherten Wert (nach „Abbrechen“ springt es zurück)
+    const soll = this.aw.info?.gesperrt === true ? 'wahl' : (this.aw.alter === null ? '' : String(this.aw.alter)); // gesperrt: keine Wahl vorgegeben
+    if (feld && feld.value !== soll) feld.value = soll;
+  }
 
   /* ---- Daten */
   async laden(still = false) {
@@ -314,6 +358,15 @@ class GeraeteSeite {
       if (!this._speichert) this.gn.timer = r.gute_nacht.timer_min;
     }
     if (r.konfig && typeof r.konfig.revision === 'number') this.e.revision = r.konfig.revision;
+    if ('auswahl_alter' in r) this.aw.alter = Number.isInteger(r.auswahl_alter) ? r.auswahl_alter : null;
+    if (r.auswahl && typeof r.auswahl === 'object') this.aw.info = { ...r.auswahl };
+  }
+
+  _auswahlEreignis(d) {
+    if (!d || typeof d !== 'object') return;
+    const { auswahl_alter: alter, ...info } = d;
+    this.aw = { alter: 'auswahl_alter' in d ? (Number.isInteger(alter) ? alter : null) : this.aw.alter, info: { ...(this.aw.info || {}), ...info } };
+    this.ctx.neuZeichnen();
   }
 
   get gesperrt() { return this.ctx.gesperrt(); }
@@ -461,16 +514,168 @@ class GeraeteSeite {
     const boxen = Object.values(ctx.boxen());
     return html`<h2>${GERAETE.titel}</h2>
       ${boxen.length
-        ? html`<div class="gboxen" data-geraete="boxen" role="list" aria-label=${GERAETE_SEITE.boxen_label}>${boxen.map((b) => html`<div role="listitem">${boxKarte(this.status.daten(b))}</div>`)}</div>`
+        ? html`<div class="gboxen" data-geraete="boxen" role="list" aria-label=${GERAETE_SEITE.boxen_label}>${boxen.map((b) => html`<div role="listitem">${boxKarte(this.status.daten(b))}${this._hinweise(b)}</div>`)}</div>`
         : ctx.leer('keine_box', 'keineBox', { aktion: () => window.location.reload() })}
       <div class="platz" data-platz="neue-tobies">${geraeteKarten(ctx)}</div>
-      ${this._abends()}${this._gehoertZeile()}`;
+      ${this._auswahl(boxen)}${this._abends()}${this._gehoertZeile()}`;
   }
 
   /* Zeile „Wer hat was gehört?“ (Stufe B, Design 5.10): nur mit der Fähigkeit `gehoert`; öffnet die Unterseite `#gehoert`. */
   _gehoertZeile() {
     if (!this.ctx.faehig('gehoert')) return nothing;
     return html`<a class="gkarte glink gh-zeile" href="#gehoert" data-gehoert-link>${GERAETE.gehoert.titel}<span class="chev" aria-hidden="true">${ic('chev', 24)}</span></a>`;
+  }
+
+  /* ---- Auswahl je Box (AW4) */
+  get _mitAuswahl() { return this.ctx.faehig('auswahl'); }
+
+  _awFehler(err) {
+    const code = err?.code || 'unknown_error';
+    this.ctx.meldeFehler(this.ctx.fehlerText(code));
+  }
+
+  /* Hinweise unter der Karte einer Box: „Box wartet auf Bestätigung“, „Auswahl wartet auf passende Konfiguration“, „… weggelassen“ mit Link. */
+  _hinweise(box) {
+    if (!this._mitAuswahl) return nothing;
+    const T = AUSWAHL.warnung;
+    const anzeige = box.anzeige || box.anzeigename || box.box;
+    const wartetRev = box.auswahl?.wartet?.revision;
+    if (this._bestaetigt.has(box.box) && this._bestaetigt.get(box.box) !== wartetRev) this._bestaetigt.delete(box.box); // kein `wartet` mehr oder anderer Plan: frei
+    const punkte = auswahlHinweise(box).map((h) => {
+      if (h.art === 'wartet') {
+        const w = h.wartet;
+        const text = w.grund === 'rsync'
+          ? fuellen(T.wartet_text_rsync, { box: anzeige, gb: gbText(w.bytes) })
+          : fuellen(w.anzahl === 1 ? T.wartet_text_eins : T.wartet_text, { box: anzeige, gb: gbText(w.bytes), anzahl: w.anzahl });
+        const laeuft = this._bestLaeuft.has(box.box);
+        const fertig = this._bestaetigt.get(box.box) === w.revision && !laeuft;
+        return html`<div class="gwarn-z" data-hinweis="wartet"><strong>${T.wartet}</strong>
+          <div>${text}</div>
+          ${h.uhr ? html`<div data-hinweis-uhr>${T.uhr}</div>` : nothing}
+          ${this.ctx.admin
+            ? html`<div class="btns"><button type="button" class="btn primary" data-bestaetigen=${box.box} ?disabled=${laeuft || fertig || this.gesperrt} @click=${() => this.bestaetige(box)}>${fertig ? T.bestaetigt_knopf : T.bestaetigen}</button></div>`
+            : html`<div class="muted">${T.wartet_nur_admin}</div>`}</div>`;
+      }
+      if (h.art === 'abgelehnt') return html`<div class="gwarn-z" data-hinweis="abgelehnt" data-grund=${h.grund}>${h.grund === 'liste_id_fremd' ? T.abgelehnt_fremd : fuellen(T.abgelehnt_zeit, { box: anzeige })}</div>`;
+      return html`<div class="gwarn-z" data-hinweis="weggelassen">${fuellen(h.anzahl === 1 ? T.weggelassen.eins : T.weggelassen.mehr, { box: anzeige, anzahl: h.anzahl })}
+        <a class="btn link" href="#bibliothek?filter=weggelassen" data-weggelassen-link>${T.weggelassen_link}</a></div>`;
+    });
+    return punkte.length ? html`<div class="gwarn" role="group" aria-label=${T.label} data-warnungen=${box.box}>${punkte}</div>` : nothing;
+  }
+
+  /* „Bestätigen“ (Befehl 68): Revision, Bytes und Anzahl kommen aus `wartet` der Box, so wie die Seite sie jetzt zeigt. */
+  async bestaetige(box) {
+    const w = box.auswahl?.wartet;
+    if (!w || this._bestLaeuft.has(box.box) || this._bestaetigt.get(box.box) === w.revision) return;
+    this._bestLaeuft.add(box.box);
+    this._bestaetigt.set(box.box, w.revision);
+    this.ctx.neuZeichnen();
+    try {
+      await this.ctx.api('tobibox/auswahl/loeschen_bestaetigen', { box: box.box, revision: w.revision, bytes: w.bytes, anzahl: w.anzahl });
+      this.ctx.melde(AUSWAHL.warnung.bestaetigt);
+    } catch (err) {
+      this._bestaetigt.delete(box.box); // nicht gelungen: der Knopf ist wieder frei
+      const code = err?.code || 'unknown_error';
+      if (code === 'nichts_wartet' || code === 'stand_veraltet') {
+        this.ctx.meldeFehler(code === 'nichts_wartet' ? AUSWAHL.warnung.nichts_wartet : AUSWAHL.warnung.stand_veraltet);
+        await this.ctx.boxenNeuLaden?.();
+      } else this.ctx.meldeFehler(fehlerText(code, { box: box.anzeige || box.anzeigename || box.box, admin: this.ctx.admin === true }));
+    } finally { this._bestLaeuft.delete(box.box); }
+    this.ctx.neuZeichnen();
+  }
+
+  /* Abschnitt „Auf den Boxen“: Summe, je Box „passt“ oder „es fehlen …“, Sperre, Feld Altersgrenze (nur Administratoren). */
+  _auswahl(boxen) {
+    if (!this._mitAuswahl || this.z.phase !== 'bereit') return nothing;
+    const T = AUSWAHL;
+    const info = this.aw.info;
+    const summe = info && Number.isInteger(info.anzahl)
+      ? fuellen(info.anzahl === 1 ? T.summe_eins : T.summe, { anzahl: info.anzahl, gb: gbText(info.bytes) })
+      : T.summe_leer;
+    const zeilen = boxen.map((b) => {
+      const a = b.auswahl;
+      const name = b.anzeige || b.anzeigename || b.box;
+      if (!a) return html`<li data-auswahl-box=${b.box}>${fuellen(T.box_ohne, { box: name })}</li>`;
+      const fehlt = (a.weggelassen_anzahl ?? 0) > 0 || (a.fehlt_mb ?? 0) > 0;
+      return fehlt
+        ? html`<li data-auswahl-box=${b.box} class="warnl">${fuellen(a.weggelassen_anzahl === 1 ? T.box_fehlt.eins : T.box_fehlt.mehr, { box: name, gb: gbAusMb(a.fehlt_mb), anzahl: a.weggelassen_anzahl ?? 0 })}</li>`
+        : html`<li data-auswahl-box=${b.box}>${fuellen(T.box_passt, { box: name })}</li>`;
+    });
+    const gesperrt = info?.gesperrt === true;
+    return html`<h2 class="abends" data-abschnitt="auswahl">${T.titel}</h2>
+      <div class="gkarte" data-karte="auswahl">
+        ${gesperrt ? html`<div class="note warn" role="alert" data-auswahl-gesperrt><strong>${T.gesperrt.titel}</strong>
+          <div>${T.gesperrt.text}</div>
+          <div>${this.ctx.admin ? T.gesperrt.admin : fuellen(T.gesperrt.nicht_admin)}</div></div>` : nothing}
+        <div class="sent" data-auswahl-summe>${summe}</div>
+        ${info?.gekuerzt === true ? html`<div class="warnl" data-auswahl-gekuerzt>${fuellen(T.gekuerzt)}</div>` : nothing}
+        ${zeilen.length ? html`<ul class="gauswahl" aria-label=${T.titel}>${zeilen}</ul>` : nothing}
+        ${this.ctx.admin ? this._alterFeld() : nothing}</div>`;
+  }
+
+  _alterFeld() {
+    const T = AUSWAHL.alter;
+    const gesperrt = this.aw.info?.gesperrt === true;
+    const wert = gesperrt ? 'wahl' : (this.aw.alter === null ? '' : String(this.aw.alter));
+    const zahlen = Array.from({ length: AUSWAHL_ALTER_MAX + 1 }, (_, i) => i);
+    return html`<div class="gfeld"><label for="aw-alter">${T.label}</label>
+      <select id="aw-alter" class="auswahl" data-auswahl-alter aria-describedby="aw-alter-hilfe" .value=${wert} ?disabled=${this._awBusy || this.gesperrt}
+        @change=${(e) => (e.currentTarget.value === 'wahl' ? null : this.waehleAlter(e.currentTarget.value === '' ? null : Number(e.currentTarget.value)))}>
+        ${gesperrt ? html`<option value="wahl" disabled ?selected=${true}>${AUSWAHL.gesperrt.wahl}</option>` : nothing}
+        <option value="" ?selected=${wert === ''}>${T.aus}</option>
+        ${zahlen.map((n) => html`<option value=${String(n)} ?selected=${wert === String(n)}>${fuellen(n === 1 ? T.jahre.eins : T.jahre.mehr, { anzahl: n })}</option>`)}</select>
+      <div class="muted" id="aw-alter-hilfe">${T.hilfe}</div></div>`;
+  }
+
+  /* Altersgrenze ändern: erst prüfen (`nur_pruefen`), fällt viel weg (ab 10 %), fragt die Seite nach; sonst gleich speichern. */
+  async waehleAlter(wert) {
+    if (this._awBusy || this.gesperrt) { this.ctx.neuZeichnen(); return; }
+    if (this.aw.info?.gesperrt === true) { this.frageSperre(wert); return; }
+    if (wert === this.aw.alter) { this.ctx.neuZeichnen(); return; } // gesperrt rechnet HA nichts: keine Vorschau, die Rückfrage hebt die Sperre auf
+    this._awBusy = true;
+    this.ctx.neuZeichnen();
+    let entfaellt = null;
+    try {
+      const r = await this.ctx.api('tobibox/einstellungen/set', { auswahl_alter: wert, nur_pruefen: true });
+      entfaellt = r?.entfaellt ?? null;
+    } catch (err) { this._awBusy = false; this._awFehler(err); this.ctx.neuZeichnen(); return; }
+    this._awBusy = false;
+    if (fragtNach(entfaellt, this.aw.info?.anzahl ?? 0)) { this._frageEntfaellt(wert, entfaellt); return; }
+    await this._alterSpeichern(wert);
+  }
+
+  _frageEntfaellt(wert, entfaellt) {
+    const T = AUSWAHL.alter;
+    const text = fuellen(entfaellt.anzahl === 1 ? T.entfaellt_eins : T.entfaellt, { anzahl: entfaellt.anzahl, gb: gbText(entfaellt.bytes) });
+    this.ctx.oeffneBlatt({
+      titel: T.frage,
+      inhalt: () => html`<p data-entfaellt>${text}</p>`,
+      knoepfe: [{ label: T.abbrechen }, { label: T.speichern, kind: 'primary', fn: () => this._alterSpeichern(wert) }],
+    }).then(() => this.ctx.neuZeichnen());
+  }
+
+  async _alterSpeichern(wert) {
+    if (this._awBusy) return false;
+    this._awBusy = true;
+    this.ctx.neuZeichnen();
+    try {
+      const r = await this.ctx.api('tobibox/einstellungen/set', { auswahl_alter: wert });
+      this.aw.alter = Number.isInteger(r?.auswahl_alter) ? r.auswahl_alter : wert;
+      this.ctx.melde(wert === null ? AUSWAHL.alter.aus_gespeichert : AUSWAHL.alter.gespeichert);
+      this._awBusy = false;
+      await this.laden(true);
+      return undefined;
+    } catch (err) { this._awBusy = false; this._awFehler(err); this.ctx.neuZeichnen(); return false; }
+  }
+
+  /* Sperre aufheben (Vertrag 3.11): der Administrator wählt die Altersgrenze im Feld (auch „Aus“). Ohne Vorschau, HA rechnet in der Sperre nichts. */
+  frageSperre(wert) {
+    const T = AUSWAHL.gesperrt;
+    this.ctx.oeffneBlatt({
+      titel: T.frage,
+      inhalt: () => html`<p data-sperre-wert>${fuellen(T.frage_wert, { wert: wert === null ? AUSWAHL.alter.aus : fuellen(wert === 1 ? AUSWAHL.alter.jahre.eins : AUSWAHL.alter.jahre.mehr, { anzahl: wert }) })}</p><p>${T.frage_text}</p>`,
+      knoepfe: [{ label: AUSWAHL.alter.abbrechen }, { label: AUSWAHL.alter.speichern_sperre, kind: 'primary', fn: async () => { const r = await this._alterSpeichern(wert); if (r !== false) this.ctx.melde(T.aufgehoben); return r; } }],
+    }).then(() => this.ctx.neuZeichnen());
   }
 
   _abends() {
@@ -631,6 +836,16 @@ export const stil = () => css`
   a.glink .chev { margin-left: auto; color: var(--text2); }
   a.glink .chev svg { width: 24px; height: 24px; fill: currentColor; display: block; }
   a.glink.gkarte { padding: 0 16px; }
+
+  /* Auswahl je Box (AW4): Hinweise unter der Karte, Abschnitt „Auf den Boxen“ */
+  .gwarn { margin: -8px 0 16px; padding: 12px 16px; border-radius: var(--r-card); background: var(--warn-bg); color: var(--warn); display: grid; gap: 10px; }
+  .app[data-layout="seite"] .gwarn { margin-top: 8px; }
+  .gwarn-z { display: grid; gap: 4px; font-size: 15px; }
+  [data-auswahl-summe] { font-weight: 500; font-size: 17px; overflow-wrap: anywhere; }
+  .gwarn-z .btns { margin-top: 4px; }
+  .gwarn-z .btn.link { min-height: 44px; justify-self: start; padding: 0 8px; }
+  .gauswahl { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; }
+  .gkarte .note { margin: 0 0 12px; }
   main h2.technik { margin-top: 24px; }
   .gh-zeile { margin-top: 24px; }
 `;

@@ -1219,3 +1219,84 @@ test('Alter: ungültige Werte (Kommazahl, 40, negativ) zeigt weder der Kopf noch
   assert.equal(s.qa('[data-alter-ab], [data-alter]').length, 0);
   weg();
 });
+
+/* ------------------------------------------------------------------ Auswahl je Box (AW4, Design auswahl-je-box.md 6) */
+
+const MIT_AUSWAHL = [...FAEHIGKEITEN, 'auswahl'];
+const haekchen = (s) => punkt(s, 'auf_boxen');
+
+test('Auswahl: der Punkt „Auf die Boxen“ steht nur mit der Fähigkeit `auswahl`, nicht bei der Überraschungs-Serie', MIT_DOM, async () => {
+  const s = await oeffne('s1', { faehigkeiten: FAEHIGKEITEN });
+  await menue(s);
+  assert.equal(haekchen(s), null, 'ohne Fähigkeit kein Punkt');
+  weg();
+  const t = await oeffne('s1', { faehigkeiten: MIT_AUSWAHL });
+  await menue(t);
+  assert.ok(haekchen(t), 'mit Fähigkeit');
+  assert.equal(haekchen(t).getAttribute('aria-pressed'), 'false');
+  assert.ok(punkte(t).indexOf('auf_boxen') > punkte(t).indexOf('alter') || !punkte(t).includes('alter'), 'neben „Alter festlegen“');
+  weg();
+  const u = await oeffne('s3', { faehigkeiten: MIT_AUSWAHL });
+  await menue(u);
+  assert.equal(haekchen(u), null, 'die Überraschungs-Serie ist immer dabei: kein Häkchen');
+  weg();
+});
+
+test('Auswahl: Tipp auf „Auf die Boxen“ sendet Befehl 67, meldet es und zeigt das Häkchen; noch einmal nimmt es', MIT_DOM, async () => {
+  const s = await oeffne('s1', { faehigkeiten: MIT_AUSWAHL });
+  await menue(s);
+  assert.equal(haekchen(s).textContent.trim(), 'Auf die Boxen');
+  await klick(s, haekchen(s));
+  assert.deepEqual(aufrufe(s, 'serie/auf_boxen_setzen').map(ohneId), [{ serie_id: 's1', auf_boxen: true }]);
+  assert.equal(s.m.backend.serien.s1.auf_boxen, true);
+  assert.ok(toasts(s).some((t) => t.includes('kommt auf die Boxen')), toasts(s).join('|'));
+  assert.equal(blatt(s), null, 'das Blatt schließt');
+  assert.equal(s.q('[data-auswahl-zeile]').textContent, 'Auf den Boxen: mit Häkchen');
+  await menue(s);
+  assert.equal(haekchen(s).getAttribute('aria-pressed'), 'true');
+  await klick(s, haekchen(s));
+  assert.deepEqual(aufrufe(s, 'serie/auf_boxen_setzen').map(ohneId).at(-1), { serie_id: 's1', auf_boxen: false });
+  assert.equal(s.q('[data-auswahl-zeile]'), null, 'ohne Grund keine Zeile');
+  weg();
+});
+
+test('Auswahl: aus anderem Grund auf den Boxen (Tobie, Alter, neu): der Grund steht im Kopf und im Menü; „nur Folge“ bei Folgen-Zielen', MIT_DOM, async () => {
+  const s = await oeffne('s1', { faehigkeiten: MIT_AUSWAHL });
+  const sr = s.m.backend.serien.s1;
+  sr.auswahl_grund = 'tobie'; sr.auswahl_umfang = 'ganz';
+  await geheZu(s, '#serie-s2'); await geheZu(s, '#serie-s1'); await s.flush(10);
+  assert.equal(s.q('[data-auswahl-zeile]').textContent, 'Auf den Boxen: wegen eines Tobies');
+  await menue(s);
+  assert.equal(s.q('dialog.blatt[open] [data-menue="auf_boxen"] [data-auswahl-grund]').textContent, 'Auf den Boxen: wegen eines Tobies', 'der Grund steht auch am Punkt');
+  assert.equal(haekchen(s).getAttribute('aria-pressed'), 'false', 'ohne eigenes Häkchen');
+  weg();
+  const t = await oeffne('s1', { faehigkeiten: MIT_AUSWAHL });
+  Object.assign(t.m.backend.serien.s1, { auswahl_grund: 'alter', auswahl_umfang: 'folge' });
+  await geheZu(t, '#serie-s2'); await geheZu(t, '#serie-s1'); await t.flush(10);
+  assert.equal(t.q('[data-auswahl-zeile]').textContent, 'Auf den Boxen: nur Folge, wegen des Alters');
+  weg();
+});
+
+test('Auswahl: ohne die Fähigkeit steht keine Zeile im Kopf', MIT_DOM, async () => {
+  const s = await oeffne('s1', { faehigkeiten: FAEHIGKEITEN });
+  Object.assign(s.m.backend.serien.s1, { auswahl_grund: 'tobie' });
+  await geheZu(s, '#serie-s2'); await geheZu(s, '#serie-s1'); await s.flush(10);
+  assert.equal(s.q('[data-auswahl-zeile]'), null);
+  weg();
+});
+
+test('Auswahl: Nicht-Administrator darf das Häkchen setzen (Recht alltag); Fehler `zu_viele_aenderungen` und `ueberraschung_immer` werden verständlich gezeigt', MIT_DOM, async () => {
+  const s = await oeffne('s1', { faehigkeiten: MIT_AUSWAHL, istAdmin: false });
+  await menue(s);
+  await klick(s, haekchen(s));
+  assert.equal(s.m.backend.serien.s1.auf_boxen, true, 'Alltag darf');
+  s.m.failNext('tobibox/serie/auf_boxen_setzen', 'zu_viele_aenderungen');
+  await menue(s);
+  await klick(s, haekchen(s));
+  assert.ok(s.qa('.toast').some((t) => t.textContent.includes('sehr viele Änderungen')), 'Text zum Mengenschutz');
+  s.m.failNext('tobibox/serie/auf_boxen_setzen', 'ueberraschung_immer');
+  await menue(s);
+  await klick(s, haekchen(s));
+  assert.ok(s.qa('.toast').some((t) => t.textContent.includes('immer auf den Boxen')), 'Text zur Überraschungs-Serie');
+  weg();
+});

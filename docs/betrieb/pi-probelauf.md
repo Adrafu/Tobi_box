@@ -162,8 +162,22 @@ Der Leser (ESP32-S3 + PN5180, USB) wird später angesteckt. Bis dahin sind die P
 
 - **Soll:** `/dev/tobibox-leser` existiert, wenn genau ein Leser steckt. Quelle: `pi-installation.md`, Schritt 8 und Abschnitt „Prüfen“.
 - **Werkzeug:** `ls -l /dev/tobibox-leser`; bei neu angestecktem Leser `sudo deploy/pi/install.sh` erneut ausführen.
-- **Ergebnis:**
-- **Status:** verschoben bis der Leser angesteckt ist
+- **Ergebnis (02.12., Tobias):** Ohne Regel nur `/dev/ttyACM0` (lsusb: `303a:1001 Espressif USB JTAG/serial debug unit`).
+  Nach `install.sh` (ohne `git pull`): `/dev/tobibox-leser -> ttyACM0`, im Protokoll `leser_verbunden` (fw 1.0.0, proto 1).
+  Auflegen und Abheben kommen an: NTAG-Karte (`typ ntag`) und Tonie (`typ iso15693`, `tonie true`). Eine unbekannte Karte
+  spielt die Ansage „den Tobie kenn ich noch nicht“ und die Überraschung.
+- **Status:** **erledigt**
+
+**Beobachtungen 02.12. (Leser und Ton):**
+- Ein Hörspiel per Tobie ist noch nicht prüfbar: Die Box ist mit HA verbunden (`sim card` → `quelle_nicht_sim`, gewollt), auf
+  der Box liegen nur die Testserien (`install.sh --testmedien`), der Sync bricht mit `kein_platz` ab. Prüfung mit „Auswahl je Box“ (AW5).
+- **Sehr leise über die Klinke (In-Ears):** Mit den Platzhaltern `[lautstaerke] start = 20, max = 40` kaum hörbar, auch die
+  Ansagen (die Töne werden auf die aktuelle Lautstärke skaliert). Ein `speaker-test` direkt auf `plughw:Headphones` ist deutlich
+  lauter, Klinke und Kopfhörer sind also in Ordnung. Mit `start = 70` hörbarer, mit `start = 100, max = 100` gut hörbar; danach auch `kopfhoerer = 100` (alles Testwerte, stehen so in der Pi-Konfiguration; vor dem Alltag festlegen, vor allem `kopfhoerer`); „Tobibox ist bereit“ bleibt leise, weil der
+  Frühton auf `kopfhoerer` (30) begrenzt ist (gewollt). Startwert, Höchstwert und `max_dB` legt Tobias mit dem Verstärker (I²S)
+  und dem echten Lautsprecher fest (P.2); die Klinke mit In-Ears ist dafür kein Maßstab.
+- Kleiner Fehler: `tobibox status` zeigt am Pi „Leser: unbekannt … Dienst läuft nicht?“, obwohl er läuft, und nennt
+  `journalctl -u tobibox` statt `tobiboxd` (`box/src/tobibox/cli.py`, Zeilen 129 und 138). Nur Anzeige; offen.
 
 ### 3.2 Auflegen: Zeit bis zum ersten Ton ≤ 1,0 s
 

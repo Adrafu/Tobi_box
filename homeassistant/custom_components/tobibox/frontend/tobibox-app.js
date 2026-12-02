@@ -268,7 +268,7 @@ export class AppStore {
       this.s.grenzen = hello.grenzen || {}; // upload_max_bytes, upload_parallel, endungen … (A11a: Hinzufügen)
       this.s.boxAnzeigen = { ...(hello.grenzen?.box_anzeigen || {}), ...(hello.box_anzeigen || {}) };
       this.s.konfigZustand = hello.konfig?.zustand || 'ok';
-      const themen = [...THEMEN, ...(fae.includes('eingang') ? ['eingang'] : []), ...(fae.includes('warteschlange') ? ['warteschlange'] : []), ...(fae.includes('gehoert') ? ['gehoert'] : []), ...(fae.includes('favoriten') ? ['favoriten'] : []), ...(this._onlineBeobachten() ? ['online'] : []), ...(this._korbBeobachten() ? ['medien'] : [])];
+      const themen = [...THEMEN, ...(fae.includes('eingang') ? ['eingang'] : []), ...(fae.includes('warteschlange') ? ['warteschlange'] : []), ...(fae.includes('gehoert') ? ['gehoert'] : []), ...(fae.includes('favoriten') ? ['favoriten'] : []), ...(fae.includes('auswahl') ? ['auswahl'] : []), ...(this._onlineBeobachten() ? ['online'] : []), ...(this._korbBeobachten() ? ['medien'] : [])];
       this._abo = await this.hass.connection.subscribeMessage((ev) => this._ereignis(ev), { type: 'tobibox/subscribe', themen });
       if (lauf !== this._lauf) return;
       await this._ladeListen();
@@ -281,6 +281,14 @@ export class AppStore {
       clearTimeout(this._timer);
       this._set({ phase: e?.code === 'unknown_command' ? 'veraltet' : 'fehler', fehlerCode: e?.code || 'unknown_error' });
     }
+  }
+
+  /* Nur die Boxen neu holen (zum Beispiel nach `stand_veraltet` bei „Bestätigen“, Auswahl je Box); ein Fehler ändert nichts. */
+  async ladeBoxen() {
+    try {
+      const r = await this._api('tobibox/boxen/list');
+      this._set({ boxen: Object.fromEntries((r.boxen || []).map((b) => [b.box, b])) });
+    } catch { /* der nächste Status bringt den Stand */ }
   }
 
   async _ladeListen() {
@@ -1527,6 +1535,7 @@ if (lit) {
         grenzen: () => app.store.s.grenzen || {}, // `hello.grenzen` (upload_max_bytes, upload_parallel, endungen …)
         neuesXhr: () => (app.xhrFactory ? app.xhrFactory() : new XMLHttpRequest()), // Upload mit Fortschritt (A11a); Tests setzen `xhrFactory`
         blattFokus: () => app.updateComplete.then(() => app.renderRoot.querySelector('dialog.blatt #blatt-t')?.focus?.({ preventScroll: true })), // Fokus auf die Überschrift des offenen Blatts
+        boxenNeuLaden: () => app.store.ladeBoxen(), // Auswahl je Box: Stand der Boxen frisch holen
         boxen: () => app.store.s.boxen, // live: Box-Name -> Box-Objekt aus `boxen/list` und den Ereignissen (A7b)
         boxAnzeige: (box) => app.store.anzeige(box), // Anzeigename der Box (A9)
         neue: () => app.store.s.neue, // unbekannte Tobies (`neue_tobies/list` und Ereignisse)

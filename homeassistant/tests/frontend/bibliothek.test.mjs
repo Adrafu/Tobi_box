@@ -934,3 +934,74 @@ test('Alter: nach eigenem Speichern an der Serie lädt die Bibliothek ab Anfang 
   assert.equal(zeilen(s).length, 60, 'die Liste beginnt von vorn (60 Zeilen), kein Eintrag wird übersprungen');
   weg();
 });
+
+/* ------------------------------------------------------------------ Auswahl je Box (AW4, Design auswahl-je-box.md 6) */
+
+const MIT_AUSWAHL = [...FAEHIGKEITEN, 'auswahl'];
+const filterKnopf = (d, text) => [...d.querySelectorAll('button[aria-pressed]')].find((b) => b.textContent.trim() === text);
+const setzeGrund = (s, werte) => Object.entries(werte).forEach(([id, [grund, umfang]]) => { s.m.backend.serien[id].auswahl_grund = grund; if (umfang) s.m.backend.serien[id].auswahl_umfang = umfang; });
+
+test('Auswahl: listenAnfrage sendet `auf_boxen` und `weggelassen` als Filter; ohne Fähigkeit entfallen sie und zählen nicht', () => {
+  const e = STANDARD();
+  e.filter.auf_boxen = true; e.filter.weggelassen = true; e.filter.neu = true;
+  assert.deepEqual(listenAnfrage(e).filter, ['neu', 'auf_boxen', 'weggelassen']);
+  assert.equal(aktiveEinstellungen(e), 3);
+  assert.ok(!('filter' in listenAnfrage({ ...STANDARD(), filter: { auf_boxen: true, weggelassen: true } }, 0, { ohneAuswahl: true })), 'ohne Fähigkeit wird nichts gesendet');
+  assert.equal(aktiveEinstellungen(e, { ohneAuswahl: true }), 1);
+});
+
+test('Auswahl: ohne die Fähigkeit gibt es die Filter „Auf den Boxen“ und „Weggelassen“ nicht', MIT_DOM, async () => {
+  const s = await bibliothek();
+  const d = await blattOffen(s);
+  assert.ok(!filterKnopf(d, 'Auf den Boxen'));
+  assert.ok(!filterKnopf(d, 'Weggelassen'));
+  weg();
+});
+
+test('Auswahl: Filter „Auf den Boxen“ zeigt nur die Auswahl, mit Plakette für den Grund und „nur Folge“', MIT_DOM, async () => {
+  const s = await bibliothek({ faehigkeiten: MIT_AUSWAHL });
+  const [a, b, c, d2] = Object.keys(s.m.backend.serien);
+  setzeGrund(s, { [a]: ['tobie', 'ganz'], [b]: ['haekchen', 'ganz'], [c]: ['alter', 'folge'], [d2]: ['neu', 'ganz'] });
+  const d = await blattOffen(s);
+  assert.ok(filterKnopf(d, 'Auf den Boxen') && filterKnopf(d, 'Weggelassen'), 'beide Filter im Blatt');
+  filterKnopf(d, 'Auf den Boxen').click(); await s.flush(10);
+  assert.deepEqual(letzte(s).filter, ['auf_boxen']);
+  assert.equal(s.q('.count').textContent, '4 Einträge');
+  assert.equal(s.q('.nbadge').textContent, '1');
+  const plaketten = Object.fromEntries(s.qa('.lrow').map((z) => [z.dataset.serie, z.querySelector('.aplak')?.textContent]));
+  assert.equal(plaketten[a], 'Auf Box: Tobie');
+  assert.equal(plaketten[b], 'Auf Box: Häkchen');
+  assert.equal(plaketten[c], 'Auf Box: Alter · nur Folge');
+  assert.equal(plaketten[d2], 'Auf Box: neu');
+  weg();
+});
+
+test('Auswahl: ohne den Filter „Auf den Boxen“ stehen keine Plaketten an den Einträgen', MIT_DOM, async () => {
+  const s = await bibliothek({ faehigkeiten: MIT_AUSWAHL });
+  setzeGrund(s, { [Object.keys(s.m.backend.serien)[0]]: ['tobie', 'ganz'] });
+  await s.flush(10);
+  assert.equal(s.qa('.aplak').length, 0);
+  weg();
+});
+
+test('Auswahl: Filter „Weggelassen“ fragt `weggelassen` (auf mindestens einer Box weggelassen)', MIT_DOM, async () => {
+  const s = await bibliothek({ faehigkeiten: MIT_AUSWAHL });
+  const ids2 = Object.keys(s.m.backend.serien);
+  s.m.backend.weggelassen = [ids2[1], ids2[2]];
+  const d = await blattOffen(s);
+  filterKnopf(d, 'Weggelassen').click(); await s.flush(10);
+  assert.deepEqual(letzte(s).filter, ['weggelassen']);
+  assert.deepEqual(ids(s).sort(), [ids2[1], ids2[2]].sort());
+  weg();
+});
+
+test('Auswahl: der Link `#bibliothek?filter=weggelassen` (von „Geräte“) schaltet den Filter ein; ohne Fähigkeit nicht', MIT_DOM, async () => {
+  const s = await seite({ viele: true, hash: '', faehigkeiten: MIT_AUSWAHL });
+  await geheZu(s, '#bibliothek?filter=weggelassen'); await s.flush(10);
+  assert.deepEqual(letzte(s).filter, ['weggelassen']);
+  weg();
+  const t = await seite({ viele: true, hash: '' });
+  await geheZu(t, '#bibliothek?filter=weggelassen'); await t.flush(10);
+  assert.ok(!('filter' in letzte(t)), 'ohne Fähigkeit nichts gesendet');
+  weg();
+});

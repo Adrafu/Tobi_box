@@ -117,11 +117,17 @@ export const FELDER_V11 = {
   'tobibox/konfig/aus_export': { stand: 'konfig_staende' },
   'tobibox/hoerstelle/set': { spieler: 'gehoert', spielt: 'gehoert' }, // Stufe B (Vertrag 41): nur mit der Fähigkeit `gehoert`
   'tobibox/serien/list': { alter: 'alter' }, // Altersfilter (Vertrag 14.2): nur mit der Fähigkeit `alter`
+  'tobibox/einstellungen/set': { auswahl_alter: 'auswahl', nur_pruefen: 'auswahl' }, // Auswahl je Box (Vertrag 3.11): nur mit der Fähigkeit `auswahl`
 };
 
 /* Altersfilter (Vertrag W Nr. 66, 14.2; Fähigkeit `alter`, 23.11.): Befehl `serie/alter_setzen` und die Eingabe `alter` bei `serien/list`. */
 export const SCHEMA_AF = {
   'tobibox/serie/alter_setzen': { req: ['serie_id', 'alter_hand'], braucht: 'alter' },
+};
+/* Auswahl je Box (Vertrag W Nr. 67 und 68, 3.11, 14.2; Fähigkeit `auswahl`, 01.12.). Eigener Satz, damit die Abdeckungsprüfung der alten Seiten unverändert bleibt. */
+export const SCHEMA_AW = {
+  'tobibox/serie/auf_boxen_setzen': { req: ['serie_id', 'auf_boxen'], braucht: 'auswahl' },
+  'tobibox/auswahl/loeschen_bestaetigen': { req: ['box', 'revision', 'bytes', 'anzahl'], braucht: 'auswahl' },
 };
 const ALTER_OK = (x) => Number.isInteger(x) && x >= 0 && x <= 18; // Zahl 0 bis 18, kein bool
 
@@ -138,7 +144,7 @@ export const FELDER_BIB = {
   'tobibox/einstellungen/set': ['erwartet_revision'], // A7b (Vertrag 3.11, 12.11.)
 };
 export const ARTEN = ['hoerspiel', 'hoerbuch', 'musik', 'geschichte'];
-const FILTER_WERTE = ['ohne_tobie', 'neu', 'pruefen', 'sammlung', 'einzeln', 'favorit', 'online_vorschlag'];
+const FILTER_WERTE = ['ohne_tobie', 'neu', 'pruefen', 'sammlung', 'einzeln', 'favorit', 'online_vorschlag', 'auf_boxen', 'weggelassen'];
 const MOCK_JETZT = Date.parse('2026-11-13T12:00:00Z'); // „heute“ im Mock (Filter „neu“: letzte 14 Tage)
 export const NACHRICHT_MAX = 64 * 1024; // Vertrag 8: eine Nachricht hat höchstens 64 KiB
 export const FAEHIGKEITEN_V11 = ['einstellungen', 'eingang_entfernen', 'zuordnung_uid', 'konfig_lesen', 'upload_fertig_details'];
@@ -175,6 +181,7 @@ function pruefeBibliothek(type, f, faehigkeiten) {
   if ('filter' in f) {
     if (!Array.isArray(f.filter) || f.filter.some((x) => !FILTER_WERTE.includes(x))) throw fehler('invalid_format', 'filter');
     if (faehigkeiten && f.filter.includes('favorit') && !faehigkeiten.includes('favoriten')) throw fehler('invalid_format', 'favorit braucht favoriten');
+    if (faehigkeiten && (f.filter.includes('auf_boxen') || f.filter.includes('weggelassen')) && !faehigkeiten.includes('auswahl')) throw fehler('invalid_format', 'auf_boxen und weggelassen brauchen auswahl');
     if (faehigkeiten && f.filter.includes('online_vorschlag') && !faehigkeiten.includes('online_suche')) throw fehler('invalid_format', 'online_vorschlag braucht online_suche');
   }
   if ('sortierung' in f) {
@@ -261,7 +268,7 @@ export function beispielBibliothek(n = 130) {
 
 /* `faehigkeiten`: was das (simulierte) Backend zusagt. Ohne Angabe wird nur die Form geprüft (alles ist erlaubt). */
 export function pruefeEingabe(msg, faehigkeiten = null) {
-  const sch = SCHEMA[msg.type] || SCHEMA_V11[msg.type] || SCHEMA_BIB[msg.type] || SCHEMA_TECHNIK[msg.type] || SCHEMA_WS[msg.type] || SCHEMA_REIN[msg.type] || SCHEMA_NEU[msg.type] || SCHEMA_B[msg.type] || SCHEMA_OS[msg.type] || SCHEMA_AF[msg.type];
+  const sch = SCHEMA[msg.type] || SCHEMA_V11[msg.type] || SCHEMA_BIB[msg.type] || SCHEMA_TECHNIK[msg.type] || SCHEMA_WS[msg.type] || SCHEMA_REIN[msg.type] || SCHEMA_NEU[msg.type] || SCHEMA_B[msg.type] || SCHEMA_OS[msg.type] || SCHEMA_AF[msg.type] || SCHEMA_AW[msg.type];
   if (!sch) throw fehler('unknown_command', `Unbekannter Befehl ${msg.type}`);
   if (faehigkeiten && sch.braucht && !faehigkeiten.includes(sch.braucht)) throw fehler('unknown_command', `Unbekannter Befehl ${msg.type}`);
   const { type, id, ...felder } = msg; // eslint-disable-line no-unused-vars
@@ -828,6 +835,7 @@ export function createMockHass(opts = {}) {
     exportDatei: { vorhanden: true, liste_id: 'liste-aaaa', revision: 9, exportiert_am: '2026-11-09T09:00:00Z', anzahl_zuordnungen: 4, anzahl_fenster: 0, neuer_als_ha: true },
     gesehenAnfragen: new Map(),
     hoerstellen: {}, // A-2: Serie → { zeit, folge, folgen: { Name → { p, d, t, fertig, track } } } (ein Benutzer)
+    auswahlAlter: null, auswahlInfo: { revision: 1, anzahl: 0, bytes: 0, gekuerzt: false, gesperrt: false }, auswahlEntfaellt: { anzahl: 0, bytes: 0 }, weggelassen: [], // Auswahl je Box: Stand, Vorschau bei `nur_pruefen`, IDs „auf mindestens einer Box weggelassen“
     einstellungen: { leise_zeiten: { zeitzone: 'Europe/Berlin', fenster: [] }, gute_nacht: { timer_min: 30, ausblenden_s: 60 }, lesezeichen_tage: 14 },
   };
 
@@ -864,6 +872,7 @@ export function createMockHass(opts = {}) {
     ...(eintragsAlter(s) !== null ? { alter_ab: eintragsAlter(s) } : {}), // Ausgabefelder brauchen keine Fähigkeit (Vertrag 14.1)
     ...(ALTER_OK(s.alter_hand) ? { alter_hand: s.alter_hand } : {}),
     ...(hat('favoriten') ? { favorit: istFavorit(s.id) } : {}),
+    ...(hat('auswahl') ? { auf_boxen: s.auf_boxen === true, ...(s.auswahl_grund ? { auswahl_grund: s.auswahl_grund, auswahl_umfang: s.auswahl_umfang ?? 'ganz' } : {}) } : {}),
     ...(hat('gehoert') ? { zuletzt_gehoert_am: zuletztGehoertAm(s.id) } : {}),
     ...(hat('online_suche') ? { online: s.online ?? null } : {}), // Vertrag 14.2: für alle Benutzer
   });
@@ -969,6 +978,8 @@ export function createMockHass(opts = {}) {
       if (f.includes('ohne_tobie')) l = l.filter((s) => !tobiesAuf(s.id).length);
       if (f.includes('pruefen')) l = l.filter((s) => s.pruefen);
       if (f.includes('favorit')) l = l.filter((s) => istFavorit(s.id));
+      if (f.includes('auf_boxen')) l = l.filter((s) => !!s.auswahl_grund);
+      if (f.includes('weggelassen')) l = l.filter((s) => b.weggelassen.includes(s.id));
       if (f.includes('online_vorschlag')) {
         if (!istAdmin) throw fehler('unauthorized', 'Nur für Administratoren');
         l = l.filter((s) => (b.online.vorschlaege[s.id] ?? []).length > 0);
@@ -1074,6 +1085,24 @@ export function createMockHass(opts = {}) {
       s.art = m.art; s.art_quelle = 'manuell';
       s.pruefen_gruende = (s.pruefen_gruende || []).filter((c) => c !== 'art_geraten');
       return { serie: kurzform(s) };
+    },
+    'tobibox/serie/auf_boxen_setzen': (m) => { // Nr. 67: strenges bool, Recht alltag; die Überraschungs-Serie ist immer dabei
+      const s = holeSerie(m.serie_id);
+      if (typeof m.auf_boxen !== 'boolean') throw fehler('invalid_format', 'auf_boxen: bool');
+      if (s.typ === 'ueberraschung') throw fehler('ueberraschung_immer');
+      s.auf_boxen = m.auf_boxen;
+      if (m.auf_boxen) { if (!s.auswahl_grund || ['alter', 'neu'].includes(s.auswahl_grund)) { s.auswahl_grund = 'haekchen'; s.auswahl_umfang = 'ganz'; } } else if (s.auswahl_grund === 'haekchen') { delete s.auswahl_grund; delete s.auswahl_umfang; }
+      emit('medien', 'serien_geaendert', { serie_id: s.id });
+      return { serie: kurzform(s) };
+    },
+    'tobibox/auswahl/loeschen_bestaetigen': (m) => { // Nr. 68: nur Administratoren; HA prüft gegen `status.auswahl.wartet`
+      const bx = b.boxen.find((x) => x.box === m.box);
+      if (!bx) throw fehler('box_unbekannt');
+      if (bx.online !== true) throw fehler('box_offline');
+      const w = bx.status?.auswahl?.wartet;
+      if (!w) throw fehler('nichts_wartet');
+      if (w.revision !== m.revision || w.bytes !== m.bytes || w.anzahl !== m.anzahl) throw fehler('stand_veraltet');
+      return {};
     },
     'tobibox/serie/alter_setzen': (m) => { // Nr. 66: `null` löscht das Alter von Hand; Recht alltag; Ereignis wie Nr. 38
       const s = holeSerie(m.serie_id);
@@ -1267,7 +1296,10 @@ export function createMockHass(opts = {}) {
       if (!b.boxen.some((x) => x.box === m.box)) throw fehler('box_unbekannt');
       const war = !!b.lern; b.lern = null; return { abgebrochen: war };
     },
-    'tobibox/boxen/list': () => ({ boxen: istAdmin ? b.boxen : b.boxen.map(({ ereignisse, ...rest }) => rest) }), // `ereignisse` nur für Administratoren (Vertrag 2.1)
+    'tobibox/boxen/list': () => {
+      const mitAuswahl = (x) => (hat('auswahl') && x.auswahl === undefined ? { ...x, auswahl: x.status?.auswahl ?? null } : x); // Vertrag 3.7: `auswahl` kommt aus `status.auswahl`, `null` ohne Meldung
+      return { boxen: istAdmin ? b.boxen.map(mitAuswahl) : b.boxen.map(mitAuswahl).map(({ ereignisse, ...rest }) => rest) };
+    }, // `ereignisse` nur für Administratoren (Vertrag 2.1)
     'tobibox/box/sync': (m) => {
       const box = b.boxen.find((x) => x.box === m.box); if (!box) throw fehler('box_unbekannt');
       if (!box.online) throw fehler('box_offline');
@@ -1283,8 +1315,20 @@ export function createMockHass(opts = {}) {
     'tobibox/eingang/sortieren': () => ({ gestartet: true, laeuft_bereits: false, eintraege: b.eingang.length }),
     'tobibox/konfig/export_lesen': () => ({ ...b.exportDatei, konfig: b.konfig }),
     'tobibox/konfig/get': () => ({ konfig: b.konfig }),
-    'tobibox/einstellungen/get': () => ({ ...b.einstellungen, konfig: b.konfig }),
+    'tobibox/einstellungen/get': () => ({ ...b.einstellungen, konfig: b.konfig, auswahl_alter: b.auswahlAlter, auswahl: { ...b.auswahlInfo } }),
     'tobibox/einstellungen/set': (m) => {
+      if ('auswahl_alter' in m || 'nur_pruefen' in m) { // Auswahl je Box (3.11): nur Administratoren, ändert die Konfiguration nicht
+        if (!istAdmin) throw fehler('unauthorized', 'Nur für Administratoren');
+        if (!('auswahl_alter' in m) || !(m.auswahl_alter === null || ALTER_OK(m.auswahl_alter)) || ('nur_pruefen' in m && typeof m.nur_pruefen !== 'boolean')) throw fehler('invalid_format', 'auswahl_alter: 0 bis 18 oder null');
+        if (m.nur_pruefen === true) {
+          if (b.auswahlInfo.gesperrt) throw fehler('konfig_nicht_bereit');
+          return { geaendert: false, konfig: b.konfig, veroeffentlicht: null, ...b.einstellungen, auswahl_alter: b.auswahlAlter, entfaellt: { ...b.auswahlEntfaellt } };
+        }
+        b.auswahlAlter = m.auswahl_alter;
+        b.auswahlInfo = { ...b.auswahlInfo, gesperrt: false };
+        emit('auswahl', 'geaendert', { ...b.auswahlInfo, auswahl_alter: b.auswahlAlter });
+        return { geaendert: false, konfig: b.konfig, veroeffentlicht: null, ...b.einstellungen, auswahl_alter: b.auswahlAlter };
+      }
       konfigBereit();
       if (!('leise_zeiten' in m) && !('gute_nacht' in m) && !('lesezeichen_tage' in m)) throw fehler('invalid_format', 'nichts zu ändern');
       if ('erwartet_revision' in m && m.erwartet_revision !== b.konfig.revision) throw fehler('stand_veraltet'); // 12.11.: nichts wird geändert
@@ -1330,6 +1374,7 @@ export function createMockHass(opts = {}) {
     if (opts.nichtAdmin && ADMIN_BEFEHLE.has(msg.type)) throw fehler('unauthorized', 'Nur für Administratoren');
     if (!istAdmin && ADMIN_BEFEHLE_B.has(msg.type)) throw fehler('unauthorized', 'Nur für Administratoren'); // Stufe B: Verlauf, Export und Löschen der Hördaten
     if (!istAdmin && ADMIN_BEFEHLE_OS.has(msg.type)) throw fehler('unauthorized', 'Nur für Administratoren'); // Online-Suche: Nr. 57 bis 63 (Nr. 64 ist für alle)
+    if (!istAdmin && msg.type === 'tobibox/auswahl/loeschen_bestaetigen') throw fehler('unauthorized', 'Nur für Administratoren'); // Auswahl je Box: Recht admin (Entscheidung O4)
     if (!istAdmin && msg.type.startsWith('tobibox/lernmodus/')) throw fehler('unauthorized', 'Nur für Administratoren'); // seit 13.11. admin (A0-Q, X13a)
     const f = failures.get(msg.type);
     if (f && f.length) { const c = f.shift(); throw typeof c === 'string' ? fehler(c, `Fehler ${c}`) : c; }
@@ -1360,7 +1405,7 @@ export function createMockHass(opts = {}) {
           neue_tobies: { gesamt: b.neueTobies.length }, lernmodus: { vorgaenge: [] },
           medien: { pruefung_laeuft: false, geprueft_am: '2026-11-09T08:00:00Z' },
           eingang: { offen: b.eingang.length, blockiert: 1, sortierung_laeuft: false, geprueft_am: '2026-11-09T08:00:00Z' },
-          konfig: { konfig: b.konfig }, upload: {}, gehoert: {}, favoriten: {}, online: onlineMod.status(),
+          konfig: { konfig: b.konfig }, upload: {}, gehoert: {}, favoriten: {}, online: onlineMod.status(), auswahl: { ...b.auswahlInfo, auswahl_alter: b.auswahlAlter },
         };
         if (opts.snapshots !== false) abo.themen.forEach((t) => emit(t, 'snapshot', snap[t]));
       });

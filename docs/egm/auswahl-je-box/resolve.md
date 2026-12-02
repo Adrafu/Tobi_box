@@ -151,3 +151,16 @@ Tobias stimmt diesen vier Vertragsänderungen zu:
    Es zeigt den gesperrten Zustand aus CH-1, damit die Seite ihn anzeigen kann. Wird in HA nachgebaut.
 
 Dazu korrigiert der PL Design 4.6 und 12 (CH-1: Verlust der Datei betrifft auch die Altersgrenze).
+
+## Runde 5 (02.12.): Code-Review AW4 (Seite)
+
+Bericht: `review_code_seite.md` (AS-1 bis AS-5). Entschieden hat der PL.
+
+| Befund | Entscheidung |
+|---|---|
+| AS-1 | Kein eigener Knopf „Sperre aufheben“. Der Admin wählt die Altersgrenze bewusst im Feld (auch „Aus“). Die Rückfrage nennt den gewählten Wert: „Altersgrenze: 6 Jahre. Damit hebst du die Sperre auf.“ |
+| AS-2 | Nach erfolgreichem „Bestätigen“ bleibt der Knopf für diese Box und diese `wartet.revision` gesperrt und zeigt „Bestätigt, die Box löscht gleich“. Frei wird er erst, wenn der Status kein `wartet` mehr meldet oder eine andere Revision. |
+| AS-3 | Der Hinweis bei `revision_zu_niedrig` bleibt (das deutet auf eine falsch gehende HA-Uhr, Design 5.4). Er nennt die Box und sagt, was zu tun ist: „Uhr von Home Assistant prüfen“. |
+| AS-4 | Bleibt so. Plaketten und Grund werden beim nächsten Öffnen frisch; kein Neuladen der Listen während des Scrollens. |
+| AS-5 | Tests nachtragen: AS-1, AS-2 (Doppeltipp nach Erfolg, Hinweis verschwindet nach `boxen.geaendert` ohne `wartet`), `konfig_nicht_bereit` bei Altersgrenze und Bestätigen, `box_offline` und `unauthorized` bei Nr. 68. |
+| Hinweis | Die Summenzeile „Auswahl: …“ bekommt einen Stil. Die 10-%-Schwelle rechnet in Einträgen (so bleibt es). |

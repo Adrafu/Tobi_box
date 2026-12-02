@@ -16,7 +16,7 @@
  * (A8b, A7c, A8m) rufen den Player (`ctx.spieler`, player.js). Kapitel (A8d): der Abschnitt „Kapitel“ statt der Folgenliste nur bei einem Hörbuch aus **einer** Folge mit Kapiteln (AM12), Zeilen ganz antippbar (AM11, AM13); die Karte „Die Hörprobe wird vorbereitet“. Noch nicht hier: „Anders einsortieren“ (A-3), Playlists (Stufe C), Cover-Flug (A6m/A8m). Schnittstelle zur App: bausteine.js.
  */
 import { html, nothing, css, repeat, ic, cover, coverKlasse, coverGrossUrl, ladeMitGrenze, untertitel, uhr, norm, eq, abspiel, laeuftAn, zaehle, sternKlein, altersKnoepfe } from '../bausteine.js';
-import { SERIE, ZEILE, GRUENDE, TOBIE, SEITE, PLAYER, KAPITEL, STERN, ONLINE, ALTER, fuellen } from '../texte.js';
+import { SERIE, ZEILE, GRUENDE, TOBIE, SEITE, PLAYER, KAPITEL, STERN, ONLINE, ALTER, AUSWAHL, fuellen } from '../texte.js';
 import { knopfText, globalPos, kapitelVon, kapitelIndex, kapitelZeilen, kapitelAb, kapitelZustandText, kapitelAria } from '../player.js';
 import { animiere, kannAnimieren, reduziert } from '../bewegung.js';
 import { coverBlatt, coverFehlerText, coverStil } from './cover.js';
@@ -317,6 +317,7 @@ class SerieSeite {
       ...(this.ctx.faehig('einsortier_wunsch') && s.typ === 'normal' && !s.einzeln ? [{ id: 'dateien', label: SERIE.menue.dateien, fn: () => dateienInEintrag(this.ctx, s) }] : []), // A11a: gleich die Vorschau „Zu Vorhandenem“
       ...(art ? [{ id: 'art', label: SERIE.menue.art, fn: () => this.artAendern(ausloeser) }] : []),
       ...(this.ctx.faehig('alter') ? [{ id: 'alter', label: ALTER.menue, fn: () => this.alterAendern(ausloeser) }] : []), // Altersfilter: Recht alltag wie „Art ändern“, auch bei der Überraschungs-Serie
+      ...(this._auswahlMoeglich(s) ? [{ id: 'auf_boxen', label: this._haekchenLabel(s), pressed: s.auf_boxen === true, fn: () => this.aufBoxenSetzen(s.auf_boxen !== true) }] : []), // Auswahl je Box: Häkchen, Recht alltag; die Überraschungs-Serie ist immer dabei
       ...(admin && !s.einzeln && s.folgen.length > 1 ? [{ id: 'reihenfolge', label: SERIE.menue.reihenfolge, fn: () => this.reihenfolgeStart(ausloeser) }] : []),
       ...(admin && s.typ === 'normal' && this.ctx.faehig('korrektur') ? [{ id: 'zusammen', label: SERIE.menue.zusammen, fn: () => this.zusammenfuehren(ausloeser) }] : []),
       ...(admin && this.ctx.faehig('hoerkopie') && (s.folgen || []).some((f) => f.hoerkopie?.zustand === 'fehler') ? [{ id: 'hoerkopie', label: SERIE.menue.hoerkopie, fn: () => this.hoerkopieNeu() }] : []),
@@ -342,7 +343,7 @@ class SerieSeite {
   }
 
   _menue(titel, punkte, abgesetzt, ausloeser, davor = nothing) {
-    const knopf = (p, extra = '') => html`<button type="button" class=${`btn ${extra}`.trim()} data-menue=${p.id} @click=${() => p.fn()}>${p.label}</button>`;
+    const knopf = (p, extra = '') => html`<button type="button" class=${`btn ${extra}`.trim()} data-menue=${p.id} aria-pressed=${p.pressed === undefined ? nothing : (p.pressed ? 'true' : 'false')} @click=${() => p.fn()}>${p.label}</button>`;
     return this._blatt({
       titel,
       inhalt: html`${davor}<div class="se-stack">${punkte.map((p) => knopf(p))}</div>
@@ -560,6 +561,36 @@ class SerieSeite {
       } catch (err) { return this._fehler(err) === 'zu' ? undefined : false; } finally { laeuft = false; }
     };
     return this._blatt({ titel: SERIE.art.titel, inhalt, knoepfe: [{ label: SERIE.abbrechen }, { label: SERIE.name.speichern, kind: 'primary', fn: speichern }] }, ausloeser);
+  }
+
+  /* ---- Auswahl je Box: Häkchen „Auf die Boxen“ (Befehl 67) */
+  _auswahlMoeglich(s) { return this.ctx.faehig('auswahl') && s.typ !== 'ueberraschung'; }
+
+  /* Satz „Auf den Boxen: wegen eines Tobies“ aus `auswahl_grund` und `auswahl_umfang`; leer, wenn der Eintrag nicht in der Auswahl steht. */
+  _grundSatz(s) {
+    const grund = AUSWAHL.grund[s.auswahl_grund];
+    if (!grund) return '';
+    return fuellen(s.auswahl_umfang === 'folge' ? AUSWAHL.zeile_folge : AUSWAHL.zeile, { grund });
+  }
+
+  /* Menüpunkt mit Häkchen; steht der Eintrag aus anderem Grund auf den Boxen (Tobie, Alter, neu), nennt eine Zeile darunter den Grund. */
+  _haekchenLabel(s) {
+    const an = s.auf_boxen === true;
+    const satz = !an ? this._grundSatz(s) : '';
+    return html`<span class="se-opt-zeile"><span>${an ? ic('check', 22) : nothing}${AUSWAHL.haekchen.menue}</span>${satz ? html`<span class="muted" data-auswahl-grund>${satz}</span>` : nothing}</span>`;
+  }
+
+  async aufBoxenSetzen(an) {
+    const s = this.z.serie;
+    if (!s || this._abBusy) return;
+    this._abBusy = true;
+    this.ctx.schliesseBlatt('knopf');
+    try {
+      await this.ctx.api('tobibox/serie/auf_boxen_setzen', { serie_id: s.id, auf_boxen: an });
+      this.ctx.melde(fuellen(an ? AUSWAHL.haekchen.gesetzt : AUSWAHL.haekchen.genommen, { titel: s.name }));
+      await this.laden(true);
+    } catch (err) { this._fehler(err); } finally { this._abBusy = false; }
+    this.ctx.neuZeichnen();
   }
 
   /* ---- Alter festlegen (Blatt „Ab welchem Alter?“, Altersfilter 5.3): Knöpfe 0 bis 12, „Wert von Hand löschen“ nur mit gesetztem `alter_hand` */
@@ -834,7 +865,7 @@ class SerieSeite {
     const gross = this.ctx.layout === 'seite';
     return html`<div class="se-hero">
       <div class=${`cover se-xl ${coverKlasse(s.id)}`} data-cover-gross=${s.id} data-stand=${s.cover_stand ?? ''} aria-hidden="true"><span class="bst">${anfang(s.name)}</span></div>
-      <div class="se-htxt"><h2 tabindex="-1">${s.name}${laeuftAn(s.id) ? eq(abspiel.spielt) : nothing}</h2><div class="muted" data-untertitel>${untertitel(s)}${alterOk(s.alter_ab) ? html` · <span data-alter-ab>${fuellen(ALTER.ab, { alter: s.alter_ab })}</span>` : nothing}</div>${hinweisZeile(this.ctx, s, (el) => this.onlineZuruecknehmen(el))}
+      <div class="se-htxt"><h2 tabindex="-1">${s.name}${laeuftAn(s.id) ? eq(abspiel.spielt) : nothing}</h2><div class="muted" data-untertitel>${untertitel(s)}${alterOk(s.alter_ab) ? html` · <span data-alter-ab>${fuellen(ALTER.ab, { alter: s.alter_ab })}</span>` : nothing}</div>${this.ctx.faehig('auswahl') && this._grundSatz(s) ? html`<div class="muted" data-auswahl-zeile>${this._grundSatz(s)}</div>` : nothing}${hinweisZeile(this.ctx, s, (el) => this.onlineZuruecknehmen(el))}
         ${gross ? html`<div class="btns se-aktionen">${this._sternKnopf(s, { text: true })}<button type="button" class="btn se-mehr-knopf" data-menue-serie aria-haspopup="dialog" aria-label=${fuellen(SERIE.mehr_zu, { titel: s.name })}
           @click=${(e) => this.serieMenue(e.currentTarget)}>${ic('more', 24)}${SERIE.mehr}</button></div>` : nothing}</div></div>`;
   }
@@ -1052,6 +1083,8 @@ export const stil = () => css`
   .se-opt[aria-pressed="true"], .se-opt[aria-checked="true"] { background: var(--primary-soft); border-color: var(--primary-ink); }
   .se-opt .grow { display: grid; gap: 2px; padding: 8px 0; }
   .se-opt svg { width: 22px; height: 22px; fill: var(--primary-ink); }
+  .se-opt-zeile { display: grid; gap: 2px; text-align: left; }
+  .se-opt-zeile svg { width: 20px; height: 20px; margin-right: 6px; vertical-align: middle; fill: currentColor; }
   .se-feld { display: grid; gap: 6px; margin: 8px 0; }
   .se-feld label { font-weight: 500; }
   .se-feld input { min-height: 48px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--text); padding: 0 14px; width: 100%; }

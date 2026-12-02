@@ -97,6 +97,8 @@ export const FEHLER = {
   rueckfrage_abgelaufen: 'Das hat zu lange gedauert. Der Tobie spielt wie vorher.',
   wer_ungueltig: 'Diese Auswahl gibt es nicht mehr. Die Ansicht ist neu geladen.', // Stufe B (Befehle 50, 51, 53, 54)
   zu_viele_favoriten: 'Es gibt schon sehr viele Favoriten. Nimm zuerst einen heraus.', // Stufe B (Befehl 55)
+  ueberraschung_immer: 'Die Überraschungs-Serie ist immer auf den Boxen. Ein Häkchen braucht sie nicht.', // Auswahl je Box (Befehl 67)
+  nichts_wartet: 'Die Box wartet auf nichts mehr. Die Ansicht ist neu geladen.', // Auswahl je Box (Befehl 68)
   // Online-Suche (Vertrag W, Abschnitt 7, seit 18.11.)
   treffer_abgelaufen: 'Die Suche ist zu alt. Such bitte noch einmal.',
   vorschlag_nicht_gefunden: 'Diesen Vorschlag gibt es nicht mehr. Die Ansicht ist neu geladen.',
@@ -633,7 +635,7 @@ export const BIB = {
     was_wahl: { alle: 'Alles', sammlung: 'Nur Hörspiele, Bücher, Alben', einzeln: 'Nur Einzeltitel (einzelne Lieder und Folgen)' },
     alter: { titel: 'Alter', alle: 'Alle', fuer: 'Für ein Kind mit … Jahren', ohne: 'Ohne Altersangabe' }, // Altersfilter (Design 5.2): Fähigkeit `alter`
     nur: 'Nur zeigen',
-    nur_wahl: { ohne_tobie: 'Ohne Tobie', neu: 'Neu (letzte 14 Tage)', pruefen: 'Bitte ansehen', favorit: 'Favoriten', online_vorschlag: 'Mit Vorschlag der Online-Suche' }, // `online_vorschlag`: nur Administratoren mit Fähigkeit `online_suche`
+    nur_wahl: { ohne_tobie: 'Ohne Tobie', neu: 'Neu (letzte 14 Tage)', pruefen: 'Bitte ansehen', favorit: 'Favoriten', online_vorschlag: 'Mit Vorschlag der Online-Suche', auf_boxen: 'Auf den Boxen', weggelassen: 'Weggelassen' }, // `online_vorschlag`: nur Administratoren mit Fähigkeit `online_suche`
     zuruecksetzen: 'Zurücksetzen',
     fertig: 'Fertig',
   },
@@ -1154,6 +1156,71 @@ export const ALTER = {
   danach_keins: 'Dann gibt es keine Altersangabe',
   gespeichert: 'Alter gespeichert: ab {alter}',
   entfernt: 'Alter entfernt',
+};
+
+// Auswahl je Box (Design auswahl-je-box.md, 6). Platzhalter: titel, grund, box, anzahl, gb, alter, n.
+export const AUSWAHL = {
+  haekchen: {
+    menue: 'Auf die Boxen', // Punkt im Menü der Serie (Häkchen), Fähigkeit `auswahl`
+    gesetzt: '„{titel}“ kommt auf die Boxen.',
+    genommen: '„{titel}“ hat kein Häkchen mehr.',
+  },
+  grund: { tobie: 'wegen eines Tobies', haekchen: 'mit Häkchen', alter: 'wegen des Alters', neu: 'weil neu', immer: 'immer dabei' },
+  zeile: 'Auf den Boxen: {grund}', // Kopf der Serienseite und Zusatz im Menü, wenn der Eintrag aus einem Grund auf den Boxen ist
+  zeile_folge: 'Auf den Boxen: nur Folge, {grund}',
+  plakette: { tobie: 'Auf Box: Tobie', haekchen: 'Auf Box: Häkchen', alter: 'Auf Box: Alter', neu: 'Auf Box: neu', immer: 'Auf Box: immer' }, // Bibliothek, Filter „Auf den Boxen“
+  plakette_folge: '{text} · nur Folge',
+  titel: 'Auf den Boxen', // Abschnitt auf „Geräte“
+  summe: 'Auswahl: {anzahl} Einträge, {gb} GB',
+  summe_eins: 'Auswahl: 1 Eintrag, {gb} GB',
+  summe_leer: 'Noch keine Auswahl berechnet.',
+  gekuerzt: 'Auswahl gekürzt: Nicht alle Einträge passen in die Nachricht an die Boxen. Bitte {verwalter_dat} Bescheid sagen.',
+  box_passt: '{box}: passt',
+  box_fehlt: { eins: '{box}: es fehlen {gb} GB, {anzahl} Eintrag weggelassen', mehr: '{box}: es fehlen {gb} GB, {anzahl} Einträge weggelassen' },
+  box_ohne: '{box}: meldet noch keine Auswahl',
+  gesperrt: {
+    titel: 'Auswahl gesperrt',
+    text: 'Home Assistant hat seine Datei mit der Auswahl verloren. Es wird nichts mehr berechnet und nichts an die Boxen geschickt. Die Boxen behalten ihren Stand.',
+    admin: 'Zum Aufheben wähle unten die Altersgrenze (auch „Aus“ ist eine Wahl). Als „neu“ gilt dann, was in den letzten 30 Tagen dazukam.',
+    nicht_admin: 'Bitte {verwalter_dat} Bescheid sagen.',
+    wahl: 'Bitte wählen',
+    frage: 'Sperre aufheben?',
+    frage_wert: 'Altersgrenze: {wert}. Damit hebst du die Sperre auf.',
+    frage_text: 'Home Assistant rechnet die Auswahl neu und schickt sie an die Boxen. Als „neu“ gilt, was in den letzten 30 Tagen dazukam.',
+    aufgehoben: 'Die Sperre ist aufgehoben.',
+  },
+  alter: {
+    label: 'Altersgrenze',
+    hilfe: 'Einträge bis zu diesem Alter kommen auf die Boxen. Einträge ohne Altersangabe zählen dabei nicht.',
+    aus: 'Aus',
+    jahre: { eins: '{anzahl} Jahr', mehr: '{anzahl} Jahre' },
+    gespeichert: 'Altersgrenze gespeichert.',
+    aus_gespeichert: 'Altersgrenze ausgeschaltet.',
+    frage: 'Das nimmt Einträge von den Boxen',
+    entfaellt: 'Das nimmt {anzahl} Einträge ({gb} GB) von den Boxen.',
+    entfaellt_eins: 'Das nimmt 1 Eintrag ({gb} GB) von den Boxen.',
+    speichern: 'Trotzdem speichern',
+    speichern_sperre: 'Sperre aufheben',
+    abbrechen: 'Abbrechen',
+  },
+  warnung: {
+    label: 'Hinweise zur Auswahl',
+    weggelassen: { eins: 'Auf {box} ist nicht genug Platz: {anzahl} Eintrag fehlt.', mehr: 'Auf {box} ist nicht genug Platz: {anzahl} Einträge fehlen.' },
+    weggelassen_link: 'Weggelassene ansehen',
+    abgelehnt_fremd: 'Auswahl wartet auf passende Konfiguration.',
+    abgelehnt_zeit: '{box} hat die Auswahl abgelehnt: Ihr Stand wirkt neuer. Uhr von Home Assistant prüfen. Wenn es so bleibt, sag {verwalter_dat} Bescheid.',
+    wartet: 'Box wartet auf Bestätigung',
+    wartet_text: '{box} will {gb} GB ({anzahl} Einträge) löschen.',
+    wartet_text_eins: '{box} will {gb} GB (1 Eintrag) löschen.',
+    wartet_text_rsync: '{box} will viele Dateien löschen ({gb} GB).', // Grund `rsync`: `anzahl` zählt dort keine Einträge
+    wartet_nur_admin: 'Das kann nur ein Administrator bestätigen.',
+    bestaetigen: 'Bestätigen',
+    uhr: 'Uhr der Box unsicher',
+    bestaetigt: 'Bestätigt. Die Box löscht jetzt.',
+    bestaetigt_knopf: 'Bestätigt, die Box löscht gleich',
+    nichts_wartet: 'Die Box wartet auf nichts mehr. Die Ansicht ist neu geladen.',
+    stand_veraltet: 'Die Auswahl hat sich inzwischen geändert. Die Ansicht ist neu geladen. Prüfe noch einmal, was gelöscht werden soll.',
+  },
 };
 
 // Stern und Favoriten (Stufe B, Design 7): Knopf im Kopf der Serienseite, Punkt „⋯“ der Folge, kleiner Stern in Zeilen und Kacheln.
