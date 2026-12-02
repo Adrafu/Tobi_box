@@ -176,6 +176,10 @@ Der Leser (ESP32-S3 + PN5180, USB) wird später angesteckt. Bis dahin sind die P
   lauter, Klinke und Kopfhörer sind also in Ordnung. Mit `start = 70` hörbarer, mit `start = 100, max = 100` gut hörbar; danach auch `kopfhoerer = 100` (alles Testwerte, stehen so in der Pi-Konfiguration; vor dem Alltag festlegen, vor allem `kopfhoerer`); „Tobibox ist bereit“ bleibt leise, weil der
   Frühton auf `kopfhoerer` (30) begrenzt ist (gewollt). Startwert, Höchstwert und `max_dB` legt Tobias mit dem Verstärker (I²S)
   und dem echten Lautsprecher fest (P.2); die Klinke mit In-Ears ist dafür kein Maßstab.
+- **„Tobibox ist bereit“ bleibt leise, auch mit `kopfhoerer = 100`:** Nach `systemctl restart tobiboxd` meldet `quiet` zuerst
+  `zeit unsicher` → „leiser“, Grenze 15 %; `bereit` und die Ansage kommen in genau diesem Moment, gut 2 s später gilt „normal“
+  (Protokoll 02.12., 07:39:34–37 UTC). Gewollte Vorsicht, aber die Ansage läuft immer hinein. Prüfen beim Neustart des ganzen Pi
+  (PiSugar-Uhr, Startzeit-Messung P.2). Ist sie dort auch leise: Startansage wartet kurz (wenige Sekunden) auf die Uhr. Offen.
 - Kleiner Fehler: `tobibox status` zeigt am Pi „Leser: unbekannt … Dienst läuft nicht?“, obwohl er läuft, und nennt
   `journalctl -u tobibox` statt `tobiboxd` (`box/src/tobibox/cli.py`, Zeilen 129 und 138). Nur Anzeige; offen.
 
