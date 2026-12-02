@@ -367,6 +367,34 @@ async def test_status_folgt_sync_und_freiem_speicher(box):
     assert s["sync"]["zustand"] == "laeuft" and s["speicher_frei_mb"] == 100
 
 
+async def test_status_sync_prozent_gedrosselt_und_nur_bei_laufendem_sync(box):
+    """B7/NP-7: ``sync.prozent`` im Status; ein neuer Status wegen der Zahl erst nach 5 Punkten und 30 s."""
+    from tobibox.sync import SyncFortschritt
+
+    box.status.beobachte(SyncFortschritt(10, 1), box.uhr.jetzt())  # ohne ``SyncGestartet`` bleibt die Zahl unsichtbar
+    box.uhr.vor(STATUS_MIN_ABSTAND_S)
+    box.ha.tick()
+    assert "prozent" not in stati(box)[-1]["sync"]
+    box.status.beobachte(ev.SyncGestartet(), box.uhr.jetzt())
+    box.status.beobachte(SyncFortschritt(10, 1), box.uhr.jetzt())
+    box.uhr.vor(STATUS_MIN_ABSTAND_S)
+    box.ha.tick()
+    anzahl = len(stati(box))
+    assert stati(box)[-1]["sync"]["prozent"] == 10
+    box.status.beobachte(SyncFortschritt(12, 2), box.uhr.jetzt())  # nur 2 Punkte: kein neuer Status
+    box.uhr.vor(STATUS_MIN_ABSTAND_S)
+    box.ha.tick()
+    assert len(stati(box)) == anzahl
+    box.status.beobachte(SyncFortschritt(40, 3), box.uhr.jetzt())  # 28 Punkte, aber erst 5 s seit der Meldung
+    box.uhr.vor(STATUS_MIN_ABSTAND_S)
+    box.ha.tick()
+    assert len(stati(box)) == anzahl
+    box.uhr.vor(30)
+    box.status.beobachte(SyncFortschritt(40, 3), box.uhr.jetzt())
+    box.ha.tick()
+    assert len(stati(box)) == anzahl + 1 and stati(box)[-1]["sync"]["prozent"] == 40
+
+
 async def test_status_meldet_konfig_nach_annahme(box):
     from fixtures.ha_fake import konfig_json
 

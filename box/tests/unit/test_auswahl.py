@@ -687,3 +687,21 @@ def test_cb7_setze_wartet_laesst_eine_inzwischen_angekommene_bestaetigung_stehen
     gesehen = sp.bestaetigt_fuer(5, "auswahl")
     assert sp.setze_wartet(5, w, ["a", "b"], {}, gesehen) is True
     assert sp.bestaetigt_fuer(5, "auswahl") is None and sp.wartet() == w
+
+
+def test_folgen_ziele_nur_serien_ohne_ganzen_eintrag():
+    """B4: ``folgen_ziele`` nennt nur Serien, die ausschließlich über Folgen-Ziele in der Auswahl stehen."""
+    import tempfile
+
+    sp = a.AuswahlSpeicher(tempfile.mkdtemp())
+    assert sp.folgen_ziele() == {}
+    n = {"v": 1, "revision": 1, "liste_id": "L", "auswahl_id": "x", "gekuerzt": False, "eintraege": [
+        {"serie": "s1", "ordner": "s1", "grund": "tobie", "bytes": 1, "folgen": ["a"]},
+        {"serie": "s1", "ordner": "s1", "grund": "tobie", "bytes": 1, "folgen": ["b"]},
+        {"serie": "s2", "ordner": "s2", "grund": "tobie", "bytes": 1, "folgen": ["c"]},
+        {"serie": "s2", "ordner": "s2", "grund": "haekchen", "bytes": 1},
+    ]}
+    r = a.parse_auswahl(n)
+    assert r.gueltig, r.grund
+    sp.annehmen(r.auswahl)
+    assert sp.folgen_ziele() == {"s1": frozenset({"a", "b"})}

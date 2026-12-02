@@ -836,6 +836,20 @@ class AuswahlSpeicher:
     def hat_auswahl(self) -> bool:
         return self.auswahl is not None
 
+    def folgen_ziele(self) -> dict[str, frozenset[str]]:
+        """Serien-ID -> Folgen, die die Auswahl für diese Serie holt; nur Serien, die **ausschließlich** über Folgen-Ziele in der Auswahl stehen.
+        Für die Bibliothek (B4): Eine Folge außerhalb davon fehlt gewollt, kein Fehler."""
+        with self._lock:
+            a = self.auswahl
+            if a is None:
+                return {}
+            ganz = {e.serie for e in a.eintraege if e.folgen is None}
+            je: dict[str, set[str]] = {}
+            for e in a.eintraege:
+                if e.folgen is not None and e.serie not in ganz:
+                    je.setdefault(e.serie, set()).update(e.folgen)
+            return {k: frozenset(v) for k, v in je.items()}
+
     def wartet_aktiv(self) -> bool:
         with self._lock:
             return self.stand.get("wartet") is not None

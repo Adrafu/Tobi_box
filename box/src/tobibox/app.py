@@ -25,7 +25,8 @@ Stufe 3a (AP 3.7): HA, Netz, Strom und Sync hängen hier im Dienst.
   die Zeitquelle (geteiltes ``Zeitquelle``-Objekt). ``ZeitquelleGeaendert`` stellt die Uhr (``setze_quelle``).
 * ``[sync]``: ``Sync`` bekommt Netz-Klasse, Lader und Akku, ``Takt`` für den zeitgesteuerten Start, ``SyncStarten`` und
   ``SyncAbbrechen`` aus dem Kern. Nach einem Sync lädt ``app`` die Bibliothek neu (``BibliothekGeladen``).
-* ``SyncFortschritt`` (Ereignis von ``sync``, nicht im Vertrag) geht nur an den Statussammler und die Anzeige, nie in den Kern.
+* ``SyncFortschritt`` (Ereignis von ``sync``, kein Kernereignis) geht nur an den Statussammler und die Anzeige, nie in den Kern; der Statussammler macht daraus
+  das gedrosselte ``sync.prozent`` im Status (``mqtt-v1.md`` 3.3).
 
 Stufe 4 (AP 4.8): Hardware-Funktionen, am Mac mit Simulation hinter derselben Schnittstelle.
 
@@ -716,7 +717,7 @@ class App:
             return  # läuft schon; sie liest den Stand von jetzt
         self._bibliothek_laedt = True
         try:
-            self.bibliothek = await asyncio.to_thread(library.lade_bibliothek, self.konfig.pfade.medien)
+            self.bibliothek = await asyncio.to_thread(library.lade_bibliothek, self.konfig.pfade.medien, folgen_ziele=self.auswahl.folgen_ziele())
             self.ereignisse.put_nowait(self.bibliothek.ereignis())
             eventlog.logge("app", "INFO", "bibliothek", "neu_geladen", daten={"serien": len(self.bibliothek.serien)})
         finally:
@@ -1136,7 +1137,8 @@ class App:
     async def _starte(self) -> None:
         eventlog.logge("app", "INFO", "start", "ok", daten={"version": __version__})
         raeume_auf(self.konfig.pfade.zustand)  # Reste halber Schreibvorgänge: nur hier, nie zur Laufzeit
-        self.bibliothek = await asyncio.to_thread(library.lade_bibliothek, self.konfig.pfade.medien)
+        await asyncio.to_thread(self.auswahl.laden)  # ``var/auswahl.json``: auch ohne Netz (5.1); vor der Bibliothek (B4: Folgen-Ziele)
+        self.bibliothek = await asyncio.to_thread(library.lade_bibliothek, self.konfig.pfade.medien, folgen_ziele=self.auswahl.folgen_ziele())
         self.outbox.laden()  # offene Meldungen (unknown.json) bleiben über den Neustart
         self.gehoert.laden(self.uhr.jetzt())  # gehoert.json: eine offene Sitzung (Absturz, Strom weg) wird zur Zeile ``abbruch``
         if self.outbox.offen():
@@ -1153,7 +1155,6 @@ class App:
         self._marker_uid = neustart_uid
         if neustart_uid is not None:
             eventlog.logge("app", "INFO", "start", "dienst_neustart", daten={"uid": neustart_uid})
-        await asyncio.to_thread(self.auswahl.laden)  # ``var/auswahl.json``: auch ohne Netz (5.1)
         for e in (
             replace(self.konfig.geraete_einstellungen(), neustart_uid=neustart_uid),
             self.konfig_store.laden(),

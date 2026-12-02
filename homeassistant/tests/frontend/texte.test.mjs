@@ -352,6 +352,14 @@ test('Auswahl je Box (AW4): Texte aus Design 6, Einzahl und Mehrzahl, Begriff �
   assert.deepEqual(['tobie', 'haekchen', 'alter', 'neu'].map((g) => AUSWAHL.plakette[g]), ['Auf Box: Tobie', 'Auf Box: Häkchen', 'Auf Box: Alter', 'Auf Box: neu']);
   assert.equal(fuellen(AUSWAHL.plakette_folge, { text: AUSWAHL.plakette.tobie }), 'Auf Box: Tobie · nur Folge');
   assert.equal(fuellen(AUSWAHL.summe, { anzahl: 312, gb: '41,2' }), 'Auswahl: 312 Einträge, 41,2 GB');
+  assert.equal(fuellen(AUSWAHL.box_uebernimmt, { box: 'Box 1' }), 'Box 1: übernimmt die neue Auswahl');
+  assert.equal(fuellen(AUSWAHL.box_sync, { box: 'Box 1', prozent: 44 }), 'Box 1: Sync läuft, 44 %');
+  assert.equal(fuellen(AUSWAHL.box_sync_ohne, { box: 'Box 1' }), 'Box 1: Sync läuft');
+  assert.equal(fuellen(AUSWAHL.box_alles, { box: 'Box 1' }), 'Box 1: alles auf der Box');
+  assert.equal(fuellen(AUSWAHL.box_wartet, { box: 'Box 1' }), 'Box 1: wartet auf Bestätigung');
+  assert.equal(fuellen(AUSWAHL.box_abgebrochen, { box: 'Box 1' }), 'Box 1: letzter Sync abgebrochen');
+  assert.equal(fuellen(AUSWAHL.box_abgelehnt, { box: 'Box 1' }), 'Box 1: hat die Auswahl abgelehnt');
+  assert.equal(AUSWAHL.box_passt, undefined);
   assert.equal(fuellen(AUSWAHL.box_fehlt.mehr, { box: 'Box 1', gb: '3,1', anzahl: 4 }), 'Box 1: es fehlen 3,1 GB, 4 Einträge weggelassen');
   assert.equal(fuellen(AUSWAHL.box_fehlt.eins, { box: 'Box 1', gb: '0,5', anzahl: 1 }), 'Box 1: es fehlen 0,5 GB, 1 Eintrag weggelassen');
   assert.equal(fuellen(AUSWAHL.alter.entfaellt, { anzahl: 40, gb: '5,5' }), 'Das nimmt 40 Einträge (5,5 GB) von den Boxen.');

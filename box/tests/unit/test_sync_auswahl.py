@@ -402,6 +402,70 @@ async def test_spielende_serie_und_warteschlange_werden_nie_geloescht(rsync_daem
     assert dateien(d.box) == {"x/a.mp3", "spielt/a.mp3", "queue/b.mp3"}
 
 
+async def test_b6_abgewaehlter_ordner_bleibt_stehen_eine_info_zeile_mit_grund(rsync_daemon):
+    """B6 (02.12.): Spielt ein abgewählter Ordner oder steht er in der Warteschlange, sagt das Protokoll warum (eine Zeile je Ordner und Lauf)."""
+    import logging
+
+    zeilen: list = []
+
+    class H(logging.Handler):
+        def emit(self, record):
+            zeilen.append(record)
+
+    log = logging.getLogger("tobibox")
+    alt, ebene = log.handlers[:], log.level
+    log.handlers = [H()]
+    log.setLevel(logging.DEBUG)
+    try:
+        d = rsync_daemon
+        schreibe(d.quelle / "x" / "a.mp3")
+        schreibe(d.box / "spielt" / "a.mp3", b"s")
+        schreibe(d.box / "spielt" / "b.mp3", b"s")
+        schreibe(d.box / "queue" / "b.mp3", b"q")
+        schreibe(d.box / "weg" / "c.mp3", b"w")
+        sy, aus, _ = baue(d, [E("x")], aktuell="spielt/a.mp3", playlist=["queue/b.mp3", "spielt/a.mp3", "spielt/b.mp3"])
+        await lauf(sy)
+        fertig(aus)
+    finally:
+        log.handlers = alt
+        log.setLevel(ebene)
+    assert dateien(d.box) == {"x/a.mp3", "spielt/a.mp3", "spielt/b.mp3", "queue/b.mp3"}
+    behalten = [r for r in zeilen if r.ereignis == "aufraeumen" and r.ergebnis == "behalten"]
+    assert sorted((r.daten["ordner"], r.daten["grund"]) for r in behalten) == [("'queue'", "warteschlange"), ("'spielt'", "spielt")]  # ``ascii()`` wie bei den anderen Zeilen
+    assert all(r.levelno == logging.INFO for r in behalten) and len(behalten) == 2
+
+
+async def test_b6_keine_behalten_zeile_bei_gekuerzter_auswahl_und_fuer_ordner_der_auswahl(rsync_daemon):
+    """NP-8: Ein Ordner, der in der Auswahl steht und spielt, ist nicht abgewählt; bei ``gekuerzt`` ist ein fehlender Ordner nur weggelassen."""
+    import logging
+
+    zeilen: list = []
+
+    class H(logging.Handler):
+        def emit(self, record):
+            zeilen.append(record)
+
+    log = logging.getLogger("tobibox")
+    alt, ebene = log.handlers[:], log.level
+    log.handlers = [H()]
+    log.setLevel(logging.DEBUG)
+    try:
+        d = rsync_daemon
+        schreibe(d.quelle / "x" / "a.mp3")
+        schreibe(d.box / "x" / "a.mp3")
+        schreibe(d.box / "weg" / "c.mp3", b"w")
+        sy, aus, _ = baue(d, [E("x")], aktuell="x/a.mp3", playlist=["weg/c.mp3"], gekuerzt=True)
+        await lauf(sy)
+        fertig(aus)
+        sy, aus, _ = baue(d, [E("x")], revision=2, aktuell="x/a.mp3", playlist=[])
+        await lauf(sy)
+        fertig(aus)
+    finally:
+        log.handlers = alt
+        log.setLevel(ebene)
+    assert not [r for r in zeilen if r.ereignis == "aufraeumen" and r.ergebnis == "behalten"]
+
+
 async def test_wird_zwischen_den_ordnern_etwas_aufgelegt_bleibt_dieser_ordner(rsync_daemon):
     d = rsync_daemon
     schreibe(d.quelle / "x" / "a.mp3")

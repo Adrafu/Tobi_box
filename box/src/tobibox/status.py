@@ -19,6 +19,8 @@ from .protocol import PROTO_UNTERSTUETZT
 from .stromwert import StromQuellen
 from .sync import SyncFortschritt
 
+SYNC_PROZENT_SCHRITT = 5  # B7: neuer Status wegen ``sync.prozent`` erst nach mindestens 5 Prozentpunkten ...
+SYNC_PROZENT_ABSTAND_S = 30.0  # ... und mindestens 30 s seit der letzten gemeldeten Zahl (beides muss gelten)
 LESER_FEHLER_FENSTER_S = 10.0  # 12.2: ein ``LeserFehler`` mit schwere ``fehler`` zählt so lange
 _GETRENNT = ("getrennt", "kein_herzschlag", "hello_timeout")
 
@@ -39,9 +41,12 @@ class Statussammler:
         # 12.1: ``sync`` aus ``SyncGestartet`` / ``SyncFertig`` / ``SyncAbgebrochen``, ``update`` aus ``UpdateGestartet`` / ``SelbsttestErgebnis``
         self.sync: dict[str, Any] = {"zustand": "idle", "letzter_ende": None, "ergebnis": None, "grund": None, "neu": 0}
         self.update: dict[str, Any] = {"zustand": "ok", "version": __version__, "grund": None}
-        #: Zwischenstand eines laufenden Syncs (``SyncFortschritt`` aus ``sync``); **kein** Feld des Status-JSON (``mqtt-v1.md`` 3.3
-        #: bleibt Version 1). Nur für ``tobibox status`` und die Simulations-Oberfläche. ``None``, wenn kein Sync läuft.
+        #: Zwischenstand eines laufenden Syncs (``SyncFortschritt`` aus ``sync``), **ungedrosselt**, nur für ``tobibox status`` und die
+        #: Simulations-Oberfläche. Ins Status-JSON geht davon nur ``sync.prozent`` (gedrosselt, ``_sync_prozent``; ``mqtt-v1.md`` 3.3, seit 02.12., B7).
+        #: ``None``, wenn kein Sync läuft.
         self.sync_fortschritt: dict[str, int] | None = None
+        #: B7 (02.12.): gedrosselter Wert für ``status.sync.prozent`` (``mqtt-v1.md`` 3.3) und der Zeitpunkt (``mono``), zu dem er gesetzt wurde
+        self._sync_prozent: tuple[int, float] | None = None
         self.jetzt: Jetzt | None = None
         #: Zusatzfelder des Status-JSON von ``ha`` (Stufe B: ``box_faehig``, ``gehoert_wartet``, ``gehoert_verworfen``, ``mqtt-v1.md`` 3.3);
         #: ``None``: keine (Box ohne ``[mqtt]``, Tests)
@@ -79,10 +84,16 @@ class Statussammler:
         elif isinstance(e, ev.SyncGestartet):
             self.sync = {**self.sync, "zustand": "laeuft"}
             self.sync_fortschritt = None
+            self._sync_prozent = None
         elif isinstance(e, SyncFortschritt):
             self.sync_fortschritt = {"prozent": e.prozent, "dateien": e.dateien}
+            alt = self._sync_prozent
+            # Die erste Zahl geht gleich hinaus; danach erst, wenn Schritt und Abstand beide erreicht sind (der spätere Zeitpunkt zählt)
+            if alt is None or (abs(e.prozent - alt[0]) >= SYNC_PROZENT_SCHRITT and jetzt.mono - alt[1] >= SYNC_PROZENT_ABSTAND_S):
+                self._sync_prozent = (e.prozent, jetzt.mono)
         elif isinstance(e, ev.SyncFertig):
             self.sync_fortschritt = None
+            self._sync_prozent = None
             wartet = self.auswahl_wartet is not None and self.auswahl_wartet()
             self.sync = {
                 "zustand": "idle", "letzter_ende": zeitstempel(jetzt.wall), "ergebnis": "wartet_bestaetigung" if wartet else "ok",
@@ -90,6 +101,7 @@ class Statussammler:
             }
         elif isinstance(e, ev.SyncAbgebrochen):
             self.sync_fortschritt = None
+            self._sync_prozent = None
             # ``regel``: die Regel hat den Sync nicht zugelassen, ``nicht_eingerichtet``: kein ``[sync]``; beides ist kein Fehler (12.1)
             zustand = "idle" if e.grund in ("regel", "nicht_eingerichtet", "nichts_zu_holen") else "fehler"
             if e.grund == "nichts_zu_holen":
@@ -124,6 +136,12 @@ class Statussammler:
             return "fehler"
         return "ok"
 
+    def _sync_json(self) -> dict[str, Any]:
+        d = dict(self.sync)
+        if d["zustand"] == "laeuft" and self._sync_prozent is not None:
+            d["prozent"] = self._sync_prozent[0]  # B7: nur bei laufendem Sync, gedrosselt (siehe ``beobachte``)
+        return d
+
     def als_dict(self, jetzt: Jetzt, serien: Sequence[ev.Serie], frei_mb: int | None) -> dict[str, Any]:
         """Status-JSON nach ``mqtt-v1.md`` 3.3 (``sync`` und ``update`` folgen den Ereignissen von ``sync`` und ``update``; ohne sie: kein Sync, kein Update)."""
         z = self.zustand
@@ -144,7 +162,7 @@ class Statussammler:
             "akku_prozent": self.akku,
             "lader": self.lader,
             "netz": self.netz,
-            "sync": dict(self.sync),
+            "sync": self._sync_json(),
             "speicher_frei_mb": frei_mb,
             "version": __version__,
             "firmware": self.hallo.fw if self.hallo is not None else None,

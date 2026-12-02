@@ -8,6 +8,7 @@ from tobibox import events as ev
 from tobibox.events import Jetzt
 from tobibox.outbox import zeitstempel
 from tobibox.status import Statussammler
+from tobibox.sync import SyncFortschritt
 
 J = Jetzt(1000.0, 1_700_000_000.0, "ntp", True)
 HALLO = ev.LeserHallo(1, "1.0.0", "fa4e0000", "4.2")
@@ -121,6 +122,44 @@ def test_sync_gestartet_dann_fertig():
     s.beobachte(ev.SyncFertig(neu=3, geloescht=1), J)
     assert s.als_dict(J, [], 1)["sync"] == {
         "zustand": "idle", "letzter_ende": zeitstempel(J.wall), "ergebnis": "ok", "grund": None, "neu": 3}
+
+
+def _bei(s: Statussammler, mono: float, e) -> None:
+    s.beobachte(e, Jetzt(mono, J.wall + (mono - J.mono), "ntp", True))
+
+
+def test_sync_prozent_fehlt_ohne_fortschritt_und_ausserhalb_des_laufs():
+    s = mit(ev.SyncGestartet())
+    assert "prozent" not in s.als_dict(J, [], 1)["sync"]
+    _bei(s, 1001.0, SyncFortschritt(10, 1))
+    assert s.als_dict(J, [], 1)["sync"]["prozent"] == 10
+    s.beobachte(ev.SyncFertig(neu=1, geloescht=0), J)
+    assert "prozent" not in s.als_dict(J, [], 1)["sync"]
+    s = mit(ev.SyncGestartet(), SyncFortschritt(10, 1), ev.SyncAbgebrochen("kein_platz"))
+    assert "prozent" not in s.als_dict(J, [], 1)["sync"]
+
+
+def test_sync_prozent_gedrosselt_schritt_und_abstand_muessen_beide_gelten():
+    s = mit(ev.SyncGestartet())
+    t0 = 1000.0
+    _bei(s, t0, SyncFortschritt(10, 1))  # erste Zahl geht gleich hinaus
+    wert = lambda: s.als_dict(J, [], 1)["sync"]["prozent"]  # noqa: E731
+    assert wert() == 10
+    _bei(s, t0 + 60, SyncFortschritt(13, 2))  # Abstand da, Schritt zu klein
+    assert wert() == 10
+    _bei(s, t0 + 10, SyncFortschritt(40, 3))  # Schritt da, Abstand zu kurz
+    assert wert() == 10
+    _bei(s, t0 + 29.9, SyncFortschritt(40, 3))
+    assert wert() == 10
+    _bei(s, t0 + 30, SyncFortschritt(40, 3))  # beides erfüllt
+    assert wert() == 40
+    _bei(s, t0 + 61, SyncFortschritt(45, 4))  # genau 5 Punkte, 31 s
+    assert wert() == 45
+
+
+def test_sync_prozent_neuer_lauf_beginnt_ohne_alte_zahl():
+    s = mit(ev.SyncGestartet(), SyncFortschritt(90, 5), ev.SyncFertig(neu=5, geloescht=0), ev.SyncGestartet())
+    assert "prozent" not in s.als_dict(J, [], 1)["sync"]
 
 
 def test_sync_abgebrochen_durch_regel_ist_kein_fehler():

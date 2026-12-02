@@ -3606,6 +3606,9 @@ def ablauf_auswahl(L: Lauf):
             neu_laden("#geraete")
             L.warte_da("[data-abschnitt='auswahl']")
             L.pruefe(L.da('[data-hinweis="wartet"]') and L.da("[data-hinweis-uhr]") and L.da('[data-hinweis="abgelehnt"]') and L.da('[data-hinweis="weggelassen"]'), name, "Hinweis wartet, Uhr unsicher, abgelehnt oder weggelassen fehlt unter der Box-Karte")
+            zeilen = L.js("return Object.fromEntries([...sr.querySelectorAll('[data-auswahl-box]')].map((n) => [n.dataset.auswahlBox, n.textContent.trim()]))")
+            L.pruefe(zeilen.get("kueche") == "Küche: hat die Auswahl abgelehnt" if isinstance(zeilen, dict) else False, name, f"Zeile Küche: {zeilen}")
+            L.pruefe(isinstance(zeilen, dict) and "aus oder nicht im WLAN" in zeilen.get("kinderzimmer", ""), name, f"Zeile Kinderzimmer (offline): {zeilen}")
             L.pruefe(L.da("[data-auswahl-gekuerzt]"), name, "Zeile „Auswahl gekürzt“ fehlt")
             L.pruefe(L.da("[data-auswahl-gesperrt]") == (zustand == "gesperrt"), name, "Hinweis „Auswahl gesperrt“ passt nicht zum Zustand")
             L.pruefe(L.da("[data-bestaetigen]") == admin, name, f"Knopf „Bestätigen“ {'fehlt' if admin else 'sichtbar'} für {L.job['rolle']}")
@@ -3636,6 +3639,20 @@ def ablauf_auswahl(L: Lauf):
             L.pruefe(abs(mitte["punkt"] - mitte["name"]) < 3, name + "-menue", f"„Auf die Boxen“ steht nicht mittig wie die anderen Punkte (Versatz {mitte['punkt']:.0f} px statt {mitte['name']:.0f} px)")
             L.messe(name + "-serie-menue")
             L.blatt_zu()
+    # Runde 6 (NP-6): laufender Sync mit Prozent und eine Box mit älterer Revision; die Zeilen dürfen auch bei 320 px nicht überlaufen
+    L.mock("/auswahl", {"zustand": "zeilen"})
+    with L.schritt("auswahl-zeilen"):
+        neu_laden("#geraete")
+        L.warte_da("[data-abschnitt='auswahl']")
+        zeilen = L.js("return Object.fromEntries([...sr.querySelectorAll('[data-auswahl-box]')].map((n) => [n.dataset.auswahlBox, n.textContent.trim()]))")
+        L.pruefe(isinstance(zeilen, dict) and zeilen.get("kueche") == "Küche: Sync läuft, 44 %", "auswahl-zeilen", f"Zeile Küche: {zeilen}")
+        L.pruefe(isinstance(zeilen, dict) and zeilen.get("kinderzimmer") == "Kinderzimmer: übernimmt die neue Auswahl", "auswahl-zeilen", f"Zeile Kinderzimmer: {zeilen}")
+        ueber = L.js("""
+          return [...sr.querySelectorAll('[data-auswahl-box]')].filter((n) => n.scrollWidth > n.clientWidth + 1 || n.getBoundingClientRect().right > document.documentElement.clientWidth + 1)
+            .map((n) => n.dataset.auswahlBox);
+        """)
+        L.pruefe(not ueber, "auswahl-zeilen", f"Zeilen laufen über den Rand: {ueber}")
+        L.messe("auswahl-zeilen")
     L.mock("/auswahl", {"zustand": "aus"})
     neu_laden("#start")
 

@@ -739,7 +739,11 @@ class Medien:
         aus["auf_boxen"] = bool(s.auf_boxen)
         grund = self.hub.auswahl.grund_von(s.id)
         if grund is not None:
-            aus["auswahl_grund"], aus["auswahl_umfang"] = grund
+            g, umfang = grund
+            # B3 (02.12.): Nennen die Folgen-Ziele alle Folgen der Serie (typisch ein Einzeltitel), ist es nicht „nur Folge“, sondern ``ganz``
+            if umfang == "folge" and s.folgen and set(s.folgen) <= self.hub.auswahl.folgen_im_ziel(s.id):
+                umfang = "ganz"
+            aus["auswahl_grund"], aus["auswahl_umfang"] = g, umfang
         return aus
 
     def _eintrags_alter(self, s: Serie) -> int | None:

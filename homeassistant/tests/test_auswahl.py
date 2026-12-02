@@ -1031,6 +1031,17 @@ async def test_serien_list_filter_auf_boxen_und_kurzform(hass, integration, admi
     assert s["auswahl_grund"] == "tobie" and s["auswahl_umfang"] == "ganz" and s["auf_boxen"] is True
 
 
+async def test_umfang_folge_nur_wenn_die_serie_mehr_folgen_hat_als_das_ziel(hass, integration, admin, normal, bestand):
+    """B3 (02.12.): nennen die Folgen-Ziele alle Folgen der Serie, ist der Umfang ``ganz`` (kein „nur Folge“)."""
+    await tobie(integration, UID, {"typ": "folge", "serie": "rabe", "folge": "a.mp3"})
+    assert (await ok(normal, "serie/get", serie_id="rabe"))["auswahl_umfang"] == "folge"  # a.mp3 von zwei Folgen
+    await tobie(integration, UID2, {"typ": "folge", "serie": "rabe", "folge": "b.mp3"})
+    s = await ok(normal, "serie/get", serie_id="rabe")
+    assert s["auswahl_grund"] == "tobie" and s["auswahl_umfang"] == "ganz"  # beide Folgen
+    alle = {x["id"]: x for x in (await ok(normal, "serien/list"))["serien"]}
+    assert alle["rabe"]["auswahl_umfang"] == "ganz"
+
+
 async def test_serien_list_filter_weggelassen_aus_dem_stand_der_box(hass, integration, admin, normal, bestand):
     box = bestand
     await ok(admin, "serie/auf_boxen_setzen", serie_id="zwei", auf_boxen=True)

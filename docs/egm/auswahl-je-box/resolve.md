@@ -164,3 +164,18 @@ Bericht: `review_code_seite.md` (AS-1 bis AS-5). Entschieden hat der PL.
 | AS-4 | Bleibt so. Plaketten und Grund werden beim nächsten Öffnen frisch; kein Neuladen der Listen während des Scrollens. |
 | AS-5 | Tests nachtragen: AS-1, AS-2 (Doppeltipp nach Erfolg, Hinweis verschwindet nach `boxen.geaendert` ohne `wartet`), `konfig_nicht_bereit` bei Altersgrenze und Bestätigen, `box_offline` und `unauthorized` bei Nr. 68. |
 | Hinweis | Die Summenzeile „Auswahl: …“ bekommt einen Stil. Die 10-%-Schwelle rechnet in Einträgen (so bleibt es). |
+
+## Runde 6 (02.12.): Nachpaket aus der Abnahme AW5 (B3, B4, B6, B7)
+
+Bericht: `review_code_nachpaket.md` (NP-1 bis NP-8). Entschieden hat der PL; neue Texte nur aus vorhandenen oder nach dem Muster der von Tobias abgenommenen Texte (B7).
+
+| Befund | Entscheidung |
+|---|---|
+| NP-1 | Hat die Box die Auswahl abgelehnt (`abgelehnt`), zeigt die Zeile nicht „übernimmt …“, sondern den vorhandenen Text „Auswahl wartet auf passende Konfiguration“ bzw. bei `revision_zu_niedrig` „hat die Auswahl abgelehnt“ (Kurzform des Hinweises aus AS-3). |
+| NP-2 | Hat HA Einträge in der Auswahl, die Box aber noch keinen Plan gerechnet (z. B. `genommen` = 0 bei angenommener Revision), zeigt die Zeile „übernimmt die neue Auswahl“, nie „alles auf der Box“. Keine Vertragsänderung; Regel aus den vorhandenen Feldern. |
+| NP-3 | „alles auf der Box“ nur bei letztem Sync-Ergebnis `ok`. Wartet die Box auf Bestätigung: „{box}: wartet auf Bestätigung“. Abgebrochen oder Fehler: „{box}: letzter Sync abgebrochen“. (PL, nach dem Muster von B7; Tobias kann die Texte ändern.) |
+| NP-4 | Ist die Box offline, zeigt die Zeile den vorhandenen Offline-Text statt „Sync läuft“. |
+| NP-5 | Veraltete Kommentare berichtigen. |
+| NP-6 | Prüfserver und Ablauf `auswahl` bekommen einen laufenden Sync und eine ältere Box-Revision und prüfen die Zeilen `[data-auswahl-box]`. |
+| NP-7, NP-8 | Tests nachtragen. |
+| Hinweis | „Karten einer Zeile ungleich hoch“ bei 900/1024 px gibt es schon vorher (auch bei HEAD); nicht Teil dieses Pakets. |

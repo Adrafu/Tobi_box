@@ -742,15 +742,67 @@ test('Auswahl: ohne die Fähigkeit keine Zeilen, keine Hinweise, kein Feld', MIT
   weg();
 });
 
-test('Auswahl: Zeile „Auswahl: 312 Einträge, 41,2 GB“, je Box „passt“ oder „es fehlen 3,1 GB, 4 Einträge weggelassen“', MIT_DOM, async () => {
+test('Auswahl: Zeile „Auswahl: 312 Einträge, 41,2 GB“, je Box „alles auf der Box“ oder „es fehlen 3,1 GB, 4 Einträge weggelassen“', MIT_DOM, async () => {
   const s = await geraete({ faehigkeiten: MIT_AW, aw: aw() });
   await mitAuswahl(s, { weggelassen_anzahl: 4, fehlt_mb: 3100 });
-  await mitAuswahl(s, {}, 'kinderzimmer');
+  await mitAuswahl(s, {}, 'kinderzimmer', { online: true });
   assert.equal(s.q('[data-auswahl-summe]').textContent, 'Auswahl: 312 Einträge, 41,2 GB');
   assert.equal(s.q('[data-auswahl-box="kueche"]').textContent, 'Küche: es fehlen 3,1 GB, 4 Einträge weggelassen');
-  assert.equal(s.q('[data-auswahl-box="kinderzimmer"]').textContent.replace(/^.*?:/, ''), ' passt');
+  assert.equal(s.q('[data-auswahl-box="kinderzimmer"]').textContent, 'Kinderzimmer: alles auf der Box');
   await mitAuswahl(s, { weggelassen_anzahl: 1, fehlt_mb: 500 });
   assert.equal(s.q('[data-auswahl-box="kueche"]').textContent, 'Küche: es fehlen 0,5 GB, 1 Eintrag weggelassen');
+  weg();
+});
+
+test('Auswahl B7: vier Zustände je Box (übernimmt, Sync läuft mit und ohne Prozent, alles auf der Box, es fehlen)', MIT_DOM, async () => {
+  const s = await geraete({ faehigkeiten: MIT_AW, aw: aw() }); // HA-Revision 5
+  const zeile = () => s.q('[data-auswahl-box="kueche"]').textContent;
+  const mitSync = (sync, teil = {}) => mitAuswahl(s, teil, 'kueche', { status: { ...box(s).status, sync } });
+  await mitSync({ zustand: 'idle', ergebnis: 'ok' }, { revision: 4 });
+  assert.equal(zeile(), 'Küche: übernimmt die neue Auswahl', 'ältere Revision');
+  await mitSync({ zustand: 'laeuft', prozent: 44 }, { revision: 4 });
+  assert.equal(zeile(), 'Küche: übernimmt die neue Auswahl', 'ältere Revision geht vor Sync');
+  await mitSync({ zustand: 'idle', ergebnis: 'ok' }, { revision: null });
+  assert.equal(zeile(), 'Küche: übernimmt die neue Auswahl', 'keine Revision gemeldet, HA hat eine');
+  await mitSync({ zustand: 'laeuft', prozent: 44 }, { revision: 5 });
+  assert.equal(zeile(), 'Küche: Sync läuft, 44 %');
+  await mitSync({ zustand: 'laeuft', prozent: 0 }, { revision: 5 });
+  assert.equal(zeile(), 'Küche: Sync läuft, 0 %');
+  await mitSync({ zustand: 'laeuft' }, { revision: 5 });
+  assert.equal(zeile(), 'Küche: Sync läuft', 'ohne prozent');
+  await mitSync({ zustand: 'laeuft', prozent: null }, { revision: 5, weggelassen_anzahl: 2, fehlt_mb: 900 });
+  assert.equal(zeile(), 'Küche: Sync läuft', 'Sync läuft hat Vorrang vor „es fehlen“');
+  await mitSync({ zustand: 'idle', ergebnis: 'ok', prozent: 70 }, { revision: 5 });
+  assert.equal(zeile(), 'Küche: alles auf der Box', 'prozent zählt nur bei laufendem Sync');
+  await mitSync({ zustand: 'idle', ergebnis: 'ok' }, { revision: 5, weggelassen_anzahl: 2, fehlt_mb: 900 });
+  assert.equal(zeile(), 'Küche: es fehlen 0,9 GB, 2 Einträge weggelassen');
+  weg();
+});
+
+test('Auswahl Runde 6: offline, abgelehnt, kein Plan, Bestätigung, abgebrochen und die Reihenfolge der Zustände', MIT_DOM, async () => {
+  const s = await geraete({ faehigkeiten: MIT_AW, aw: aw() }); // HA-Revision 5, 312 Einträge
+  const zeile = () => s.q('[data-auswahl-box="kueche"]').textContent;
+  const z = (sync, teil = {}, extra = {}) => mitAuswahl(s, teil, 'kueche', { online: true, ...extra, status: { ...box(s).status, sync } });
+  await z({ zustand: 'laeuft', prozent: 44 }, { revision: 5 }, { online: false });
+  assert.equal(zeile(), 'Küche ist aus oder nicht im WLAN.', 'NP-4: offline vor Sync läuft');
+  await z({ zustand: 'idle', ergebnis: 'ok' }, { revision: 4, abgelehnt: { revision: 6, grund: 'liste_id_fremd' } });
+  assert.equal(zeile(), 'Küche: Auswahl wartet auf passende Konfiguration.', 'NP-1');
+  await z({ zustand: 'idle', ergebnis: 'ok' }, { revision: 4, abgelehnt: { revision: 6, grund: 'revision_zu_niedrig' } });
+  assert.equal(zeile(), 'Küche: hat die Auswahl abgelehnt');
+  await z({ zustand: 'idle', ergebnis: null }, { revision: 5, genommen: 0 });
+  assert.equal(zeile(), 'Küche: übernimmt die neue Auswahl', 'NP-2: noch kein Plan');
+  await z({ zustand: 'idle', ergebnis: 'ok' }, { revision: 5, genommen: 0, weggelassen_anzahl: 3, fehlt_mb: 100 });
+  assert.equal(zeile(), 'Küche: es fehlen 0,1 GB, 3 Einträge weggelassen', 'genommen 0, aber ein Plan mit Weggelassenem');
+  await z({ zustand: 'idle', ergebnis: 'wartet_bestaetigung' }, { revision: 5, wartet: { revision: 5, bytes: 1e9, anzahl: 2, grund: 'auswahl' } });
+  assert.equal(zeile(), 'Küche: wartet auf Bestätigung');
+  await z({ zustand: 'laeuft', prozent: 10 }, { revision: 5, wartet: { revision: 5, bytes: 1e9, anzahl: 2, grund: 'auswahl' } });
+  assert.equal(zeile(), 'Küche: wartet auf Bestätigung', 'wartet vor Sync läuft');
+  await z({ zustand: 'fehler', ergebnis: 'abgebrochen', grund: 'kein_platz' }, { revision: 5 });
+  assert.equal(zeile(), 'Küche: letzter Sync abgebrochen');
+  await z({ zustand: 'idle', ergebnis: 'abgebrochen', grund: 'regel' }, { revision: 5, weggelassen_anzahl: 2, fehlt_mb: 900 });
+  assert.equal(zeile(), 'Küche: letzter Sync abgebrochen', 'vor „es fehlen“');
+  await z({ zustand: 'idle', ergebnis: 'ok' }, { revision: 5 });
+  assert.equal(zeile(), 'Küche: alles auf der Box');
   weg();
 });
 

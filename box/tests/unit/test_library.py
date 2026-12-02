@@ -246,10 +246,10 @@ def test_ein_kaputter_ordner_stoppt_die_anderen_nicht(tmp_path, protokoll, monke
     erzeuge_serie(tmp_path, "c", ["c.wav"], serie_id="c")
     echt = library._serie_aus_ordner
 
-    def boese(ordner, medien):
+    def boese(ordner, medien, *rest):
         if ordner.name == "b":
             raise RuntimeError("kaputt")
-        return echt(ordner, medien)
+        return echt(ordner, medien, *rest)
 
     monkeypatch.setattr(library, "_serie_aus_ordner", boese)
     bib = lade_bibliothek(tmp_path)
@@ -372,3 +372,27 @@ def test_viele_fehlende_folgen_ergeben_eine_zeile(tmp_path, protokoll):
     schreibe_serie_json(ordner, "s1", "S", ["a.wav"] + [f"fehlt{i}.wav" for i in range(40)])
     assert lade_bibliothek(tmp_path).serie("s1").folgen == ("a.wav",)
     assert ereignisse(protokoll).count("folge_fehlt") == 1
+
+
+def test_folgen_ziel_weggelassene_folgen_nur_info_ziel_folge_fehlt_bleibt_warnung(tmp_path, protokoll):
+    """B4 (02.12.): Fehlt eine Geschwister-Folge, die das Folgen-Ziel gar nicht holt, ist das gewollt (INFO, eine Zeile je Serie); fehlt eine Ziel-Folge, bleibt die WARNING."""
+    ordner = erzeuge_serie(tmp_path, "s", ["a.wav"], serie_id="s1")
+    schreibe_serie_json(ordner, "s1", "S", ["a.wav", "b.wav", "c.wav", "d.wav"])
+    assert lade_bibliothek(tmp_path, folgen_ziele={"s1": frozenset({"a.wav"})}).serie("s1").folgen == ("a.wav",)
+    assert not [r for r in protokoll if r.ereignis == "folge_fehlt"]
+    info = [r for r in protokoll if r.ereignis == "folge_weggelassen"]
+    assert len(info) == 1 and info[0].levelno == logging.INFO and info[0].daten == {"serie": "s1", "anzahl": 3}
+    # Das Ziel nennt b.wav, die Datei fehlt: WARNING; c.wav und d.wav sind weiter nur INFO
+    protokoll.clear()
+    lade_bibliothek(tmp_path, folgen_ziele={"s1": frozenset({"a.wav", "b.wav"})})
+    warn = [r for r in protokoll if r.ereignis == "folge_fehlt"]
+    assert len(warn) == 1 and warn[0].levelno == logging.WARNING and warn[0].daten["datei"] == "b.wav"
+    assert [r.daten["anzahl"] for r in protokoll if r.ereignis == "folge_weggelassen"] == [2]
+
+
+def test_ohne_folgen_ziel_bleibt_folge_fehlt_eine_warnung(tmp_path, protokoll):
+    ordner = erzeuge_serie(tmp_path, "s", ["a.wav"], serie_id="s1")
+    schreibe_serie_json(ordner, "s1", "S", ["a.wav", "b.wav"])
+    lade_bibliothek(tmp_path, folgen_ziele={"andere": frozenset({"x"})})
+    assert [r.levelno for r in protokoll if r.ereignis == "folge_fehlt"] == [logging.WARNING]
+    assert not [r for r in protokoll if r.ereignis == "folge_weggelassen"]

@@ -402,6 +402,7 @@ class Auswahl:
         self._sicher_serien: set[str] = set()
         self._sicher_folgen: set[tuple[str, str]] = set()
         self._grund: dict[str, tuple[str, str]] = {}
+        self._folgen_ziel: dict[str, set[str]] = {}  # B3: je Serie die Folgen aller Folgen-Ziele der Auswahl (``folgen_im_ziel``)
         #: Revision -> Serien-IDs in der Reihenfolge der Auswahl (für „weggelassen“ aus dem Stand der Box)
         self._historie: OrderedDict[int, list[str]] = OrderedDict()
         #: CH-1 (Runde 4): ``auswahl.json`` und ``.bak`` fehlten oder waren unbrauchbar beim Laden
@@ -803,15 +804,19 @@ class Auswahl:
 
     def _index_neu(self) -> None:
         grund: dict[str, tuple[str, str]] = {}
+        folgen_ziel: dict[str, set[str]] = {}
         ids: list[str] = []
         for e in (self.veroeffentlicht or {}).get("eintraege", []):
             ids.append(e["serie"])
+            if "folgen" in e:
+                folgen_ziel.setdefault(e["serie"], set()).update(e["folgen"])
             umfang = "folge" if "folgen" in e else "ganz"
             if e["serie"] not in grund:
                 grund[e["serie"]] = (e["grund"], umfang)
             elif umfang == "ganz":
                 grund[e["serie"]] = (grund[e["serie"]][0], "ganz")
         self._grund = grund
+        self._folgen_ziel = folgen_ziel
         if self.veroeffentlicht:
             self._historie[self.veroeffentlicht["revision"]] = ids
             self._historie.move_to_end(self.veroeffentlicht["revision"])
@@ -823,6 +828,10 @@ class Auswahl:
     def grund_von(self, serie_id: str) -> tuple[str, str] | None:
         """``(auswahl_grund, auswahl_umfang)`` der Serie-Kurzform (14.2); ``None``, wenn die Serie nicht in der Auswahl steht."""
         return self._grund.get(serie_id)
+
+    def folgen_im_ziel(self, serie_id: str) -> set[str]:
+        """Die Folgen, die die Folgen-Ziele der Auswahl für diese Serie nennen (leer ohne Folgen-Ziel)."""
+        return self._folgen_ziel.get(serie_id, set())
 
     def serien_in_auswahl(self) -> set[str]:
         return set(self._grund)

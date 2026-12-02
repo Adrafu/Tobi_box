@@ -580,31 +580,41 @@ class Sync:
             frei = self._freier_platz_gegeben(self.medien)
         return frei, gesamt
 
-    async def _mpd_pfade(self) -> list[str] | None:
-        """Pfade der spielenden Datei und der Warteschlange (relativ zum Medienordner). ``None``, wenn es keine MPD-Haken gibt.
-        Ein Fehler wird nicht verschluckt: Wer löscht, muss es wissen (fail closed).
+    async def _mpd_pfade_mit_grund(self) -> list[tuple[str, str]] | None:
+        """Pfade der spielenden Datei (Grund ``spielt``) und der Warteschlange (``warteschlange``), relativ zum Medienordner. ``None``, wenn es keine
+        MPD-Haken gibt. Ein Fehler wird nicht verschluckt: Wer löscht, muss es wissen (fail closed).
         Jede Auskunft hat eine Zeitgrenze (``MPD_AUSKUNFT_TIMEOUT_S``): Ein Hänger ist ein Fehler, also keine Auskunft."""
         if self._aktuelle_datei is None and self._playlist is None:
             return None
-        pfade: list[str] = []
+        pfade: list[tuple[str, str]] = []
         if self._aktuelle_datei is not None:
             d = await asyncio.wait_for(self._aktuelle_datei(), MPD_AUSKUNFT_TIMEOUT_S)
             if d:
-                pfade.append(str(d).lstrip("/"))
+                pfade.append((str(d).lstrip("/"), "spielt"))
         if self._playlist is not None:
-            pfade += [str(p).lstrip("/") for p in await asyncio.wait_for(self._playlist(), MPD_AUSKUNFT_TIMEOUT_S)]
+            pfade += [(str(p).lstrip("/"), "warteschlange") for p in await asyncio.wait_for(self._playlist(), MPD_AUSKUNFT_TIMEOUT_S)]
         return pfade
 
-    async def _fest_ordner(self) -> tuple[set[str], bool]:
-        """Ordner der spielenden Serie und der Warteschlange und ob MPD Auskunft gab. Ohne Auskunft löscht der Lauf nichts."""
+    async def _mpd_pfade(self) -> list[str] | None:
+        """Wie ``_mpd_pfade_mit_grund``, nur die Pfade."""
+        p = await self._mpd_pfade_mit_grund()
+        return None if p is None else [x for x, _g in p]
+
+    async def _fest_ordner(self) -> tuple[dict[str, str], bool]:
+        """Ordner der spielenden Serie und der Warteschlange (Ordner -> Grund ``spielt`` oder ``warteschlange``, ``spielt`` gewinnt) und ob MPD Auskunft
+        gab. Ohne Auskunft löscht der Lauf nichts."""
         try:
-            pfade = await self._mpd_pfade()
+            pfade = await self._mpd_pfade_mit_grund()
         except Exception as fehler:  # noqa: BLE001
             logge("sync", "WARNING", "currentsong", "fehler", daten={"detail": repr(fehler)})
-            return set(), False
+            return {}, False
         if pfade is None:
-            return set(), True
-        return {p.split("/", 1)[0] for p in pfade if "/" in p}, True
+            return {}, True
+        fest: dict[str, str] = {}
+        for p, grund in pfade:
+            if "/" in p and fest.get(p.split("/", 1)[0]) != "spielt":
+                fest[p.split("/", 1)[0]] = grund
+        return fest, True
 
     def _raeume_vorarbeit(self) -> None:
         """Schritt 0: liegen gebliebene ``.loeschen-*`` und ``.rsync-tmp`` entfernen."""
@@ -774,10 +784,17 @@ class Sync:
             raise _Abbruch("quelle_leer")
 
         # 2. Plan (5.2)
-        fest, mpd_ok = await self._fest_ordner()
+        fest_gruende, mpd_ok = await self._fest_ordner()
+        fest = set(fest_gruende)
         lokal = await asyncio.to_thread(scanne_lokal, self.medien)
         frei, _gesamt = self._platz()
         plan = rechne_plan(a, quelle, lokal, frei, reserve, fest)
+        # B6 (02.12.): Ein abgewählter Ordner, den MPD gerade braucht, bleibt stehen; die Zeile sagt warum (eine je Ordner und Lauf)
+        if not a.gekuerzt:
+            in_auswahl = {e.ordner for e in a.eintraege} | set(a.geschuetzt) | plan.geschuetzt_ordner
+            for o in sorted(fest_gruende):
+                if o in lokal and o not in in_auswahl:
+                    logge("sync", "INFO", "aufraeumen", "behalten", daten={"ordner": ascii(o), "grund": fest_gruende[o]})
         if not mpd_ok:
             # AW3-Annahme: Ohne Auskunft von MPD (``currentsong``/``playlistinfo`` scheitert) löscht der Lauf nichts (fail closed); geholt wird weiter
             plan.loeschliste = []

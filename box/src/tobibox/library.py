@@ -19,6 +19,7 @@ from __future__ import annotations
 import contextvars
 import json
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -226,8 +227,10 @@ def _lies_serie_json(pfad: Path, ordner_name: str) -> SerieJson | None:
         return None
 
 
-def _serie_aus_ordner(ordner: Path, medien: Path) -> tuple[ev.Serie, str] | None:
-    """(Serie, angelegt_am) oder ``None``, wenn der Ordner nicht gespielt wird."""
+def _serie_aus_ordner(ordner: Path, medien: Path, folgen_ziele: Mapping[str, frozenset[str]] | None = None) -> tuple[ev.Serie, str] | None:
+    """(Serie, angelegt_am) oder ``None``, wenn der Ordner nicht gespielt wird.
+
+    ``folgen_ziele``: Serien-ID -> Folgen, die die Auswahl je Box für diese Serie holt (nur Serien, die **nur** über Folgen-Ziele in der Auswahl stehen)."""
     dateien = _vorhandene_dateien(ordner)
     ordner_tracks = _folgen_ordner(ordner)
     sj = _lies_serie_json(ordner / "serie.json", ordner.name)
@@ -262,7 +265,14 @@ def _serie_aus_ordner(ordner: Path, medien: Path) -> tuple[ev.Serie, str] | None
             logge("library", "WARNING", "folge_leer", "uebersprungen", daten={"serie": sj.id, "folge": f})
         else:
             fehlend.append(f)
-    # Auswahl je Box (5.6, GB-19): Ein Folgen-Ziel-Ordner hat absichtlich nur einen Teil der Folgen; viele fehlende Folgen ergeben eine Zeile, nicht je Folge eine.
+    # Auswahl je Box (5.6, GB-19): Ein Folgen-Ziel-Ordner hat absichtlich nur einen Teil der Folgen. Fehlt eine Folge, die das Ziel nennt, bleibt es eine
+    # WARNING; die übrigen (gewollt weggelassenen) Folgen ergeben höchstens eine INFO-Zeile je Serie (B4, 02.12.). Viele fehlende Folgen: eine Zeile, nicht je Folge eine.
+    ziel = folgen_ziele.get(sj.id) if folgen_ziele else None
+    if ziel is not None:
+        weggelassen = [f for f in fehlend if f not in ziel]
+        fehlend = [f for f in fehlend if f in ziel]
+        if weggelassen:
+            logge("library", "INFO", "folge_weggelassen", "uebersprungen", daten={"serie": sj.id, "anzahl": len(weggelassen)})
     if len(fehlend) == 1:
         logge("library", "WARNING", "folge_fehlt", "uebersprungen", daten={"serie": sj.id, "datei": fehlend[0]})
     elif fehlend:
@@ -283,15 +293,16 @@ def _anlegezeit(text: str) -> datetime:
     return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt
 
 
-def lade_bibliothek(medien: str | Path, *, leise: bool = False) -> Bibliothek:
+def lade_bibliothek(medien: str | Path, *, leise: bool = False, folgen_ziele: Mapping[str, frozenset[str]] | None = None) -> Bibliothek:
     """Alle Serien im Medienordner. Fehler einzelner Ordner stoppen die anderen nicht.
 
     ``leise``: keine Protokollzeilen (für ``tobibox status`` und die Prüfroutine, die nur lesen).
+    ``folgen_ziele``: ``AuswahlSpeicher.folgen_ziele()``; fehlende Folgen außerhalb der Ziele sind gewollt weggelassen (B4).
     """
     if leise:
         marke = _LEISE.set(True)
         try:
-            return lade_bibliothek(medien)
+            return lade_bibliothek(medien, folgen_ziele=folgen_ziele)
         finally:
             _LEISE.reset(marke)
     medien = Path(medien)
@@ -302,7 +313,7 @@ def lade_bibliothek(medien: str | Path, *, leise: bool = False) -> Bibliothek:
     for ordner in sorted((p for p in medien.iterdir() if _ist_ordner_kandidat(p)),
                          key=lambda p: natuerlicher_schluessel(p.name)):
         try:
-            e = _serie_aus_ordner(ordner, medien)
+            e = _serie_aus_ordner(ordner, medien, folgen_ziele)
         except Exception as ex:  # ein kaputter Ordner stoppt die anderen nicht
             logge("library", "ERROR", "ordner_fehler", "uebersprungen",
                   daten={"ordner": ascii(ordner.name), "detail": f"{type(ex).__name__}: {ex}"})

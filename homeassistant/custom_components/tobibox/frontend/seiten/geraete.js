@@ -12,7 +12,7 @@
  * sie nicht auf `Europe/Berlin` zurückfällt. Schnittstelle zur App: siehe bausteine.js.
  */
 import { html, nothing, css, ic, cover, segment, ladeMitGrenze } from '../bausteine.js';
-import { GERAETE, GERAETE_SEITE, ABENDS, LEISE, SEITE, TOBIES, AUSWAHL, statusSatz, fuellen, fehlerText } from '../texte.js';
+import { GERAETE, GERAETE_SEITE, ABENDS, LEISE, SEITE, TOBIES, AUSWAHL, STATUS, statusSatz, fuellen, fehlerText } from '../texte.js';
 import { geraeteKarten, pruefePlatz } from './tobies.js';
 
 export const TAGE = [1, 2, 3, 4, 5, 6, 7]; // ISO: 1 Montag bis 7 Sonntag
@@ -584,7 +584,7 @@ class GeraeteSeite {
     this.ctx.neuZeichnen();
   }
 
-  /* Abschnitt „Auf den Boxen“: Summe, je Box „passt“ oder „es fehlen …“, Sperre, Feld Altersgrenze (nur Administratoren). */
+  /* Abschnitt „Auf den Boxen“: Summe, je Box „übernimmt“, „Sync läuft“, „alles auf der Box“ oder „es fehlen …“, Sperre, Feld Altersgrenze (nur Administratoren). */
   _auswahl(boxen) {
     if (!this._mitAuswahl || this.z.phase !== 'bereit') return nothing;
     const T = AUSWAHL;
@@ -596,10 +596,28 @@ class GeraeteSeite {
       const a = b.auswahl;
       const name = b.anzeige || b.anzeigename || b.box;
       if (!a) return html`<li data-auswahl-box=${b.box}>${fuellen(T.box_ohne, { box: name })}</li>`;
+      const li = (text, klasse = '') => html`<li data-auswahl-box=${b.box} class=${klasse}>${text}</li>`;
+      // Reihenfolge (B7 und Runde 6, 02.12.): offline > abgelehnt > übernimmt > wartet auf Bestätigung > Sync läuft > letzter Sync abgebrochen > es fehlen > alles auf der Box
+      if (b.online === false) return li(fuellen(STATUS.offline, { anzeige: name })); // der letzte Status ist alt: keine Live-Angabe
+      const grund = a.abgelehnt?.grund; // die Box setzt `abgelehnt` zurück, sobald sie eine neue Auswahl annimmt
+      if (grund === 'liste_id_fremd') return li(`${name}: ${T.warnung.abgelehnt_fremd}`);
+      if (grund === 'revision_zu_niedrig') return li(fuellen(T.box_abgelehnt, { box: name }));
+      const hatRev = Number.isInteger(info?.revision);
+      if (hatRev && !(Number.isInteger(a.revision) && a.revision >= info.revision)) return li(fuellen(T.box_uebernimmt, { box: name }));
+      // Noch kein Plan gerechnet: HA hat Einträge, die Box meldet die angenommene Revision mit lauter Nullen (`status.auswahl` vor dem ersten Lauf, Box `auswahl.py`)
+      const keinPlan = (info?.anzahl ?? 0) > 0 && !((a.genommen ?? 0) > 0) && !((a.weggelassen_anzahl ?? 0) > 0) && !((a.nicht_gefunden_anzahl ?? 0) > 0);
+      if (keinPlan) return li(fuellen(T.box_uebernimmt, { box: name }));
+      const sy = b.status?.sync;
+      if (a.wartet || sy?.ergebnis === 'wartet_bestaetigung') return li(fuellen(T.box_wartet, { box: name }));
+      if (sy?.zustand === 'laeuft') {
+        const p = sy.prozent;
+        return Number.isInteger(p) && p >= 0 && p <= 100 ? li(fuellen(T.box_sync, { box: name, prozent: p })) : li(fuellen(T.box_sync_ohne, { box: name }));
+      }
+      if (sy?.zustand === 'fehler' || sy?.ergebnis === 'abgebrochen') return li(fuellen(T.box_abgebrochen, { box: name }));
       const fehlt = (a.weggelassen_anzahl ?? 0) > 0 || (a.fehlt_mb ?? 0) > 0;
       return fehlt
-        ? html`<li data-auswahl-box=${b.box} class="warnl">${fuellen(a.weggelassen_anzahl === 1 ? T.box_fehlt.eins : T.box_fehlt.mehr, { box: name, gb: gbAusMb(a.fehlt_mb), anzahl: a.weggelassen_anzahl ?? 0 })}</li>`
-        : html`<li data-auswahl-box=${b.box}>${fuellen(T.box_passt, { box: name })}</li>`;
+        ? li(fuellen(a.weggelassen_anzahl === 1 ? T.box_fehlt.eins : T.box_fehlt.mehr, { box: name, gb: gbAusMb(a.fehlt_mb), anzahl: a.weggelassen_anzahl ?? 0 }), 'warnl')
+        : li(fuellen(T.box_alles, { box: name }));
     });
     const gesperrt = info?.gesperrt === true;
     return html`<h2 class="abends" data-abschnitt="auswahl">${T.titel}</h2>

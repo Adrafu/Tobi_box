@@ -1175,7 +1175,13 @@ export const AUSWAHL = {
   summe_eins: 'Auswahl: 1 Eintrag, {gb} GB',
   summe_leer: 'Noch keine Auswahl berechnet.',
   gekuerzt: 'Auswahl gekürzt: Nicht alle Einträge passen in die Nachricht an die Boxen. Bitte {verwalter_dat} Bescheid sagen.',
-  box_passt: '{box}: passt',
+  box_uebernimmt: '{box}: übernimmt die neue Auswahl', // Box meldet eine ältere Revision (B7, 02.12.)
+  box_sync: '{box}: Sync läuft, {prozent} %',
+  box_sync_ohne: '{box}: Sync läuft', // ohne `status.sync.prozent`
+  box_alles: '{box}: alles auf der Box',
+  box_wartet: '{box}: wartet auf Bestätigung', // NP-3 (Runde 6, 02.12.): die Box wartet mit dem Löschen
+  box_abgebrochen: '{box}: letzter Sync abgebrochen', // NP-3: `sync.zustand` = `fehler` oder `sync.ergebnis` = `abgebrochen`
+  box_abgelehnt: '{box}: hat die Auswahl abgelehnt', // NP-1: Kurzform bei `revision_zu_niedrig`; bei `liste_id_fremd` gilt `warnung.abgelehnt_fremd`
   box_fehlt: { eins: '{box}: es fehlen {gb} GB, {anzahl} Eintrag weggelassen', mehr: '{box}: es fehlen {gb} GB, {anzahl} Einträge weggelassen' },
   box_ohne: '{box}: meldet noch keine Auswahl',
   gesperrt: {

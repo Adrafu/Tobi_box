@@ -359,7 +359,9 @@ const server = http.createServer(async (req, res) => {
   if (p === '/aufrufe') { res.end(JSON.stringify(holeMock(u.searchParams.get('k') || 'admin').aufrufe(u.searchParams.get('typ')))); return; }
   /* Auswahl je Box (AW4): Zustand des Mocks dieses Laufs setzen (nur im Prüfserver): Body { zustand: 'aus' | 'viel' | 'gesperrt' }.
    * `viel`: Küche wartet auf Bestätigung (Uhr unsicher), hat die Auswahl abgelehnt und 4 Einträge weggelassen, Kinderzimmer 1; Summe 312 Einträge, 41,2 GB, gekürzt, Altersgrenze 6;
-   * zwölf Einträge mit allen Gründen (einer „nur Folge“), vier davon weggelassen. `gesperrt`: wie `viel`, aber die Auswahl ist gesperrt. `aus`: zurück auf den Anfangszustand. */
+   * zwölf Einträge mit allen Gründen (einer „nur Folge“), vier davon weggelassen. `gesperrt`: wie `viel`, aber die Auswahl ist gesperrt. `aus`: zurück auf den Anfangszustand.
+   * Die Zeile je Box (Runde 6): in `viel` und `gesperrt` ist die Küche „hat die Auswahl abgelehnt“ und das Kinderzimmer offline; in `zeilen` läuft der Sync der Küche (44 %)
+   * und das Kinderzimmer meldet eine ältere Revision („übernimmt die neue Auswahl“). */
   if (p === '/auswahl' && req.method === 'POST') {
     const m = holeMock(u.searchParams.get('k') || 'admin');
     const { zustand } = JSON.parse(await koerper(req));
@@ -367,6 +369,8 @@ const server = http.createServer(async (req, res) => {
     const ids = Object.keys(b.serien);
     for (const id of ids) { delete b.serien[id].auswahl_grund; delete b.serien[id].auswahl_umfang; }
     for (const x of b.boxen) delete x.status.auswahl;
+    b._awOrig ??= b.boxen.map((x) => ({ online: x.online, sync: structuredClone(x.status.sync) })); // Runde 6: `online` und `sync` zurücksetzen
+    b.boxen.forEach((x, i) => { x.online = b._awOrig[i].online; x.status.sync = structuredClone(b._awOrig[i].sync); });
     b.weggelassen = [];
     b.auswahlInfo = { revision: 1, anzahl: 0, bytes: 0, gekuerzt: false, gesperrt: false };
     b.auswahlAlter = null;
@@ -378,6 +382,13 @@ const server = http.createServer(async (req, res) => {
       b.boxen[0].status.auswahl = { ...A, weggelassen_anzahl: 4, fehlt_mb: 3100, wartet: { revision: 10, bytes: 12.3e9, anzahl: 31, grund: 'auswahl' }, abgelehnt: { revision: 11, grund: 'revision_zu_niedrig' } };
       b.boxen[0].status.zeit_ok = false;
       b.boxen[1].status.auswahl = { ...A, weggelassen_anzahl: 1, fehlt_mb: 500 };
+      if (zustand === 'zeilen') {
+        b.boxen[0].status.auswahl = { ...A, revision: 5 };
+        b.boxen[0].online = true;
+        b.boxen[0].status.sync = { zustand: 'laeuft', letzter_ende: null, ergebnis: null, grund: null, neu: 3, prozent: 44 };
+        b.boxen[1].status.auswahl = { ...A, revision: 4 };
+        b.boxen[1].online = true;
+      }
       const gruende = ['tobie', 'haekchen', 'alter', 'neu', 'immer'];
       ids.slice(0, 12).forEach((id, i) => { const s = b.serien[id]; s.auswahl_grund = gruende[i % 5]; s.auswahl_umfang = i % 4 === 3 ? 'folge' : 'ganz'; });
       b.weggelassen = ids.slice(2, 6);
