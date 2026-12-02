@@ -750,8 +750,11 @@ export const stil = () => css`
   .abends-raster { display: block; }
 
   /* Computer (ab 1100 px): große Box-Karten nebeneinander, „Abends“ in zwei Spalten, wenn der Platz reicht */
-  .app[data-layout="seite"] .gboxen { grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 20px; margin-bottom: 8px; }
-  .app[data-layout="seite"] .gboxen .gkarte { margin: 0; height: 100%; }
+  .app[data-layout="seite"] .gboxen { grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 0 20px; margin-bottom: 8px; }
+  /* Computer: jeder Eintrag spannt zwei Zeilen des Rasters (Karte, Hinweis); so sind die Karten einer Zeile gleich hoch und die Hinweise stehen darunter */
+  .app[data-layout="seite"] .gboxen > div { display: grid; grid-row: span 2; grid-template-rows: subgrid; row-gap: 0; margin-bottom: 20px; }
+  .app[data-layout="seite"] .gwarn { margin-bottom: 0; align-content: start; }
+  .app[data-layout="seite"] .gboxen .gkarte { margin: 0; }
   .app[data-layout="seite"] .gstatus { padding: 20px; gap: 20px; border-radius: 20px; box-shadow: 0 1px 4px var(--shadow); }
   .app[data-layout="seite"] .gstatus .cover.md { width: 112px; border-radius: 16px; font-size: 48px; }
   .app[data-layout="seite"] .gstatus .cover.ph svg { width: 48px; height: 48px; }
@@ -764,7 +767,9 @@ export const stil = () => css`
     .abends-raster { display: grid; grid-template-columns: minmax(320px, 5fr) minmax(0, 7fr); gap: 20px; align-items: start; }
     .abends-raster .gkarte { margin: 0; }
   }
-  .gboxen > div { min-width: 0; }
+  .gboxen > div { min-width: 0; display: flex; flex-direction: column; } /* Karte füllt die Zeile (gleich hohe Karten), der Hinweis steht darunter (kein height: 100%) */
+  .gboxen > div > .gkarte { flex: 1 1 auto; }
+  .gboxen > div > .gwarn { flex: none; }
   main h2.abends { margin-top: 24px; }
   .gstatus { display: flex; gap: 12px; align-items: center; }
   .gstatus .txt { min-width: 0; flex: 1; }
@@ -843,7 +848,8 @@ export const stil = () => css`
   .gwarn-z { display: grid; gap: 4px; font-size: 15px; }
   [data-auswahl-summe] { font-weight: 500; font-size: 17px; overflow-wrap: anywhere; }
   .gwarn-z .btns { margin-top: 4px; }
-  .gwarn-z .btn.link { min-height: 44px; justify-self: start; padding: 0 8px; }
+  .gwarn-z .btn.link { min-height: 44px; justify-self: start; padding: 0 8px; color: var(--warn); text-decoration: underline; } /* Kontrast auf der Warnfläche (Thema „gelb“: Primärfarbe 4,3:1) */
+  .gwarn .muted { color: var(--warn); }
   .gauswahl { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; }
   .gkarte .note { margin: 0 0 12px; }
   main h2.technik { margin-top: 24px; }

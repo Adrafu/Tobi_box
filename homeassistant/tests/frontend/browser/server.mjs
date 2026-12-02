@@ -34,7 +34,7 @@ function bauen(schluessel) {
   const leer = profil === 'leer';
   const m = createMockHass({
     sigPraefix: `m${[...schluessel].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7)}`, // eigene Signaturen je Lauf: ein künstlicher Audio-Fehler trifft nur den Lauf, der ihn auslöst (der Server ist für alle parallelen Läufe derselbe)
-  faehigkeiten: [...new Set([...FAEHIGKEITEN, ...FAEHIGKEITEN_V11, ...FAEHIGKEITEN_A9, 'konfig_staende', 'hoerkopie', 'einsortier_wunsch', 'reinhoeren', ...(profil === 'alt' ? [] : [...FAEHIGKEITEN_B, ...FAEHIGKEITEN_OS])])],
+  faehigkeiten: [...new Set([...FAEHIGKEITEN, ...FAEHIGKEITEN_V11, ...FAEHIGKEITEN_A9, 'konfig_staende', 'hoerkopie', 'einsortier_wunsch', 'reinhoeren', ...(profil === 'alt' ? [] : [...FAEHIGKEITEN_B, ...FAEHIGKEITEN_OS, 'auswahl'])])],
     viele: leer ? false : 130, leer, darf: true, istAdmin: profil !== 'user',
   });
   mitStaenden(m);
@@ -357,6 +357,34 @@ const server = http.createServer(async (req, res) => {
   if (p === '/audio-fehler' && req.method === 'POST') { { const b = JSON.parse(await koerper(req)); audioFehler.set(holeMock(b.k).opts.sigPraefix, { n: Number(b.n) || 0, ab: Number(b.ab) || 0 }); } res.end('{}'); return; }
   /* Aufrufe eines Befehls im Mock dieses Laufs (nur lesen): `GET /aufrufe?k=…&typ=tobibox/audio/bereit` */
   if (p === '/aufrufe') { res.end(JSON.stringify(holeMock(u.searchParams.get('k') || 'admin').aufrufe(u.searchParams.get('typ')))); return; }
+  /* Auswahl je Box (AW4): Zustand des Mocks dieses Laufs setzen (nur im Prüfserver): Body { zustand: 'aus' | 'viel' | 'gesperrt' }.
+   * `viel`: Küche wartet auf Bestätigung (Uhr unsicher), hat die Auswahl abgelehnt und 4 Einträge weggelassen, Kinderzimmer 1; Summe 312 Einträge, 41,2 GB, gekürzt, Altersgrenze 6;
+   * zwölf Einträge mit allen Gründen (einer „nur Folge“), vier davon weggelassen. `gesperrt`: wie `viel`, aber die Auswahl ist gesperrt. `aus`: zurück auf den Anfangszustand. */
+  if (p === '/auswahl' && req.method === 'POST') {
+    const m = holeMock(u.searchParams.get('k') || 'admin');
+    const { zustand } = JSON.parse(await koerper(req));
+    const b = m.backend;
+    const ids = Object.keys(b.serien);
+    for (const id of ids) { delete b.serien[id].auswahl_grund; delete b.serien[id].auswahl_umfang; }
+    for (const x of b.boxen) delete x.status.auswahl;
+    b.weggelassen = [];
+    b.auswahlInfo = { revision: 1, anzahl: 0, bytes: 0, gekuerzt: false, gesperrt: false };
+    b.auswahlAlter = null;
+    if (zustand !== 'aus') {
+      const A = { revision: 10, auswahl_id: 'x', genommen: 10, weggelassen_anzahl: 0, weggelassen_ab: null, uebersprungen: [], nicht_gefunden_anzahl: 0, fehlt_mb: 0, wartet: null, abgelehnt: null };
+      b.auswahlInfo = { revision: 5, anzahl: 312, bytes: 41.2e9, gekuerzt: true, gesperrt: zustand === 'gesperrt' };
+      b.auswahlAlter = 6;
+      b.auswahlEntfaellt = { anzahl: 40, bytes: 5.5e9 };
+      b.boxen[0].status.auswahl = { ...A, weggelassen_anzahl: 4, fehlt_mb: 3100, wartet: { revision: 10, bytes: 12.3e9, anzahl: 31, grund: 'auswahl' }, abgelehnt: { revision: 11, grund: 'revision_zu_niedrig' } };
+      b.boxen[0].status.zeit_ok = false;
+      b.boxen[1].status.auswahl = { ...A, weggelassen_anzahl: 1, fehlt_mb: 500 };
+      const gruende = ['tobie', 'haekchen', 'alter', 'neu', 'immer'];
+      ids.slice(0, 12).forEach((id, i) => { const s = b.serien[id]; s.auswahl_grund = gruende[i % 5]; s.auswahl_umfang = i % 4 === 3 ? 'folge' : 'ganz'; });
+      b.weggelassen = ids.slice(2, 6);
+    }
+    res.end(JSON.stringify({ zustand, serien: ids.slice(0, 2) }));
+    return;
+  }
   if (p === '/favicon.ico') { res.statusCode = 204; res.end(); return; }
   if (p === '/ws' && req.method === 'POST') {
     const m = holeMock(u.searchParams.get('k') || 'admin');

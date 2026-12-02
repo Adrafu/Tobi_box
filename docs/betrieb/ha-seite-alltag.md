@@ -78,6 +78,17 @@ Ein einzelnes Lied oder eine einzelne Folge hat eine eigene Seite. Dort steht zu
 
 Steht dort „Neue Zuordnungen kommen auf die Box, sobald sie wieder im WLAN ist.“, wartet die Box noch auf die neuen Zuordnungen.
 
+## Auf den Boxen
+
+Hier siehst du, welche Serien auf den Boxen sind. Die ganze Anleitung für den Administrator steht in `docs/betrieb/auswahl-je-box.md`. Die Abnahme dieses Teils steht noch aus.
+
+1.  Ein Häkchen setzt du in der Serie. Öffne die Serie, tippe auf das Menü und dann auf „Auf die Boxen“. Das Häkchen zeigt: Diese Serie kommt auf die Boxen.
+2.  Unter „Sortieren und Filter“ in der Bibliothek gibt es den Filter „Auf den Boxen“. Dort siehst du alles, was auf den Boxen ist. Eine Plakette sagt jeweils, warum, zum Beispiel „Auf Box: Tobie“.
+3.  Der Filter „Weggelassen“ zeigt, was nicht auf alle Boxen passt, weil der Platz nicht reicht.
+4.  Steht unter einer Box in „Geräte“ „Auf Box 1 ist nicht genug Platz“, tippe auf „Weggelassene ansehen“.
+
+Nimmst du ein Häkchen weg, löscht die Box die Serie beim nächsten Sync. Lesezeichen laufen nach 14 Tagen aus, auch für abgewählte Serien. Wer eine Serie zwei Wochen abwählt, verliert ihr Lesezeichen. „Gehört“ bleibt erhalten.
+
 ## Abends
 
 Den Abschnitt „Abends“ findest du unter „Geräte“, ganz unten. Scrolle dorthin.

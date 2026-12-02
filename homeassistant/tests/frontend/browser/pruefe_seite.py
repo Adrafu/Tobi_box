@@ -3550,11 +3550,101 @@ def ablauf_online(L: Lauf):
 
 
 
+def ablauf_auswahl(L: Lauf):
+    """Auswahl je Box (AW4, Design auswahl-je-box.md 6): stellt den Mock auf „Küche wartet (Uhr unsicher), abgelehnt, weggelassen; gekürzt“ und „gesperrt“ (`POST /auswahl`
+    in `server.mjs`) und misst Geräte (Hinweise unter den Karten, Abschnitt „Auf den Boxen“, Altersgrenze nur als Administrator), die Bibliothek mit den Filtern
+    „Auf den Boxen“ und „Weggelassen“ (Plaketten) und das Menü der Serie („Auf die Boxen“). Zusätzlich: Hinweise liegen unter der Karte ihrer Box und überlappen nichts,
+    Karten einer Zeile sind gleich hoch, der Menüpunkt steht mittig wie die anderen. Läuft zuletzt und stellt den Mock danach zurück (die anderen Abläufe sehen keine Auswahl)."""
+    if L.job["profil"] in ("alt", "leer"):
+        return
+    admin = L.job["rolle"] == "admin"
+
+    def neu_laden(hash_):
+        L.pg.goto("about:blank")
+        L.pg.goto(L.pg_url + hash_)
+        L.pg.wait_for_function("() => window.__el && window.__el.shadowRoot && window.__el.shadowRoot.querySelector('main') && window.__mess", timeout=15000)
+        L.pg.evaluate("() => window.__ruhe()")
+        L.ruhe()
+
+    def geraete_geometrie(name):
+        """Hinweise: unter der eigenen Karte, im eigenen Listeneintrag, nichts überlappt; Karten einer Zeile gleich hoch."""
+        r = L.js("""
+          const R = (n) => { const b = n.getBoundingClientRect(); return { t: b.top, b: b.bottom, l: b.left, r: b.right, h: b.height }; };
+          const aus = [];
+          const bloecke = [];
+          const eintraege = [...sr.querySelectorAll('[data-geraete="boxen"] > div')];
+          eintraege.forEach((li, i) => {
+            const karte = li.firstElementChild, warn = li.querySelector('[data-warnungen]');
+            const rl = R(li), rk = R(karte);
+            bloecke.push(['Karte ' + (i + 1), rk]);
+            if (warn) {
+              const rw = R(warn);
+              if (rw.t < rk.b - 0.5) aus.push('Hinweis beginnt bei ' + rw.t.toFixed(0) + ' vor dem Ende seiner Karte (' + rk.b.toFixed(0) + ')');
+              if (rw.b > rl.b + 0.5) aus.push('Hinweis ragt ' + (rw.b - rl.b).toFixed(0) + ' px aus seinem Listeneintrag');
+              bloecke.push(['Hinweis ' + warn.dataset.warnungen, rw]);
+            }
+          });
+          const zeilen = {};
+          for (const li of eintraege) { const k = R(li.firstElementChild); (zeilen[Math.round(k.t)] ||= []).push(k.h); }
+          for (const hs of Object.values(zeilen)) if (Math.max(...hs) - Math.min(...hs) > 1) aus.push('Karten einer Zeile ungleich hoch: ' + hs.map((h) => h.toFixed(0)).join(' / '));
+          for (const s of ['[data-platz="neue-tobies"] > *', '[data-abschnitt="auswahl"]', '[data-karte="auswahl"]', '[data-abschnitt="abends"]']) sr.querySelectorAll(s).forEach((n) => { if (n.getBoundingClientRect().height) bloecke.push([s, R(n)]); });
+          for (let i = 0; i < bloecke.length; i++) for (let j = i + 1; j < bloecke.length; j++) {
+            const a = bloecke[i][1], b = bloecke[j][1];
+            const x = Math.min(a.r, b.r) - Math.max(a.l, b.l), y = Math.min(a.b, b.b) - Math.max(a.t, b.t);
+            if (x > 1 && y > 1) aus.push(bloecke[i][0] + ' und ' + bloecke[j][0] + ' überlappen (' + x.toFixed(0) + ' x ' + y.toFixed(0) + ' px)');
+          }
+          return aus;
+        """)
+        for t in r:
+            L.befund("ablauf", name, t)
+        L.schritte += 1
+
+    for zustand in ("viel", "gesperrt"):
+        ids = L.mock("/auswahl", {"zustand": zustand})["serien"]
+        name = f"auswahl-{zustand}"
+        with L.schritt(name + "-geraete"):
+            neu_laden("#geraete")
+            L.warte_da("[data-abschnitt='auswahl']")
+            L.pruefe(L.da('[data-hinweis="wartet"]') and L.da("[data-hinweis-uhr]") and L.da('[data-hinweis="abgelehnt"]') and L.da('[data-hinweis="weggelassen"]'), name, "Hinweis wartet, Uhr unsicher, abgelehnt oder weggelassen fehlt unter der Box-Karte")
+            L.pruefe(L.da("[data-auswahl-gekuerzt]"), name, "Zeile „Auswahl gekürzt“ fehlt")
+            L.pruefe(L.da("[data-auswahl-gesperrt]") == (zustand == "gesperrt"), name, "Hinweis „Auswahl gesperrt“ passt nicht zum Zustand")
+            L.pruefe(L.da("[data-bestaetigen]") == admin, name, f"Knopf „Bestätigen“ {'fehlt' if admin else 'sichtbar'} für {L.job['rolle']}")
+            L.pruefe(L.da("[data-auswahl-alter]") == admin, name, f"Feld „Altersgrenze“ {'fehlt' if admin else 'sichtbar'} für {L.job['rolle']}")
+            L.messe(name + "-geraete")
+            geraete_geometrie(name + "-geraete")
+        for f in ("auf_boxen", "weggelassen"):
+            with L.schritt(f"{name}-bib-{f}"):
+                neu_laden(f"#bibliothek?filter={f}")  # frisch: ein Filter aus einem früheren Besuch bleibt in der Seite stehen
+                L.warte_da("[data-liste=bibliothek] > *")
+                n = L.js("return sr.querySelectorAll('[data-liste=bibliothek] > *').length")
+                pl = L.js("return sr.querySelectorAll('.aplak').length")
+                L.pruefe(n == (12 if f == "auf_boxen" else 4), f"{name}-bib-{f}", f"{n} Einträge im Filter {f}")
+                L.pruefe((pl == 12) if f == "auf_boxen" else (pl == 0), f"{name}-bib-{f}", f"{pl} Plaketten im Filter {f}")
+                L.messe(f"{name}-bib-{f}")
+        with L.schritt(name + "-serie"):
+            L.gehe(f"#serie-{ids[0]}")
+            L.warte_da("[data-menue-serie]")
+            L.klick("[data-menue-serie]")
+            L.warte_da('dialog[open] [data-menue="auf_boxen"]')
+            L.pruefe(L.da("dialog[open] [data-auswahl-grund]"), name, "Menüpunkt „Auf die Boxen“ nennt den Grund nicht")
+            mitte = L.js("""
+              const b = sr.querySelector('dialog[open] [data-menue="auf_boxen"]'), n = sr.querySelector('dialog[open] [data-menue="name"]');
+              const mx = (e) => { const r = document.createRange(); r.selectNodeContents(e); const q = r.getBoundingClientRect(); return (q.left + q.right) / 2; };
+              const bx = b.getBoundingClientRect(), nx = n.getBoundingClientRect();
+              return { punkt: mx(b.querySelector('.se-opt-zeile > span')) - (bx.left + bx.right) / 2, name: mx(n) - (nx.left + nx.right) / 2 };
+            """)
+            L.pruefe(abs(mitte["punkt"] - mitte["name"]) < 3, name + "-menue", f"„Auf die Boxen“ steht nicht mittig wie die anderen Punkte (Versatz {mitte['punkt']:.0f} px statt {mitte['name']:.0f} px)")
+            L.messe(name + "-serie-menue")
+            L.blatt_zu()
+    L.mock("/auswahl", {"zustand": "aus"})
+    neu_laden("#start")
+
+
 ABLAEUFE = [ablauf_unterkante, ablauf_reiter, ablauf_klicks, ablauf_reihen, ablauf_suche, ablauf_bibliothek, ablauf_serie, ablauf_cover, ablauf_leise, ablauf_box, ablauf_technik, ablauf_blaetter,
             ablauf_tobies_weg1, ablauf_tobies_weg2, ablauf_tobies_meldung, ablauf_tobies_umhaengen, ablauf_tobies_geben, ablauf_tobies_lernmodus,
             ablauf_tobies_name_geben_weit_unten, ablauf_hinzufuegen, ablauf_eingang_liste, ablauf_anders_einsortieren, ablauf_eingang, ablauf_papierkorb, ablauf_papierkorb_punkt, ablauf_bewegung,
             ablauf_druck, ablauf_seitenwechsel, ablauf_player_bewegung, ablauf_play_pause_lage, ablauf_wechsel_serie, ablauf_flug_ruhe, ablauf_blatt_tastatur, ablauf_serie_zeile, ablauf_kapitel, ablauf_player,
-            ablauf_gehoert, ablauf_stern, ablauf_technik_gehoert, ablauf_player_gehoert, ablauf_online]
+            ablauf_gehoert, ablauf_stern, ablauf_technik_gehoert, ablauf_player_gehoert, ablauf_online, ablauf_auswahl]
 
 
 # ------------------------------------------------------------------ Browser und Läufe
@@ -3763,6 +3853,7 @@ def lauf_job(job):
                 pg.evaluate("() => window.__ruhe()")
                 bilder = Path(job["bilder"]) if job.get("bilder") else None
                 L = Lauf(pg, job, bilder)
+                L.pg_url = f"{job['basis']}/seite.html?{q}"
                 job["layout"] = pg.evaluate("() => window.__el.getAttribute('data-layout')")
                 if job["umfang"] == "seiten":
                     seiten_messen(L)
@@ -3813,7 +3904,7 @@ def jobs_bauen(a, basis):
                 neu("seiten", thema, rolle, art, w)
         # Abläufe: Telefon und Schreibtisch (Seitenleiste ab 1100 px), alle Themen, beide Rollen
         for rolle in rollen:
-            for art, w in [x for x in breiten if x[1] in (390, 1280, 1440)]:
+            for art, w in [x for x in breiten if x[1] in ((390, 1280, 1440) + ((900, 1024, 1100) if a.nur else ()))]:  # mit --nur auch die Panelbreiten (zum Beispiel 1100 px, ab dem das Layout „seite“ gilt)
                 neu("ablaeufe", thema, rolle, art, w)
         # leere Bibliothek, schwacher Akku, Warnungen
         for art, w in [x for x in breiten if x[1] in (390, 1280)]:

@@ -1083,7 +1083,7 @@ export const stil = () => css`
   .se-opt[aria-pressed="true"], .se-opt[aria-checked="true"] { background: var(--primary-soft); border-color: var(--primary-ink); }
   .se-opt .grow { display: grid; gap: 2px; padding: 8px 0; }
   .se-opt svg { width: 22px; height: 22px; fill: var(--primary-ink); }
-  .se-opt-zeile { display: grid; gap: 2px; text-align: left; }
+  .se-opt-zeile { display: grid; gap: 2px; text-align: center; justify-items: center; }
   .se-opt-zeile svg { width: 20px; height: 20px; margin-right: 6px; vertical-align: middle; fill: currentColor; }
   .se-feld { display: grid; gap: 6px; margin: 8px 0; }
   .se-feld label { font-weight: 500; }

@@ -40,7 +40,7 @@ EGM artifact directory: docs/egm
 - Angenommenes Design Altersfilter der Bibliothek: `docs/designs/altersfilter.md` (Entstehung und Reviews:
   `docs/egm/altersfilter/`). Gebaut und abgenommen (AF3, 23.11.); eingespielt (93f0c02).
 - Angenommenes Design Auswahl je Box (was vom NAS auf die Boxen kommt): `docs/designs/auswahl-je-box.md` (Entstehung und Reviews:
-  `docs/egm/auswahl-je-box/`). Bau ab AW1 (Verträge, nur mit Zustimmung von Tobias).
+  `docs/egm/auswahl-je-box/`). Gebaut AW1 bis AW4 (b6e11fe), Abnahme AW5 läuft (`docs/egm/auswahl-je-box/abnahme_aw5.md`).
 - Verträge (Stufe 0): `docs/protocol/`, `docs/data-model.md`. Agents ändern
   sie nicht eigenmächtig.
 
