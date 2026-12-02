@@ -137,3 +137,17 @@ Berichte: `review_code_ha.md` (CH-1 bis CH-10) und `review_code_box.md` (CB-1 bi
 | CB-9 | MPD-Aufrufe im Sync bekommen eine Zeitgrenze von 10 s. Läuft sie ab, gilt „keine Auskunft“, und es wird nichts gelöscht. |
 | CB-10 | Das 24-Stunden-Protokoll wird nach jedem Löschschritt in `var/auswahl.json` geschrieben. |
 | CB-Annahme | Zusatzfelder in `var/auswahl.json` (`stand.revision`, `stand.auswahl_id`, `stand.ignoriert`, `stand.wartet_ordner`, `bestaetigung_rsync` usw.) werden in `data-model.md` nachgetragen (Vertragsklärung, Zustimmung Tobias). |
+
+### Vertragsklärungen aus Runde 4: freigegeben (Tobias, 02.12., „Ja“)
+
+Tobias stimmt diesen vier Vertragsänderungen zu:
+
+1. `docs/data-model.md`: alle Felder von `var/auswahl.json` so, wie die Box sie schreibt (`stand.revision`,
+   `stand.auswahl_id`, `stand.ignoriert`, `stand.wartet_ordner`, `bestaetigung_rsync`, `loeschprotokoll`, `sperre`
+   usw.). Dazu das Schreibbudget, weil das 24-Stunden-Protokoll nach jedem Löschschritt geschrieben wird (CB-10).
+2. `docs/protocol/ha-websocket-v1.md` 3.16: Nr. 68 antwortet erst nach dem PUBACK, wie `box/sync` (CH-10).
+3. `docs/protocol/core-interface.md`: `SyncBedarf` bekommt das optionale Feld `ziel` (CB-4, schon gebaut).
+4. Neues Feld `auswahl.gesperrt` (bool) in `einstellungen/get` und im Thema `auswahl` (`snapshot`/`geaendert`).
+   Es zeigt den gesperrten Zustand aus CH-1, damit die Seite ihn anzeigen kann. Wird in HA nachgebaut.
+
+Dazu korrigiert der PL Design 4.6 und 12 (CH-1: Verlust der Datei betrifft auch die Altersgrenze).

@@ -580,6 +580,7 @@ class Auswahl:
                 "Administrator die Altersgrenze (einstellungen/set auswahl_alter) neu setzt; die Boxen behalten ihren Stand",
                 self._vorgeschichte,
             )
+            self.geaendert_melden()  # die Oberfläche zeigt „gesperrt“ sofort
 
     async def _darf_rechnen(self) -> bool:
         """``False`` im Zustand „gesperrt“. Ohne Datei klärt HA zuerst, ob schon einmal veröffentlicht wurde (kurz warten auf die zurückgehaltene Nachricht);
@@ -836,6 +837,7 @@ class Auswahl:
             "anzahl": len(v["eintraege"]) if v else 0,
             "bytes": sum(e["bytes"] for e in v["eintraege"]) if v else 0,
             "gekuerzt": bool(v["gekuerzt"]) if v else False,
+            "gesperrt": self.gesperrt,  # CH-1: gelesen am Zustand, den ``vorgeschichte_melden`` setzt und ``setze_alter`` aufhebt
         }
 
     def einstellungen_felder(self) -> dict[str, Any]:

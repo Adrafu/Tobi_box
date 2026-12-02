@@ -284,15 +284,54 @@ Datei bedeutet Einschalten (CUJ 20). Kein `schema_version`, nicht im Sync, nicht
     {
       "schema_version": 1,
       "auswahl": { "revision": 1764547200, "liste_id": "a3f9c1e07b2d4856", "auswahl_id": "9c1f0a7e5d3b4c21", "gekuerzt": false, "eintraege": [] },
-      "stand": { "genommen": 120, "weggelassen_anzahl": 4, "weggelassen_ab": 118, "uebersprungen": [3], "weggelassen_beispiele": [], "nicht_gefunden_anzahl": 0, "fehlt_mb": 3100, "wartet": null, "abgelehnt": null },
-      "bestaetigung": { "revision": 1764547200, "bytes_max": 13464000000, "ordner": ["serie-a", "serie-b/folge-03.mp3"] },
+      "stand": {
+        "revision": 1764547200, "auswahl_id": "9c1f0a7e5d3b4c21",
+        "genommen": 120, "weggelassen_anzahl": 4, "weggelassen_ab": 118, "uebersprungen": [3], "weggelassen_beispiele": [],
+        "nicht_gefunden_anzahl": 0, "fehlt_mb": 3100, "ignoriert": ["serie-c"],
+        "wartet": { "revision": 1764547200, "bytes": 13200000000, "anzahl": 2, "grund": "auswahl" },
+        "wartet_ordner": ["serie-a", "serie-b/folge-03.mp3"],
+        "abgelehnt": null
+      },
+      "bestaetigung": { "revision": 1764547200, "bytes_max": 13464000000, "ordner": ["serie-a", "serie-b/folge-03.mp3"], "grund": "auswahl", "anzahl": 2 },
+      "bestaetigung_rsync": null,
       "loeschprotokoll": [ { "zeit": "2026-12-01T09:00:00Z", "bytes": 734003200 } ],
       "sperre": { "revision": 1764547200 }
     }
     ```
 
-    `auswahl` ist die Nachricht von `tobibox/auswahl` unverändert (Felder wie in `mqtt-v1.md`, 3.9); `stand` hat die Felder von `status.auswahl` ohne `revision` und `auswahl_id` (3.3 dort); `bestaetigung` ist `null` oder die gespeicherte Bestätigung des Löschens als **Obergrenze** (`bytes_max` = bestätigte `bytes` + 2 % und die **Menge der Namen** `ordner` der zu löschenden Ordner bzw. Folgen); `loeschprotokoll` zählt, was die Box in den letzten 24 Stunden gelöscht hat (für die Grenze von 25 % je 24 Stunden, nur bei `zeit_ok`); `sperre` ist `null` oder die Revision, für die `ziel_fehlt` und `auswahl_neu` gesperrt sind (gegen endlose Wiederholung). Die Feldnamen sind ein Entwurf der Projektleitung (01.12.).
-    Rechte 600. Sie wird **nur bei Annahme einer Auswahl, am Ende eines Syncs und beim Warten auf Bestätigung** geschrieben (1.7). Beim Start liest die Box die Datei, auch ohne Netz; vor dem
+    **Felder (Stand 02.12., Runde 4; maßgeblich ist, was `box/src/tobibox/auswahl.py`, `AuswahlSpeicher`, und `sync.py` schreiben):**
+
+    | Feld | Bedeutung |
+    |---|---|
+    | `schema_version` | immer `1`, erstes Feld (1.1) |
+    | `auswahl` | die zuletzt angenommene Nachricht von `tobibox/auswahl` unverändert (Felder wie in `mqtt-v1.md`, 3.9); `null`, solange nie eine angenommen wurde |
+    | `stand` | der Stand der Umsetzung (unten) |
+    | `bestaetigung` | `null` oder die gespeicherte Bestätigung für die Löschgrenze von 25 % (`grund` `auswahl`); gilt als **Obergrenze** (unten) |
+    | `bestaetigung_rsync` | wie `bestaetigung`, aber für den Schutz des rsync gegen zu viel Löschen (`grund` `rsync`); die beiden Grenzen werden getrennt bestätigt |
+    | `loeschprotokoll` | Liste `{zeit, bytes}` (`zeit` ISO-Zeit UTC): was die Box in den letzten 24 Stunden gelöscht hat, für die Grenze von 25 % je 24 Stunden; geführt nur bei `zeit_ok`, ältere Einträge werden beim Schreiben entfernt |
+    | `sperre` | `null` oder `{revision}`: die Revision, für die `ziel_fehlt` und `auswahl_neu` gesperrt sind (gegen endlose Wiederholung); im Zustand `wartet` gilt sie für die ganze Revision |
+
+    `stand`:
+
+    | Feld | Bedeutung |
+    |---|---|
+    | `revision`, `auswahl_id` | Revision und ID der Auswahl, die der letzte Plan **umgesetzt** hat (nicht unbedingt die zuletzt angenommene). HA liest `weggelassen_ab` und `uebersprungen` als Positionen in der Liste genau dieser Revision. Fehlen sie (vor dem ersten Lauf), meldet `status.auswahl` die angenommene Revision |
+    | `genommen` | Zahl der Einträge, die der Plan nimmt |
+    | `weggelassen_anzahl` | Zahl der Einträge, die er bewusst weglässt (Platz) |
+    | `weggelassen_ab` | Position des ersten weggelassenen Eintrags in der Liste oder `null` |
+    | `uebersprungen` | Positionen einzeln übersprungener Einträge (sortiert) |
+    | `weggelassen_beispiele` | einige Serien-IDs der weggelassenen Einträge, für die Anzeige |
+    | `nicht_gefunden_anzahl` | Zahl der Einträge, die auf dem NAS nicht gefunden wurden (Box löscht dann nichts davon) |
+    | `fehlt_mb` | geschätzte MB, die fehlen, damit alles passt |
+    | `ignoriert` | Serien-IDs, die der letzte Lauf weggelassen oder nicht gefunden hat; `app` sperrt `ziel_fehlt` je Ziel damit (`core-interface.md`, `SyncBedarf`). **Nicht** im `status.auswahl` |
+    | `wartet` | `null` oder `{revision, bytes, anzahl, grund}`: die Box wartet auf die Bestätigung des Löschens; `grund` ist `auswahl` (Grenze 25 %) oder `rsync` (rsync-Schutz) |
+    | `wartet_ordner` | nur im Zustand `wartet`: die Namen der Ordner bzw. Folgen der Löschliste (daraus entsteht die Namensmenge der Bestätigung); sonst nicht vorhanden. **Nicht** im `status.auswahl` |
+    | `abgelehnt` | beim Schreiben **immer `null`**; die Ablehnung einer Auswahl steht nur im Arbeitsspeicher (`status.auswahl.abgelehnt`) und gilt für die laufende Verbindung |
+
+    Die Felder von `stand` außer `ignoriert` und `wartet_ordner` sind die von `status.auswahl` (`mqtt-v1.md`, 3.3).
+    `bestaetigung` und `bestaetigung_rsync` haben dieselben Felder: `revision`, `bytes_max` (= bestätigte `bytes` + 2 %, eine **Obergrenze**), `ordner` (die **Menge der Namen** der zu löschenden Ordner bzw. Folgen), `grund` (`auswahl` oder `rsync`) und `anzahl` (Zahl der Namen). Sie entstehen mit dem Befehl `loeschen_bestaetigen`; der nächste Lauf holt sie ab und verbraucht sie. Ein Lauf, der wartet, löscht die Bestätigung seines Grundes (nur die, die nicht gereicht hat).
+    Die Feldnamen sind ein Entwurf der Projektleitung (01.12.), am 02.12. (Runde 4) auf den Stand des Codes gebracht.
+    Rechte 600. Sie wird **nur bei Annahme einer Auswahl, am Ende eines Syncs, beim Warten auf Bestätigung, bei der Bestätigung und nach jedem gelöschten Ordner** geschrieben (1.7). Beim Start liest die Box die Datei, auch ohne Netz; vor dem
     ersten Lauf nach einem Neustart meldet sie den gespeicherten Stand. Eine ungültige Auswahl-Nachricht überschreibt sie nie. Fehlt die Datei, hat die Box nie eine Auswahl umgesetzt (sie spiegelt wie bisher alles,
     mit Platzprüfung und 20-%-Schutz); hat sie einmal eine umgesetzt, behält sie deren Stand, auch wenn das Thema fehlt oder leer ist.
 *   **`var/auswahl.filter` (Box):** **Alle** Filterregeln des rsync in fester Reihenfolge: (1) Ausnahme für die spielende Datei, (2) `AUSSCHLUESSE`, (3) `NIE_AUF_DIE_BOX`, (4) die Includes der Auswahl,
@@ -300,8 +339,11 @@ Datei bedeutet Einschalten (CUJ 20). Kein `schema_version`, nicht im Sync, nicht
     `--exclude` mehr an. Beim Warten auf Bestätigung enthält sie nur die Includes der Ziele aus den Stufen `immer` und `tobie`, die ohne Löschen passen. Namen darin stehen unverändert und sind maskiert (`*`, `?`, `[`, `\`).
 *   **`auswahl.json` (HA):** Eigene Datei der Integration, **nicht** in `config.json`, nicht im Export und nicht in früheren Ständen. Inhalt: `auswahl_alter` (0 bis 18 oder `null` = aus), die letzte veröffentlichte Revision (Untergrenze für
     `max(jetzt_s, letzte + 1)`), der Bezug zur `liste_id`, die zuletzt veröffentlichte Auswahl (für den 1-%-Vergleich der Größe), der Stichtag `neu_ab` (ISO-Zeit, einmal bei der ersten Berechnung gesetzt, danach nie geändert; was davor
-    angelegt oder eingegangen ist, gilt nie als „neu“) und die Zähler „fehlt in Prüfung n“. Geht die Datei verloren, bleibt die nächste Revision wegen der Uhr trotzdem höher als die der Box; `neu_ab` wird bei der nächsten
-    Berechnung neu auf heute gesetzt.
+    angelegt oder eingegangen ist, gilt nie als „neu“) und die Zähler „fehlt in Prüfung n“. Die nächste Revision bleibt wegen der Uhr höher als die der Box.
+    **(Runde 4, Tobias 02.12., CH-1; ersetzt die frühere Aussage, ein Verlust der Datei setze nur `neu_ab` auf heute:)** Die Datei wird atomar mit `.bak` geschrieben (1.2). Ist sie kaputt, liest HA die `.bak`. Fehlen beide, obwohl schon einmal eine Auswahl veröffentlicht wurde
+    (erkennbar an einer zurückgehaltenen Nachricht auf `tobibox/auswahl` oder an einem Box-Status mit Revision > 0), ist die Auswahl **gesperrt**: HA rechnet und veröffentlicht nichts, die Boxen behalten ihren Stand.
+    Die Sperre steht **nicht** in der Datei, sie ergibt sich beim Laden. Aufheben kann sie nur ein Admin, indem er die Altersgrenze neu setzt (`einstellungen/set`, `auswahl_alter`); dabei wird `neu_ab` = jetzt − 30 Tage.
+    Das Feld `auswahl.gesperrt` zeigt den Zustand der Seite (`ha-websocket-v1.md`, Nr. 35 und 4.12). Die Revision bleibt auch nach dem Aufheben über der der Boxen.
 
 ### 1.7 Schreibbudget
 
@@ -320,7 +362,10 @@ Datei bedeutet Einschalten (CUJ 20). Kein `schema_version`, nicht im Sync, nicht
     Wiedergabe schreibt der Beobachter die offene Sitzung **höchstens alle 2 Minuten**, also höchstens **30 Schreibungen je Stunde** Wiedergabe. Quittungen werden mit dem
     nächsten Schreibvorgang oder spätestens nach 10 Minuten gesammelt geschrieben (mehrere Quittungen, ein Schreibvorgang). Bei `herunterfahren` und `dienst_ende` kommt
     je eine synchrone Schreibung dazu. Die Obergrenze von 320 Schreibungen am Tag für `resume.json` gilt daneben unverändert und zählt diese Datei nicht mit.
-*   `var/auswahl.json` (01.12.): eine Schreibung je angenommener Auswahl, je Sync-Ende und je Wechsel in den Zustand „wartet auf Bestätigung“ (und bei der gespeicherten Bestätigung). `var/auswahl.filter`:
+*   `var/auswahl.json` (01.12.; Runde 4, CB-10, 02.12.): eine Schreibung je angenommener Auswahl, je Sync-Ende, je Wechsel in den Zustand „wartet auf Bestätigung“ (nur bei geändertem Zustand, ein Wiederholungslauf im selben Zustand schreibt nicht noch einmal),
+    je angenommener Bestätigung und **je gelöschtem Ordner** (das 24-Stunden-Löschprotokoll wird sofort gesichert, damit ein Stromausfall mitten im Löschen die schon gelöschten Bytes nicht vergisst; nur bei `zeit_ok`).
+    Obergrenze: je gelöschtem Ordner ein Schreibvorgang einer Datei von wenigen KB (`auswahl` mit Liste, Stand, Protokoll). Löschen ist selten (Abwählen, Altersgrenze, Alterung der Auswahl) und je Lauf durch die Grenze von 25 % und den rsync-Schutz begrenzt;
+    ein Lauf, der wartet, löscht nichts und schreibt nur einmal. Eine feste Zahl je Tag gibt es nicht; die Zahl der Schreibungen zählt der Speicher (`schreibungen`) und das Protokoll. `var/auswahl.filter`:
     eine Schreibung je rsync-Lauf, also zwei je Sync (Trockenlauf und echter Lauf).
 *   `unknown.json`: eine Schreibung je neuer Meldung und je Bestätigung.
 *   `config.json`: eine Schreibung je angenommener Liste.

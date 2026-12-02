@@ -1364,7 +1364,7 @@ Keine Eingabe. Ausgabe:
 | `lesezeichen_tage` | int 0–365 | `0` = nie; Vorgabe 14 (Entscheidung N) |
 | `hinweis_pegel` | int 0–100 | nur, wenn die Konfiguration das Feld hat. Die Seite zeigt es nicht; `einstellungen/set` ändert es nicht. |
 | `auswahl_alter` | int 0–18 oder `null` | **(01.12., Auswahl je Box)** Altersgrenze der Auswahl (Eintrags-Alter, 14.2); `null` = aus (Vorgabe am Anfang). Steht **nicht** in `config.json`, sondern in der HA-Datei `auswahl.json` (`data-model.md`, 1.6) |
-| `auswahl` | object | **(01.12.)** `{"revision": <int>, "anzahl": <int>, "bytes": <int>, "gekuerzt": <bool>}`: die zuletzt von HA veröffentlichte Auswahl (`mqtt-v1.md`, 3.9; `bytes` ist die Schätzung von HA). Ändert sie sich, kommt das Ereignis `auswahl`/`geaendert` (4.12) |
+| `auswahl` | object | **(01.12.)** `{"revision": <int>, "anzahl": <int>, "bytes": <int>, "gekuerzt": <bool>, "gesperrt": <bool>}`: die zuletzt von HA veröffentlichte Auswahl (`mqtt-v1.md`, 3.9; `bytes` ist die Schätzung von HA). Ändert sie sich, kommt das Ereignis `auswahl`/`geaendert` (4.12). **(Runde 4, Tobias 02.12., CH-1)** `gesperrt`: `true`, wenn HA die Auswahl gesperrt hat (`auswahl.json` und `.bak` fehlen oder sind kaputt, obwohl schon einmal eine Auswahl veröffentlicht wurde, `data-model.md`, 1.6). Dann rechnet und veröffentlicht HA nichts, die Boxen behalten ihren Stand. Aufheben kann nur ein Admin, indem er die Altersgrenze neu setzt (`einstellungen/set`, `auswahl_alter`); dabei wird `neu_ab` = jetzt − 30 Tage. Sonst `false` |
 | `konfig` | object | Konfig-Stand |
 
 Fehler: `konfig_nicht_bereit`, wenn der HA-Speicher keine Konfiguration hat (Zustand `leer_neu` nach einem
@@ -1902,7 +1902,7 @@ Bestätigt, dass eine Box, die wegen der Löschgrenze (25 %) oder des rsync-Schu
 | `bytes` | int ≥ 0 | **ja** | `status.auswahl.wartet.bytes` |
 | `anzahl` | int ≥ 0 | **ja** | `status.auswahl.wartet.anzahl` (Zahl der Ordner bzw. Folgen-Ziele der Löschliste) |
 
-Sendet an die Box den Befehl `loeschen_bestaetigen` (`tobibox/<box>/cmd`, `ttl_s` 120, `daten` = `revision`, `bytes`, `anzahl`; `mqtt-v1.md`, 3.7). Die Box nimmt ihn nur an, wenn gerade ein `wartet` besteht und die drei Werte genau dem wartenden Plan entsprechen. Ausgabe: `{}` bei Erfolg (die Quittung der Box wird abgewartet wie bei anderen box-bezogenen Befehlen). Das Ergebnis kommt über den Status (Ereignis `boxen`/`geaendert`, Tabelle in `auswahl-je-box.md`, 6). Fehler: `box_unbekannt`, `box_offline`, `mqtt_nicht_verbunden`, `nichts_wartet` (die Box meldet kein `wartet`), `stand_veraltet` (Revision, Bytes oder Anzahl passen nicht mehr zum wartenden Plan; die Seite lädt `boxen/list` neu),
+Sendet an die Box den Befehl `loeschen_bestaetigen` (`tobibox/<box>/cmd`, `ttl_s` 120, `daten` = `revision`, `bytes`, `anzahl`; `mqtt-v1.md`, 3.7). Die Box nimmt ihn nur an, wenn gerade ein `wartet` besteht und die drei Werte genau dem wartenden Plan entsprechen. Ausgabe: `{}` bei Erfolg. **(Runde 4, Tobias 02.12., CH-10)** HA antwortet erst nach dem PUBACK des MQTT-Befehls an die Box und wartet **nicht** auf eine Quittung der Box, genauso wie bei `box/sync` (Nr. 22). HA prüft vorab gegen den gemeldeten Stand (`status.auswahl.wartet`) und meldet `nichts_wartet` bzw. `stand_veraltet` selbst; die Box prüft ebenso und bleibt maßgeblich. Das Ergebnis kommt über den Status (Ereignis `boxen`/`geaendert`, Tabelle in `auswahl-je-box.md`, 6). Fehler: `box_unbekannt`, `box_offline`, `mqtt_nicht_verbunden`, `nichts_wartet` (die Box meldet kein `wartet`), `stand_veraltet` (Revision, Bytes oder Anzahl passen nicht mehr zum wartenden Plan; die Seite lädt `boxen/list` neu),
 `invalid_format`, `unauthorized`. Recht: **admin** (Entscheidung O4 von Tobias). Idempotent: nein (ein zweiter Aufruf ohne `wartet` ergibt `nichts_wartet`). MQTT: `…/cmd` `loeschen_bestaetigen`.
 
 ## 4. Ereignisse (Abo `tobibox/subscribe`)
@@ -2071,8 +2071,8 @@ Das Thema geht **nur an Administratoren**: Das Abo trägt die Rolle, das Backend
 
 | `art` | `daten` |
 |---|---|
-| `snapshot` | `{"revision": <int>, "anzahl": <int>, "bytes": <int>, "gekuerzt": <bool>, "auswahl_alter": <int 0–18 oder null>}`: wie `auswahl` und `auswahl_alter` bei `einstellungen/get` (Nr. 35) |
-| `geaendert` | dasselbe; kommt nach `einstellungen/set` (Nr. 36, `auswahl_alter`) und wenn sich die veröffentlichte Auswahl ändert |
+| `snapshot` | `{"revision": <int>, "anzahl": <int>, "bytes": <int>, "gekuerzt": <bool>, "gesperrt": <bool>, "auswahl_alter": <int 0–18 oder null>}`: wie `auswahl` und `auswahl_alter` bei `einstellungen/get` (Nr. 35); `gesperrt` neu seit 02.12. (Runde 4, CH-1), Bedeutung dort |
+| `geaendert` | dasselbe; kommt nach `einstellungen/set` (Nr. 36, `auswahl_alter`), wenn sich die veröffentlichte Auswahl ändert und **wenn `gesperrt` wechselt** (Sperre gesetzt oder aufgehoben) |
 
 Nur Hinweise, keine Quelle der Wahrheit (Abschnitt 4). `serien_geaendert` (Thema `medien`) und `boxen`/`geaendert` bleiben, wie bei den Befehlen genannt.
 

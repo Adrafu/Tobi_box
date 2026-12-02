@@ -894,7 +894,7 @@ async def test_einstellungen_get_hat_auswahl_alter_und_auswahl(hass, integration
     for client in (admin, normal):  # Recht lesen
         r = await ok(client, "einstellungen/get")
         assert r["auswahl_alter"] is None
-        assert r["auswahl"] == {"revision": 0, "anzahl": 0, "bytes": 0, "gekuerzt": False}
+        assert r["auswahl"] == {"revision": 0, "anzahl": 0, "bytes": 0, "gekuerzt": False, "gesperrt": False}
     await integration.auswahl.neu_berechnen()
     r = await ok(normal, "einstellungen/get")
     assert r["auswahl"]["revision"] == integration.auswahl.revision and r["auswahl"]["anzahl"] == 1 and r["auswahl"]["bytes"] > 0
@@ -958,7 +958,7 @@ async def test_ereignis_thema_auswahl_snapshot_und_geaendert(hass, integration, 
     antwort = await admin.receive_json()
     assert antwort["success"] is True
     snapshot = (await admin.receive_json())["event"]
-    assert snapshot == {"v": 1, "thema": "auswahl", "art": "snapshot", "daten": {"revision": 0, "anzahl": 0, "bytes": 0, "gekuerzt": False, "auswahl_alter": None}}
+    assert snapshot == {"v": 1, "thema": "auswahl", "art": "snapshot", "daten": {"revision": 0, "anzahl": 0, "bytes": 0, "gekuerzt": False, "gesperrt": False, "auswahl_alter": None}}
     r = await senden(admin, "einstellungen/set", auswahl_alter=9)
     assert r["success"] is True
     ereignis = admin.gesammelt.pop(0) if getattr(admin, "gesammelt", None) else (await admin.receive_json())["event"]
@@ -1386,3 +1386,26 @@ async def test_tl6_haekchen_waehrend_ein_vorgang_angehalten_ist_ergibt_eine_revi
         assert len(veroeffentlichungen(box)) == n
     assert len(veroeffentlichungen(box)) == n + 1
     assert {("zwei", "haekchen"), ("rabe", "haekchen")} <= set(serien_der(veroeffentlichungen(box)[-1]))
+
+
+async def test_gesperrt_in_einstellungen_get_und_thema_auswahl(hass, integration, admin, bestand, ereignisse):
+    assert (await ok(admin, "einstellungen/get"))["auswahl"]["gesperrt"] is False
+    assert integration.snapshot("auswahl")["gesperrt"] is False
+    await integration.medien.serie_auf_boxen_setzen("zwei", True)
+    revision_der_boxen = integration.auswahl.revision
+    await asyncio.sleep(1.1)  # Bündelfenster der Ereignisse aus dem Aufbau abwarten (die Bündelung hält die ``snapshot`` der alten ``Auswahl``)
+    neue = await neustart_ohne_dateien(hass, integration)
+    ereignisse.clear()
+    await retained_auswahl(hass, revision_der_boxen)
+    assert neue.gesperrt is True
+    assert integration.snapshot("auswahl")["gesperrt"] is True
+    assert (await ok(admin, "einstellungen/get"))["auswahl"]["gesperrt"] is True
+    # Eintritt der Sperre: ``geaendert`` mit ``gesperrt: true``
+    assert [e["daten"]["gesperrt"] for e in ereignisse if e["thema"] == "auswahl" and e["art"] == "geaendert"] == [True]
+    await asyncio.sleep(1.1)  # Bündelfenster abwarten
+    ereignisse.clear()
+    await ok(admin, "einstellungen/set", auswahl_alter=None)  # Aufheben
+    assert neue.gesperrt is False
+    assert (await ok(admin, "einstellungen/get"))["auswahl"]["gesperrt"] is False
+    auswahl_ereignisse = [e for e in ereignisse if e["thema"] == "auswahl" and e["art"] == "geaendert"]
+    assert auswahl_ereignisse and auswahl_ereignisse[0]["daten"]["gesperrt"] is False
