@@ -521,7 +521,8 @@ class Sync:
         jetzt_ausnahmen, auskunft2 = await self._spielende_auskunft()
         ausnahmen = sorted(set(ausnahmen) | set(jetzt_ausnahmen))
         # CB-1: Ohne Auskunft von MPD weiß die Box nicht, was spielt: dann ohne ``--delete`` holen (eine spielende Datei, die auf der Quelle fehlt, bleibt)
-        optionen = ["-i", "--info=progress2"]
+        # B8: ``--no-inc-recursive``: rsync liest erst die ganze Liste, sonst rechnet es die Prozentzahl mit jedem neuen Ordner neu und sie springt zurück
+        optionen = ["-i", "--info=progress2", "--no-inc-recursive"]
         if auskunft1 and auskunft2:
             optionen.append("--delete")
         else:
@@ -557,7 +558,8 @@ class Sync:
             if p:
                 prozent = min(100, int(p.group(1)))
                 jetzt = self._mono()
-                if prozent != letzte_prozent and jetzt - letzte_meldung >= FORTSCHRITT_ABSTAND_S:
+                # B8: nur steigende Werte melden (Absicherung, falls die Zahl dennoch zurückspringt)
+                if prozent > letzte_prozent and jetzt - letzte_meldung >= FORTSCHRITT_ABSTAND_S:
                     letzte_prozent, letzte_meldung = prozent, jetzt
                     await self._sende(SyncFortschritt(prozent, neu))
 
@@ -854,7 +856,7 @@ class Sync:
 
             # 7. Holen: die Filterdatei neu (die spielende Datei kann sich geändert haben)
             filter_auskunft = await self._schreibe_filter(sp, plan)
-            optionen = ["-i", "--info=progress2"]
+            optionen = ["-i", "--info=progress2", "--no-inc-recursive"]  # B8
             if mpd_ok and filter_auskunft:
                 optionen.append("--delete")
             else:  # CB-1: ohne Auskunft von MPD fehlt dem Filter die Ausnahme für die spielende Datei: nicht löschen
@@ -903,7 +905,7 @@ class Sync:
             else:
                 await self._schreibe_filter(sp, teil)
                 # AW3-Annahme: Der Lauf beim Warten hat **kein** ``--delete`` (die Box „löscht nichts“, O5): Auch Überzähliges in den geholten Ordnern bleibt liegen.
-                optionen = ["-i", "--info=progress2", f"--partial-dir={self.partial_dir}", f"--temp-dir={self.temp_dir}"]
+                optionen = ["-i", "--info=progress2", "--no-inc-recursive", f"--partial-dir={self.partial_dir}", f"--temp-dir={self.temp_dir}"]
                 neu = await self._rsync_holen(self.befehl(optionen, filter_datei=sp.filter_pfad))
         if self._einlesen is not None and neu:
             try:

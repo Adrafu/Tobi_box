@@ -56,6 +56,8 @@ was Tobias sehen oder hören soll. Ergebnisse trägt die Projektleitung hier ein
 | B6 | Bleibt ein abgewählter Ordner stehen, weil er in der Wiedergabe-Liste steht, sagt das Protokoll nicht warum (`sync fertig`, `geloescht 0`). Für diese Revision startet die Box danach keinen Lauf mehr (Sperre je Revision); gelöscht wird erst beim nächsten Takt oder mit „Sync jetzt“. | Niedrig, später: eine INFO-Zeile „behalten: spielt / Warteschlange“ |
 | B7 | „Box 1: passt“ erscheint schon, wenn nur der Plan aufgeht, auch bevor die Dateien da sind; „passt“ ist außerdem ein komischer Ausdruck (Tobias). | **Tobias, 02.12.:** Vier Zustände je Box: „übernimmt die neue Auswahl“ (Box meldet ältere Revision), „Sync läuft, 44 %“, „alles auf der Box“, „es fehlen … GB, N Einträge weggelassen“ (wie bisher). **Vertragsänderung freigegeben:** neues optionales Feld `sync.prozent` im Box-Status (`mqtt-v1.md` 3.3), gedrosselt (höchstens alle paar Prozent bzw. 30 s); ohne Feld „Sync läuft“. Bau nach der Abnahme |
 
+| B8 | Der Fortschritt des Syncs springt zurück (Schritt 9: 67 % → 61 % bei weiter steigender Dateizahl). Ursache: Die Box nimmt die Prozentzahl von rsync (`--info=progress2`). rsync kennt wegen der schrittweisen Ordnerliste die Gesamtmenge noch nicht und rechnet mit jeder neu gefundenen Datei neu. Mit B7 zeigt HA diese Zahl jetzt an. | Behoben (PL, Tobias: „jetzt beheben“): Die Holen-Läufe haben `--no-inc-recursive` (rsync liest erst die ganze Liste), und die Box meldet in einem Lauf nur steigende Werte. Box-Tests 3736 grün. Wird mit dem Nachpaket nach Schritt 9 auf den Pi gespielt |
+
 ## Wünsche (für später, nicht Teil von AW5)
 
 | Nr. | Wunsch | Stand |

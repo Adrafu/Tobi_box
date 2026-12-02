@@ -677,3 +677,34 @@ async def test_gleiche_dateinamen_in_mehreren_ordnern_stossen_nicht_zusammen(rsy
     for serie in ("lang", "kurz", "neu"):
         assert (d.box / serie / "serie.json").read_text() == f'{{"id": "{serie}"}}'
         assert (d.box / serie / "folge-01.mp3").read_bytes() == serie.encode() * 100
+
+
+async def test_b8_holen_nutzt_no_inc_recursive(rsync_daemon):
+    d = rsync_daemon
+    schreibe(d.quelle / "a.mp3")
+    sy, _aus = baue(d)
+    befehle = []
+    orig = sy._rsync_lauf
+
+    async def spion(cmd, **kw):
+        befehle.append(cmd)
+        return await orig(cmd, **kw)
+
+    sy._rsync_lauf = spion
+    await lauf(sy)
+    holen = [c for c in befehle if "--info=progress2" in c]
+    assert holen and all("--no-inc-recursive" in c for c in holen)
+
+
+async def test_b8_prozent_geht_nie_zurueck(rsync_daemon):
+    """B8: rsync-Ausgabe 67 %, 61 %, 70 %: die 61 wird nicht gemeldet."""
+    sy, aus = baue(rsync_daemon, mono=iter(range(0, 1000, 2)).__next__)
+
+    async def fake(cmd, je_zeile=None, **kw):
+        for p in (67, 61, 70):
+            await je_zeile(f"  1.234.567  {p}%  1.00MB/s  0:00:01\r")
+        return 0, [], ""
+
+    sy._rsync_lauf = fake
+    await sy._rsync_holen(["rsync"])
+    assert [e.prozent for e in aus.liste if isinstance(e, s.SyncFortschritt)] == [67, 70]
