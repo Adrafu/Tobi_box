@@ -317,6 +317,14 @@ done
 - **Werkzeug:** `vcgencmd measure_temp` und `vcgencmd get_throttled` (Pi-OS-Werkzeuge, im Repo nicht belegt).
   Am 01.12. lag `throttled` bei `0x0` (`stueckliste-und-psp.md`, Zeile 840).
 - **Methode:** Temperatur und `throttled` alle paar Minuten während des Dauerlaufs (4.2) notieren.
+- **Zweite Messung, schlimmster Fall (neu, Tobias 02.12.):** im **fertigen Gehäuse, Deckel zu**, am Lader, großer Sync (viele GB).
+  Alle 5 min `vcgencmd measure_temp`, `vcgencmd get_throttled` und dazu die Temperatur **neben der Akkuzelle** (Fühler oder
+  Thermometer) mitschreiben, bis der Sync fertig ist. Grund: Der Sync läuft meist am Lader, also wird der Pi warm, während der Akku
+  lädt. Die LiPo-Zelle soll beim Laden nicht über etwa 45 °C kommen, das PETG-Gehäuse soll nicht weich werden. Ergebnis entscheidet
+  über Lüftungsschlitze, Kühlkörper und Abstand Zelle–Pi; bei Bedarf Idee: Box meldet die Temperatur an HA und schiebt den Sync bei
+  Hitze auf (eigenes Thema).
+- **Beobachtung 02.12. (ohne Gehäuse):** großer Sync auf Akku in einer Tasche: 72,0 °C, `throttled=0x80008` (weiche
+  Temperaturgrenze aktiv, Pi drosselt sich selbst); danach am Lader offen 41,9 °C, `0x80000` (nur „war einmal“). Keine Unterspannung.
 - **Ergebnis:**
 - **Status:** offen
 
