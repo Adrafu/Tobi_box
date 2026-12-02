@@ -43,6 +43,7 @@ from typing import Any, Protocol
 
 from . import events as ev
 from .auswahl import MAX_AUSWAHL, Auswahl, AuswahlSpeicher, parse_auswahl
+from .ladeschutz import Ladeschutz
 from .clock import Uhr
 from .config import MqttKonfig
 from . import gehoert as gehoert_modul
@@ -86,6 +87,7 @@ class Themen:
         self.box = box
         self.config = "tobibox/config"
         self.auswahl = "tobibox/auswahl"
+        self.vorgaben = f"tobibox/{box}/vorgaben"  # Ladeschutz (02.12., ``mqtt-v1.md`` 3.10): retained, HA -> Box, ohne Revision
         self.online = f"tobibox/{box}/online"
         self.status = f"tobibox/{box}/status"
         self.event = f"tobibox/{box}/event"
@@ -108,8 +110,12 @@ class Themen:
     def discovery(self, komponente: str, objekt: str) -> str:
         return f"homeassistant/{komponente}/tobibox_{self.box}/{objekt}/config"
 
-    def abonnements(self) -> list[tuple[str, int]]:
-        return [(self.config, QOS), (self.auswahl, QOS), (self.cmd, QOS), (self.ack_filter, QOS), (self.ha_status, QOS)]
+    def abonnements(self, mit_vorgaben: bool = False) -> list[tuple[str, int]]:
+        """``mit_vorgaben``: auch ``tobibox/<box>/vorgaben`` (nur Boxen mit Ladeschutz, ``mqtt-v1.md`` 4.4)."""
+        liste = [(self.config, QOS), (self.auswahl, QOS), (self.cmd, QOS), (self.ack_filter, QOS), (self.ha_status, QOS)]
+        if mit_vorgaben:
+            liste.append((self.vorgaben, QOS))
+        return liste
 
 
 # --------------------------------------------------------------------------
@@ -401,6 +407,7 @@ class Ha:
         gehoert: GehoertPuffer | None = None,
         auswahl: AuswahlSpeicher | None = None,
         speicher_gesamt_mb: Callable[[], int | None] | None = None,
+        ladeschutz: Ladeschutz | None = None,
     ) -> None:
         self.konfig = konfig
         self.themen = Themen(konfig.box_id)
@@ -438,7 +445,11 @@ class Ha:
         self._letzte_auswahl_ablehnung: tuple[int, str] | None = None
         if auswahl is not None:
             status.auswahl_wartet = auswahl.wartet_aktiv
-        if gehoert is not None or auswahl is not None:
+        # Ladeschutz (02.12.): Soll aus ``tobibox/<box>/vorgaben``; Statusfelder ``ladeschutz`` und ``laedt``
+        self.ladeschutz = ladeschutz
+        self._ls_gesendet: tuple[dict[str, Any], bool | None] | None = None  # Stand im zuletzt veröffentlichten Status
+        self._notregel_gesehen = False  # für die Meldung ``akku_faellt_am_strom`` beim Wechsel false -> true
+        if gehoert is not None or auswahl is not None or ladeschutz is not None:
             status.zusatz = self._zusatz
 
     # -- Lebenslauf ----------------------------------------------------------------
@@ -540,7 +551,7 @@ class Ha:
         self.verbunden = True
         logge("ha", "INFO", "verbunden", "ok")
         await self._gib(ev.HaVerbindung(True))
-        self.klient.abonnieren(self.themen.abonnements())  # weiter mit ``abonniert``
+        self.klient.abonnieren(self.themen.abonnements(self.ladeschutz is not None))  # weiter mit ``abonniert``
 
     async def _getrennt(self) -> None:
         if not self.verbunden:
@@ -587,6 +598,9 @@ class Ha:
             if gesamt is not None:
                 d["speicher_gesamt_mb"] = gesamt
             d["auswahl"] = self.auswahl.status()
+        if self.ladeschutz is not None:
+            d["ladeschutz"] = self.ladeschutz.status()
+            d["laedt"] = self.ladeschutz.laedt
         return d
 
     def gehoert_status(self) -> dict[str, Any]:
@@ -610,6 +624,8 @@ class Ha:
             self._status_letzt = {k: v for k, v in d.items() if k != "ts"}
             self._status_mono = jetzt.mono
             self._gehoert_gemeldet = d.get("gehoert_wartet")
+            if "ladeschutz" in d:
+                self._ls_gesendet = (dict(d["ladeschutz"]), d.get("laedt"))
 
     def tick(self) -> None:
         """Status und Discovery nachführen. Die Schleife ruft es jede Sekunde; Tests rufen es von Hand."""
@@ -626,6 +642,40 @@ class Ha:
         if seit >= STATUS_ALLE_S or (geaendert and seit >= STATUS_MIN_ABSTAND_S) or (wartet and seit >= GEHOERT_STATUS_WARTEN_S):
             self._status_senden()
         self._gehoert_tick(jetzt)
+
+    # -- Ladeschutz (02.12.) -------------------------------------------------------------------------------------
+
+    def ladeschutz_geaendert(self) -> None:
+        """Rückruf von ``power`` nach jeder Messung und jedem Setzen (``core-interface.md`` 3.6): den Status nur senden, wenn sich
+        ``ladeschutz`` oder ``laedt`` gegenüber dem zuletzt gesendeten Stand geändert haben. Meldet beim Wechsel der Notregel von
+        ``false`` auf ``true`` genau einmal ``fehler`` ``akku_faellt_am_strom`` (``baustein="power"``)."""
+        ls = self.ladeschutz
+        if ls is None:
+            return
+        st = ls.status()
+        if not st["notregel"]:
+            self._notregel_gesehen = False
+        elif not self._notregel_gesehen:
+            # erst als gesehen merken, wenn die Meldung wirklich raus ist; sonst beim nächsten Rückruf noch einmal versuchen
+            if self.sende_event(
+                "fehler",
+                {"baustein": "power", "code": "akku_faellt_am_strom",
+                 "text": "Der Akku wird am Strom leerer; der Ladeschutz ist ausgesetzt."},
+            ):
+                self._notregel_gesehen = True
+        if self._bereit and (st, ls.laedt) != self._ls_gesendet:
+            # höchstens eine Statusnachricht je ``STATUS_MIN_ABSTAND_S`` (``mqtt-v1.md`` 3.3): sonst holt ``tick`` die Änderung nach
+            jetzt = self.uhr.jetzt()
+            if self._status_mono is None or jetzt.mono - self._status_mono >= STATUS_MIN_ABSTAND_S:
+                self._status_senden()
+
+    def _vorgaben(self, nutzlast: bytes) -> None:
+        """``tobibox/<box>/vorgaben``: an ``ladeschutz.nachricht`` (prüft, übernimmt, schreibt ``var/vorgaben.json``); bei einer Änderung gleich den Status senden."""
+        if self.ladeschutz is None:
+            logge("ha", "INFO", "vorgaben", "ohne_ladeschutz")
+            return
+        if self.ladeschutz.nachricht(nutzlast):
+            self.ladeschutz_geaendert()
 
     # -- Gehört melden (mqtt-v1 4.5) -----------------------------------------------
 
@@ -795,6 +845,8 @@ class Ha:
             await self._config(nutzlast)
         elif thema == t.auswahl:
             await self._auswahl(nutzlast)
+        elif thema == t.vorgaben:
+            self._vorgaben(nutzlast)
         elif thema == t.cmd:
             await self._cmd(nutzlast)
         elif uid is not None:

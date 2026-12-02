@@ -630,6 +630,12 @@ async def ws_boxen_list(hub: Hub, connection: Any, msg: dict[str, Any]) -> Any:
     return {"boxen": hub.boxen_liste(mit_ereignisse=_nutzer(connection).ist_admin)}  # ``ereignisse`` nur für Administratoren (2.1)
 
 
+@befehl("box/ladeschutz_setzen", {vol.Required("box"): _text, vol.Required("modus"): _text}, recht="alltag")
+async def ws_box_ladeschutz_setzen(hub: Hub, connection: Any, msg: dict[str, Any]) -> Any:
+    """Nr. 69 (Fähigkeit ``ladeschutz``): stellt das Soll des Ladeschutzes ein (``an``, ``aus``, ``aus_24h``). Ein unbekannter ``modus`` ist ``invalid_format``."""
+    return await hub.vorgaben.setze(msg["box"], msg["modus"], _nutzer(connection).id)
+
+
 @befehl("box/sync", {vol.Required("box"): _text, **ANFRAGE_ID}, recht="admin")
 async def ws_box_sync(hub: Hub, connection: Any, msg: dict[str, Any]) -> Any:
     async def tu() -> Any:

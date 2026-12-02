@@ -44,6 +44,7 @@ abschalt_kommando = ["sudo", "-n", "/usr/bin/systemctl", "poweroff"]
 # Mit false schaltet der Leerlauf nie ab; Hauptknopf lang und Akku-Tiefstand fahren weiter herunter. Beim Start steht eine
 # WARNUNG im Protokoll. Nach dem Einrichten wieder entfernen (Vorgabe true).
 # leerlauf_abschalten = true
+# ladeschutz = true                   # Ladeschutz des PiSugar nach dem Soll von HA halten (Akku bis etwa 80 %); false = Notbremse: das Register wird nicht angerührt
 # tiefstand_prozent = 5
 # warnung_prozent = 10
 

@@ -129,6 +129,10 @@ export const SCHEMA_AW = {
   'tobibox/serie/auf_boxen_setzen': { req: ['serie_id', 'auf_boxen'], braucht: 'auswahl' },
   'tobibox/auswahl/loeschen_bestaetigen': { req: ['box', 'revision', 'bytes', 'anzahl'], braucht: 'auswahl' },
 };
+/* Ladeschutz (Vertrag W Nr. 69, 3.16, 14.1; Fähigkeit `ladeschutz`, 02.12.). Eigener Satz, damit die Abdeckungsprüfung der alten Seiten unverändert bleibt. */
+export const SCHEMA_LS = {
+  'tobibox/box/ladeschutz_setzen': { req: ['box', 'modus'], braucht: 'ladeschutz' },
+};
 const ALTER_OK = (x) => Number.isInteger(x) && x >= 0 && x <= 18; // Zahl 0 bis 18, kein bool
 
 /* A12/A13 (Technik): Befehle der Stufe A, die nur Administratoren brauchen (Vertrag 3.12). */
@@ -268,7 +272,7 @@ export function beispielBibliothek(n = 130) {
 
 /* `faehigkeiten`: was das (simulierte) Backend zusagt. Ohne Angabe wird nur die Form geprüft (alles ist erlaubt). */
 export function pruefeEingabe(msg, faehigkeiten = null) {
-  const sch = SCHEMA[msg.type] || SCHEMA_V11[msg.type] || SCHEMA_BIB[msg.type] || SCHEMA_TECHNIK[msg.type] || SCHEMA_WS[msg.type] || SCHEMA_REIN[msg.type] || SCHEMA_NEU[msg.type] || SCHEMA_B[msg.type] || SCHEMA_OS[msg.type] || SCHEMA_AF[msg.type] || SCHEMA_AW[msg.type];
+  const sch = SCHEMA[msg.type] || SCHEMA_V11[msg.type] || SCHEMA_BIB[msg.type] || SCHEMA_TECHNIK[msg.type] || SCHEMA_WS[msg.type] || SCHEMA_REIN[msg.type] || SCHEMA_NEU[msg.type] || SCHEMA_B[msg.type] || SCHEMA_OS[msg.type] || SCHEMA_AF[msg.type] || SCHEMA_AW[msg.type] || SCHEMA_LS[msg.type];
   if (!sch) throw fehler('unknown_command', `Unbekannter Befehl ${msg.type}`);
   if (faehigkeiten && sch.braucht && !faehigkeiten.includes(sch.braucht)) throw fehler('unknown_command', `Unbekannter Befehl ${msg.type}`);
   const { type, id, ...felder } = msg; // eslint-disable-line no-unused-vars
@@ -1094,6 +1098,16 @@ export function createMockHass(opts = {}) {
       if (m.auf_boxen) { if (!s.auswahl_grund || ['alter', 'neu'].includes(s.auswahl_grund)) { s.auswahl_grund = 'haekchen'; s.auswahl_umfang = 'ganz'; } } else if (s.auswahl_grund === 'haekchen') { delete s.auswahl_grund; delete s.auswahl_umfang; }
       emit('medien', 'serien_geaendert', { serie_id: s.id });
       return { serie: kurzform(s) };
+    },
+    'tobibox/box/ladeschutz_setzen': (m) => { // Nr. 69: Recht alltag; `aus_24h` heißt im Soll `aus_bis` (jetzt + 24 Stunden)
+      const bx = b.boxen.find((x) => x.box === m.box);
+      if (!bx) throw fehler('box_unbekannt');
+      if (!['an', 'aus', 'aus_24h'].includes(m.modus)) throw fehler('invalid_format', 'modus');
+      const soll = m.modus === 'aus_24h' ? { soll: 'aus_bis', bis: Math.floor(Date.now() / 1000) + 86400 } : { soll: m.modus, bis: null };
+      bx.ladeschutz_soll = soll;
+      const { ereignisse, ...rest } = bx; // eslint-disable-line no-unused-vars
+      emit('boxen', 'geaendert', structuredClone(rest));
+      return soll;
     },
     'tobibox/auswahl/loeschen_bestaetigen': (m) => { // Nr. 68: nur Administratoren; HA prüft gegen `status.auswahl.wartet`
       const bx = b.boxen.find((x) => x.box === m.box);

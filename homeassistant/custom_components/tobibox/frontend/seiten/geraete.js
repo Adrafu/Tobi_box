@@ -19,6 +19,7 @@ export const TAGE = [1, 2, 3, 4, 5, 6, 7]; // ISO: 1 Montag bis 7 Sonntag
 export const MAX_FENSTER = 32;
 export const SCHNELLWAHL_MIN = [15, 30, 45, 60, 90];
 export const ABWEICHUNG_MS = 5 * 60 * 1000; // U23d: Satz zu neuen Zuordnungen erst nach 5 Minuten Abweichung
+export const LADESCHUTZ_MS = 60 * 1000; // Ladeschutz, 02.12.: „Noch nicht übernommen.“ erst, wenn das Echo der Box länger als 1 Minute vom Soll abweicht
 
 /* ------------------------------------------------------------------ reine Funktionen */
 
@@ -145,17 +146,63 @@ const dateiOhneEndung = (n) => String(n ?? '').replace(/\.[^./]+$/, '');
 
 /* Hält je Seite, was zu den Karten gehört: Namen der spielenden Serie und Folge (einmal je Serie mit `serie/get`, Design 5.1.1)
  * und seit wann eine Box eine veraltete Liste hat (Satz „Neue Zuordnungen kommen …“ erst nach 5 Minuten, U23d). */
+/* ---- Ladeschutz (Design Akku-Ladeschutz 6, Befehl 69) */
+export const LADESCHUTZ_MODI = ['an', 'aus_24h', 'aus'];
+const SOLL_ZU_MODUS = { an: 'an', aus_bis: 'aus_24h', aus: 'aus' };
+
+/* Der gewählte Knopf nach dem Soll in HA (`ladeschutz_soll`): `aus_bis` ist „24 Stunden aus“. Fehlt das Feld, ist keiner gewählt. */
+export const ladeschutzModus = (box) => SOLL_ZU_MODUS[box?.ladeschutz_soll?.soll] ?? null;
+
+/* Das Echo der Box (`status.ladeschutz`) weicht vom Soll in HA ab. Ohne Echo (alte Box, noch keine Meldung) oder ohne Soll nie. */
+export function ladeschutzAbweichung(box) {
+  const echo = box?.status?.ladeschutz;
+  const soll = box?.ladeschutz_soll;
+  if (!echo || typeof echo !== 'object' || !soll || typeof soll !== 'object') return false;
+  return echo.soll !== soll.soll || (echo.bis ?? null) !== (soll.bis ?? null);
+}
+
+/* „Aus bis heute, 15:10 Uhr, dann wieder an.“ (nach der Uhr des Geräts); nur bei `aus_bis` mit Zeitpunkt. */
+export function ladeschutzAusText(box, jetzt = new Date()) {
+  const soll = box?.ladeschutz_soll;
+  if (soll?.soll !== 'aus_bis' || !Number.isFinite(soll.bis)) return '';
+  const T = GERAETE_SEITE.box.ladeschutz;
+  const t = new Date(soll.bis * 1000);
+  const tag = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const diff = Math.round((tag(t) - tag(jetzt)) / 86400000);
+  const uhr = `${t.getHours()}:${zwei(t.getMinutes())}`;
+  if (diff <= 0) return fuellen(T.aus_bis_heute, { uhr });
+  if (diff === 1) return fuellen(T.aus_bis_morgen, { uhr });
+  return fuellen(T.aus_bis_datum, { datum: `${zwei(t.getDate())}.${zwei(t.getMonth() + 1)}.`, uhr });
+}
+
+/* Hinweise unter der Zeile, in fester Reihenfolge: [{ art, text, warn }]. `abweichendSeitMs`: seit wann (Uhr des Geräts) das Echo abweicht.
+ * Eine Box ohne Feld `ladeschutz` (alte Box) bekommt keinen Hinweis. */
+export function ladeschutzHinweise(box, anzeige, abweichendSeitMs = null, jetztMs = Date.now()) {
+  const echo = box?.status?.ladeschutz;
+  if (!echo || typeof echo !== 'object') return [];
+  const T = GERAETE_SEITE.box.ladeschutz;
+  const aus = [];
+  if (ladeschutzAbweichung(box)) {
+    if (box.online === false) aus.push({ art: 'uebernommen', text: fuellen(T.uebernommen_offline, { anzeige }), warn: false });
+    else if (box.online === true && abweichendSeitMs !== null && jetztMs - abweichendSeitMs > LADESCHUTZ_MS) aus.push({ art: 'noch_nicht', text: T.noch_nicht, warn: false });
+  }
+  if (echo.ist === null) aus.push({ art: 'meldet_nicht', text: fuellen(T.meldet_nicht, { anzeige }), warn: false });
+  if (echo.notregel === true) aus.push({ art: 'notregel', text: T.notregel, warn: true });
+  return aus;
+}
+
 export class BoxStatus {
   constructor(ctx) {
     this.ctx = ctx;
     this.serien = new Map(); // id -> { phase, name, cover_stand, folgen: Map(name -> { anzeige, nummer }) }
     this.veraltetSeit = new Map(); // Box -> Zeit in ms
+    this.ladeschutzSeit = new Map(); // Box -> Zeit in ms, seit das Echo des Ladeschutzes vom Soll abweicht (Box online)
     this.jetzt = () => new Date();
     this._lauf = 0;
     this._timer = null;
   }
 
-  zuruecksetzen() { this._lauf += 1; this.serien = new Map(); this.veraltetSeit = new Map(); this.stoppen(); }
+  zuruecksetzen() { this._lauf += 1; this.serien = new Map(); this.veraltetSeit = new Map(); this.ladeschutzSeit = new Map(); this.stoppen(); }
   stoppen() { clearTimeout(this._timer); this._timer = null; }
 
   /* Wird nach jedem Zeichnen gerufen: lädt fehlende Namen, merkt Abweichungen, plant das nächste Zeichnen. */
@@ -170,8 +217,14 @@ export class BoxStatus {
         const rest = ABWEICHUNG_MS - (jetztMs - this.veraltetSeit.get(box.box));
         if (rest > 0) wartet = Math.min(wartet, rest);
       } else this.veraltetSeit.delete(box.box);
+      if (box.online === true && ladeschutzAbweichung(box)) {
+        if (!this.ladeschutzSeit.has(box.box)) this.ladeschutzSeit.set(box.box, jetztMs);
+        const rest = LADESCHUTZ_MS - (jetztMs - this.ladeschutzSeit.get(box.box));
+        if (rest >= 0) wartet = Math.min(wartet, rest);
+      } else this.ladeschutzSeit.delete(box.box);
     }
-    if (wartet !== Infinity && !this._timer) {
+    if (wartet !== Infinity) {
+      clearTimeout(this._timer); // der nächste Termin kann früher liegen als ein gemerkter (1 Minute gegen 5 Minuten)
       this._timer = setTimeout(() => { this._timer = null; this.ctx.neuZeichnen(); }, wartet + 500);
       this._timer.unref?.();
     }
@@ -209,7 +262,7 @@ export class BoxStatus {
     const jetzt = this.jetzt();
     const s = statusSatz({
       anzeige, online: box.online, zustand: st?.zustand, serie: serieName, folge, folge_nummer: fi?.nummer ?? null,
-      akku_prozent: st?.akku_prozent, lader: st?.lader, zeit_letzte_meldung: zuletztText(box.status_empfangen_am, jetzt),
+      akku_prozent: st?.akku_prozent, lader: st?.lader, laedt: st?.laedt, zeit_letzte_meldung: zuletztText(box.status_empfangen_am, jetzt),
       konfig_stand: box.konfig_stand === 'veraltet' ? 'veraltet' : 'aktuell', // „voraus“ und „unbekannt“ sind kein Grund für den Satz
       abweichung_min: seit ? (jetzt.getTime() - seit) / 60000 : 0,
     });
@@ -218,7 +271,7 @@ export class BoxStatus {
       id: box.box, anzeige, online: box.online, lage: s.lage, satz: s.satz, nebentext: s.nebentext, warnung: s.warnung,
       cover: spielt ? { id: sid, name: serieName, cover_stand: info?.phase === 'bereit' ? info.cover_stand : this.ctx.covers?.stand?.(sid) } : null,
       serieName: spielt ? serieName : '', folge: spielt ? folge : '', nummer: spielt ? (fi?.nummer ?? null) : null,
-      akku: typeof st?.akku_prozent === 'number' ? st.akku_prozent : null, lader: st?.lader === true,
+      akku: typeof st?.akku_prozent === 'number' ? st.akku_prozent : null, lader: st?.lader === true, laedt: st?.laedt, // `laedt` bleibt `undefined`, wenn die Box das Feld nicht meldet (alte Box)
       zuletzt: zuletztText(box.status_empfangen_am, jetzt),
     };
   }
@@ -855,6 +908,8 @@ export const stil = () => css`
   .gdetail .gz:first-child { border-top: 0; }
   .gdetail .gz .k { color: var(--text2); flex: 0 0 40%; font-size: 14px; padding-top: 2px; }
   .gdetail .gz .v { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .gdetail .gz.gls { flex-direction: column; gap: 8px; }
+  .gdetail .gz.gls .k { flex: none; }
   a.glink { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 0 16px; color: var(--text); text-decoration: none; font-weight: 500; }
   a.glink .chev { margin-left: auto; color: var(--text2); }
   a.glink .chev svg { width: 24px; height: 24px; fill: currentColor; display: block; }

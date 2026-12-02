@@ -21,6 +21,8 @@
 
 > **Nachtrag 01.12. (Auswahl je Box, AW1; Vertragsänderungen von Tobias am 01.12. freigegeben):** Die Seiten Geräte, Bibliothek und Serie bekommen die Bedienung der **Auswahl je Box** (Häkchen „Auf die Boxen“, Filter, Altersgrenze, Warnungen, Bestätigen). Einzelheiten: `docs/designs/auswahl-je-box.md`, Abschnitt 6; Befehle und Ausgaben: `docs/protocol/ha-websocket-v1.md` (3.16, Fähigkeit `auswahl`). Die Nachträge stehen kurz in 3.4, 5.2 und 5.3 (Markierung „Auswahl je Box, 01.12.“). Gebaut wird in AW4.
 
+> **Nachtrag 02.12. (Ladeschutz, Abschnitte 5.1.1 und 5.1.2; `docs/designs/akku-ladeschutz.md`, Abschnitt 6):** „lädt“ heißt nur noch „lädt“, wenn die Box es meldet (Feld `laedt`); sonst „am Strom“. Auf der Box-Detailseite kommt die Zeile **Ladeschutz** unter Akku dazu (An · 24 Stunden aus · Aus). Markierung „Ladeschutz, 02.12.“.
+
 Stand 12.11. · **Rev. 5** (arbeitet das Goldfisch-Review `review_goldfisch_rev4.md` mit den Befunden G1 bis G31 und den nachgeprüften Punkten U2, U6, U8, U10, U15, U18, U22, U25 ein, dazu die Entscheidungen in `resolve.md`, Abschnitte „Runde 10“ und „Goldfisch-Review Rev. 4a“). Rev. 4a stand nach Runde 9, Rev. 4 nach Runde 8, Rev. 3 nach Runde 7, Rev. 2 nach dem ersten Goldfisch-Review `review_goldfisch.md` (U1 bis U26) und den Antworten Runde 4 bis 6.
 Grundlage: `concepts_brief.md` (mit Abschnitt 6: Stufen A, B, C), `brainstorm.md`, `ist.md`, Vertrag W (`docs/protocol/ha-websocket-v1.md`),
 `docs/data-model.md`, `docs/protocol/mqtt-v1.md`. Klickbarer Prototyp v9: `prototyp.html` (erfundene Beispieldaten; **alle Namen kommen aus einem Objekt `NAMEN` am Anfang des Scripts**: Box 1, Box 2, Person A, Person B; der Knopf „i“ oben schaltet Rolle, Aussehen, Zustand, Stufen, die gewählten Dateien beim Hochladen und **„Leer zeigen“** um).
@@ -346,21 +348,31 @@ Links Cover des Gespielten (sonst Lautsprecher-Symbol), rechts ein **Satz**, dar
 
 | Lage | Satz | Nebentext |
 |---|---|---|
-| spielt | „Box 1 spielt „Lange Serie“ · Folge 4: Der Rabe.“ | „Akku 80 %, lädt.“ oder „Akku 80 %.“ |
+| spielt | „Box 1 spielt „Lange Serie“ · Folge 4: Der Rabe.“ | „Akku 64 %, lädt.“ (Strom am Eingang und `laedt` = `true`), „Akku 80 %, am Strom.“ (Strom am Eingang und `laedt` = `false` oder `null`), sonst „Akku 80 %.“ (Ladeschutz, 02.12.) |
 | pausiert | „Box 1 ist pausiert bei „Lange Serie“.“ | wie oben |
 | `leer`, `beendet`, `gehalten`, `unbekannt` | „Box 1 ist bereit. Es liegt kein Tobie auf.“ | wie oben |
 | `herunterfahren` | „Box 1 geht gerade aus.“ | |
-| Akku ≤ 20 % und kein Laden | (Satz wie oben) | „Akku fast leer (15 %). Bitte laden.“ (orange) |
+| Akku ≤ 20 % und kein Strom am Eingang (`lader` = `false`; Ladeschutz, 02.12.: nicht vom Feld `laedt` abhängig) | (Satz wie oben) | „Akku fast leer (15 %). Bitte laden.“ (orange) |
 | offline (`online=false`) | „Box 2 ist aus oder nicht im WLAN.“ | „Zuletzt gesehen: heute um 18:40. Akku war bei 35 %.“ |
 | noch keine Meldung (`online=null`) | „Box 2 hat sich noch nicht gemeldet.“ | |
 | `konfig_stand` ≠ `aktuell` **und** Box offline oder Abweichung länger als 5 Minuten (U23d) | | zusätzlich „Neue Zuordnungen kommen auf die Box, sobald sie wieder im WLAN ist.“ (kurz nach einer Änderung erscheint der Satz nicht) |
 
 
+**„lädt“ und „am Strom“ (Ladeschutz, 02.12., `docs/designs/akku-ladeschutz.md`, Abschnitt 6):** Das Wort „lädt“ steht nur, wenn die Box `laedt = true` meldet. Strom am Eingang (Feld `lader`) mit `laedt` = `false` oder `null` ergibt „am Strom.“; ohne Strom bleibt es bei „Akku 80 %.“. Kommt kein Feld `laedt` (alte Box), bleibt die heutige Anzeige. Das gilt für die Karte, die Geräte-Liste und die Box-Detailseite gleich.
+
 **Seit Runde 14 (X21) ist die Karte ein Link** (ganze Karte, Pfeil „›“ rechts; sie liegt seit Runde 15 auf „Geräte“, nicht mehr auf dem Start) auf die Box-Detailseite (5.1.2). Technische Einzelheiten stehen dort für Administratoren und in „Technik“.
 
 #### 5.1.2 Box-Detailseite (Runde 14, X21)
 
-`#box-<id>`, oben „‹ Geräte“, Überschrift = Name der Box. **Für alle Benutzer:** dieselbe Status-Karte wie in 5.1.1, darunter die Zeilen **Verbindung** (online · aus, zuletzt gesehen …), **Akku** (Prozent, „lädt“) und **Läuft gerade**. **Für Administratoren** folgt darunter die Überschrift „Technik“ mit den Karten **dieser** Box: „Box 1 im Detail“ (Zustand, Liste, Netz, freier Speicher, Version, Sync; Knöpfe „Box 1 jetzt abgleichen“ und „Lernmodus starten …“) und in Stufe B „Akku-Verlauf“. Das ist **dieselbe Darstellung** wie „Technik › Boxen › Box 1“ (`#technik-box-<id>`, 5.9); Nicht-Administratoren sehen nur den oberen Teil. Daten: `boxen/list` (Feld `ereignisse` bleibt Admin, Rechte unverändert). Der Prototyp zeigt beides (Rolle im Menü „i“ umschalten).
+`#box-<id>`, oben „‹ Geräte“, Überschrift = Name der Box. **Für alle Benutzer:** dieselbe Status-Karte wie in 5.1.1, darunter die Zeilen **Verbindung** (online · aus, zuletzt gesehen …), **Akku** (Prozent, „lädt“ oder „am Strom“ wie in 5.1.1, Ladeschutz, 02.12.) und **Läuft gerade**. **Für Administratoren** folgt darunter die Überschrift „Technik“ mit den Karten **dieser** Box: „Box 1 im Detail“ (Zustand, Liste, Netz, freier Speicher, Version, Sync; Knöpfe „Box 1 jetzt abgleichen“ und „Lernmodus starten …“) und in Stufe B „Akku-Verlauf“. Das ist **dieselbe Darstellung** wie „Technik › Boxen › Box 1“ (`#technik-box-<id>`, 5.9); Nicht-Administratoren sehen nur den oberen Teil. Daten: `boxen/list` (Feld `ereignisse` bleibt Admin, Rechte unverändert). Der Prototyp zeigt beides (Rolle im Menü „i“ umschalten).
+
+**Ladeschutz (lädt nur bis etwa 80 %)** (Ladeschutz, 02.12., `docs/designs/akku-ladeschutz.md`, Abschnitt 6): Zeile unter Akku, nur mit Fähigkeit `ladeschutz` (sonst entfällt sie). Drei Knöpfe **An** · **24 Stunden aus** · **Aus**; der gewählte Soll-Zustand ist hervorgehoben (Auswahl wie Segment-Steuerung, 4). Alle mit Bearbeiten-Recht (`alltag`) dürfen umstellen; Befehl `tobibox/box/ladeschutz_setzen` (Nr. 69, `ha-websocket-v1.md`), Soll `an`, `aus_bis` oder `aus`. Bei `aus_bis` steht in der Zeile: „Aus bis morgen, 15:10 Uhr, dann wieder an.“ („heute“ oder „morgen“ nach der Uhr des Geräts; `bis` liegt höchstens 24 h voraus.)
+
+Hinweise zur Zeile (Ladeschutz, 02.12.):
+- Echo der Box weicht vom Soll in HA ab, Box offline: „Wird übernommen, sobald Box 1 online ist.“
+- Echo weicht ab, Box online, länger als 1 min: „Noch nicht übernommen.“
+- `ladeschutz.ist = null`: „Box 1 meldet den Ladeschutz nicht.“
+- `ladeschutz.notregel = true`: „Ladeschutz ausgesetzt: Der Akku wurde am Strom leerer. Bitte ansehen.“ (orange)
 
 ### 5.2 Bibliothek (neu in Rev. 3: wie eine Hörbuch-App)
 

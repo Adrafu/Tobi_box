@@ -6,6 +6,9 @@
 *   **Gilt für:** Modul `ha` des Box-Dienstes und `mqtt.py` der
     HA-Integration `tobibox`. Schemas der Inhalte: `data-model.md`. Ereignisse
     und Befehle im Kern: `core-interface.md`.
+*   **Änderung 02.12. (Ladeschutz, LS0; Grundlage `docs/designs/akku-ladeschutz.md` Rev. 2.2, Abschnitte 4.2, 4.4, 4.6, 5 und 7; Vertragsänderungen von Tobias am 02.12. freigegeben; alles additiv, `v` bleibt 1):**
+    Neu sind: das retained Thema `tobibox/<box>/vorgaben` (HA → Box, je Box, QoS 1; Grundsätze 1 und Themenbaum 2) mit neuem Abschnitt 3.10 (Schema, Prüfregeln, keine Revision, Vorgabe `an`); die `status`-Felder `ladeschutz` und `laedt` (3.3);
+    der `event`-Fehlercode `akku_faellt_am_strom` (3.4); die Eingabe `tobibox/<box>/ui/ladeschutz` (3.8); das Leserecht des Box-Kontos auf `tobibox/<box>/vorgaben` (Abschnitt 7); die Auswahl-Entität „Ladeschutz“, die die Integration anlegt (6.3); der Abonnier-Schritt beim Verbinden (4.4); die Ausnahme „keine Revision“ (5.3). Eine Box ohne diese Änderung abonniert das neue Thema nicht; eine Integration ohne diese Änderung sendet es nicht (Abschnitt 8).
 *   **Änderung 01.12. (Auswahl je Box, AW1; Grundlage `docs/designs/auswahl-je-box.md` Rev. 3, Abschnitte 4.5, 5.1 bis 5.6, 7; Vertragsänderungen von Tobias am 01.12. freigegeben; alles additiv, `v` bleibt 1):**
     Neu sind: das retained Thema `tobibox/auswahl` (HA → Boxen, Schema und eigene Obergrenze 256 KiB, neuer Abschnitt 3.9; Themenbaum 2); die `status`-Felder `speicher_gesamt_mb` und `auswahl` (3.3);
     der Box-Befehl `loeschen_bestaetigen` mit `ttl_s` 120 und den Fehlercodes `stand_veraltet` und `nichts_wartet` (3.7); das Ereignis `auswahl_abgelehnt` (3.4);
@@ -80,6 +83,7 @@
 *   **Box-Name** `<box>`: `[a-z0-9][a-z0-9_-]{1,23}`, in `tobibox.toml`
     (`box_id`), z. B. `box1`, `box2`. Er ist zugleich der MQTT-Benutzername.
     Zugangsdaten stehen nie im Repo.
+*   **Vorgaben (Ladeschutz, 02.12.):** HA sagt jeder Box per `tobibox/<box>/vorgaben` (retained, QoS 1) den gewünschten Ladeschutz-Zustand (Soll). Die Box nimmt die letzte gültige Nachricht; das Thema hat keine Revision (3.10, 5.3).
 
 ## 2. Themenbaum
 
@@ -89,18 +93,19 @@
 |---|---|---|---|---|---|---|
 | `tobibox/config` | HA → Boxen | HA-Integration | alle Boxen | 1 | **ja** | ganze Konfiguration mit Revision und Listen-ID |
 | `tobibox/auswahl` | HA → Boxen | HA-Integration | alle Boxen | 1 | **ja** | (01.12.) die von HA berechnete, geordnete Auswahl der Einträge, die auf die Boxen sollen, mit eigener Revision (3.9) |
+| `tobibox/<box>/vorgaben` | HA → Box | HA-Integration | diese Box | 1 | **ja** | (Ladeschutz, 02.12.) Soll des Ladeschutzes, je Box; ohne Revision (3.10) |
 | `tobibox/<box>/online` | Box → HA | Box (Birth) und Broker (Will) | HA | 1 | **ja** | Erreichbarkeit der Box |
 | `tobibox/<box>/status` | Box → HA | Box | HA | 1 | **ja** | Zustand für Sensoren |
 | `tobibox/<box>/event` | Box → HA | Box | HA | 1 | nein | Ereignisse ohne Bestätigung: abgelehnte Liste, Fehler, abgelehnter Befehl; seit 16.11. die gespielten Sitzungen (`gespielt`, 3.4) |
 | `tobibox/<box>/unknown/<uid>` | Box → HA | Box | HA | 1 | **ja** | unbekannte oder gelernte Kennung, bis HA bestätigt |
 | `tobibox/<box>/unknown/<uid>/ack` | HA → Box | HA-Integration | diese Box | 1 | **nein** | Bestätigung einer Kennung (mit Grund, `zuletzt` und `art` der bestätigten Meldung) |
 | `tobibox/<box>/cmd` | HA → Box | HA-Integration | diese Box | 1 | **nein** | Befehle mit Ablaufzeit (Lernmodus, Sync, Update); seit 16.11. die Quittung für gespielte Sitzungen (`gehoert_quittung`, 3.7) |
-| `tobibox/<box>/ui/<objekt>` | HA → HA-Integration | Home-Assistant-Entität (Knopf, Auswahl) | HA-Integration | 1 | nein | Eingaben der Entitäten, die die Integration in `cmd` umsetzt oder sich merkt (3.8) |
-| `homeassistant/<komponente>/tobibox_<box>/<objekt>/config` | Box → HA | Box | HA | 1 | **ja** | MQTT-Discovery (Abschnitt 6) |
+| `tobibox/<box>/ui/<objekt>` | HA → HA-Integration | Home-Assistant-Entität (Knopf, Auswahl) | HA-Integration | 1 | nein | Eingaben der Entitäten, die die Integration in `cmd` umsetzt, sich merkt oder (`ui/ladeschutz`, 02.12.) wie Befehl 69 verarbeitet (3.8) |
+| `homeassistant/<komponente>/tobibox_<box>/<objekt>/config` | Box → HA | Box; die Integration nur `select/…/ladeschutz` (6.3) (PL, 02.12.) | HA | 1 | **ja** | MQTT-Discovery (Abschnitt 6) |
 | `homeassistant/status` | HA → alle | Home Assistant | Box | – | – | HA meldet `online` nach dem Start; die Box veröffentlicht daraufhin die Discovery erneut |
 
 Es gibt keine weiteren Themen. Die Box schreibt nie auf `tobibox/config`,
-`tobibox/auswahl`, `…/cmd`, `…/ack` oder `…/ui/…`.
+`tobibox/auswahl`, `…/cmd`, `…/ack`, `…/ui/…` oder `…/vorgaben` (Ladeschutz, 02.12.).
 
 ## 3. Nachrichten
 
@@ -198,6 +203,8 @@ und woher jedes Feld stammt (einschließlich der Abbildung von `leser`), steht i
 | `gehoert_wartet` (optional, seit 16.11.) | bool | `true` ab jedem Verbinden und bei jedem `homeassistant/status` `online`, bis eine Quittung von HA (3.7) eingetroffen ist; solange sendet die Box kein `gespielt` (4.5). Fehlt bei einer Box ohne Stufe B |
 | `auswahl` (optional, seit 01.12.) | object oder `null` | Stand der Umsetzung der Auswahl (3.9), siehe unter der Tabelle. `null` nur, wenn nie eine Auswahl umgesetzt wurde. Fehlt bei einer Box ohne Auswahl je Box |
 | `gehoert_verworfen` (optional, seit 16.11.) | int ≥ 0 | Gesamtzahl der gespielten Sitzungen, die die Box beim Überlauf ihres Puffers (500 Zeilen) verworfen hat (`data-model.md`, 1.6); wächst nur, geht mit dem Verlust der Puffer-Datei auf 0 zurück |
+| `ladeschutz` (optional, seit 02.12., Ladeschutz) | object | Echo des gültigen Solls und seiner Auswertung (Design 4.4): `soll` (`an`, `aus` oder `aus_bis`); `bis` (immer vorhanden; ganze Zahl, Unix-Sekunden, nur bei `aus_bis` vor dem Ablauf; sonst `null`, auch nach dem Ablauf und bei `an`/`aus`, damit der Vergleich in HA mit dem Soll `an` passt; PL, 02.12.); `abgelaufen` (bool; `true`, wenn `bis` erreicht ist, dann meldet die Box `soll` `an`); `an` (bool, ausgewertetes Soll nach 3.10 und der Notregel); `ist` (bool oder `null`, Meldung des PiSugar; `null` = unbekannt, am Mac oder bei der Notbremse); `notregel` (bool, `true`, solange die Notregel den Schutz aussetzt, Design 4.6). Alte Boxen senden das Feld nicht |
+| `laedt` (optional, seit 02.12., Ladeschutz) | bool oder `null` | Schätzung, ob der Akku gerade wirklich Strom bekommt (Design 4.5; der PiSugar meldet das nicht). `true` = lädt (Median der letzten 3 min mindestens 3 Punkte über dem von vor 15 min); `false` = lädt nicht (0 oder weniger; an der Grenze: Schutz an und Median mindestens 77 %, oder Schutz aus und Median mindestens 97 %); dazwischen bleibt der vorige Wert. `null` = kein Strom am Eingang oder noch keine 15 min Verlauf am Strom. Alte Boxen senden das Feld nicht |
 
 **`auswahl` (seit 01.12.).** Der Status ist retained und wird bei jeder Änderung gesendet; das Objekt bleibt deshalb klein (höchstens 64 KiB je Nachricht, Abschnitt 1). Aufbau:
 
@@ -268,6 +275,8 @@ Beispiel:
   "box_faehig": ["gehoert"],
   "gehoert_wartet": false,
   "gehoert_verworfen": 0,
+  "ladeschutz": { "soll": "an", "bis": null, "abgelaufen": false, "an": true, "ist": true, "notregel": false },
+  "laedt": null,
   "auswahl": {
     "revision": 1764547200,
     "auswahl_id": "9c1f0a7e",
@@ -307,7 +316,7 @@ Einmalige Meldungen ohne Bestätigung.
 | `art` | Felder in `daten` |
 |---|---|
 | `liste_abgelehnt` | `liste_id`, `revision` (der abgelehnten Liste), `gespeichert_liste_id`, `gespeichert_revision` (was die Box hat), `grund` ∈ `revision_zu_niedrig`, `schema_ungueltig`, `schema_zu_neu` |
-| `fehler` | `baustein` (string), `code` (string), `text` (string). Beispiel: der Update-Rückfall nach `failed` meldet `baustein="update"`, `code="rueckfall"`, `text=<Grund>`. Codes der Box (09.11., Rev. 3.17): `baustein="kopfhoerer"`, `code="kopfhoerer_unlesbar"` (der Schaltkontakt der Buchse ist nicht lesbar; bis er es wieder ist, gilt die Kopfhörer-Grenze; einmal je Störung) und `baustein="power"`, `code="herunterfahren_fehlgeschlagen"` (das Abschalt-Kommando hat nicht gewirkt; die Box läuft weiter, `text` nennt den Grund). Weitere Codes: `v_unbekannt`, `befehl_unbekannt` (`ha`). |
+| `fehler` | `baustein` (string), `code` (string), `text` (string). Beispiel: der Update-Rückfall nach `failed` meldet `baustein="update"`, `code="rueckfall"`, `text=<Grund>`. Codes der Box (09.11., Rev. 3.17): `baustein="kopfhoerer"`, `code="kopfhoerer_unlesbar"` (der Schaltkontakt der Buchse ist nicht lesbar; bis er es wieder ist, gilt die Kopfhörer-Grenze; einmal je Störung) und `baustein="power"`, `code="herunterfahren_fehlgeschlagen"` (das Abschalt-Kommando hat nicht gewirkt; die Box läuft weiter, `text` nennt den Grund). Weitere Codes: `v_unbekannt`, `befehl_unbekannt` (`ha`). (Ladeschutz, 02.12.) `baustein="power"`, `code="akku_faellt_am_strom"` (Design 4.6): Der Akku ist unter 30 % am Strom; die Box meldet es einmal je Auslösen der Notregel: `ha` meldet bei jedem Wechsel von `status().notregel` von `false` auf `true` (PL, 02.12.); `text` ist ein kurzer Klartext. |
 | `befehl_abgelehnt` | `befehl` ∈ `lernen`, `sync`, `update` (seit 01.12. auch `loeschen_bestaetigen`, nur mit `grund` `zeit_unsicher`), `befehl_id`, `grund` ∈ `bedingung`, `zeit_unsicher`, optional `detail` (Texte für `detail` im Abschnitt darunter; 09.11., AP 4.8) |
 | `gespielt` (seit 16.11.) | `boot_id`, `gesendet_boot_s`, `sitzungen` (Liste, 1 bis 20; Aufbau und Grenzen in der Tabelle unter „`gespielt`“ weiter unten) |
 | `auswahl_abgelehnt` (seit 01.12.) | `revision` (der abgelehnten Auswahl), `grund` ∈ `revision_zu_niedrig`, `liste_id_fremd` (Regel in 5.4), `text` (kurzer deutscher Klartext, zum Beispiel „Die Auswahl wurde abgelehnt: Revision zu niedrig.“). `revision` und `grund` schreibt die Box auch in `status.auswahl.abgelehnt` (3.3) |
@@ -566,6 +575,7 @@ sondern an die HA-Integration. Sie setzt die Eingabe in einen Befehl auf
 | `tobibox/<box>/ui/update` | `PRESS` | `cmd` mit `befehl="update"` und der neuesten Version aus `releases/` |
 | `tobibox/<box>/ui/lernen_abbrechen` | `PRESS` | `cmd` mit `befehl="lernen_abbrechen"` |
 | `tobibox/<box>/ui/lern_serie` | Anzeigename der gewählten Serie | merkt sich die Wahl als **Vorbelegung** des Felds „Serie“ der Aktion „Lernmodus starten“ (Auswahl ohne Rückmeldung, `optimistic`); setzt selbst keinen Befehl ab und legt nichts fest |
+| `tobibox/<box>/ui/ladeschutz` (Ladeschutz, 02.12.) | `An`, `24 Stunden aus` oder `Aus` (die gewählte Option der Auswahl-Entität „Ladeschutz“, 6.3) | wirkt wie WebSocket-Befehl 69 `tobibox/box/ladeschutz_setzen` (`ha-websocket-v1.md`): die Integration setzt das Soll neu und veröffentlicht `tobibox/<box>/vorgaben` (3.10). Die Box schreibt dieses Thema nicht. Unbekannte Nutzlast (nicht genau `An`, `24 Stunden aus`, `Aus`): ignorieren, Warnung ins HA-Protokoll. `geaendert_von` = `null` (PL, 02.12.). |
 
 Den Lernmodus selbst startet Tobias über die HA-Aktion „Lernmodus starten“
 (Box und Ziel), nicht über einen Knopf der Box. Die Aktion trägt das Ziel
@@ -630,6 +640,37 @@ ist die ganze Nachricht ungültig: Die Box verwirft sie, **überschreibt nie den
 sie deren Stand, auch wenn das Thema fehlt oder leer ist.
 
 Die Revisionsregel steht in 5.4, die Rechte in Abschnitt 7.
+
+### 3.10 `tobibox/<box>/vorgaben` (retained, seit 02.12., Ladeschutz)
+
+Der gewünschte Zustand des Ladeschutzes (Soll) für **diese** Box. HA schreibt, die Box liest; QoS 1, **retained**. Grundlage: `docs/designs/akku-ladeschutz.md`, Abschnitte 3 (P3, P4), 4.2 und 4.4. Die Box merkt sich das Soll in `var/vorgaben.json` (Design P6; Schema der Datei in `data-model.md`).
+
+Schema:
+
+```json
+{ "v": 1, "ladeschutz": { "soll": "an" | "aus" | "aus_bis", "bis": <int> } }
+```
+
+Beispiel (24 Stunden aus):
+
+```json
+{ "v": 1, "ladeschutz": { "soll": "aus_bis", "bis": 1764776400 } }
+```
+
+*   `v` ist `1`. `soll` ist `an`, `aus` oder `aus_bis`. `bis` ist eine ganze Zahl in Unix-Sekunden und nur bei `aus_bis` vorhanden. Bei `an` und `aus` wird ein vorhandenes `bis` ignoriert (PL, 02.12.).
+*   **Prüfregeln:** Gültig ist nur ein JSON-Objekt mit `v` = 1 und einem `soll` aus den drei Werten. Bei `aus_bis` ist `bis` eine ganze Zahl (kein bool, keine Kommazahl; PL, 02.12.) und höchstens 48 Stunden nach der Uhr der Box. Ist die Uhr unsicher, wird diese Grenze nicht geprüft. Unbekannte Felder werden ignoriert.
+*   Ungültig: Die Box verwirft die Nachricht, behält den bisherigen Stand und schreibt eine Warnung ins Protokoll. Eine leere Nutzlast ändert nichts.
+*   **Auswertung** (Soll → Schutz an?):
+
+    | `soll` | Schutz an? |
+    |---|---|
+    | `an` | ja |
+    | `aus` | nein |
+    | `aus_bis` | nein, solange die Uhr unsicher ist oder `jetzt < bis`; ja, sobald die Uhr sicher ist und `jetzt ≥ bis`. Dann meldet die Box `soll` `an` und `abgelaufen` `true` (Status, 3.3) |
+
+*   **Keine Revision:** Das Thema hat kein `revision`-Feld und folgt nicht der Regel aus 5.2. Die Box nimmt die letzte gültige Nachricht. Grund: Retained liefert immer die letzte Nachricht; eine Revision aus der Uhr würde nach einem Uhrfehler von HA sperren (Design P4).
+*   **Ohne Nachricht** gilt `an` (Design F1). Vor der ersten Verbindung gilt der Stand aus `var/vorgaben.json`. Fehlt die Datei, ist sie kaputt oder von einer neueren Version, gilt `an`; gelesen wird `var/vorgaben.json` nach `data-model.md` 1.3 und 1.5 (kaputt → `.defekt`, `.bak` versuchen, sonst Vorgabe `an`) (PL, 02.12.) (Design 4.2).
+*   **Wer sendet:** die HA-Integration, nach jeder Änderung und beim Start für jede bekannte Box. Die Integration vergleicht mit dem zuletzt gesendeten Inhalt in ihrem Speicher; beim Start der Integration und beim Wiederverbinden wird immer gesendet (PL, 02.12.).
 
 ## 4. Abläufe
 
@@ -725,11 +766,11 @@ Reihenfolge bei jedem Verbinden der Box:
 
 1.  Verbinden mit Will `offline`.
 2.  Abonnieren: `tobibox/config`, `tobibox/auswahl` (seit 01.12.), `tobibox/<box>/cmd`,
-    `tobibox/<box>/unknown/+/ack`, `homeassistant/status`.
+    `tobibox/<box>/unknown/+/ack`, `homeassistant/status`, `tobibox/<box>/vorgaben` (seit 02.12., Ladeschutz).
 3.  `online` (retained) veröffentlichen.
 4.  Discovery veröffentlichen (Abschnitt 6) und `status` (seit 16.11. mit `gehoert_wartet` `true`, wenn die Box Stufe B kann; 4.5).
 5.  Offene Einträge aus `unknown.json` veröffentlichen.
-6.  Die retained `tobibox/config` trifft ein und wird nach 5.2 behandelt; ebenso die retained `tobibox/auswahl` nach 5.4 (seit 01.12.).
+6.  Die retained `tobibox/config` trifft ein und wird nach 5.2 behandelt; ebenso die retained `tobibox/auswahl` nach 5.4 (seit 01.12.) und die retained `tobibox/<box>/vorgaben` nach 3.10 (seit 02.12.).
 
 ### 4.5 Gehört melden: Handshake, Senden, Quittung (seit 16.11., Stufe B)
 
@@ -824,6 +865,7 @@ gespeichert wird danach Version 2 (Entscheidung F, 05.11.).
     die HA-Aktion „Liste neu ausrollen“ (neue Listen-ID), wie das Betriebshandbuch
     es beschreibt.
 *   Die Box merkt sich nur die jeweils gespeicherte Liste, keine Historie.
+*   **Ausnahme (Ladeschutz, 02.12.):** Das Thema `tobibox/<box>/vorgaben` (3.10) hat **keine Revision**. Es gilt nicht die Regel aus 5.2, sondern die letzte gültige Nachricht (3.10). Grund: `docs/designs/akku-ladeschutz.md`, P4.
 
 ### 5.4 Revision und Listen-ID der Auswahl (seit 01.12.)
 
@@ -939,6 +981,33 @@ Beispiel der Nachricht für den Knopf „Sync jetzt“ (Thema
 }
 ```
 
+### 6.3 Auswahl „Ladeschutz“ (seit 02.12., Ladeschutz)
+
+Die **HA-Integration** (nicht die Box) legt je Box eine Auswahl `select` an. Sie darf als Konto `homeassistant` alle Themen schreiben. Die Box löscht fremde Discovery-Themen nicht. Die Angaben stehen in `docs/designs/akku-ladeschutz.md`, Abschnitt 5. Das ist die Ausnahme zu Abschnitt 6 oben: Diese Auswahl hat **kein** `availability_topic`, sie bleibt also auch bei einer offline Box bedienbar.
+
+*   Thema: `homeassistant/select/tobibox_<box>/ladeschutz/config`, retained, QoS 1.
+*   Gerät: **nur** `identifiers: ["tobibox_<box>"]` wie in 6.1, also dasselbe Gerät wie die Box. Kein `name` und keine weiteren Geräteangaben: Die kennt nur die Box (Anzeigename, Version), sie gelten aus ihrer Discovery. **(PL, 02.12.)**
+*   `unique_id`: `tobibox_<box>_ladeschutz`.
+*   Optionen: `An`, `24 Stunden aus`, `Aus`.
+*   `state_topic`: `tobibox/<box>/vorgaben` (3.10). Der angezeigte Wert kommt aus `ladeschutz.soll` (`an` → `An`, `aus_bis` → `24 Stunden aus`, `aus` → `Aus`), siehe `value_template` im Beispiel.
+*   `command_topic`: `tobibox/<box>/ui/ladeschutz` (3.8).
+*   Die Integration veröffentlicht diese Discovery beim Start und bei jedem Wiederverbinden mit MQTT für jede bekannte Box; sie löscht sie nicht. (PL, 02.12.)
+
+Beispiel der Nachricht (Box 1, Thema `homeassistant/select/tobibox_box1/ladeschutz/config`):
+
+```json
+{
+  "name": "Ladeschutz",
+  "unique_id": "tobibox_box1_ladeschutz",
+  "has_entity_name": true,
+  "options": ["An", "24 Stunden aus", "Aus"],
+  "state_topic": "tobibox/box1/vorgaben",
+  "value_template": "{% if value_json.ladeschutz.soll == 'aus_bis' %}24 Stunden aus{% elif value_json.ladeschutz.soll == 'aus' %}Aus{% else %}An{% endif %}",
+  "command_topic": "tobibox/box1/ui/ladeschutz",
+  "device": { "identifiers": ["tobibox_box1"] }
+}
+```
+
 ## 7. Mosquitto-Rechte je Box-Konto
 
 Das Mosquitto-Add-on in HA (7.1.3) läuft mit `customize.active: true`. Die Box-Konten werden
@@ -962,6 +1031,7 @@ Rechte für das Konto `box1` (für `box2` entsprechend; ein Konto je Box):
 user box1
 topic read tobibox/config
 topic read tobibox/auswahl
+topic read tobibox/box1/vorgaben
 topic read tobibox/box1/cmd
 topic read tobibox/box1/unknown/+/ack
 topic read homeassistant/status
@@ -972,7 +1042,7 @@ topic write tobibox/box1/unknown/+
 topic write homeassistant/+/tobibox_box1/+/config
 ```
 
-*   Die Box darf **nicht**: `tobibox/config` und `tobibox/auswahl` schreiben, `…/cmd`, `…/ack` und
+*   Die Box darf **nicht**: `tobibox/config`, `tobibox/auswahl` und `tobibox/<box>/vorgaben` schreiben (Ladeschutz, 02.12.: nur lesen), `…/cmd`, `…/ack` und
     `…/ui/…` schreiben, Themen anderer Boxen lesen oder schreiben, Themen unter
     `homeassistant/` außer der eigenen Discovery schreiben.
 *   `topic write tobibox/box1/unknown/+` erlaubt auch das Löschen der
@@ -983,6 +1053,7 @@ topic write homeassistant/+/tobibox_box1/+/config
     ```
     pattern read tobibox/%u/cmd
     pattern read tobibox/%u/unknown/+/ack
+    pattern read tobibox/%u/vorgaben
     pattern write tobibox/%u/online
     pattern write tobibox/%u/status
     pattern write tobibox/%u/event
@@ -1007,6 +1078,7 @@ topic write homeassistant/+/tobibox_box1/+/config
     die Zeile `topic read tobibox/auswahl` je Box-Block bzw. `pattern read tobibox/auswahl` in der Form mit `pattern` (oben). Die Beispieldatei
     `homeassistant/mosquitto/accesscontrollist.example` und `docs/betrieb/mqtt-konten.md` sind nachgezogen; auf dem HA-Rechner die Datei `accesscontrollist` entsprechend ergänzen
     und das Add-on neu starten. Der Befehl `loeschen_bestaetigen` und das Ereignis `auswahl_abgelehnt` brauchen **keine** neue Regel (`…/cmd` und `…/event` stehen schon in der Liste).
+*   **Ladeschutz (02.12.):** Das Konto jeder Box darf `tobibox/<box>/vorgaben` **lesen**, nie schreiben; die HA-Integration (Konto `homeassistant`) schreibt. Neu sind die Zeile `topic read tobibox/<box>/vorgaben` je Box-Block bzw. `pattern read tobibox/%u/vorgaben` in der Form mit `pattern` (oben). Nach der Änderung das Add-on neu starten, **nur nach Tobias' Ja** (Design 7). Die Beispieldatei `homeassistant/mosquitto/accesscontrollist.example` und `docs/betrieb/mqtt-konten.md` sind nachgezogen; auf dem HA-Rechner die Datei `accesscontrollist` entsprechend ergänzen. Eine Box ohne diese Regel bekommt das Thema nicht und bleibt bei Vorgabe bzw. Datei.
 *   Stufe B (16.11.) braucht **keine** neue Regel: `gespielt` geht auf `tobibox/<box>/event`, die Quittung auf `tobibox/<box>/cmd` (beide stehen schon
     in der Liste).
 
@@ -1017,13 +1089,14 @@ topic write homeassistant/+/tobibox_box1/+/config
     `homeassistant/status` und die Discovery-Nachrichten sind Text bzw. Format
     von Home Assistant). Beide Versionen sind hier `1`.
 *   **Ohne Erhöhung** erlaubt: neue optionale Felder, neue `art`-Werte in
-    `event`, neue Entitäten, neue `befehl`-Werte, **(01.12.)** ein neues Thema, das alte Boxen nicht abonnieren (`tobibox/auswahl`, 3.9). Empfänger ignorieren
+    `event`, neue Entitäten, neue `befehl`-Werte, **(01.12.)** ein neues Thema, das alte Boxen nicht abonnieren (`tobibox/auswahl`, 3.9) und **(Ladeschutz, 02.12.)** `tobibox/<box>/vorgaben` (3.10). Empfänger ignorieren
     Unbekanntes: unbekannte Felder werden ignoriert, ein unbekannter `befehl`
     wird mit `event` `art="fehler"` (`code="befehl_unbekannt"`) beantwortet und
     sonst verworfen. **Neu zugesichert (16.11.):** Ein Empfänger **ignoriert** auch eine unbekannte `art` in `event`
     (HA legt sie nicht ab, die Box hat keine) und unbekannte Werte in `status.box_faehig`. Das galt vor Stufe B für die Integration nicht (sie
     legte jede `art` in die Liste der Meldungen); darum schützt der Handshake (4.5): Eine Box sendet `gespielt` nur an eine Integration, die ihn
     beantwortet hat.
+*   **Ladeschutz (02.12.), Zusammenspiel:** Eine alte Box abonniert `vorgaben` nicht und sendet die neuen `status`-Felder `ladeschutz` und `laedt` nicht. Eine alte Integration sendet `vorgaben` nicht. Die Box nimmt dann die Vorgabe `an` bzw. den Stand aus `var/vorgaben.json` (3.10). `v` bleibt 1.
 *   **Erhöhung** von `v` bei: Feld entfernt oder umbenannt, Bedeutung oder
     Wertebereich geändert, neues Pflichtfeld. Ein Empfänger, der ein größeres `v`
     sieht als er kennt, verwirft die Nachricht und protokolliert sie; die Box
@@ -1110,3 +1183,4 @@ Projektleitung (P) entschieden oder aus dem Goldfisch-Review übernommen
 19. **Auswahl je Box (01.12., AW1; Design `docs/designs/auswahl-je-box.md` Rev. 3, Entscheidungen von Tobias am 01.12. freigegeben):** eigenes retained Thema `tobibox/auswahl`
     (3.9) mit Revision als Unix-Zeit (5.4), `status.auswahl` und `status.speicher_gesamt_mb` (3.3), Box-Befehl `loeschen_bestaetigen` (3.7), Ereignis `auswahl_abgelehnt` (3.4),
     Sensor „Auswahl“ (6.2), Leserecht (7). Additiv, `v` bleibt 1.
+20. **Ladeschutz (02.12., LS0; Design `docs/designs/akku-ladeschutz.md` Rev. 2.2, Abschnitt 8, von Tobias freigegeben):** eigenes retained Thema `tobibox/<box>/vorgaben` ohne Revision (3.10; P3, P4), Statusfelder `ladeschutz` und `laedt` (3.3), Fehlercode `akku_faellt_am_strom` (3.4), Eingabe `ui/ladeschutz` (3.8), Auswahl-Entität durch die Integration (6.3), Leserecht (7). Additiv, `v` bleibt 1.

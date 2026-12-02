@@ -76,6 +76,7 @@ from .eingang import Eingang
 from .fehler import TobiboxFehler
 from .hoerkopie import HoerkopieDienst
 from .favoriten import Favoriten
+from .vorgaben import Vorgaben
 from .gehoert import Gehoert
 from .hoerstelle import Hoerstellen
 from .lernmodus import Lernmodus
@@ -202,6 +203,7 @@ class Hub:
         self.gehoert = Gehoert(self)
         self.reinhoeren = Reinhoeren(self)
         self.favoriten = Favoriten(self)
+        self.vorgaben = Vorgaben(self)  # Ladeschutz je Box (Design ``akku-ladeschutz.md`` 5)
         self.online = OnlineDienst(self)  # Online-Suche (Design online-suche.md); vor ``Medien``: ``media.py`` ruft ihn
         self.medien = Medien(self)
         self.eingang = Eingang(self)
@@ -214,6 +216,7 @@ class Hub:
         self._export_fehler_seit: str | None = None
         self.start_fertig = asyncio.Event()
         self._start_task: asyncio.Task | None = None
+        self._vorgaben_task: asyncio.Task | None = None
         self._abmelden: list[Callable[[], None]] = []
         self._buendel: dict[tuple, dict[str, Any]] = {}
         self._anfragen: OrderedDict[str, tuple[str, str, Any, float]] = OrderedDict()
@@ -239,6 +242,7 @@ class Hub:
         await self.medieninfo.async_laden()
         await self.hoerstellen.async_laden()
         await self.favoriten.async_laden()
+        await self.vorgaben.async_laden()
         await self.online.async_laden()
         await self.gehoert.async_start()  # öffnet ``gehoert.sqlite``; ohne Datei startet „Gehört“ ohne die Fähigkeit (vor MQTT: der Handshake braucht sie)
         self.reinhoeren.start()
@@ -247,6 +251,8 @@ class Hub:
         self._abmelden.append(self.hass.bus.async_listen(EVENT_HOMEASSISTANT_STOP, self._ha_stop))
         await self.hoerkopie.async_start()  # sucht ``ffmpeg``: entscheidet über die Fähigkeit ``hoerkopie``
         await self.mqtt.async_start()
+        # Start: Soll und Discovery des Ladeschutzes immer senden (ohne MQTT beim nächsten Verbinden); im Hintergrund, damit ein Broker ohne PUBACK den Start nicht aufhält
+        self._vorgaben_task = self.hass.async_create_background_task(self.vorgaben.nachholen(), "tobibox_vorgaben_start")
         self._start_task = self.hass.async_create_background_task(self._start_pruefung(), "tobibox_start")
         self._abmelden.append(
             async_track_time_interval(self.hass, self._timer_pruefung, timedelta(seconds=PRUEF_INTERVALL_S))
@@ -284,16 +290,17 @@ class Hub:
         for v in list(self.lernmodus.vorgaenge.values()):
             self.lernmodus._timer_loeschen(v)
         self.mqtt.async_stop()
+        await self.vorgaben.async_stop()
         await self.auswahl.async_stop()
         self.eingang.abbrechen()
         self.cover.abbrechen()
         self.dauer.abbrechen()
         self.hoerkopie.abbrechen()
         await self.online.async_stop()
-        for t in (self._start_task, self._export_task):
+        for t in (self._start_task, self._export_task, self._vorgaben_task):
             if t is not None and not t.done():
                 t.cancel()
-        for t in (self._start_task, self._export_task):
+        for t in (self._start_task, self._export_task, self._vorgaben_task):
             if t is not None:
                 with contextlib.suppress(asyncio.CancelledError, Exception):
                     await t
@@ -473,6 +480,7 @@ class Hub:
             "lernmodus": v.zu_daten() if v else None,
             "akku_entitaet": self.akku_entitaet(box),
             "auswahl": box_stand(z.status),  # Auswahl je Box (Vertrag W, 3.7): aus ``status.auswahl``, ``None`` ohne Meldung
+            "ladeschutz_soll": self.vorgaben.soll(box),  # Ladeschutz (Vertrag W, 3.7): das Soll aus dem Store, ohne Eintrag ``an``
         }
         if mit_ereignisse:
             aus["ereignisse"] = list(self.store.box_ereignisse.get(box, []))
@@ -594,6 +602,7 @@ class Hub:
     async def nachholen(self) -> None:
         """Broker wieder da: offene Veröffentlichung und offene ``ack`` nachholen (Vertrag W, 13.6)."""
         async with self._nachholen_sperre:
+            await self.vorgaben.nachholen()  # Ladeschutz: unabhängig vom Zustand der Konfiguration, auch vor Ende der ersten Prüfung
             if not self.start_fertig.is_set():
                 return
             if self.store.zustand == ZUSTAND_OK:

@@ -227,6 +227,7 @@ export const STATUS = {
   folge_ohne_nummer: '{folge}', // neu, nicht im Design
   akku: 'Akku {prozent} %.',
   akku_laedt: 'Akku {prozent} %, lädt.',
+  akku_am_strom: 'Akku {prozent} %, am Strom.', // Ladeschutz, 02.12.: Strom am Eingang, die Box meldet aber nicht „lädt“
   akku_fast_leer: 'Akku fast leer ({prozent} %). Bitte laden.',
   zuletzt: 'Zuletzt gesehen: {zeit}. Akku war bei {prozent} %.',
   zuletzt_ohne_akku: 'Zuletzt gesehen: {zeit}.', // neu, nicht im Design
@@ -695,14 +696,24 @@ export function beginntMitNummer(name, nummer) {
   return new RegExp(`^\\s*(?:(?:folge|episode|nr\\.?|teil|kapitel|lied|track)\\s*#?0*${n}(?![0-9])|0*${n}(?:\\s*[:.)–—-]|\\s*$))`, 'i').test(String(name ?? ''));
 }
 
+// Ladeschutz, 02.12. (Design Akku-Ladeschutz 6): „lädt“ nur, wenn die Box `laedt = true` meldet. Strom am Eingang (`lader`) mit
+// `laedt` = false oder null heißt „am Strom“. Fehlt `laedt` ganz (alte Box), bleibt die heutige Anzeige („lädt“ bei Strom).
+// Gibt 'laedt', 'strom' oder 'nichts' zurück.
+export function akkuArt(lader, laedt) {
+  if (laedt === true) return 'laedt';
+  if (lader === true) return laedt === undefined ? 'laedt' : 'strom';
+  return 'nichts';
+}
+
 // Satz, Nebentext und Warnung für eine Box-Karte (Design 5.1.1).
 // box: { anzeige, online (true|false|null), zustand, serie, folge, folge_nummer,
-//        akku_prozent, lader, zeit_letzte_meldung, konfig_stand, abweichung_min }
+//        akku_prozent, lader, laedt (true|false|null|fehlt), zeit_letzte_meldung, konfig_stand, abweichung_min }
 export function statusSatz(box = {}) {
   const anzeige = box.anzeige || DEFAULT.box;
   const serie = box.serie || '';
   const prozent = box.akku_prozent;
-  const laedt = box.lader === true;
+  const art = akkuArt(box.lader, box.laedt);
+  const akkuSatz = art === 'laedt' ? STATUS.akku_laedt : art === 'strom' ? STATUS.akku_am_strom : STATUS.akku;
   const konfigWartet = box.konfig_stand !== undefined && box.konfig_stand !== 'aktuell'
     && (box.online === false || (box.abweichung_min ?? 0) > 5);
   const nebe = [];
@@ -733,22 +744,22 @@ export function statusSatz(box = {}) {
     } else {
       satz = fuellen(STATUS.spielt_ohne_serie, { anzeige });
     }
-    nebe.push(akku(laedt ? STATUS.akku_laedt : STATUS.akku));
+    nebe.push(akku(akkuSatz));
   } else if (box.zustand === 'pausiert') {
     lage = 'pausiert';
     satz = fuellen(STATUS.pausiert, { anzeige, serie });
-    nebe.push(akku(laedt ? STATUS.akku_laedt : STATUS.akku));
+    nebe.push(akku(akkuSatz));
   } else if (box.zustand === 'herunterfahren') {
     lage = 'herunterfahren';
     satz = fuellen(STATUS.herunterfahren, { anzeige });
   } else {
     lage = 'bereit';
     satz = fuellen(STATUS.bereit, { anzeige });
-    nebe.push(akku(laedt ? STATUS.akku_laedt : STATUS.akku));
+    nebe.push(akku(akkuSatz));
   }
 
   // Akku ≤ 20 % ohne Laden: orange Warnung statt des normalen Akkutexts (Design 5.1.1).
-  if (lage !== 'offline' && lage !== 'herunterfahren' && typeof prozent === 'number' && prozent <= 20 && !laedt) {
+  if (lage !== 'offline' && lage !== 'herunterfahren' && typeof prozent === 'number' && prozent <= 20 && box.lader !== true) { // nur `lader`, nicht `laedt` (Ladeschutz, 02.12.)
     warnung = true;
     nebe[nebe.length - 1] = fuellen(STATUS.akku_fast_leer, { prozent });
   }
@@ -887,7 +898,21 @@ export const GERAETE_SEITE = {
     nie: 'noch nicht gemeldet', // neu, nicht im Design
     akku: 'Akku',
     akku_laedt: '{prozent} %, lädt',
+    akku_am_strom: '{prozent} %, am Strom', // Ladeschutz, 02.12.
     akku_ohne_laden: '{prozent} %',
+    ladeschutz: {
+      label: 'Ladeschutz (lädt nur bis etwa 80 %)', // Ladeschutz, 02.12. (Design Akku-Ladeschutz 6)
+      an: 'An',
+      aus_24h: '24 Stunden aus',
+      aus: 'Aus',
+      aus_bis_heute: 'Aus bis heute, {uhr} Uhr, dann wieder an.',
+      aus_bis_morgen: 'Aus bis morgen, {uhr} Uhr, dann wieder an.',
+      aus_bis_datum: 'Aus bis {datum}, {uhr} Uhr, dann wieder an.', // neu, nicht im Design (nur falls `bis` nicht heute oder morgen liegt)
+      uebernommen_offline: 'Wird übernommen, sobald {anzeige} online ist.',
+      noch_nicht: 'Noch nicht übernommen.',
+      meldet_nicht: '{anzeige} meldet den Ladeschutz nicht.',
+      notregel: 'Ladeschutz ausgesetzt: Der Akku wurde am Strom leerer. Bitte ansehen.',
+    },
     akku_unbekannt: '–', // Vertrag 2089: was fehlt, lässt die Seite weg oder zeigt „–“
     laeuft: 'Läuft gerade',
     nichts: 'nichts',

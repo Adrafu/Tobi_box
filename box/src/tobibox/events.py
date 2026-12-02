@@ -427,13 +427,20 @@ class AkkuStand(Ereignis):
 
 @dataclass(frozen=True, slots=True)
 class AkkuTiefstand(Ereignis):
-    pass
+    """Akku kritisch leer, Box nicht am Lader. ``notregel=True`` (Ladeschutz, 02.12.): kritisch leer trotz Strom am Eingang bei aktiver
+    Notregel; ``idle`` wertet es dann auch am Strom aus (``core-interface.md`` 9 Punkt 15)."""
+
+    notregel: bool = False
 
 
 @dataclass(frozen=True, slots=True)
 class AkkuWarnung(Ereignis):
     """Der Akku ist ohne Strom am Eingang auf ``warnung_prozent`` gefallen (Entscheidung Z, zweite Stufe, 11.11.): einmal, dann erst wieder
-    nach Hysterese. ``idle`` gibt den Ton ``akku_warnung`` und die Akku-Anzeige aus; das Hörspiel läuft weiter."""
+    nach Hysterese. ``idle`` gibt den Ton ``akku_warnung`` und die Akku-Anzeige aus; das Hörspiel läuft weiter.
+
+    ``notregel=True`` (Ladeschutz, 02.12.): bei aktiver Notregel auch am Strom; ``idle`` wertet es dann trotz Lader aus."""
+
+    notregel: bool = False
 
 
 @dataclass(frozen=True, slots=True)

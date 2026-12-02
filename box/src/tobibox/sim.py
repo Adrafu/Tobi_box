@@ -158,6 +158,8 @@ class Sim:
         self.netz_haken: Callable[[str], Any] | None = None
         #: Haken des Dienstes (12.11.): ``leser_strom_haken(lader)`` läuft nach einem ``strom`` mit ``quelle=leser`` (der Dienst merkt den Wert).
         self.leser_strom_haken: Callable[[bool], Any] | None = None
+        #: Haken des Dienstes (Ladeschutz, 02.12.): ``ladeschutz_haken(an)`` stellt das Ist des Ladeschutzes im ``SimStrom`` ein (``sim power --ladeschutz``).
+        self.ladeschutz_haken: Callable[[bool], Any] | None = None
         #: Haken des Dienstes (AP 4.8). ``kopfhoerer_haken(steckt)`` stellt den Treiber der ``Buchse`` ein und lässt sie melden.
         #: ``zeit_haken(wall)`` stellt die Wanduhr (``None``: echte Uhr zurück) und gibt ``False`` zurück, wenn die Uhr das nicht kann.
         #: ``None``: ``sim`` gibt ``Kopfhoerer`` selbst aus; ``zeit`` ist dann nicht verfügbar.
@@ -357,14 +359,16 @@ class Sim:
         if befehl == "zeit":
             return self._zeit(d)
         if befehl == "strom":
-            lader, akku = d.get("lader"), d.get("akku")
+            lader, akku, schutz = d.get("lader"), d.get("akku"), d.get("ladeschutz")
             quelle = d.get("quelle", "pisugar")
             if quelle not in ("pisugar", "leser"):
                 raise Ungueltig("quelle ungueltig")
-            if lader is None and akku is None:
+            if lader is None and akku is None and schutz is None:
                 raise Ungueltig("lader oder akku fehlt")
-            if quelle == "leser" and (lader is None or akku is not None):
+            if quelle == "leser" and (lader is None or akku is not None or schutz is not None):
                 raise Ungueltig("quelle leser: nur lader")
+            if schutz is not None and not isinstance(schutz, bool):
+                raise Ungueltig("ladeschutz ungueltig")
             if lader is not None and not isinstance(lader, bool):
                 raise Ungueltig("lader ungueltig")
             if akku is not None and (isinstance(akku, bool) or not isinstance(akku, int) or not 0 <= akku <= 100):
@@ -376,6 +380,20 @@ class Sim:
                 # die zweite Strom-Quelle (Zeile ``LADER`` des Lesers, Ein/Aus, 10.11.): der simulierte Leser meldet sie selbst
                 haken = self.leser_strom_haken
                 return {"ok": True}, [ev.LaderGeaendert(lader, "leser")], (lambda: haken(lader)) if haken else None  # type: ignore[arg-type,misc]
+            if schutz is not None:
+                # Ladeschutz (02.12.): das Ist des Schutzes im ``SimStrom`` von außen setzen (Test „verloren“); ohne ``power`` geht das nicht
+                if self.ladeschutz_haken is None:
+                    return {"ok": False, "fehler": "ladeschutz nicht verfuegbar"}, [], None
+
+                async def aufruf() -> None:
+                    for r in (
+                        self.ladeschutz_haken(schutz),  # type: ignore[misc]
+                        self.strom_haken(lader, akku) if self.strom_haken is not None and (lader is not None or akku is not None) else None,  # type: ignore[misc]
+                    ):
+                        if inspect.isawaitable(r):
+                            await r
+
+                return {"ok": True}, [], aufruf
             if self.strom_haken is not None:
                 return {"ok": True}, [], lambda: self.strom_haken(lader, akku)  # type: ignore[misc]
             aus: list[ev.Ereignis] = []

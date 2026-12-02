@@ -7,6 +7,8 @@
     `guard.py`, seit 16.11. der Beobachter `gehoert`) und die HA-Integration (`media.py`, `store.py`, `mqtt.py`, seit 16.11. der Speicher für „Gehört“, seit 18.11. der Speicher der Online-Suche).
 *   Ein AP, das ein Schema einführt oder ändert, ergänzt dieses Dokument
     (siehe Umsetzungsplan).
+*   **Änderung 02.12. (Ladeschutz, Paket LS0; Vertragsänderungen von Tobias am 02.12. freigegeben; alles additiv, `schema_version` bleibt):** Grundlage `docs/designs/akku-ladeschutz.md` (Rev. 2.2, Abschnitte 4.2, 4.4, 4.6, 5 und 8).
+    **Box:** neue Zustandsdatei `var/vorgaben.json` (das gültige Soll; 1.6 und 1.7). **HA:** neuer Store `tobibox.vorgaben` (12.3). **Ereignisprotokoll:** Zeilen `power`/`ladeschutz` und die Meldung `akku_faellt_am_strom` (8). Keine Änderung an `config.json`, `resume.json`, `serie.json` oder an den anderen Dateien.
 *   **Änderung 01.12. (Auswahl je Box, Paket AW1; von Tobias freigegeben am 01.12.; alles additiv, `schema_version` bleibt):** Grundlage `docs/designs/auswahl-je-box.md` (Rev. 3, Abschnitte 4.4 bis 4.6, 5.1 bis 5.6, 7).
     **Box:** neue Zustandsdateien `var/auswahl.json` (Auswahl und Stand ihrer Umsetzung) und `var/auswahl.filter` (rsync-Filter), Schreibregeln und Schreibbudget (1.6, 1.7).
     **HA:** neue Datei `auswahl.json` der Integration (nicht in `config.json`, nicht im Export). **`serie.json`:** neue optionale Felder `auf_boxen`, `auf_boxen_am` und `folgen_info.<folge>.eingang_am`
@@ -190,10 +192,12 @@ Beim Start (und bei jedem Lesen) in dieser Reihenfolge:
 | `gehoert.json` (16.11.) | Box, Zustandsverzeichnis | Box: Beobachter `gehoert` (über `store`, Hintergrund-Schreiber wie `outbox`; synchron bei `herunterfahren` und `dienst_ende`) | Box: `app` (beim Start), `ha` (Senden) | **nie**; **nicht** in der Rückfall-Sicherung des Updates (Abschnitt 7) |
 | `gehoert.sqlite` (16.11.) | HA, `<config>/tobibox/` (nicht `.storage/`, nicht auf dem NAS) | HA-Integration | HA-Integration | **nie**; Teil der HA-Sicherung (Abschnitt 12.1) |
 | `tobibox.favoriten` (16.11.) | HA, `.storage/` (HA-`Store`), nicht auf dem NAS | HA-Integration | HA-Integration | **nie**; Teil der HA-Sicherung (Abschnitt 12.2) |
+| `tobibox.vorgaben` (Ladeschutz, 02.12.) | HA, `.storage/` (HA-`Store`), nicht auf dem NAS | HA-Integration | HA-Integration | **nie**; Teil der HA-Sicherung (Abschnitt 12.3) |
 | `cover-online.jpg` (18.11.) | NAS, `medien/<ordner>/` | HA-Integration (Online-Suche; Befehl `online/uebernehmen`, Vertrag W, 3.15) | HA-Integration | **nie** (vom Sync ausgenommen, `cover*.jpg`, Abschnitt 5) |
 | `tobibox.online` (18.11.) | HA, `.storage/` (HA-`Store`), nicht auf dem NAS | HA-Integration (Online-Suche) | HA-Integration | **nie**; Teil der HA-Sicherung; nicht neu berechenbar (Abschnitt 5b) |
 | `var/auswahl.json` (01.12.) | Box, Zustandsverzeichnis (`var/`) | Box: `sync` (Rechte 600, atomar, Verfahren 1.2 mit `.bak`, 1.3) | Box: `app` (beim Start, auch ohne Netz), `sync`, `ha` (Status) | **nie**; **nicht** in der Rückfall-Sicherung des Updates (Abschnitt 7; lässt sich neu rechnen); Beschreibung unten |
 | `var/auswahl.filter` (01.12.) | Box, Zustandsverzeichnis (`var/`) | Box: `sync` (Rechte 600, atomar), vor **jedem** rsync neu | rsync (`--include-from`) | **nie** |
+| `var/vorgaben.json` (Ladeschutz, 02.12.) | Box, Zustandsverzeichnis (`var/`) | Box: `ladeschutz` (atomar nach 1.2, nur bei Änderung) | Box: `ladeschutz` (beim Start) | **nie** (auch nicht in der Rückfall-Sicherung des Updates, Abschnitt 7); Beschreibung unten |
 | `auswahl.json` (01.12.) | HA, `<config>/tobibox/` (wie `gehoert.sqlite`) | HA-Integration | HA-Integration | **nie**; nicht im Export (`export/config.json`) und nicht in früheren Ständen; Beschreibung unten |
 | `tonies.json` (18.11.) | HA, `<config>/tobibox/` (nicht `.storage/`, nicht auf dem NAS) | HA-Integration (Online-Suche, Abruf der Tonie-Liste) | HA-Integration | **nie**; darf fehlen (Abschnitt 13) |
 
@@ -275,6 +279,21 @@ Datei bedeutet Einschalten (CUJ 20). Kein `schema_version`, nicht im Sync, nicht
     (ein Schreibvorgang). Wie HA den Beginn bestimmt: `mqtt-v1.md`, 4.5, Punkt 6.
 *   Die Datei steht **nicht** in der Rückfall-Sicherung des Updates (Abschnitt 7): Ein Rückfall spielt nur `config.json`, `resume.json`, `unknown.json` zurück; ein
     alter Stand von `gehoert.json` würde bereits quittierte Zeilen noch einmal senden. Sie wird nie gesynct.
+
+**Ladeschutz (Ladeschutz, 02.12.; `docs/designs/akku-ladeschutz.md`, 4.2):** `var/vorgaben.json` hält das zuletzt gültige Soll des Ladeschutzes, wie HA es je Box in `tobibox/<box>/vorgaben` veröffentlicht hat (`mqtt-v1.md`, 3.10). Die Box liest die Datei beim Start, damit das letzte Soll auch ohne Netz gilt. Aufbau:
+
+```json
+{
+  "schema_version": 1,
+  "ladeschutz": { "soll": "aus_bis", "bis": 1764776400 }
+}
+```
+
+*   `ladeschutz` ist der Inhalt der Nachricht: `soll` ist `an`, `aus` oder `aus_bis`; `bis` gibt es nur bei `aus_bis` (ganze Zahl, Unix-Sekunden). Das Versionsfeld heißt hier `schema_version` (1.1), in der Nachricht `v`.
+*   **Schreibregel:** nur bei Änderung des gültigen Solls, atomar nach 1.2. Kommt eine Nachricht mit gleichem Inhalt, wird nichts geschrieben.
+*   **Fehlt die Datei, ist sie kaputt oder hat sie eine neuere `schema_version`** (1.5), gilt Vorgabe `an`. Gelesen wird wie bei den anderen Zustandsdateien nach 1.3 und 1.5 (kaputt: nach `.defekt` umbenennen, `.bak` versuchen); erst ohne gültige Datei und ohne gültige `.bak` gilt `an`. Damit bleibt der kaputte Inhalt zur Fehlersuche erhalten (Festlegung PL 02.12., ersetzt „nicht überschreiben“ aus Design 4.2).
+*   **Ablauf:** Der Ablauf von `aus_bis` (Zeitpunkt `bis` erreicht, Uhr sicher) schreibt die Datei nicht. Die Box rechnet ihn beim Lesen aus (Design 4.2).
+*   Nicht in der Rückfall-Sicherung des Updates (Abschnitt 7): Das Schema ändert sich mit einem Update nicht, die Datei bleibt beim Rückfall einfach liegen (PL, 02.12.).
 
 **Auswahl je Box (01.12.; `docs/designs/auswahl-je-box.md`, 4.5, 4.6, 5.1, 5.3, 5.4, 5.6):**
 
@@ -367,6 +386,7 @@ Datei bedeutet Einschalten (CUJ 20). Kein `schema_version`, nicht im Sync, nicht
     Obergrenze: je gelöschtem Ordner ein Schreibvorgang einer Datei von wenigen KB (`auswahl` mit Liste, Stand, Protokoll). Löschen ist selten (Abwählen, Altersgrenze, Alterung der Auswahl) und je Lauf durch die Grenze von 25 % und den rsync-Schutz begrenzt;
     ein Lauf, der wartet, löscht nichts und schreibt nur einmal. Eine feste Zahl je Tag gibt es nicht; die Zahl der Schreibungen zählt der Speicher (`schreibungen`) und das Protokoll. `var/auswahl.filter`:
     eine Schreibung je rsync-Lauf, also zwei je Sync (Trockenlauf und echter Lauf).
+*   `var/vorgaben.json` (Ladeschutz, 02.12.): eine Schreibung je **Änderung** des gültigen Solls (nach 1.6). HA veröffentlicht nach jeder Änderung, beim Start und beim Wiederverbinden (`mqtt-v1.md` 3.10). Der Ablauf von `aus_bis` und der Start schreiben nichts. Obergrenze: je geänderter gültiger Nachricht eine Schreibung von wenigen Bytes.
 *   `unknown.json`: eine Schreibung je neuer Meldung und je Bestätigung.
 *   `config.json`: eine Schreibung je angenommener Liste.
 *   `update.json`: je Start im Zustand `testing` eine Schreibung (Zähler).
@@ -940,6 +960,18 @@ Beispiel (simuliertes Ereignis):
 Obergrenze des Protokolls: Pi: journald mit begrenztem Platz; Mac: bis zu
 5 Dateien zu je 1 MB (Vorschlag aus dem Design, im Pi-Probelauf geprüft).
 
+**Ladeschutz (Ladeschutz, 02.12.; Design 4.3, 4.6):** Zeilen des Ladeschutzes haben `baustein` `power` und `ereignis` `ladeschutz`. Der Wert von `ergebnis` ist:
+
+| `ergebnis` | Wann | `daten` |
+|---|---|---|
+| `gesetzt` | das Ist wurde gesetzt; nur beim Wechsel | `soll`, `ist_vorher`, `grund`: `start` (Dienststart), `neu` (neue gültige Nachricht) oder `verloren` (der Schutz war nach einem Neustart des PiSugar aus) |
+| `gescheitert` | Setzen oder Lesen des Ist ist fehlgeschlagen; einmal je Störung | `soll`, `detail` |
+| `wieder_gut` | das Ist stimmt wieder mit dem Soll überein; nur beim Wechsel | `soll` |
+| `notregel_an` | die Notregel setzt den Ladeschutz aus (Design 4.6); nur beim Wechsel (PL, 02.12.) | `soll` |
+| `notregel_aus` | die Notregel endet (Akku 50 %, Strom getrennt oder Neustart); nur beim Wechsel (PL, 02.12.) | `soll` |
+
+Die Notregel (Design 4.6) gibt die Meldung `fehler` mit `code = "akku_faellt_am_strom"` aus, einmal je Auslösen der Notregel. Die Meldung an HA veröffentlicht `ha` (Design 4.6); das ist kein Protokolleintrag von `ha`. Die Zeile: `baustein` `power`, `ereignis` `fehler`, `ergebnis` `fehler`, `daten.code` = `akku_faellt_am_strom`. Ebene: `INFO` für `gesetzt`, `wieder_gut`, `notregel_an` und `notregel_aus`; `WARNING` für `gescheitert`; `ERROR` für die Notregel (PL, 02.12.).
+
 ## 9. Papierkorb-Eintrag (`meta.json`) (09.11., Vertrag W, 3.3)
 
 Jeder Eintrag im Papierkorb ist ein Ordner `medien/_papierkorb/<id>/` mit der Datei
@@ -1075,6 +1107,38 @@ HA-`Store` (Version 1, `.storage/`), **für die ganze Familie** (Entscheidung R3
 
 Höchstens **1 000** Einträge; ein Paar (`serie_id`, `folge`) kommt nur einmal vor. Einträge, deren Serie oder Folge es nicht mehr gibt, fallen **beim Lesen** weg (der Speicher wird nicht sofort bereinigt). Der Store wird, wie `tobibox.hoerstellen`,
 im Speicher sofort und auf der Platte gesammelt geschrieben. **Verschieben und Zusammenführen** von Folgen und Serien ziehen die Sterne mit (`serie_id` und `folge` werden umgeschrieben, wie bei den Sitzungen in 12.1; steht der Stern am Ziel schon, bleibt einer). Umbenennen ändert nichts.
+
+### 12.3 Store `tobibox.vorgaben` (Ladeschutz, 02.12.)
+
+HA-`Store` (Version 1, `.storage/`), **je Box** (Muster `tobibox.favoriten`, 12.2). Schlüssel je Box ist ihre Kennung; ohne Eintrag gilt Vorgabe `an`. Jeder Eintrag hat diese Felder:
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `<box>.ladeschutz.soll` | `an` \| `aus` \| `aus_bis` | gewählte Vorgabe |
+| `<box>.ladeschutz.bis` | ganze Zahl (Unix-Sekunden) | nur bei `aus_bis`: Zeitpunkt, ab dem wieder `an` gilt (24 Stunden nach der Wahl) |
+| `<box>.ladeschutz.geaendert_am` | Zeitstempel: ISO 8601 in UTC mit `Z`, auf die Sekunde, wie in 1.1 (PL, 02.12.) | wann die Wahl gesetzt wurde |
+| `<box>.ladeschutz.geaendert_von` | string oder `null` | HA-Benutzer-ID; `null` bei einer Wahl über die Auswahl-Entität, die keinen Benutzer kennt (PL, 02.12.) |
+
+Beispiel (PL, 02.12.): Box `box1` mit „24 Stunden aus“. Für `box2` ohne Eintrag gilt `an`.
+
+```json
+{
+  "version": 1,
+  "data": {
+    "box1": {
+      "ladeschutz": {
+        "soll": "aus_bis",
+        "bis": 1796288400,
+        "geaendert_am": "2026-12-02T09:00:00Z",
+        "geaendert_von": "benutzer-id"
+      }
+    }
+  }
+}
+```
+
+Nach Ablauf von `aus_bis` stellt die Integration auf `an` (Design 5, `async_track_point_in_time`). Nach einem Neustart von HA wird der Zeitpunkt aus dem Store neu geplant; liegt er zurück, gilt sofort `an`. Jede Änderung wird an `tobibox/<box>/vorgaben` veröffentlicht (Design 5). Der Store wird nicht gesynct und liegt nicht auf dem NAS; er gehört zur HA-Sicherung.
+
 
 ## 13. Zwischenspeicher der Online-Suche `<config>/tobibox/tonies.json` (18.11., Vertrag W, 3.15)
 

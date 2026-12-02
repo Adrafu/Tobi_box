@@ -8,6 +8,12 @@
     sich an die Projektleitung.
 *   **Zusammenhang:** Zeilen des Lesers: `reader-v1.md`. Dateien und Schemas:
     `data-model.md`. MQTT: `mqtt-v1.md`.
+*   **Änderung 02.12. (Ladeschutz, LS0; Design `docs/designs/akku-ladeschutz.md` Rev. 2.2, Abschnitte 4.1 bis 4.6; Vertragsänderungen von Tobias am 02.12. freigegeben):**
+    Alles additiv, bestehende Bedeutungen bleiben. Kein neues Kern-Ereignis und kein neuer Befehl im Kern.
+    *   Modul `power` setzt und prüft den Ladeschutz des PiSugar und meldet das Ist (3.6); neues reines Modul `ladeschutz.py` (3.6). Das Soll kommt über `ha` direkt an `ladeschutz` (3.4).
+    *   Notregel bei Akku am Strom unter 30 % (6.5, Punkt 7; 9, Punkt 15).
+    *   Konfiguration `[strom] ladeschutz` und `tobibox sim power --ladeschutz` (9, Punkt 15).
+    *   Konstanten (11) und Statusfelder `ladeschutz` und `laedt` (12.1).
 *   **Änderung 01.12. (Auswahl je Box, AW1; Design `docs/designs/auswahl-je-box.md` Rev. 3, Abschnitte 5.3, 5.5, 5.6 und 7; Vertragsänderungen von Tobias am 01.12. freigegeben):**
     Neu sind: `SyncStarten("auswahl_neu")` und `SyncStarten("loeschen_bestaetigt")` (3.6, 4); die Ereignisse `AuswahlNeu` und `LoeschenBestaetigen` (3.4, von `ha` an `app`; AW1, PL 01.12.);
     `SyncFertig.weggelassen` und `SyncAbgebrochen.geloescht`, beide mit Standardwert 0; `SyncFertig.geloescht` zählt rsync **und** Aufräumen; der Abbruchgrund
@@ -238,6 +244,8 @@ Alle HA-Befehle tragen eine Ablaufzeit. Der Kern prüft sie mit `jetzt.wall` und
 | `HaVerbindung` | `ok: bool` | Verbindung zum Broker steht (`True`) oder ist weg. **Geht nicht an den Kern** (kein Teilautomat verarbeitet sie), sondern nur an den Statussammler und `selftest` (Abschnitt 6.5 und 12). |
 | `Bestaetigt` | `id: str`, `grund: str`, `zuletzt: str`, `art: Literal["unbekannt","gelernt"]` | Bestätigung von HA für einen gemeldeten Eintrag (Abschnitt 7). `zuletzt` und `art` sind die Werte der veröffentlichten Meldung, die HA bestätigt. `app` gibt sie zuerst an `outbox`. **Mit `art="gelernt"` geht sie danach auch an den Kern, aber nur wenn `outbox` sie angenommen hat** (offener Eintrag mit passendem `zuletzt` und `art`; eine veraltete oder doppelte Bestätigung erreicht den Kern nicht) (Entscheidung H, 07.11.): `session` beendet damit das Warten im Lernmodus, wenn `grund="abgelehnt"` und `id` die Kennung des wartenden Tobies ist (Abschnitt 9, Punkt 8). Mit `art="unbekannt"` geht sie nicht an den Kern. |
 
+**Ladeschutz (Ladeschutz, 02.12.):** `ha` nimmt das Soll des Ladeschutzes aus `tobibox/<box>/vorgaben` an (retained, `mqtt-v1.md`, 3.10) und ruft `ladeschutz.nachricht(nutzlast)` direkt auf. Das ist **kein** Ereignis an den Kern und kein Befehl im Kern. `ladeschutz` hält das gültige Soll; `power` fragt es bei jeder Messung ab (`schutz_soll(jetzt, zeit_ok)`, 3.6). Den Status holt `ha` über `ladeschutz.status()` (12.1).
+
 ### 3.5 Bedienung und Kopfhörer (Quelle `controls`, `headphones`; in der Simulation `sim`)
 
 | Ereignis | Felder | Bedeutung |
@@ -251,14 +259,16 @@ Alle HA-Befehle tragen eine Ablaufzeit. Der Kern prüft sie mit `jetzt.wall` und
 
 Quellen am Pi (09.11., AP 4.8): `Hauptknopf` (kurz und lang) kommt von `power` (Taste des PiSugar) oder von `controls` (Knopf am GPIO, `pin_haupt` in `[tasten]`). **B2 (Review, 09.11.; Befund am Pi 01.12., Entscheidung Tobias Weg B):** Der `pisugar-server` schickt Tastenereignisse von BTN (`single`, `double`, `long`) von sich aus an jeden offenen TCP-Client; einen Abfrage-Befehl gibt es nicht. `power.taste_lauf` hält deshalb eine eigene, dauerhaft offene Verbindung (Abonnement; bei Abbruch Wiederverbindung mit steigender Wartezeit) und gibt `single` als `Hauptknopf` kurz und `long` als lang weiter, `double` ohne Bedeutung. Eingeschaltet mit `[strom] taste_pisugar` (Vorgabe: an bei `quelle = "pisugar"`; die alten Schlüssel `taste_befehl` und `taste_intervall_s` sind veraltet und werden mit Warnung ignoriert); ohne `taste_pisugar` und ohne `pin_haupt` warnt der Dienst beim Start (`docs/betrieb/pisugar-wecker.md`, Abschnitt „Hauptknopf“). `Kopfhoerer` kommt von der Buchse (`headphones`) und wird über 2 Messungen entprellt: Ein neuer Wert gilt erst, wenn zwei Messungen hintereinander ihn zeigen.
 
+**Ladeschutz (Ladeschutz, 02.12.; Vermerk zu `power` und Bedienung):** Bedienereignisse ändern sich nicht. Der Ladeschutz des PiSugar steht in 3.6.
+
 ### 3.6 Strom, Netz, Sync, Update
 
 | Ereignis | Felder | Quelle | Bedeutung |
 |---|---|---|---|
 | `LaderGeaendert` | `am_lader: bool`, `quelle: Literal["pisugar","leser"] = "pisugar"` (Ein/Aus, 10.11.) | `power` (`quelle="pisugar"`), `reader` (`quelle="leser"`) | **Strom am Eingang der Box, aus jeder Quelle** (Netzteil, Sockel, Kabel, Powerbank; vorher „am Lader“). `power` meldet `battery_power_plugged` des `pisugar-server`, `reader` den Wert `in` der Zeile `LADER`. Jede Quelle meldet bei einer Änderung und einmal beim ersten bekannten Wert. **Bei Widerspruch gilt der Leser** (`idle` führt die Werte zusammen und protokolliert den Widerspruch, Abschnitt 9, Punkt 9). |
 | `AkkuStand` | `prozent: int` | `power` | 0 bis 100; nur zur Information und für `sync`. |
-| `AkkuTiefstand` | – | `power` | Akku kritisch leer, Box nicht am Lader. |
-| `AkkuWarnung` | – | `power` | Akku ohne Strom am Eingang auf `warnung_prozent` (Vorgabe 10, größer als `tiefstand_prozent`) gefallen (Entscheidung Z, 11.11.). Einmal; erneut erst, wenn der Akku über `warnung_prozent + 3` gestiegen ist oder Strom anlag (Hysterese wie beim Tiefstand, `TIEFSTAND_ABSTAND_PROZENT`). Nicht, wenn der Akku schon auf oder unter `tiefstand_prozent` ist (dann gilt allein `AkkuTiefstand`). Bei unbekanntem Strom keine Warnung. |
+| `AkkuTiefstand` | `notregel: bool = False` (Ladeschutz, 02.12.) | `power` | Akku kritisch leer, Box nicht am Lader. Mit `notregel=True`: kritisch leer trotz Strom am Eingang bei aktiver Notregel (6.5, Punkt 7); `idle` wertet es dann auch am Strom aus (9, Punkt 15). |
+| `AkkuWarnung` | `notregel: bool = False` (Ladeschutz, 02.12.: `True` bei aktiver Notregel, dann wertet `idle` es auch am Strom aus) | `power` | Akku ohne Strom am Eingang auf `warnung_prozent` (Vorgabe 10, größer als `tiefstand_prozent`) gefallen (Entscheidung Z, 11.11.). Einmal; erneut erst, wenn der Akku über `warnung_prozent + 3` gestiegen ist oder Strom anlag (Hysterese wie beim Tiefstand, `TIEFSTAND_ABSTAND_PROZENT`). Nicht, wenn der Akku schon auf oder unter `tiefstand_prozent` ist (dann gilt allein `AkkuTiefstand`). Bei unbekanntem Strom keine Warnung. |
 | `HerunterfahrenFehlgeschlagen` | `detail: str` (Standard `""`), `simuliert: bool` (Standard `False`) | `power` (`app`, wenn es kein `power` gibt) | Der Befehl `Herunterfahren` hat nicht gewirkt (09.11., B1): das Kommando fehlt, endete mit Rückgabecode ungleich 0 oder brauchte länger als `ABSCHALT_FRIST_S` (`simuliert=False`, `detail` nennt den Grund); oder das Herunterfahren wurde nur protokolliert (Mac, `simuliert=True`). `idle` reagiert in `herunterfahren` darauf (Punkt 9.9). Nach einem Fehler meldet `power` einen fortbestehenden Tiefstand frühestens nach `TIEFSTAND_WIEDERHOLEN_S` = 60 s wieder. |
 | `NetzKlasse` | `klasse: Literal["home","hotspot","offline"]` | `net` | bei Änderung und einmal beim Start. |
 | `SyncGestartet` | – | `sync` | |
@@ -266,6 +276,20 @@ Quellen am Pi (09.11., AP 4.8): `Hauptknopf` (kurz und lang) kommt von `power` (
 | `SyncAbgebrochen` | `grund: str`, `geloescht: int = 0` (01.12., Auswahl je Box) | `sync` | z. B. `quelle_leer`, `zu_viele_loeschungen`, `kein_platz`, `akku_tiefstand`, `netz_weg`, `regel`, `nicht_eingerichtet` (09.11., AP 4.8: aus `app`, wenn `[sync]` fehlt). **Keine Wiederholung am Lader** (Ein/Aus, 10.11.: die Wiederholung des Start-Syncs entfällt; den nächsten Anstoß geben der Takt, das Andocken und HA, Abschnitt 9, Punkt 9). **(01.12., Auswahl je Box)** Neuer Grund: `auswahl_ungueltig` (die Auswahl-Nachricht war ungültig und wurde verworfen, `auswahl-je-box.md` P8, 5.1): **mit** gespeichertem Stand kein Abbruch (der Lauf arbeitet mit dem alten Stand, es gibt nur die Meldung); **ohne** gespeicherten Stand bricht der Lauf mit `auswahl_ungueltig` ab (Zustand `fehler`, 12.1). Ein Lauf, der auf die Bestätigung des Löschens wartet (Auswahl-Löschgrenze oder rsync-Schutz, 5.4 dort), ist **kein** Abbruch: Er holt, was ohne Löschen passt (O5), und endet mit `SyncFertig`; `sync.ergebnis` trägt dann `wartet_bestaetigung` (12.1). `kein_platz` gilt wie bisher und zusätzlich, wenn schon die Überraschungs-Serie nicht passt, der Trockenlauf mehr braucht als `frei + geplantes Löschen − Reserve + Toleranz` oder der Platz **nach dem Vorab-Löschen** nicht reicht (5.3 Schritt 2 dort). **`geloescht`** (Standardwert 0) zählt rsync **und** Aufräumen, auch bei einem Abbruch; `app` lädt bei `SyncFertig` **und** bei `SyncAbgebrochen` mit `geloescht > 0` die Bibliothek neu und liest MPD neu ein (G2-7, Neu einlesen auch nach Abbruch). |
 | `UpdateGestartet` | `version: str` | `update` | |
 | `SelbsttestErgebnis` | `bestanden: bool`, `grund: str \| None` | `selftest` | |
+
+**Ladeschutz (Ladeschutz, 02.12.; Design 4.1, 4.3, 4.4):** `power` setzt und prüft den Ladeschutz des PiSugar (Register 0x20). `ladeschutz.py` ist ein reines Modul ohne I/O außer seiner Datei (`var/vorgaben.json`, `data-model.md`, 1.6). Seine Schnittstelle:
+
+*   `messung(mono, akku, lader)`: `power` gibt jede erfolgreiche Messung weiter; daraus schätzt `ladeschutz` „lädt“ (Design 4.5).
+*   `schutz_soll(jetzt, zeit_ok)`: liefert, ob der Schutz an sein soll, **einschließlich der Notregel** (Design 4.2; `aus_bis` mit unsicherer Uhr bleibt aus; das ist `ladeschutz.an`; PL, 02.12.).
+*   `notregel`: liefert, ob die Notregel gilt (Design 4.6).
+*   `ist_melden(ist)`: `power` gibt das gelesene Ist (`bool` oder `None`) weiter; `status()` liefert es als `ist` (PL, 02.12.).
+*   `nachricht(nutzlast)`: prüft und übernimmt eine Nachricht von HA (`ha`, 3.4). Gibt `True` zurück, wenn sich das gültige Soll geändert hat, sonst `False` (PL, 02.12.).
+*   `status()`: die Felder für 12.1.
+*   Rückruf (PL, 02.12.): `power` ruft nach jeder Messung und nach jedem Setzen des Ladeschutzes einen Rückruf auf, den `app` beim Aufbau setzt. `ha` vergleicht dann `status()` und `laedt` mit dem zuletzt gesendeten Stand und veröffentlicht den Status nur bei einer Änderung.
+
+`power` liest das Ist bei jeder Messung (`intervall_s`, Vorgabe 10 s) und beim Start. Nach einer neuen gültigen Nachricht setzt `power` den Schutz spätestens bei der nächsten Messung (höchstens `intervall_s`, 10 s); einen eigenen Sofort-Auslöser gibt es nicht (PL, 02.12.). Weicht es von „Schutz an?“ ab, sendet es `set_battery_input_protect`. Bleibt das Ist danach falsch, wiederholt es das Setzen nach 10 s, 30 s und 2 min und danach alle 10 min (Konstante `LADESCHUTZ_RUECKZUG_S`, 11). Antwortet der Server nicht, ist das Ist `null`, und es gibt eine Warnung je Störung (wie bei `messen`). Mit `[strom] ladeschutz = false` rührt `power` das Register nicht an (9, Punkt 15). Ohne `quelle = "pisugar"` gibt es keinen Ladeschutz.
+
+Der Ladeschutz läuft in `Power.pruefe` in einer **eigenen Methode mit eigenem `try/except`**, nach Lader, Akku, Warnung und Tiefstand. Ein Fehler dort hält keine dieser Meldungen auf. Das Ereignisprotokoll schreibt `power` nur beim Wechsel (`data-model.md`, 8).
 
 ### 3.7 Zeit und Zeitquelle
 
@@ -782,6 +806,9 @@ des Kerns unverändert.
         `Abspielen` wartet wie bisher auf die Tonspur (Punkt 6a). So klingen Frühton und `hinweis` nie zugleich
         (Entscheidung L). `app` löscht die Marke des Frühdienstes, sobald `fertig` oder `keiner` dasteht oder die Frist um ist (die Gegenmarke
         `uebernommen` bleibt); ein später schreibender Frühdienst legt die Marke nicht neu an (er ersetzt sie nur, wenn sie noch da ist).
+7.  **Ladeschutz-Notregel (Ladeschutz, 02.12.; Design 4.6).** Strom am Eingang, Akku unter 30 % und `laedt = false` nach mindestens 15 min Verlauf: `ladeschutz` meldet die Notregel, `power` setzt den Ladeschutz aus (das Soll bleibt) ; `ha` veröffentlicht die Meldung `fehler` mit `code = "akku_faellt_am_strom"` einmal je Auslösen der Notregel, also bei jedem Wechsel von `status().notregel` von `false` auf `true` (PL, 02.12.; 9, Punkt 15). Solange die Notregel gilt, behandelt `power` die Warnung und den Tiefstand (`_warnung_pruefen`, `_tiefstand_pruefen`) wie **ohne Strom** (Design H1) und gibt `AkkuWarnung`/`AkkuTiefstand` mit `notregel=True` aus. Fällt der Akku trotz Strom weiter, warnt die Box und fährt bei der Tiefstand-Grenze geordnet herunter. Die Notregel endet bei 50 %, bei getrenntem Strom oder beim Neustart des Dienstes (nach dem Neustart erst nach 15 min Verlauf).
+    **Festlegung PL (02.12.):** `power` gibt `AkkuWarnung` und `AkkuTiefstand` bei aktiver Notregel mit `notregel=True` aus (3.4). `idle` wertet solche Ereignisse auch mit Strom am Eingang aus; ohne das Feld bleibt alles wie in 9, Punkt 9.
+
 
 ## 7. Ereignis-Ausgang mit Bestätigung
 
@@ -1451,6 +1478,10 @@ gekennzeichneten sind von Tobias oder der Projektleitung entschieden
     *   Unter „stumm“ in `pausiert`/`beendet`: nur Hinweiston (Punkt 12).
     *   Ist die Zuordnung unverändert, gehört der Tobie zum laufenden Ziel oder ist
         sie eine Aktionskarte, geschieht nichts.
+15. **Ladeschutz (Ladeschutz, 02.12.; Design 4.1, 4.3, 4.6).** Neuer Schlüssel `[strom] ladeschutz` (bool, Vorgabe `true`; in `_STROM_SCHLUESSEL`). `true`: `power` hält den Ladeschutz des PiSugar nach dem Soll (3.6). `false` ist die Notbremse: `power` rührt das Register nicht an, das Ist bleibt `null`, und „lädt“ wird trotzdem geschätzt. Die Notregel gilt dann nicht (kein `notregel=True`, keine Meldung `akku_faellt_am_strom`; PL, 02.12.). Mit `[strom] quelle` ungleich `pisugar` (Mac ohne Simulation) gibt es keinen Ladeschutz; `SimStrom` kennt ihn als Wert. `tobibox sim power --ladeschutz an|aus` setzt das Ist von außen (Test „verloren“, Design 4.1).
+    *   **Notregel und `idle` (PL, 02.12.):** Bei aktiver Notregel gibt `power` `AkkuWarnung` und `AkkuTiefstand` mit `notregel=True` aus (3.4, 6.5 Punkt 7). `idle` wertet Ereignisse mit `notregel=True` auch dann aus, wenn Strom am Eingang liegt (Ton, Ring, geordnetes Herunterfahren wie ohne Strom). Ohne `notregel` gilt Punkt 9 unverändert.
+    *   **Meldung `akku_faellt_am_strom` (PL, 02.12.):** `ha` veröffentlicht sie direkt (wie `v_unbekannt`), sobald `ladeschutz.status().notregel` von `false` auf `true` wechselt: `event` `fehler` mit `baustein="power"`, `code="akku_faellt_am_strom"`. Einmal je Auslösen der Notregel stellt `ladeschutz` sicher (PL, 02.12.). Kein neues Kern-Ereignis.
+
 
 ## 10. Wer sendet welches Ereignis, wer führt welchen Befehl aus
 
@@ -1473,6 +1504,7 @@ gekennzeichneten sind von Tobias oder der Projektleitung entschieden
 | `led` | – | `ZustandMelden` (Anzeige) |
 | `eventlog` | – | `Protokoll` |
 | `sim` | jedes Ereignis der Quellen `controls`, `headphones`, `power`, `net`, `ha` (Befehle `learn`, `ack`, `card`, später mehr) | – |
+| `ladeschutz` (Ladeschutz, 02.12.) | – (kein Kern-Ereignis; Abschnitte 3.4 und 3.6) | – (kein Kern-Befehl; `power` ruft `ladeschutz` direkt auf) |
 
 `core`, `volume`, `pointer`, `protocol`, `clock` senden keine Ereignisse und
 führen keine Befehle aus.
@@ -1510,6 +1542,15 @@ Modulkonstanten mit genau diesen Namen. Es gibt keine eigene Konstanten-Datei.
 | `SIMULATION_RUECKKEHR_S` | 10 | `idle.py` (Simulation: so lange bleibt `herunterfahren`, dann Rückkehr in den normalen Zustand; B1, 09.11.) |
 | `ABSCHALT_FRIST_S` | 60 | `power.py` (so lange darf das Abschalt-Kommando höchstens brauchen; B1) |
 | `TIEFSTAND_WIEDERHOLEN_S` | 60 | `power.py` (nach einem fehlgeschlagenen Herunterfahren meldet `power` den fortbestehenden Tiefstand frühestens dann wieder; B1) |
+| `LADESCHUTZ_RUECKZUG_S` (Ladeschutz, 02.12.) | 10, 30, 120, danach 600 (Sekunden) | `power.py` (Rückzug beim Setzen des Ladeschutzes, wenn das Ist falsch bleibt; Design 4.3). Die Namen aller Ladeschutz-Konstanten dieser Tabelle sind Vorschläge; LS1 legt sie fest |
+| `LADEN_VERLAUF_S` | 1200 (20 min) | `ladeschutz.py` (Verlauf des Akkustands für „lädt“ und Notregel; Design 4.5) |
+| `LADEN_VERGLEICH_VOR_S` | 900 (15 min) | `ladeschutz.py` (Vergleich: Median der Messungen vor 15 min (±3 min); Design 4.5) |
+| `LADEN_FENSTER_S` | 180 (3 min) | `ladeschutz.py` (Median der letzten 3 min und Toleranz ±3 min beim Vergleich; Design 4.5) |
+| `LADEN_GRENZE_PROZENT` | 77 | `ladeschutz.py` (an der Grenze mit Schutz an: `laedt = false` ohne Vergleich; Design 4.5) |
+| `LADEN_VOLL_PROZENT` (Ladeschutz, 02.12., Ergänzung Tobias 02.12.) | 97 | `ladeschutz.py` (Schutz aus (Ist `false`) und Median der letzten 3 min mindestens 97 % → `laedt = false`; Design 4.5) |
+| `LADEN_HUB_PROZENT` | 3 | `ladeschutz.py` (Unterschied mindestens +3 Punkte → `laedt = true`; 0 oder weniger → `laedt = false`; Design 4.5) |
+| `NOTREGEL_PROZENT` | 30 | `ladeschutz.py` (Notregel bei Akku am Strom unter 30 %; Design 4.6) |
+| `NOTREGEL_ENDE_PROZENT` | 50 | `ladeschutz.py` (Ende der Notregel; Design 4.6) |
 | `TON_VOR_HERUNTERFAHREN_S` | 5 | `app.py` (so lange wartet der Dienst vor dem Poweroff auf das Ende des Tons `akku_leer`; B12) |
 | `NETZ_KLASSE_WARTEN_S` | 30 | `app.py` (Start-Sync am Lader wartet höchstens so lange auf die erste `NetzKlasse`; B7) |
 | `SYSTEMUHR_PRUEFEN_S` | 10 | `app.py` (Pi ohne `[netz]`/`[strom]`: Abstand der NTP-Prüfung der Systemuhr; B15) |
@@ -1543,6 +1584,8 @@ Feld:
 | `folge` (optional) (Entscheidung F, 05.11.) | `ZustandMelden.folge` und `.track`: `{"name": <Name der Folge>, "track": <int ab 0>}`; fehlt das Feld (oder ist `null`), wenn keine Folge gewählt ist. Ein optionales Feld, kein neues `v` |
 | `akku_prozent` | letztes `AkkuStand`; `null` bis zum ersten |
 | `lader` | zusammengeführter Strom-Wert (Ein/Aus, 10.11.: letztes `LaderGeaendert` je `quelle`, bei Widerspruch der Leser, solange seine Verbindung steht; Abschnitt 9, Punkt 9); `null` bis zum ersten |
+| `ladeschutz` (Ladeschutz, 02.12.) | `ha` liest `ladeschutz.status()` (Modul `ladeschutz`, Design 4.4) bei jeder Veröffentlichung, **nicht** über den Beobachter (wie `speicher_frei_mb`). Felder `soll`, `bis` (immer vorhanden: Unix-Sekunden nur bei `aus_bis` vor dem Ablauf, sonst `null`; PL, 02.12.), `abgelaufen`, `an`, `ist`, `notregel`. Vor der ersten Auswertung gilt Vorgabe `an`, `ist` ist `null`. Gesendet wird der Status bei jeder Änderung von `ladeschutz.status()` oder `laedt` (Rückruf, 3.6; PL, 02.12.) |
+| `laedt` (Ladeschutz, 02.12.) | `ladeschutz.status()`: Schätzung nach Design 4.5 (`true`, `false`, `null`). `null` ohne Strom am Eingang und solange der Verlauf noch keine 15 min am Strom hat |
 | `netz` | letztes `NetzKlasse` (bis zum ersten: `offline`) |
 | `sync` | `SyncGestartet` → `zustand="laeuft"`. `SyncFertig` → `idle`, `ergebnis="ok"`, `neu`, `letzter_ende` = `jetzt.wall`. `SyncAbgebrochen` mit `grund="regel"` oder `grund="nicht_eingerichtet"` → `idle`, `ergebnis="abgebrochen"`, `grund` (09.11., AP 4.8: `nicht_eingerichtet` zählt wie `regel`, kein Fehler); mit anderem Grund → `fehler`, `ergebnis="abgebrochen"`, `grund` (auch `auswahl_ungueltig`, nur ohne gespeicherten Stand). **(01.12., Auswahl je Box)** `SyncFertig` eines Laufs, der auf die Bestätigung des Löschens wartet (`auswahl.wartet` gesetzt, Quelle `sync`) → `idle`, `ergebnis="wartet_bestaetigung"`, sonst wie oben |
 | `speicher_gesamt_mb` (01.12.) | `sync`: Größe des Medien-Dateisystems (`statvfs` der Medien, ganze MB abgerundet) |

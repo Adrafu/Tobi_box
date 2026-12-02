@@ -117,7 +117,7 @@ class Aufbau:
 
     def __init__(self, verz: Path, *, klient: FakeKlient | None = None, serien: list | None = None,
                  frei_mb: int | None = 4096, anzeigename: str = "box1", mqtt: MqttKonfig | None = None,
-                 gehoert: Any = None, uhr: SimUhr | None = None, auswahl: Any = None, gesamt_mb: int | None = 59000) -> None:
+                 gehoert: Any = None, uhr: SimUhr | None = None, auswahl: Any = None, gesamt_mb: int | None = 59000, ladeschutz: Any = None) -> None:
         self.verz = verz
         verz.mkdir(parents=True, exist_ok=True)
         self.uhr = uhr or SimUhr()
@@ -138,6 +138,7 @@ class Aufbau:
             konfig_store=self.store, outbox=self.outbox, status=self.status, uhr=self.uhr,
             ausgabe=self._ausgabe, medien=verz, serien=lambda: self.serien, klient=self.klient,
             speicher_frei_mb=lambda: self.frei_mb, gehoert=gehoert, auswahl=auswahl, speicher_gesamt_mb=lambda: gesamt_mb,
+            ladeschutz=ladeschutz,
         )
         self.auswahl = auswahl
 

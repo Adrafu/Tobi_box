@@ -419,7 +419,8 @@ def _verarbeite(z: Zustand, e: ev.Ereignis | ev.InternesEreignis, jetzt: Jetzt) 
 
     if isinstance(e, ev.AkkuWarnung):
         # Entscheidung Z, zweite Stufe (11.11.): nur Ton und Akku-Anzeige; das Hörspiel läuft weiter (der Ton pausiert es kurz, Regel L)
-        if z.am_lader is True:
+        # Ladeschutz-Notregel (02.12.): ``notregel=True`` gilt auch am Strom (der Akku fällt trotz Netzteil)
+        if z.am_lader is True and not e.notregel:
             return z, (_prot("INFO", "akku_warnung", "ignoriert", grund="am_lader"),)
         if ausschalten_laeuft(z) or z.modus == "herunterfahren":
             return z, (_prot("INFO", "akku_warnung", "ignoriert", grund="ausschalten_laeuft"),)
@@ -430,7 +431,7 @@ def _verarbeite(z: Zustand, e: ev.Ereignis | ev.InternesEreignis, jetzt: Jetzt) 
         )
 
     if isinstance(e, ev.AkkuTiefstand):
-        if z.am_lader is True:
+        if z.am_lader is True and not e.notregel:  # mit ``notregel`` (Ladeschutz, 02.12.) auch am Strom: geordnet herunterfahren
             return z, (_prot("WARNING", "akku_tiefstand", "ignoriert", grund="am_lader"),)
         if ausschalten_laeuft(z):
             return z, (_prot("INFO", "akku_tiefstand", "ignoriert", grund="ausschalten_laeuft"),)  # es wird schon heruntergefahren

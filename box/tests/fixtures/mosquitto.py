@@ -33,6 +33,7 @@ ACL_BOX = """\
 user {box}
 topic read tobibox/config
 topic read tobibox/{box}/cmd
+topic read tobibox/{box}/vorgaben
 topic read tobibox/{box}/unknown/+/ack
 topic read homeassistant/status
 topic write tobibox/{box}/online

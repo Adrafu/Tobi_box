@@ -241,6 +241,8 @@ FAEHIGKEITEN: Final = (
     "alter",
     # 01.12., Auswahl je Box (AW2, Vertrag W, 14.1): Befehle 67 und 68, ``auswahl_alter``/``nur_pruefen``, Filter ``auf_boxen``/``weggelassen``, Thema ``auswahl``
     "auswahl",
+    # 02.12., Ladeschutz (LS2, Vertrag W, 14.1): Befehl 69 ``box/ladeschutz_setzen``; Feld ``ladeschutz_soll`` und die Statusfelder brauchen keine Fähigkeit
+    "ladeschutz",
 )
 
 # --- MQTT-Themen (``mqtt-v1.md`` Abschnitt 2) ----------------------------------

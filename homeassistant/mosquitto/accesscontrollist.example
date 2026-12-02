@@ -9,7 +9,7 @@
 #    HA-Administrator (Konto unter "logins" im Add-on, siehe mosquitto-addon.example.yaml).
 #  * Eine Zeile "topic ..." gehört bei Mosquitto immer zum zuletzt genannten "user". Darum steht
 #    jede Zeile hier unter dem Konto, für das sie gilt.
-#  * Die Box darf NICHT: tobibox/config und tobibox/auswahl schreiben (Auswahl je Box, 01.12.: nur lesen), .../cmd, .../ack und .../ui/... schreiben,
+#  * Die Box darf NICHT: tobibox/config und tobibox/auswahl schreiben (Auswahl je Box, 01.12.: nur lesen), tobibox/<box>/vorgaben schreiben (Ladeschutz, 02.12.: die Box liest es nur), .../cmd, .../ack und .../ui/... schreiben,
 #    Themen anderer Boxen lesen oder schreiben, andere Themen unter homeassistant/ schreiben.
 #  * Das Löschen der dauerhaften Nachricht einer unbekannten Kennung (leere Nutzlast) erlaubt
 #    "topic write tobibox/<box>/unknown/+".
@@ -23,6 +23,7 @@ topic readwrite #
 user box1
 topic read tobibox/config
 topic read tobibox/auswahl
+topic read tobibox/box1/vorgaben
 topic read tobibox/box1/cmd
 topic read tobibox/box1/unknown/+/ack
 topic read homeassistant/status
@@ -35,6 +36,7 @@ topic write homeassistant/+/tobibox_box1/+/config
 user box2
 topic read tobibox/config
 topic read tobibox/auswahl
+topic read tobibox/box2/vorgaben
 topic read tobibox/box2/cmd
 topic read tobibox/box2/unknown/+/ack
 topic read homeassistant/status
@@ -52,6 +54,7 @@ topic write homeassistant/+/tobibox_box2/+/config
 #
 # pattern read tobibox/%u/cmd
 # pattern read tobibox/%u/unknown/+/ack
+# pattern read tobibox/%u/vorgaben
 # pattern write tobibox/%u/online
 # pattern write tobibox/%u/status
 # pattern write tobibox/%u/event

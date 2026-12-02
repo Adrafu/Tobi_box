@@ -6,6 +6,10 @@
   ``sim`` ruft ``SimStrom.setze`` und danach ``Power.pruefe``). „Herunterfahren“ wird nur protokolliert.
 * ``PiSugarStrom`` (Pi): spricht mit ``pisugar-server`` (TCP, Text: ``get battery`` -> ``battery: 79.2``).
 
+Ladeschutz (02.12., Design ``akku-ladeschutz.md`` 4.1 bis 4.6): ``Power`` hält den Ladeschutz des PiSugar nach dem Soll aus ``ladeschutz.py``
+(Ist lesen, bei Abweichung ``set_battery_input_protect`` senden, Rückzug 10 s, 30 s, 2 min, dann alle 10 min), gibt jede Messung an
+``ladeschutz.messung`` und behandelt Warnung und Tiefstand bei aktiver Notregel wie ohne Strom.
+
 ``power`` sendet ``AkkuStand``, ``LaderGeaendert``, ``AkkuTiefstand``, ``Hauptknopf`` (Taste des PiSugar, als Tastenereignis)
 und ``ZeitquelleGeaendert`` (RTC beim Start gelesen). Es führt den Befehl ``Herunterfahren`` aus. Die Regel für den Sync
 im Hotspot (Lader oder Akku über 50 %) steht in ``syncregel`` (eine Quelle für ``power`` und ``sync``); ``sync_erlaubt``
@@ -26,6 +30,7 @@ from . import events as ev
 from . import uhrregel
 from .config import StromKonfig
 from .eventlog import logge
+from .ladeschutz import Ladeschutz
 from .net import Zeitquelle
 from .syncregel import HOTSPOT_AKKU_MIN_PROZENT, sync_erlaubt  # noqa: F401  (die eine Regel, hier nur wieder angeboten)
 
@@ -38,6 +43,10 @@ ABSCHALT_FRIST_S = 60.0
 #: Nach einem fehlgeschlagenen Herunterfahren meldet ``power`` einen fortbestehenden Tiefstand frühestens nach so vielen Sekunden
 #: wieder (B1: ein Tiefstand darf nicht „verbraucht“ sein; kein Dauerfeuer alle 10 s).
 TIEFSTAND_WIEDERHOLEN_S = 60.0
+#: Rückzug beim Setzen des Ladeschutzes, wenn das Ist danach falsch bleibt (``core-interface.md`` 11, Design 4.3): erneut nach 10 s,
+#: 30 s, 2 min, danach alle 10 min (der letzte Wert wiederholt sich).
+LADESCHUTZ_RUECKZUG_S: tuple[float, ...] = (10.0, 30.0, 120.0, 600.0)
+LADESCHUTZ_PASST_MESSUNGEN = 3  # so viele Messungen in Folge muss das Ist zum Soll passen, bevor der Rückzug zurückgesetzt wird
 
 
 # --------------------------------------------------------------------------
@@ -68,9 +77,17 @@ class SimStrom:
     def __init__(self, akku: int | None = None, lader: bool | None = None, rtc: datetime | None = None) -> None:
         self._akku, self._lader, self._rtc = akku, lader, rtc
         self.heruntergefahren: list[str] = []  # die Gründe, mit denen „Herunterfahren“ verlangt wurde
+        # Ladeschutz (02.12.): der PiSugar startet mit „aus“ (Design 2); ``None`` = unbekannt
+        self._ladeschutz: bool | None = False
+        self.ladeschutz_gesetzt: list[bool] = []  # die Werte, die ``power`` gesetzt hat (Tests)
+        self.ladeschutz_fehler = False  # Test: der „Server“ antwortet nicht
 
-    def setze(self, *, akku: int | None = ..., lader: bool | None = ..., rtc: datetime | None = ...) -> None:  # type: ignore[assignment]
-        """Nur die angegebenen Werte ändern (``None`` heißt „unbekannt“)."""
+    def setze(  # type: ignore[assignment]
+        self, *, akku: int | None = ..., lader: bool | None = ..., rtc: datetime | None = ..., ladeschutz: bool | None = ...
+    ) -> None:
+        """Nur die angegebenen Werte ändern (``None`` heißt „unbekannt“). ``ladeschutz`` ist das Ist des Schutzes von außen (``sim power --ladeschutz``)."""
+        if ladeschutz is not ...:
+            self._ladeschutz = ladeschutz
         if akku is not ...:
             self._akku = akku
         if lader is not ...:
@@ -86,6 +103,17 @@ class SimStrom:
 
     async def rtc(self) -> datetime | None:
         return self._rtc
+
+    async def ladeschutz_lesen(self) -> bool | None:
+        if self.ladeschutz_fehler:
+            raise PiSugarFehler("pisugar-server nicht erreichbar (Simulation)")
+        return self._ladeschutz
+
+    async def ladeschutz_setzen(self, an: bool) -> None:
+        if self.ladeschutz_fehler:
+            raise PiSugarFehler("pisugar-server nicht erreichbar (Simulation)")
+        self.ladeschutz_gesetzt.append(an)
+        self._ladeschutz = an
 
     async def herunterfahren(self, grund: str) -> None:
         self.heruntergefahren.append(grund)
@@ -168,6 +196,18 @@ class PiSugarStrom:
         """Lässt ``pisugar-server`` die Systemuhr aus der RTC setzen (er läuft mit den nötigen Rechten)."""
         await self._frage("rtc_rtc2pi")
 
+    async def ladeschutz_lesen(self) -> bool | None:
+        """``get battery_input_protect_enabled`` -> ``battery_input_protect_enabled: true|false`` (am Pi bestätigt, 02.12.)."""
+        wert = await self._hole("battery_input_protect_enabled")
+        return {"true": True, "false": False}.get(wert.lower())
+
+    async def ladeschutz_setzen(self, an: bool) -> None:
+        """``set_battery_input_protect true|false`` -> ``set_battery_input_protect: done``. Alles andere ist ein Fehler."""
+        name = "set_battery_input_protect"
+        antwort = parse_antwort(await self._frage(f"{name} {'true' if an else 'false'}"), name)
+        if antwort.lower() != "done":
+            raise PiSugarFehler(f"unerwartete Antwort auf '{name}': {antwort[:80]!r}")
+
     async def oeffne_strom(self) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
         """Eine eigene, dauerhaft offene Verbindung (Tastenmeldungen, B2): der Server schickt ``single``/``double``/``long`` von selbst."""
         try:
@@ -215,6 +255,9 @@ class Power:
         taste_warte_start_s: float = 1.0,
         taste_warte_max_s: float = 30.0,
         mono: Callable[[], float] = time.monotonic,
+        ladeschutz: Ladeschutz | None = None,
+        ladeschutz_aktiv: bool = True,
+        wanduhr: Callable[[], tuple[float, bool]] | None = None,
     ) -> None:
         self.treiber = treiber
         self._ausgabe = ausgabe
@@ -231,10 +274,31 @@ class Power:
         self.taste_warte_start_s = taste_warte_start_s
         self.taste_warte_max_s = taste_warte_max_s
         self._mono = mono
+        # Ladeschutz (02.12.): ``ladeschutz`` hält Soll und Schätzung; ``ladeschutz_aktiv = False`` ist die Notbremse (``[strom] ladeschutz``)
+        self.ladeschutz = ladeschutz
+        self.ladeschutz_aktiv = ladeschutz_aktiv
+        if ladeschutz is not None:
+            ladeschutz.notregel_erlaubt = ladeschutz_aktiv
+        self._wanduhr = wanduhr or (lambda: (time.time(), True))
+        #: Rückruf nach jeder Messung und nach jedem Setzen (``core-interface.md`` 3.6); ``app`` setzt ihn auf ``ha``
+        self.bei_ladeschutz: Callable[[], Any] | None = None
+        self._ls_letzt_soll: bool | None = None  # „Schutz an?“ bei der letzten Prüfung (``None``: noch keine, also Grund ``start``)
+        self._ls_versuche = 0  # Setzen-Versuche in der laufenden Abweichung
+        self._ls_naechster: float | None = None  # mono; frühestens dann der nächste Versuch (Rückzug)
+        self._ls_episode: tuple[bool | None, str] | None = None  # (``ist_vorher``, ``grund``) der laufenden Abweichung
+        self._ls_gesetzt_gemeldet = False
+        self._ls_nach_ok = False  # das Lesen gleich nach dem letzten Setzen hat das Soll gezeigt
+        self._ls_passt = 0  # aufeinanderfolgende Messungen, bei denen das Ist zum Soll passt (erst bei 3 endet die Abweichung)
+        self._ls_gestoert = False  # ``gescheitert`` ist protokolliert, ``wieder_gut`` steht noch aus
 
     @classmethod
     def aus_konfig(
-        cls, konfig: StromKonfig, zeit: Zeitquelle | None = None, ausgabe: Callable[[ev.Ereignis], Any] | None = None
+        cls,
+        konfig: StromKonfig,
+        zeit: Zeitquelle | None = None,
+        ausgabe: Callable[[ev.Ereignis], Any] | None = None,
+        ladeschutz: Ladeschutz | None = None,
+        wanduhr: Callable[[], tuple[float, bool]] | None = None,
     ) -> Power:
         treiber: StromTreiber = (
             SimStrom()
@@ -244,7 +308,7 @@ class Power:
         return cls(
             treiber, ausgabe, zeit, tiefstand_prozent=konfig.tiefstand_prozent,
             warnung_prozent=konfig.warnung_prozent, intervall_s=konfig.intervall_s,
-            taste_pisugar=konfig.taste_pisugar,
+            taste_pisugar=konfig.taste_pisugar, ladeschutz=ladeschutz, ladeschutz_aktiv=konfig.ladeschutz, wanduhr=wanduhr,
         )
 
     async def _gib(self, e: ev.Ereignis, neu: list[ev.Ereignis]) -> None:
@@ -286,6 +350,7 @@ class Power:
             akku = await self.treiber.akku()
         except PiSugarFehler as e:
             logge("power", "WARNING", "messen", "fehler", daten={"detail": str(e)})
+            self._ladeschutz_ausfall(e)
             return neu
         if lader is not None and lader != self.am_lader:
             self.am_lader = lader
@@ -293,18 +358,27 @@ class Power:
         if akku is not None and akku != self.akku:
             self.akku = akku
             await self._gib(ev.AkkuStand(akku), neu)
+        self._ladeschutz_messung(akku, lader)  # eigenes try/except; die Notregel muss vor Warnung und Tiefstand feststehen
         if self._warnung_pruefen():
-            await self._gib(ev.AkkuWarnung(), neu)
+            await self._gib(ev.AkkuWarnung(notregel=self._notregel()), neu)
         if await self._tiefstand_pruefen():
-            await self._gib(ev.AkkuTiefstand(), neu)
+            await self._gib(ev.AkkuTiefstand(notregel=self._notregel()), neu)
+        await self._ladeschutz_pruefen()  # zuletzt, mit eigenem try/except: ein Fehler dort hält keine Meldung oben auf
         return neu
+
+    def _notregel(self) -> bool:
+        """Gilt die Ladeschutz-Notregel? Dann behandeln Warnung und Tiefstand die Box wie ohne Strom (Design 4.6, H1)."""
+        return self.ladeschutz_aktiv and self.ladeschutz is not None and self.ladeschutz.notregel
+
+    def _ohne_strom(self) -> bool:
+        return self.am_lader is False or self._notregel()
 
     def _warnung_pruefen(self) -> bool:
         """``True`` genau einmal, wenn der Akku ohne Strom die Warn-Grenze erreicht (Entscheidung Z, zweite Stufe, 11.11.).
 
         Nur oberhalb der Tiefstand-Grenze: ist der Akku schon so leer, gilt allein der Tiefstand (``akku_leer``). Neu bewaffnet wird
         erst, wenn der Akku über ``warnung_prozent + TIEFSTAND_ABSTAND_PROZENT`` gestiegen ist oder Strom anlag (oder unbekannt war)."""
-        if self.am_lader is not False or self.akku is None:
+        if not self._ohne_strom() or self.akku is None:
             self._warnung_gemeldet = False
             return False
         if self.akku > self.warnung_prozent + TIEFSTAND_ABSTAND_PROZENT:
@@ -322,7 +396,7 @@ class Power:
         """``True`` genau einmal, wenn der Akku die Grenze erreicht und die Box sicher nicht am Lader ist.
 
         Ist der Lader unbekannt (``None``), meldet ``power`` keinen Tiefstand: ein Fühler-Fehler schaltet keine Box ab."""
-        if self.am_lader is not False or self.akku is None:
+        if not self._ohne_strom() or self.akku is None:
             self._tiefstand_gemeldet = False  # am Lader oder unbekannt: neu bewaffnen
             return False
         if self._tiefstand_gemeldet and self._tiefstand_wieder_ab is not None and self._mono() >= self._tiefstand_wieder_ab:
@@ -337,6 +411,165 @@ class Power:
         if self.akku > self.tiefstand_prozent + TIEFSTAND_ABSTAND_PROZENT:
             self._tiefstand_gemeldet = False
         return False
+
+    # -- Ladeschutz (02.12.; Design 4.3, 4.5, 4.6) ---------------------------------------------------------------------
+
+    def _ladeschutz_rueckruf(self) -> None:
+        if self.bei_ladeschutz is None:
+            return
+        try:
+            r = self.bei_ladeschutz()
+            if inspect.isawaitable(r):  # ein Rückruf darf nicht warten: Aufgabe ist Sache des Aufrufers, hier nur schließen
+                close = getattr(r, "close", None)
+                if close is not None:
+                    close()
+        except Exception as e:  # noqa: BLE001 - ein Fehler beim Melden hält die Messung nicht auf
+            logge("power", "ERROR", "ladeschutz", "rueckruf_fehler", daten={"detail": repr(e)[:200]})
+
+    def _ladeschutz_messung(self, akku: int | None, lader: bool | None) -> None:
+        """Die Messung an ``ladeschutz`` geben („lädt“ schätzen, Notregel) und den Wechsel der Notregel protokollieren."""
+        ls = self.ladeschutz
+        if ls is None or (akku is None and lader is None):
+            return
+        try:
+            ls.notregel_erlaubt = self.ladeschutz_aktiv  # Notbremse: keine Notregel
+            vorher = ls.notregel
+            ls.messung(self._mono(), akku, lader)
+            nachher = ls.notregel
+            if nachher != vorher:
+                soll = ls.status()["soll"]
+                if nachher:
+                    logge("power", "INFO", "ladeschutz", "notregel_an", daten={"soll": soll})
+                    # ``ha`` meldet ``akku_faellt_am_strom`` an HA (Wechsel false -> true); hier die Zeile des Ereignisprotokolls (``data-model.md`` 8)
+                    logge("power", "ERROR", "fehler", "fehler", daten={"code": "akku_faellt_am_strom", "akku": akku})
+                else:
+                    logge("power", "INFO", "ladeschutz", "notregel_aus", daten={"soll": soll})
+        except Exception as e:  # noqa: BLE001 - hält Warnung und Tiefstand nicht auf
+            logge("power", "ERROR", "ladeschutz", "messung_fehler", daten={"detail": repr(e)[:200]})
+
+    def _ladeschutz_ausfall(self, e: Exception) -> None:
+        """Der Server antwortet nicht (Lader/Akku nicht lesbar): das Ist ist unbekannt; eine Warnung je Störung."""
+        ls = self.ladeschutz
+        if ls is None or not self.ladeschutz_aktiv:
+            return
+        try:
+            ls.ist_melden(None)
+            self._ls_stoerung("lesen", e)
+            self._ladeschutz_rueckruf()
+        except Exception as ex:  # noqa: BLE001
+            logge("power", "ERROR", "ladeschutz", "fehler", daten={"detail": repr(ex)[:200]})
+
+    def _ls_soll_text(self) -> str:
+        return str(self.ladeschutz.status()["soll"]) if self.ladeschutz is not None else "an"
+
+    def _ls_stoerung(self, was: str, e: Exception | str) -> None:
+        """``gescheitert``: einmal je Störung (bis ``wieder_gut``)."""
+        if self._ls_gestoert:
+            return
+        self._ls_gestoert = True
+        logge("power", "WARNING", "ladeschutz", "gescheitert", daten={"soll": self._ls_soll_text(), "was": was, "detail": str(e)[:120]})
+
+    def _ls_gleich(self) -> None:
+        """Das Ist stimmt mit dem Soll überein: die Abweichung ist zu Ende."""
+        if self._ls_gestoert:
+            logge("power", "INFO", "ladeschutz", "wieder_gut", daten={"soll": self._ls_soll_text()})
+        self._ls_gestoert = False
+        self._ls_versuche = 0
+        self._ls_naechster = None
+        self._ls_episode = None
+        self._ls_gesetzt_gemeldet = False
+        self._ls_passt = 0
+        self._ls_nach_ok = False
+
+    async def _ladeschutz_pruefen(self) -> None:
+        """Eigenes ``try/except``: ein Fehler im Ladeschutz hält Lader, Akku, Warnung und Tiefstand nicht auf (Design 4.1)."""
+        try:
+            await self._ladeschutz_abgleich()
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:  # noqa: BLE001
+            logge("power", "ERROR", "ladeschutz", "fehler", daten={"detail": repr(e)[:200]})
+
+    async def _ladeschutz_abgleich(self) -> None:
+        """Ist lesen und bei Abweichung vom Soll setzen (Design 4.3). Der Rückzug zählt nur, solange das Ist falsch bleibt."""
+        ls = self.ladeschutz
+        if ls is None:
+            return
+        lesen = getattr(self.treiber, "ladeschutz_lesen", None)
+        setzen = getattr(self.treiber, "ladeschutz_setzen", None)
+        if not self.ladeschutz_aktiv or lesen is None or setzen is None:
+            ls.ist_melden(None)  # Notbremse oder kein PiSugar: das Register wird nicht angerührt
+            self._ladeschutz_rueckruf()
+            return
+        wall, zeit_ok = self._wanduhr()
+        soll_an = ls.schutz_soll(wall, zeit_ok)
+        jetzt = self._mono()
+        try:
+            ist = await lesen()
+        except PiSugarFehler as e:
+            ls.ist_melden(None)
+            self._ls_passt = 0
+            self._ls_stoerung("lesen", e)
+            self._ladeschutz_rueckruf()
+            return
+        ls.ist_melden(ist)
+        if ist is None:  # der Server hat geantwortet, aber unverständlich
+            self._ls_passt = 0
+            self._ls_stoerung("lesen", "unverständliche Antwort")
+            self._ladeschutz_rueckruf()
+            return
+        if ist == soll_an:
+            self._ls_passt += 1
+            self._ls_episode = None  # eine spätere Abweichung ist eine neue
+            self._ls_gesetzt_gemeldet = False
+            if self._ls_passt >= LADESCHUTZ_PASST_MESSUNGEN:
+                self._ls_gleich()  # das Ist hält seit 3 Messungen: der Rückzug endet, ``wieder_gut``
+            self._ls_letzt_soll = soll_an
+            self._ladeschutz_rueckruf()
+            return
+        self._ls_passt = 0
+        # Abweichung. Grund: ``start`` (erste Prüfung nach dem Dienststart), ``neu`` (das gewünschte „an?“ hat sich geändert: neue Nachricht,
+        # Ablauf von ``aus_bis`` oder Notregel), sonst ``verloren`` (der Schutz fiel von außen, z. B. Neustart des PiSugar).
+        if self._ls_episode is None:
+            grund = "start" if self._ls_letzt_soll is None else ("neu" if soll_an != self._ls_letzt_soll else "verloren")
+            self._ls_episode = (ist, grund)
+        if self._ls_letzt_soll is not None and soll_an != self._ls_letzt_soll:
+            # das gewünschte „an?“ hat sich geändert (neue Nachricht, Ablauf, Notregel): kein Rückzug, sofort setzen (core-interface 3.6)
+            self._ls_naechster = None
+            self._ls_versuche = 0
+            self._ls_passt = 0
+        self._ls_letzt_soll = soll_an
+        if self._ls_naechster is not None and jetzt < self._ls_naechster:
+            self._ladeschutz_rueckruf()
+            return  # Rückzug: noch nicht wieder versuchen
+        if self._ls_versuche > 0 and not self._ls_nach_ok:
+            self._ls_stoerung("setzen", "Ist bleibt nach dem Setzen falsch")
+        try:
+            await setzen(soll_an)
+        except PiSugarFehler as e:
+            self._ls_stoerung("setzen", e)
+        else:
+            if not self._ls_gesetzt_gemeldet:
+                self._ls_gesetzt_gemeldet = True
+                vorher, grund = self._ls_episode
+                logge("power", "INFO", "ladeschutz", "gesetzt",
+                      daten={"soll": self._ls_soll_text(), "an": soll_an, "ist_vorher": vorher, "grund": grund})
+            try:
+                nach = await lesen()
+            except PiSugarFehler:
+                nach = None
+            ls.ist_melden(nach)
+            self._ls_nach_ok = nach == soll_an
+            if self._ls_nach_ok:
+                # gesetzt und bestätigt: die Abweichung ist erledigt, der Rückzug aber noch nicht (erst 3 passende Messungen in Folge)
+                self._ls_episode = None
+                self._ls_gesetzt_gemeldet = False
+                self._ls_passt = 1
+        if self._ls_episode is not None or self._ls_nach_ok:  # noch nicht sicher gleich: Rückzug planen
+            n = min(self._ls_versuche, len(LADESCHUTZ_RUECKZUG_S) - 1)
+            self._ls_versuche += 1
+            self._ls_naechster = jetzt + LADESCHUTZ_RUECKZUG_S[n]
+        self._ladeschutz_rueckruf()
 
     async def lauf(self) -> None:
         """Dauerlauf (eine Aufgabe in ``app``)."""

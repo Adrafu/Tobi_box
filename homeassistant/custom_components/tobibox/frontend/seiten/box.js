@@ -6,15 +6,16 @@
  * App (`boxen/list` und Ereignisse; das Feld `ereignisse` bleibt Administratoren vorbehalten und wird hier nicht gezeigt).
  * Schnittstelle zur App: siehe bausteine.js.
  */
-import { html, nothing, ic } from '../bausteine.js';
-import { GERAETE_SEITE, SEITE, fuellen } from '../texte.js';
-import { BoxStatus, boxKarte } from './geraete.js';
+import { html, nothing, ic, segment } from '../bausteine.js';
+import { GERAETE_SEITE, SEITE, fuellen, akkuArt } from '../texte.js';
+import { BoxStatus, boxKarte, LADESCHUTZ_MODI, ladeschutzModus, ladeschutzAusText, ladeschutzHinweise } from './geraete.js';
 
 class BoxSeite {
   constructor(ctx) {
     this.ctx = ctx;
     this.status = new BoxStatus(ctx);
     this.id = null;
+    this._lsBusy = false; // Ladeschutz: ein Befehl läuft, das Segment ist gesperrt
   }
 
   betreten(route) {
@@ -27,6 +28,33 @@ class BoxSeite {
   nachRender() {
     const box = this.ctx.boxen()[this.id];
     if (box) this.status.beobachte([box]);
+  }
+
+  /* Befehl 69. Die Wahl in der Zeile folgt `ladeschutz_soll` aus `boxen.geaendert`; bei Fehler bleibt der alte Stand stehen. */
+  async ladeschutzSetzen(box, modus) {
+    if (this._lsBusy || modus === ladeschutzModus(box)) return;
+    this._lsBusy = true;
+    this.ctx.neuZeichnen();
+    try {
+      await this.ctx.api('tobibox/box/ladeschutz_setzen', { box: box.box, modus });
+    } catch (err) {
+      this.ctx.meldeFehler(this.ctx.fehlerText(err?.code || 'unknown_error'));
+    } finally {
+      this._lsBusy = false;
+      this.ctx.neuZeichnen();
+    }
+  }
+
+  _ladeschutzZeile(box, d) {
+    const T = GERAETE_SEITE.box.ladeschutz;
+    const modus = ladeschutzModus(box);
+    const aus = ladeschutzAusText(box, this.status.jetzt());
+    const hinweise = ladeschutzHinweise(box, d.anzeige, this.status.ladeschutzSeit.get(box.box) ?? null, this.status.jetzt().getTime());
+    const namen = { an: T.an, aus_24h: T.aus_24h, aus: T.aus };
+    return html`<div class="gz gls" data-zeile="ladeschutz"><span class="k" id="gls-label">${T.label}</span>
+      ${segment({ label: T.label, optionen: LADESCHUTZ_MODI.map((m) => ({ label: namen[m], wert: m })), wert: modus, aus: this._lsBusy, onWahl: (m) => this.ladeschutzSetzen(box, m) })}
+      ${aus ? html`<div class="muted" data-ladeschutz-aus>${aus}</div>` : nothing}
+      ${hinweise.map((h) => html`<div class=${h.warn ? 'warnl' : 'muted'} data-ladeschutz-hinweis=${h.art}>${h.text}</div>`)}</div>`;
   }
 
   render(route) {
@@ -44,13 +72,15 @@ class BoxSeite {
     const verbindung = d.online === true ? T.online
       : d.online === false ? (d.zuletzt ? fuellen(T.aus, { zeit: d.zuletzt }) : T.aus_ohne_zeit)
         : T.nie;
-    const akku = d.akku === null ? T.akku_unbekannt : fuellen(d.lader ? T.akku_laedt : T.akku_ohne_laden, { prozent: d.akku });
+    const art = akkuArt(d.lader, d.laedt);
+    const akku = d.akku === null ? T.akku_unbekannt : fuellen(art === 'laedt' ? T.akku_laedt : art === 'strom' ? T.akku_am_strom : T.akku_ohne_laden, { prozent: d.akku });
     const laeuft = d.serieName ? `${d.serieName}${d.folge ? ` · ${d.folge}` : ''}` : T.nichts;
     return html`${zurueck}<h2>${d.anzeige}</h2>
       ${boxKarte(d, { link: false })}
       <div class="gkarte gdetail" data-box-zeilen>
         <div class="gz" data-zeile="verbindung"><span class="k">${T.verbindung}</span><span class="v">${verbindung}</span></div>
         <div class="gz" data-zeile="akku"><span class="k">${T.akku}</span><span class="v">${akku}</span></div>
+        ${ctx.faehig('ladeschutz') ? this._ladeschutzZeile(box, d) : nothing}
         <div class="gz" data-zeile="laeuft"><span class="k">${T.laeuft}</span><span class="v">${laeuft}</span></div>
       </div>
       ${ctx.admin ? html`<h2 class="technik" data-abschnitt="technik">${T.technik}</h2>

@@ -70,6 +70,8 @@ from .headphones import Buchse, GpioKopfhoerer, SimKopfhoerer
 from .led import DECKEL_PROZENT, LedLogik
 from .net import Netz, SimSsid, TimedatectlNtp, Zeitquelle
 from .player import Player
+from .ladeschutz import DATEI as LADESCHUTZ_DATEI
+from .ladeschutz import Ladeschutz
 from .power import Power, SimStrom
 from .reader import Leser
 from .sounds import Kennlinie, Toene
@@ -244,6 +246,7 @@ class App:
         self.zeitquelle: Zeitquelle | None = None
         self.netz: Netz | None = None
         self.power: Power | None = None
+        self.ladeschutz: Ladeschutz | None = None  # nur mit ``[strom]`` (sonst kein Ladeschutz, Design 4.1)
         self.ha: Ha | None = None
         self.sync: Sync | None = None
         self._systemuhr_ntp: TimedatectlNtp | None = None
@@ -274,9 +277,13 @@ class App:
             if isinstance(self.netz._ssid, SimSsid):
                 self.sim.netz_haken = self._sim_netz
         if k.strom is not None:
-            self.power = Power.aus_konfig(k.strom, self.zeitquelle, self.ereignisse_ein)
+            wanduhr = lambda: (lambda j: (j.wall, j.zeit_ok))(self.uhr.jetzt())  # noqa: E731
+            # Ladeschutz (02.12.): Soll aus ``var/vorgaben.json`` und von ``tobibox/<box>/vorgaben``; ``power`` setzt ihn am PiSugar
+            self.ladeschutz = Ladeschutz(Path(k.pfade.zustand) / LADESCHUTZ_DATEI, zeit=wanduhr)
+            self.power = Power.aus_konfig(k.strom, self.zeitquelle, self.ereignisse_ein, self.ladeschutz, wanduhr)
             if isinstance(self.power.treiber, SimStrom):
                 self.sim.strom_haken = self._sim_strom
+                self.sim.ladeschutz_haken = self._sim_ladeschutz
         self._sim_werte_wiederherstellen()
         if k.leser.simulation:
             self.sim.leser_strom_haken = self._sim_leser_strom
@@ -284,8 +291,10 @@ class App:
             self.ha = Ha(
                 k.mqtt, konfig_store=self.konfig_store, outbox=self.outbox, status=self.status, uhr=self.uhr,
                 ausgabe=self.ereignisse_ein, medien=k.pfade.medien, serien=lambda: self.bibliothek.serien,
-                gehoert=self.gehoert, auswahl=self.auswahl,
+                gehoert=self.gehoert, auswahl=self.auswahl, ladeschutz=self.ladeschutz,
             )
+            if self.power is not None:
+                self.power.bei_ladeschutz = self.ha.ladeschutz_geaendert  # nach jeder Messung und jedem Setzen
             self.ausgang.ha = self.ha  # ab jetzt bestätigt HA, nicht der HA-Ersatz
         if k.sync is not None:
             haken = MpdHaken(k.mpd.host, k.mpd.port)
@@ -450,6 +459,11 @@ class App:
         self.power.treiber.setze(**werte)
         self._sim_merke(**({"pisugar": lader} if lader is not None else {}), **({"akku": akku} if akku is not None else {}))
         await self.power.pruefe()
+
+    async def _sim_ladeschutz(self, an: bool) -> None:
+        """``tobibox sim power --ladeschutz an|aus``: das Ist des simulierten PiSugar ändern; ``power`` stellt es bei der nächsten Messung wieder her."""
+        assert self.power is not None and isinstance(self.power.treiber, SimStrom)
+        self.power.treiber.setze(ladeschutz=an)
 
     def _sim_leser_strom(self, lader: bool) -> None:
         """``tobibox sim power --source reader``: den Wert des simulierten Lesers merken."""

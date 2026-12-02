@@ -6,6 +6,8 @@
     und den Vorgaben der Projektleitung vom 09.11. (Abschnitt „Vorgaben der
     Projektleitung“ am Ende). Wartet auf die Freigabe durch Tobias. **Stand der Rechte, des Uploads und der
     neuen Befehle: Änderungen 12.11., 13.11., 16.11. und 18.11. unten.**
+*   **Änderung 02.12. (Ladeschutz, Paket LS0; von Tobias freigegeben am 02.12.):** Grundlage `docs/designs/akku-ladeschutz.md` (Rev. 2.2, Abschnitte 4.4, 5 und 6). Die Version bleibt 1; alles ist additiv.
+    **Neu:** der Befehl Nr. 69 `tobibox/box/ladeschutz_setzen` (Recht alltag; stellt den Ladeschutz einer Box auf `an`, `aus` oder `aus_24h`), in 3.16; im Box-Objekt (3.7) das Feld `ladeschutz_soll`; das Ereignis `boxen`/`geaendert` (4.1) auch bei einer Änderung des Solls, auch beim Rückfall nach 24 Stunden; die Fähigkeit `ladeschutz` (14.1), die nur die Ladeschutz-Zeile der Seite freischaltet; im Vertrag der Box (`mqtt-v1.md`, 3.10) das neue Thema `tobibox/<box>/vorgaben`, das die Integration veröffentlicht (2.3). Die Statusfelder `ladeschutz` und `laedt` der Box reichen über das Feld `status` des Box-Objekts unverändert durch.
 *   **Änderung 01.12. (Auswahl je Box, Paket AW1; von Tobias freigegeben am 01.12.):** Grundlage `docs/designs/auswahl-je-box.md` (Rev. 3, Abschnitte 4.5, 4.6, 5.4, 6 und 7). Die Version bleibt 1; alles ist additiv (Abschnitt 9).
     **Neu:** die Fähigkeit `auswahl` (14.1) für die neuen **Eingaben**; die Befehle Nr. 67 `serie/auf_boxen_setzen` (Recht alltag; setzt oder nimmt das Häkchen „Auf die Boxen“) und Nr. 68 `auswahl/loeschen_bestaetigen`
     (Recht admin; bestätigt, dass eine Box viel löschen darf), beide in 3.16; bei `einstellungen/get` (Nr. 35) die Ausgabefelder `auswahl_alter` und `auswahl`, bei `einstellungen/set` (Nr. 36) die Eingaben
@@ -244,12 +246,12 @@ HA prüft bei einem WebSocket-Befehl nur, dass der Nutzer **angemeldet** ist. We
 | **alltag** | jeder angemeldete HA-Nutzer | kein Dekorator; für Nicht-Administratoren gelten zusätzlich die Schutzregeln in 2.4 (Zusatzprüfungen im Befehl, Fehler `unauthorized` oder der Code der Prüfung) |
 | **admin** | nur Administratoren | `@websocket_api.require_admin`; Fehler `unauthorized` |
 
-**Befehle nach Stufe** (Nr. wie in der Übersicht in Abschnitt 3; Nr. 37 bis 46 sind seit dem 12.11., Nr. 47 bis 49 seit dem 13.11., Nr. 50 bis 56 seit dem 16.11., Nr. 57 bis 64 seit dem 18.11. neu, Nr. 66 seit dem 23.11., Nr. 67 und 68 seit dem 01.12.; Nr. 18 bis 20 stehen seit dem 13.11. wieder bei `admin`):
+**Befehle nach Stufe** (Nr. wie in der Übersicht in Abschnitt 3; Nr. 37 bis 46 sind seit dem 12.11., Nr. 47 bis 49 seit dem 13.11., Nr. 50 bis 56 seit dem 16.11., Nr. 57 bis 64 seit dem 18.11. neu, Nr. 66 seit dem 23.11., Nr. 67 und 68 seit dem 01.12., Nr. 69 seit dem 02.12. **(Ladeschutz, 02.12.)**; Nr. 18 bis 20 stehen seit dem 13.11. wieder bei `admin`):
 
 | Stufe | Befehle |
 |---|---|
 | **lesen** | 1 `hello`, 2 `subscribe`, 3 `serien/list`, 4 `serie/get`, 10 `papierkorb/list`, 13 `neue_tobies/list`, 15 `zuordnung/list`, 21 `boxen/list` (ohne das Feld `ereignisse`), 29 `eingang/list`, 34 `konfig/get`, 35 `einstellungen/get`, 37 `folgen/list`, 40 `hoerstelle/get`, 42 `hoerstelle/liste`, 50 `gehoert/zusammenfassung`, 51 `gehoert/zuletzt`, 56 `favoriten/list`, 64 `online/beschreibung`; HTTP: Cover (GET), Audio (GET, Anmeldung oder gültige Signatur) |
-| **alltag** | 6 `serie/rename`, 8 `folge/delete`, 9 `medien/pruefen`, 14 `neue_tobies/verwerfen`, 16 `zuordnung/set` (mit Name), 17 `zuordnung/remove`, 24 `serie/delete`, 25 `folge/rename`, 26 `folge/verschieben` (Ziel „Überraschungs-Serie“ nur Administratoren), 28 `einsortierung/bestaetigen`, 30 `eingang/sortieren` (ohne `sofort`), 36 `einstellungen/set` (ohne `lesezeichen_tage` und `auswahl_alter`; `leise_zeiten.zeitzone` wird ignoriert), 38 `serie/art_setzen`, 39 `audio/bereit`, 41 `hoerstelle/set` (nur die eigene Hörstelle), 43 `einsortierung/neu`, 47 `warteschlange/set`, 48 `warteschlange/list`, 49 `warteschlange/abbrechen`, 55 `favorit/set`, 66 `serie/alter_setzen`, 67 `serie/auf_boxen_setzen`; HTTP: Upload, Cover (POST, DELETE `quelle=eigen`) |
+| **alltag** | 6 `serie/rename`, 8 `folge/delete`, 9 `medien/pruefen`, 14 `neue_tobies/verwerfen`, 16 `zuordnung/set` (mit Name), 17 `zuordnung/remove`, 24 `serie/delete`, 25 `folge/rename`, 26 `folge/verschieben` (Ziel „Überraschungs-Serie“ nur Administratoren), 28 `einsortierung/bestaetigen`, 30 `eingang/sortieren` (ohne `sofort`), 36 `einstellungen/set` (ohne `lesezeichen_tage` und `auswahl_alter`; `leise_zeiten.zeitzone` wird ignoriert), 38 `serie/art_setzen`, 39 `audio/bereit`, 41 `hoerstelle/set` (nur die eigene Hörstelle), 43 `einsortierung/neu`, 47 `warteschlange/set`, 48 `warteschlange/list`, 49 `warteschlange/abbrechen`, 55 `favorit/set`, 66 `serie/alter_setzen`, 67 `serie/auf_boxen_setzen`, **69 `box/ladeschutz_setzen` (Ladeschutz, 02.12.)**; HTTP: Upload, Cover (POST, DELETE `quelle=eigen`) |
 | **admin** | 5 `serie/create`, 7 `folgen/order`, 18 `lernmodus/start`, 19 `lernmodus/antwort`, 20 `lernmodus/abbrechen` (seit 13.11. wieder admin, X13a), 11 `papierkorb/restore`, 12 `papierkorb/empty`, 22 `box/sync`, 23 `liste/neu_ausrollen`, 27 `serien/zusammenfuehren`, 31 `konfig/export_lesen`, 32 `konfig/aus_export`, 33 `eingang/entfernen`, 44 `cover/neu_suchen`, 45 `hoerkopie/neu_erzeugen`, 46 `papierkorb/restore_letzte_stunde`, 52 `technik/verlauf`, 53 `gehoert/exportieren`, 54 `gehoert/loeschen`, 57 `online/suchen`, 58 `online/treffer`, 59 `online/uebernehmen`, 60 `online/zuruecknehmen`, 61 `online/vorschlag_verwerfen`, 62 `online/lauf`, 63 `online/status`, 65 `online/lauf_aenderungen`, 68 `auswahl/loeschen_bestaetigen`; HTTP: Online-Vorschau (GET), Cover (DELETE mit `quelle=online`); das Feld `ereignisse` von `boxen/list`; `eingang/sortieren` mit `sofort`; `einstellungen/set` mit `lesezeichen_tage` oder `auswahl_alter` |
 
 **Lernmodus (seit 13.11.):** `lernmodus/start`, `lernmodus/antwort` und `lernmodus/abbrechen` sind ein Vorgang und wieder nur für Administratoren (X13a). Der Alltag legt neue Tobies über die Warteschlange an (3.13, Recht alltag). Das Ereignisthema `lernmodus` und das Feld `lernmodus` von `boxen/list` bleiben für jeden lesbar (nur Anzeige). *(Lücke im Design: Es sagt nichts zum Lesen des Zustands; unverändert gelassen, weil es nichts auslöst.)*
@@ -295,6 +297,7 @@ Jeder Befehl nennt in „MQTT“, was er auslöst. Zusammengefasst:
 | veröffentlicht `tobibox/config` (retained, Revision + 1) | `zuordnung/set`, `zuordnung/remove`, `lernmodus/antwort`, Lernmodus-Zuordnung (6.2), Zuordnung durch die Warteschlange beim Auflegen (3.13), `folge/verschieben` und `serien/zusammenfuehren` (nur wenn Tobies auf die verschobenen Folgen zeigen), `einstellungen/set` (nur bei einer Änderung) |
 | veröffentlicht `tobibox/auswahl` (retained, Revision = Unix-Zeit, **nur bei echter Änderung der Auswahl**; `mqtt-v1.md`, 3.9) | seit 01.12.: `serie/auf_boxen_setzen` (Nr. 67), `einstellungen/set` mit `auswahl_alter`; außerdem jede Änderung, die die Auswahl verändert (Auslöser: `docs/designs/auswahl-je-box.md`, 4.3, zum Beispiel `zuordnung/set`, `zuordnung/remove`, Änderungen der Bibliothek, Prüfungen); bei neuer Listen-ID rechnet HA die Auswahl im selben Schritt neu (`liste/neu_ausrollen`, `konfig/aus_export`) |
 | veröffentlicht `tobibox/config` mit **neuer Listen-ID** | `liste/neu_ausrollen`, `konfig/aus_export` |
+| veröffentlicht `tobibox/<box>/vorgaben` (retained, QoS 1, nur bei einer Änderung des Solls; `mqtt-v1.md`, 3.10) | **(Ladeschutz, 02.12.)** `box/ladeschutz_setzen` (Nr. 69); außerdem der Rückfall von `aus_bis` auf `an` nach 24 Stunden, den kein Befehl auslöst (3.16) |
 | sendet `tobibox/<box>/cmd` (mit `id`, `erzeugt`, `ttl_s`) | `lernmodus/start` (`lernen`, 60 s), `lernmodus/abbrechen` (`lernen_abbrechen`, 30 s), `box/sync` (`sync`, 300 s), später `box/update` (`update`, 300 s), seit 01.12. `auswahl/loeschen_bestaetigen` (`loeschen_bestaetigen`, 120 s) |
 | sendet `tobibox/<box>/unknown/<uid>/ack` | der Lernmodus (6.2: `zugeordnet`, `abgelehnt`). Die Bestätigung beim ersten Eintreffen einer Kennung (`neu`, `bekannt`) ist **Sache des Backends allein**, kein Befehl der Seite (`mqtt-v1.md`, 3.6). |
 | nichts | alle übrigen (Medien, Eingang, Papierkorb, Lesen, Verwerfen, `warteschlange/set`, `warteschlange/list`, `warteschlange/abbrechen`, Gehört und Favoriten Nr. 50 bis 56, Online-Suche Nr. 57 bis 64). Die Quittung `gehoert_quittung` an die Box sendet das Backend selbst beim Eintreffen von `gespielt` und beim Handshake, **nicht** auf einen Befehl der Seite (`mqtt-v1.md`, 4.5) |
@@ -401,10 +404,11 @@ Pflichtfelder sind fett. Fehlercodes: Tabelle in Abschnitt 7.
 | 66 | `tobibox/serie/alter_setzen` | alltag | ja | – |
 | 67 | `tobibox/serie/auf_boxen_setzen` | alltag | ja | `tobibox/auswahl` (nur bei einer Änderung der Auswahl) |
 | 68 | `tobibox/auswahl/loeschen_bestaetigen` | admin | nein | `…/cmd` `loeschen_bestaetigen` |
+| 69 | `tobibox/box/ladeschutz_setzen` | alltag | ja | `tobibox/<box>/vorgaben` (retained, nur bei Änderung des Solls) **(Ladeschutz, 02.12.)** |
 
 Dazu der HA-eigene Befehl `unsubscribe_events` zum Beenden eines Abos (Abschnitt 4).
 Die Befehle 33 bis 36 sind seit dem 09.11. (AP 4.7) gültig; ihre Fähigkeiten stehen in `hello`.
-Die Befehle 37 bis 46 und die Stufen `lesen`, `alltag`, `admin` sind seit dem 12.11. festgelegt (Abschnitt 2.1, 3.12, 14); an den Befehlen 1 bis 36 steht „Recht“ statt „Rechte“. Die Befehle 47 bis 49 (Abschnitt 3.13) sind seit dem 13.11. festgelegt; seit dem 13.11. sind 18 bis 20 wieder `admin`. Die Befehle 50 bis 56 (Abschnitt 3.14) sind seit dem 16.11. festgelegt (Entwurf B0). Die Befehle 57 bis 64 (Abschnitt 3.15) sind seit dem 18.11. festgelegt (Entwurf OS0). Der Befehl 66 (Abschnitt 3.15) ist seit dem 23.11. festgelegt (Entwurf AF0). Die Befehle 67 und 68 (Abschnitt 3.16) sind seit dem 01.12. festgelegt (Auswahl je Box, AW1).
+Die Befehle 37 bis 46 und die Stufen `lesen`, `alltag`, `admin` sind seit dem 12.11. festgelegt (Abschnitt 2.1, 3.12, 14); an den Befehlen 1 bis 36 steht „Recht“ statt „Rechte“. Die Befehle 47 bis 49 (Abschnitt 3.13) sind seit dem 13.11. festgelegt; seit dem 13.11. sind 18 bis 20 wieder `admin`. Die Befehle 50 bis 56 (Abschnitt 3.14) sind seit dem 16.11. festgelegt (Entwurf B0). Die Befehle 57 bis 64 (Abschnitt 3.15) sind seit dem 18.11. festgelegt (Entwurf OS0). Der Befehl 66 (Abschnitt 3.15) ist seit dem 23.11. festgelegt (Entwurf AF0). Die Befehle 67 und 68 (Abschnitt 3.16) sind seit dem 01.12. festgelegt (Auswahl je Box, AW1). Der Befehl 69 (Abschnitt 3.16) ist seit dem 02.12. festgelegt (**Ladeschutz, 02.12.**, Paket LS0).
 **Reserviert** für später (Namen sind vergeben, der Inhalt kommt in der jeweiligen
 Stufe): Abschnitt 10.
 
@@ -417,6 +421,8 @@ Stufe): Abschnitt 10.
 { "typ": "folge", "serie": "8c21d5e9a0b7", "folge": "folge-03.mp3" }
 { "typ": "aktion", "aktion": "status" }
 ```
+
+**Box-Objekt** (`boxen/list`, 3.7; Ereignis `boxen`/`geaendert`, 4.1): Es steht vollständig in 3.7, nicht hier. **(Ladeschutz, 02.12.)** Es enthält das Feld `ladeschutz_soll`.
 
 **Konfig-Stand** (`konfig`):
 
@@ -1151,12 +1157,13 @@ Keine Eingabe. Ausgabe: `{"boxen": [<Box>…]}`, in der Reihenfolge der Einricht
 | `box` | string | Box-Name |
 | `anzeigename` | string oder `null` | Gerätename aus der Discovery (`Tobi Box <anzeigename>`), `null`, wenn die Box noch nie da war |
 | `online` | bool oder `null` | aus `tobibox/<box>/online` (`online`/`offline`); `null`, wenn HA noch keine Nachricht kennt (für Befehle wie `offline`, `box_offline`) |
-| `status` | object oder `null` | der letzte `tobibox/<box>/status` **unverändert** (`mqtt-v1.md`, 3.3, mit `speicher_frei_mb`, `netz`, `akku_prozent`, `sync`, `version`, `letzter_fehler`, `konfig`, `update` …); `null` ohne Nachricht. Neue Statusfelder erscheinen hier ohne Vertragsänderung. |
+| `status` | object oder `null` | der letzte `tobibox/<box>/status` **unverändert** (`mqtt-v1.md`, 3.3, mit `speicher_frei_mb`, `netz`, `akku_prozent`, `sync`, `version`, `letzter_fehler`, `konfig`, `update` …); `null` ohne Nachricht. Neue Statusfelder erscheinen hier ohne Vertragsänderung. **(Ladeschutz, 02.12.)** Dazu gehören `ladeschutz` und `laedt` (`mqtt-v1.md`, 3.3; Design 4.4): sie reichen unverändert durch, die Seite liest sie von hier. |
 | `status_empfangen_am` | string oder `null` | wann HA ihn empfangen hat |
 | `konfig_stand` | `aktuell`, `veraltet`, `voraus`, `unbekannt` | `status.konfig` gegen den Stand in HA (W-02): `aktuell` = gleiche `liste_id` und `revision`; `veraltet` = andere `liste_id` oder niedrigere `revision` als in HA; **`voraus` = gleiche `liste_id` und `revision` der Box höher als in HA** (typisch nach dem Zurückspielen einer Sicherung, Abschnitt 13); `unbekannt` ohne Status |
 | `anzeige` | string | **(12.11.)** Anzeigename der Box für die Seite (nie `null`; 14.9) |
 | `akku_entitaet` | string oder `null` | **(16.11.)** Entitäts-ID des Akku-Sensors dieser Box aus der Registry von HA (der Sensor „Akku“ der MQTT-Discovery, `mqtt-v1.md`, 6.2); `null`, wenn es keinen gibt. Die Seite liest damit die Kurve „Akku“ über `recorder/statistics_during_period` (Befehl 52). Schließt der Recorder die Entität aus, hat sie keine Werte: dann zeigt die Seite keine Kurve (das Backend prüft das nicht) |
 | `auswahl` | object oder `null` | **(01.12., Auswahl je Box)** der Stand der Auswahl dieser Box aus `status.auswahl` (`mqtt-v1.md`, 3.3): die Zahlen (`revision`, `auswahl_id`, `genommen`, `weggelassen_anzahl`, `nicht_gefunden_anzahl`, `fehlt_mb`), `weggelassen_ab`, `uebersprungen`, `wartet` und `abgelehnt`; `null`, wenn die Box keinen meldet. Ausgabefeld, keine Fähigkeit nötig. Die Seite leitet daraus Warnungen und den Filter „Weggelassen“ ab (14.2) |
+| `ladeschutz_soll` | object | **(Ladeschutz, 02.12.)** das Soll des Ladeschutzes dieser Box aus dem Store `tobibox.vorgaben` (`data-model.md`): `{"soll": "an" \| "aus" \| "aus_bis", "bis": <int oder null>}`; `bis` ist das Ende bei `aus_bis` als Unix-Zeit in Sekunden, sonst `null`. Ohne Eintrag `{"soll": "an", "bis": null}`. Ausgabefeld, keine Fähigkeit nötig |
 | `lernmodus` | object oder `null` | der offene Vorgang dieser Box (Felder wie im Ereignis `lernmodus`, 4.3), sonst `null` |
 | `ereignisse` | array | **(seit 12.11. nur für Administratoren; für andere fehlt das Feld)** die letzten **20** Meldungen von `tobibox/<box>/event` (neueste zuerst), **im HA-Speicher** und damit über einen Neustart hinaus (Vorgabe der Projektleitung 09.11.): `{"id", "ts", "art", "daten", "text"}`; `art` und `daten` unverändert (`liste_abgelehnt`, `fehler`, `befehl_abgelehnt`, seit 01.12. `auswahl_abgelehnt`), `text` ist der Klartext des Backends (`mqtt-v1.md`, 3.4: „Die Box … hat … abgelehnt“). So sieht Tobias abgelehnte Listen. |
 
@@ -1875,7 +1882,7 @@ Liest `serie.json` frisch und schreibt `alter_hand` (bzw. entfernt es) wie Befeh
 
 ### 3.16 Auswahl je Box (ab 01.12., Fähigkeit `auswahl`)
 
-Grundlage: `docs/designs/auswahl-je-box.md` (4.6, 5.4, 6). Die Auswahl (`mqtt-v1.md`, 3.9) berechnet HA; die Seite setzt Häkchen, stellt die Altersgrenze ein (Nr. 36) und bestätigt das Löschen. Rechte: 2.1.
+Grundlage: `docs/designs/auswahl-je-box.md` (4.6, 5.4, 6). Die Auswahl (`mqtt-v1.md`, 3.9) berechnet HA; die Seite setzt Häkchen, stellt die Altersgrenze ein (Nr. 36) und bestätigt das Löschen. Rechte: 2.1. **(Ladeschutz, 02.12.)** Befehl Nr. 69 (Grundlage `docs/designs/akku-ladeschutz.md`, 4.2, 5 und 6) steht hier, weil er wie Nr. 67 eine Einstellung der Box setzt.
 
 #### 67. `tobibox/serie/auf_boxen_setzen` (Fähigkeit `auswahl`)
 
@@ -1904,6 +1911,31 @@ Bestätigt, dass eine Box, die wegen der Löschgrenze (25 %) oder des rsync-Schu
 
 Sendet an die Box den Befehl `loeschen_bestaetigen` (`tobibox/<box>/cmd`, `ttl_s` 120, `daten` = `revision`, `bytes`, `anzahl`; `mqtt-v1.md`, 3.7). Die Box nimmt ihn nur an, wenn gerade ein `wartet` besteht und die drei Werte genau dem wartenden Plan entsprechen. Ausgabe: `{}` bei Erfolg. **(Runde 4, Tobias 02.12., CH-10)** HA antwortet erst nach dem PUBACK des MQTT-Befehls an die Box und wartet **nicht** auf eine Quittung der Box, genauso wie bei `box/sync` (Nr. 22). HA prüft vorab gegen den gemeldeten Stand (`status.auswahl.wartet`) und meldet `nichts_wartet` bzw. `stand_veraltet` selbst; die Box prüft ebenso und bleibt maßgeblich. Das Ergebnis kommt über den Status (Ereignis `boxen`/`geaendert`, Tabelle in `auswahl-je-box.md`, 6). Fehler: `box_unbekannt`, `box_offline`, `mqtt_nicht_verbunden`, `nichts_wartet` (die Box meldet kein `wartet`), `stand_veraltet` (Revision, Bytes oder Anzahl passen nicht mehr zum wartenden Plan; die Seite lädt `boxen/list` neu),
 `invalid_format`, `unauthorized`. Recht: **admin** (Entscheidung O4 von Tobias). Idempotent: nein (ein zweiter Aufruf ohne `wartet` ergibt `nichts_wartet`). MQTT: `…/cmd` `loeschen_bestaetigen`.
+
+#### 69. `tobibox/box/ladeschutz_setzen` (Fähigkeit `ladeschutz`) **(Ladeschutz, 02.12.)**
+
+Stellt das Soll des Ladeschutzes einer Box ein: Die Box hält den Ladeschutz des PiSugar an oder aus (`docs/designs/akku-ladeschutz.md`, 4.2 und 5). Die HA-Entität „Ladeschutz“ ruft dieselbe Funktion auf (Hinweis unten).
+
+| Eingabe | Typ | Pflicht | Bedeutung |
+|---|---|---|---|
+| `box` | string | **ja** | Box-Name |
+| `modus` | string | **ja** | `an` (Schutz an, die Vorgabe), `aus` (dauerhaft aus) oder `aus_24h` (aus für 24 Stunden, danach wieder `an`) |
+
+Wirkung: Schreibt im Store `tobibox.vorgaben` (`data-model.md`) je Box `ladeschutz: { soll, bis, geaendert_am, geaendert_von }`:
+
+- `an`: `soll = an`, `bis = null`;
+- `aus`: `soll = aus`, `bis = null`;
+- `aus_24h`: `soll = aus_bis`, `bis = jetzt + 24 Stunden` (Unix-Zeit in Sekunden).
+
+`geaendert_am` ist die jetzige Zeit, `geaendert_von` die Benutzerkennung aus der Verbindung, nie aus der Eingabe (wie bei `hoerstelle/set`, 2.1); bei der Auswahl-Entität (Hinweis unten) ist es `null` (PL, 02.12.). Bei `aus_24h` plant die Integration den Rückfall auf `an` zum Zeitpunkt `bis`. Jede neue Wahl bricht den alten Zeitpunkt ab. Nach einem Neustart von HA wird er aus dem Store neu geplant; liegt `bis` zurück, gilt sofort `an`. Der Rückfall ist keine Antwort auf einen Befehl; er gilt als Änderung des Solls (Ereignis `boxen`/`geaendert`, 4.1; Veröffentlichung wie unten).
+
+Ist MQTT gerade nicht verbunden, gilt trotzdem das Soll im Store, und der Befehl gelingt; die Integration veröffentlicht `tobibox/<box>/vorgaben` beim nächsten Verbinden (Start der Integration und jedes Wiederverbinden). **(Ladeschutz, 02.12., PL)**
+
+Ausgabe: `{"soll": <string>, "bis": <int oder null>}`, das neue Soll. Die Werte heißen wie im Store (`aus_bis`), nicht wie die Eingabe (`aus_24h`).
+
+Fehler: `box_unbekannt`, `invalid_format` (Pflichtfeld fehlt, falscher Typ oder `modus` ist keiner der drei Werte; wie bei den anderen Auswahlwerten, kein eigener Code). Keine Zusatzprüfung nach 2.4. Recht: alltag (alle mit Bearbeiten-Recht, auch „dauerhaft aus“, Entscheidung F2). Idempotent: ja (Endzustand; eine Wiederholung von `aus_24h` setzt `bis` neu auf jetzt + 24 Stunden). MQTT: veröffentlicht `tobibox/<box>/vorgaben` (retained, QoS 1, `mqtt-v1.md`, 3.10) nach jeder Änderung des Solls; Vergleich mit dem zuletzt gesendeten Inhalt im Speicher der Integration; beim Start der Integration und beim Wiederverbinden wird immer gesendet (PL, 02.12.). Ereignis: `boxen`/`geaendert` (4.1).
+
+**Hinweis:** Die Auswahl-Entität „Ladeschutz“ je Box (`mqtt-v1.md`, 3.8: `tobibox/<box>/ui/ladeschutz`; Design 5) ruft dieselbe Funktion auf; `geaendert_von` ist dabei `null` (PL, 02.12.). Eine unbekannte Nutzlast (nicht genau `An`, `24 Stunden aus`, `Aus`) wird ignoriert und ins HA-Protokoll gewarnt (`mqtt-v1.md`, 3.8; PL, 02.12.). HA-Entitäten kennen das Recht `alltag` nicht; wer HA bedienen darf, darf die Entität stellen. **(Ladeschutz, 02.12.)**
 
 ## 4. Ereignisse (Abo `tobibox/subscribe`)
 
@@ -1937,7 +1969,7 @@ Alle Ereignisse haben dieselbe Hülle (Inhalt des Feldes `event` der HA-Nachrich
 | `art` | `daten` |
 |---|---|
 | `snapshot` | `{"boxen": [{"box", "online", "konfig_stand"}…]}` |
-| `geaendert` | ein vollständiges Box-Objekt (3.7, ohne `ereignisse`), wenn sich `online`, `status` oder `konfig_stand` änderte (auch auf oder von `voraus`) |
+| `geaendert` | ein vollständiges Box-Objekt (3.7, ohne `ereignisse`), wenn sich `online`, `status` oder `konfig_stand` änderte (auch auf oder von `voraus`); **(Ladeschutz, 02.12.)** ebenso, wenn sich das Soll des Ladeschutzes ändert (`ladeschutz_soll`, Befehl 69), auch beim Rückfall nach 24 Stunden |
 | `ereignis` | `{"box": <string>, "ereignis": {"id", "ts", "art", "daten", "text"}}` für jede neue Meldung von `…/event` (z. B. `liste_abgelehnt`) |
 
 ### 4.2 Thema `neue_tobies`
@@ -2433,7 +2465,7 @@ Die Seite liest bei Bedarf den Zustand neu (z. B. `zuordnung/list` nach
 | `eintrag_nicht_gefunden` | 404 | Papierkorb-Eintrag oder Eingangs-Eintrag unbekannt | Papierkorb, Eingang |
 | `export_nicht_gefunden` | 404 | Es gibt keine Exportdatei | `konfig/aus_export` |
 | `export_ungueltig` | 422 | Die Exportdatei ist nicht lesbar oder nach `data-model.md` ungültig; nichts wurde übernommen | `konfig/export_lesen`, `konfig/aus_export` |
-| `box_unbekannt` | 404 | Box-Name ist nicht eingerichtet | Boxen, Lernmodus, Warteschlange, `zuordnung/remove` (mit `als_neu`), `technik/verlauf`, `auswahl/loeschen_bestaetigen` |
+| `box_unbekannt` | 404 | Box-Name ist nicht eingerichtet | Boxen, Lernmodus, Warteschlange, `zuordnung/remove` (mit `als_neu`), `technik/verlauf`, `auswahl/loeschen_bestaetigen`, `box/ladeschutz_setzen` (Ladeschutz, 02.12.) |
 | `box_offline` | 409 | Die Box ist nach `…/online` nicht erreichbar oder HA kennt noch keine Nachricht (`online=null`, W-25) | `lernmodus/start`, `box/sync`, `auswahl/loeschen_bestaetigen` |
 | `kennung_ungueltig` | 400 | `uid` ist nicht kanonisch (`reader-v1.md`, Abschnitt 4) | Zuordnung, Neue Tobies |
 | `ziel_ungueltig` | 400 | `ziel` ist unvollständig oder widersprüchlich (z. B. `folge` ohne `serie`, unbekannte `aktion`, `aktion` im Lernmodus), **zeigt auf die Überraschungs-Serie**, oder Quelle und Ziel sind dieselbe Serie / eine Überraschungs-Serie beim Zusammenführen | Zuordnung, Lernmodus, Warteschlange, `folge/verschieben`, `serien/zusammenfuehren` |
@@ -3068,6 +3100,7 @@ Eine Fähigkeit gibt es **nur** (1) für etwas, das von der Umgebung abhängt (`
 | `online_lauf_liste` | OS (19.11., T11) | Befehl Nr. 65 `online/lauf_aenderungen` (3.15). Nur zusammen mit `online_suche`; ohne sie zeigt die Seite je Lauf nur die Zahlen und „Alle zurücknehmen“ |
 | `alter` | AF (23.11.) | die Eingabe `alter` bei `serien/list` (14.2) und Befehl Nr. 66 `serie/alter_setzen` (3.15). Ohne sie zeigt die Seite im Blatt „Sortieren und Filter“ keinen Abschnitt „Alter“ und im Menü der Serie keinen Punkt „Alter festlegen“. Die Ausgabefelder `alter_ab` und `alter_hand` der Kurzform brauchen **keine** Fähigkeit |
 | `auswahl` | AW (01.12.) | die Befehle Nr. 67 und 68 (3.16); bei `einstellungen/set` die Eingaben `auswahl_alter` und `nur_pruefen`; bei `serien/list` die Filterwerte `auf_boxen` und `weggelassen` (14.2); das Ereignisthema `auswahl` in `subscribe.themen`. Ohne sie zeigt die Seite kein Häkchen „Auf die Boxen“, keine Altersgrenze, keine Filter „Auf den Boxen“ und „Weggelassen“ und keine Warnungen oder Bestätigen-Knöpfe der Auswahl. Die Ausgabefelder (`auswahl_alter` und `auswahl` bei `einstellungen/get`, `auswahl` am Box-Objekt, `auf_boxen`, `auswahl_grund`, `auswahl_umfang` an der Kurzform) brauchen **keine** Fähigkeit. Neuer Wert **am Ende** von `FAEHIGKEITEN` |
+| `ladeschutz` | LS (02.12.) | **(Ladeschutz, 02.12.)** Befehl Nr. 69 (3.16) und die Ladeschutz-Zeile der Box-Ansicht mit ihren drei Knöpfen. Ohne sie zeigt die Seite die Zeile nicht (Design, Abschnitt 6). Die Felder `ladeschutz_soll` (3.7) und `status.ladeschutz`, `status.laedt` brauchen keine Fähigkeit. Neuer Wert **am Ende** von `FAEHIGKEITEN` (PL, 02.12.) |
 
 **Entfallen** (in Rev. 5 des Designs gestrichen): `kapitel` (das Feld `kapitel` ist ein Ausgabefeld; fehlt es, zeigt die Seite keine Liste), `box_anzeigenamen` und `rechte_stufen` (Feld da bzw. Seite und Backend liegen im selben Paket). Fehlt eine Fähigkeit, die die Seite braucht, zeigt sie **eine** Antwort („Die Seite ist veraltet. Bitte lade sie neu.“). Eine **alte Seite** im Zwischenspeicher kennt die neuen Befehle nicht, schickt sie nicht und blendet nach `darf_schreiben` aus: harmlos. Stufe B (`gehoert`, `favoriten`) steht seit 16.11. in diesem Vertrag (Abschnitt 15; `gehoert_reinhoeren` entfällt); Stufe C (`playlists`): geplant, siehe Design Abschnitt 13; sie gehört **nicht** zu diesem Vertragsstand.
 

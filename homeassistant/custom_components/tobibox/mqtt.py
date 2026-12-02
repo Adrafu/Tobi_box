@@ -165,6 +165,11 @@ class MqttSchicht:
         async with self._pub_sperre:
             return await self._sende(THEMA_AUSWAHL, payload, True)
 
+    async def veroeffentliche_vorgaben(self, box: str, thema: str, payload: str) -> bool:
+        """Retained, QoS 1, mit PUBACK: ``tobibox/<box>/vorgaben`` (3.10) und die Discovery der Auswahl „Ladeschutz“ (6.3), beide von ``vorgaben.py``."""
+        async with self._pub_sperre:
+            return await self._sende(thema, payload, True)
+
     async def sende_befehl(self, box: str, befehl: str, ttl_s: int, daten: dict[str, Any] | None = None) -> str:
         """Befehl an genau eine Box, nicht retained, mit Ablaufzeit (``mqtt-v1.md`` 3.7). Gibt die ``id`` zurück."""
         if box not in self.boxen:
@@ -413,6 +418,9 @@ class MqttSchicht:
         text = str(msg.payload).strip()
         if objekt == "lern_serie":
             z.lern_serie = text
+            return
+        if objekt == "ladeschutz":  # seit 02.12.: wirkt wie Befehl 69; genaue Nutzlast (nicht gekürzt), unbekannte warnt ``vorgaben.ui``
+            self.hass.async_create_task(self.hub.vorgaben.ui(z.box, str(msg.payload)))
             return
         if text != "PRESS":
             return

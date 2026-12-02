@@ -363,6 +363,8 @@ def _sim_zeile(args: argparse.Namespace, zustand: Path, medien: Path | None = No
             zeile["quelle"] = args.source
         if args.battery is not None:
             zeile["akku"] = args.battery
+        if args.ladeschutz is not None:
+            zeile["ladeschutz"] = args.ladeschutz == "an"
         return zeile
     if args.sim_befehl == "net":
         return {"befehl": "netz", "klasse": args.klasse}
@@ -504,6 +506,8 @@ def main(argv: Sequence[str] | None = None, ausgabe: TextIO | None = None) -> in
     strom.add_argument("--source", choices=("pisugar", "leser"), default="pisugar",
                        help="wer den Strom meldet: pisugar (Vorgabe, pisugar-server) oder leser (Zeile LADER); bei Widerspruch gilt der Leser")
     strom.add_argument("--battery", type=int, help="Akkustand in Prozent (0 bis 100)")
+    strom.add_argument("--ladeschutz", choices=("an", "aus"),
+                       help="Ist des Ladeschutzes am (simulierten) PiSugar von außen setzen, z. B. aus = „verloren“ nach einem Neustart des PiSugar")
     netz = ms.add_parser("net", help="Netz-Klasse vorgeben: daheim (home), Handy-Hotspot (hotspot) oder offline")
     netz.add_argument("klasse", choices=("home", "hotspot", "offline"))
     taste = ms.add_parser("key", help="Taste drücken: haupt (Hauptknopf kurz), haupt-lang, vor, zurueck")
@@ -532,9 +536,9 @@ def main(argv: Sequence[str] | None = None, ausgabe: TextIO | None = None) -> in
     if getattr(args, "sim_befehl", None) == "card" and not (args.aktion or args.serie):
         p.error("card: --serie oder --aktion angeben")
     if getattr(args, "sim_befehl", None) == "power":
-        if args.charger is None and args.battery is None:
-            p.error("power: --charger und/oder --battery angeben")
-        if args.source == "leser" and (args.charger is None or args.battery is not None):
+        if args.charger is None and args.battery is None and args.ladeschutz is None:
+            p.error("power: --charger, --battery und/oder --ladeschutz angeben")
+        if args.source == "leser" and (args.charger is None or args.battery is not None or args.ladeschutz is not None):
             p.error("power --source leser: nur --charger angeben")
         if args.battery is not None and not 0 <= args.battery <= 100:
             p.error("power: --battery muss zwischen 0 und 100 liegen")
