@@ -18,7 +18,8 @@ from custom_components.tobibox.websocket_api import BEFEHL_RECHTE
 
 from .test_websocket_api import fehler, ok, senden
 
-T0 = datetime(2026, 12, 2, 9, 0, 0, tzinfo=UTC)
+# Folgt der echten Uhr: der Rückfall-Zeitgeber läuft auf der echten HA-Uhr, nicht auf ``jetzt()``.
+T0 = datetime.now(UTC).replace(microsecond=0)
 T0_S = int(T0.timestamp())
 THEMA1 = "tobibox/box1/vorgaben"
 
@@ -96,7 +97,7 @@ async def test_ausgaben_und_store(admin, integration, uhr, hass_storage):
     ls1 = gespeichert["data"]["box1"]["ladeschutz"]
     nutzer = ls1["geaendert_von"]
     assert isinstance(nutzer, str) and nutzer  # aus der Verbindung
-    assert ls1 == {"soll": "an", "bis": None, "geaendert_am": "2026-12-02T09:00:00Z", "geaendert_von": nutzer}
+    assert ls1 == {"soll": "an", "bis": None, "geaendert_am": T0.strftime("%Y-%m-%dT%H:%M:%SZ"), "geaendert_von": nutzer}
     assert gespeichert["data"]["box2"]["ladeschutz"]["bis"] == T0_S + 86400
 
 
