@@ -330,7 +330,7 @@ der letzte Lauf nicht bewusst weggelassen hat** (nicht in `weggelassen_ab` ff. u
 (die Auswahl folgt gleich, 4.3). Das ist auch bei einer abgelehnten Auswahl tragbar: Mit der Zeit-Revision tritt `revision_zu_niedrig` praktisch nur bei falsch gehender HA-Uhr auf, `liste_id_fremd` nur kurz nach „Liste neu ausrollen“ (HA rechnet im selben Schritt neu, 4.5);
 in beiden Fällen meldet der Status `abgelehnt` und HA warnt auf „Geräte“ (Box-Karte; AW1, PL 01.12.).
 
-**Konkurrenz (G2-14):** Kommt eine neue Revision während eines laufenden Syncs, wird der laufende Lauf **normal beendet** und danach neu gerechnet (kein Abbruch).
+**Konkurrenz (G2-14, geändert durch B9 der Abnahme AW5, Tobias 03.12.):** Kommt eine neue Revision während eines laufenden Syncs, rechnet die Box danach neu. Steckt der Lauf gerade im **Holen** (rsync) und kommt nach der neuen Revision **60 s** lang keine weitere, bricht die Box das Holen ab (Ergebnis `abgebrochen`, Grund `auswahl_neu`) und startet sofort einen neuen Lauf mit der neuen Revision, aber nur, wenn ein Sync gerade erlaubt ist (`sync_erlaubt`); sonst endet der Lauf normal wie bisher. Halb geholte Dateien bleiben im `--partial-dir`. Löschen bleibt wie bisher geschützt (vor jedem Löschen prüft der Lauf die Revision). Grund: Über ein langsames Netz (Relais) wartete eine Änderung sonst stundenlang, und HA zeigte so lange „übernimmt“.
 
 **Verdrahtung (GB-13):**
 - `ha.py` liest `tobibox/auswahl` und meldet neue Ereignisse `ev.AuswahlNeu` (und `auswahl_abgelehnt`, 4.5); ein eigener Speicher (`var/auswahl.json`) hält Auswahl und Stand. `ev.Konfig` bleibt unverändert, `_KONFIG_FELDER` (`store.py:632-635`) und `validiere_konfig` kennen die Auswahl nicht.
