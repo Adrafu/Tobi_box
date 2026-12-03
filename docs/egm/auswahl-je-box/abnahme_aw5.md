@@ -67,3 +67,4 @@ was Tobias sehen oder hören soll. Ergebnisse trägt die Projektleitung hier ein
 | Nr. | Wunsch | Stand |
 |---|---|---|
 | W1 | **Spielen während des Syncs:** Ein Tobie, dessen Ziel gerade geholt wird, spielt, sobald der Anfang da ist, statt bis zum Ende des Syncs die Überraschung (Tobias, 02.12.; Anlass: langsames Relais unterwegs, B2/B5). Offene Fragen: Bibliothek und MPD nach jeder fertigen Datei nachziehen, Verhalten wenn der Sync langsamer ist als das Hören, Lesezeichen und „Gehört“ bei Teil-Folgen. | Notiert, eigenes EGM-Thema |
+| W2 | **Echtes Häkchen in der Liste:** Die Plakette „Auf Box: Häkchen“ sieht aus wie ein Schalter, ist aber nur eine Anzeige; zum Entfernen muss man das Menü jedes Eintrags öffnen (Tobias, 03.12., beim Aufräumen von rund 40 Test-Häkchen). Wunsch: in der Listenansicht ein echtes Häkchen bzw. die Plakette antippbar, für Administratoren. | Offen, später (Seite; klären, ob Plakette oder eigenes Feld) |
