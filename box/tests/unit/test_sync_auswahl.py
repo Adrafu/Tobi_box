@@ -582,6 +582,34 @@ async def test_beim_warten_holt_die_box_nur_immer_und_tobie_ohne_loeschen(rsync_
     assert dateien(d.box) >= {"t-passt/f.mp3", "b/f.mp3"} and "hk/f.mp3" not in dateien(d.box) and "t-gross/f.mp3" not in dateien(d.box)
 
 
+async def test_beim_warten_zu_wenig_platz_nach_trockenlauf_holt_nichts(rsync_daemon, grenzen):
+    """B10-Review: Teilplan hat Einträge, aber frei < Bytes + Reserve: ``wartet_nichts_geholt``, kein Holen-Lauf, kein Fehler, neu = 0."""
+    d = rsync_daemon
+    lokal_aufbauen(d)
+    schreibe(d.quelle / "neu" / "f.mp3", b"n" * 100)
+    sy, aus, sp = baue(d, [E("a", "tobie"), E("neu", "tobie")], kap=100_000)
+    orig_trocken = sy._trockenlauf
+
+    async def trocken_dann_voll(*args, **kw):
+        r = await orig_trocken(*args, **kw)
+        sy._freier_platz_gegeben = lambda p: 0  # nach dem Trockenlauf ist die Platte voll
+        return r
+
+    sy._trockenlauf = trocken_dann_voll
+    holen = []
+    orig_holen = sy._rsync_holen
+
+    async def spion(cmd):
+        holen.append(cmd)
+        return await orig_holen(cmd)
+
+    sy._rsync_holen = spion
+    await lauf(sy)
+    f = fertig(aus)  # kein Abbruch
+    assert sp.wartet() is not None
+    assert holen == [] and f.neu == 0 and "neu/f.mp3" not in dateien(d.box)
+
+
 async def test_beim_warten_wird_nicht_mit_delete_gelaufen(rsync_daemon, grenzen):
     d = rsync_daemon
     lokal_aufbauen(d)

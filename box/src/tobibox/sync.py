@@ -121,7 +121,8 @@ _VANISHED = 24  # Quelldatei verschwand während des Laufs: kein Fehler
 
 _ITEM = re.compile(r"^([<>ch.*])([fdLDS])[^ ]{9} ")
 _LOESCHEN = re.compile(r"^\*deleting\s+(.*)$")
-_PROZENT = re.compile(r"\s(\d{1,3})%\s")
+# B10: nur echte ``--info=progress2``-Zeilen: Bytes, Prozent, Rate (``12,345  5%  1.2MB/s  0:00:01``); Itemize-Zeilen beginnen mit einem Buchstaben
+_PROZENT = re.compile(r"^\s*(\d[\d.,]*)B?\s+(\d{1,3})%\s+\S*B/s")
 _GROESSE = re.compile(r"Total transferred file size:\s*([\d.,]+)")
 
 Ausgabe = Callable[[ev.Ereignis], "Awaitable[None] | None"]
@@ -290,6 +291,7 @@ class Sync:
         self._auswahl_warten_s = auswahl_warten_s
         self._auswahl_gewartet = False
         self._geloescht = 0  # gelöscht im laufenden Lauf (rsync und Aufräumen); auch nach einem Abbruch gemeldet
+        self._bytes_geplant = 0  # B10: geplante Bytes des nächsten ``_rsync_holen`` (Auswahl-Modus); 0 = rsync-Prozent
         self._mono = mono
         self._umgebung = umgebung  # None: ``os.environ`` beim Start
         self._netz: str | None = None
@@ -539,8 +541,11 @@ class Sync:
         return neu, self._geloescht
 
     async def _rsync_holen(self, cmd: list[str]) -> int:
-        """Der echte rsync-Lauf: zählt übertragene Dateien (Rückgabe) und gelöschte (``self._geloescht``), meldet den Fortschritt."""
+        """Der echte rsync-Lauf: zählt übertragene Dateien (Rückgabe) und gelöschte (``self._geloescht``), meldet den Fortschritt.
+        B10: Mit ``self._bytes_geplant`` (Auswahl-Modus: Bytes des Trockenlaufs) rechnet die Box den Fortschritt selbst (übertragene Bytes / geplante Bytes),
+        weil rsync die Prozente auf die ganze Filterliste bezieht, auch auf Dateien, die schon da sind. Ohne (0) gilt die Zahl von rsync."""
         neu = 0
+        bytes_geplant, self._bytes_geplant = self._bytes_geplant, 0  # gilt nur für diesen Lauf
         letzte_meldung = self._mono() - FORTSCHRITT_ABSTAND_S
         letzte_prozent = -1
 
@@ -556,7 +561,10 @@ class Sync:
                 return
             p = _PROZENT.search(z)
             if p:
-                prozent = min(100, int(p.group(1)))
+                if bytes_geplant > 0:
+                    prozent = min(100, int(re.sub(r"[.,]", "", p.group(1))) * 100 // bytes_geplant)
+                else:
+                    prozent = min(100, int(p.group(2)))
                 jetzt = self._mono()
                 # B8: nur steigende Werte melden (Absicherung, falls die Zahl dennoch zurückspringt)
                 if prozent > letzte_prozent and jetzt - letzte_meldung >= FORTSCHRITT_ABSTAND_S:
@@ -862,6 +870,7 @@ class Sync:
             else:  # CB-1: ohne Auskunft von MPD fehlt dem Filter die Ausnahme für die spielende Datei: nicht löschen
                 logge("sync", "WARNING", "sync", "holen_ohne_delete", daten={"grund": "mpd_ohne_auskunft"})
             optionen += [f"--partial-dir={self.partial_dir}", f"--temp-dir={self.temp_dir}"]
+            self._bytes_geplant = bytes_noetig  # B10
             neu = await self._rsync_holen(self.befehl(optionen, filter_datei=sp.filter_pfad))
 
             # 8. Aufräumen: der Rest des Abgewählten
@@ -906,6 +915,7 @@ class Sync:
                 await self._schreibe_filter(sp, teil)
                 # AW3-Annahme: Der Lauf beim Warten hat **kein** ``--delete`` (die Box „löscht nichts“, O5): Auch Überzähliges in den geholten Ordnern bleibt liegen.
                 optionen = ["-i", "--info=progress2", "--no-inc-recursive", f"--partial-dir={self.partial_dir}", f"--temp-dir={self.temp_dir}"]
+                self._bytes_geplant = bytes_noetig  # B10
                 neu = await self._rsync_holen(self.befehl(optionen, filter_datei=sp.filter_pfad))
         if self._einlesen is not None and neu:
             try:

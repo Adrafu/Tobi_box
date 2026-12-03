@@ -708,3 +708,49 @@ async def test_b8_prozent_geht_nie_zurueck(rsync_daemon):
     sy._rsync_lauf = fake
     await sy._rsync_holen(["rsync"])
     assert [e.prozent for e in aus.liste if isinstance(e, s.SyncFortschritt)] == [67, 70]
+
+
+def _fortschritt(aus):
+    return [e.prozent for e in aus.liste if isinstance(e, s.SyncFortschritt)]
+
+
+async def test_b10_itemize_zeilen_sind_kein_fortschritt(rsync_daemon):
+    sy, aus = baue(rsync_daemon, mono=iter(range(0, 1000, 2)).__next__)
+
+    async def fake(cmd, je_zeile=None, **kw):
+        await je_zeile("cd+++++++++ 100% Wolf/")
+        await je_zeile(">f+++++++++ 50% Rabatt.mp3")
+        await je_zeile("*deleting   100% alt.mp3")
+        await je_zeile("  32,768   0%    0.00kB/s    0:00:00\r")
+        return 0, [], ""
+
+    sy._rsync_lauf = fake
+    assert await sy._rsync_holen(["rsync"]) == 1
+    assert _fortschritt(aus) == [0]
+
+
+async def test_b10_auswahl_rechnet_aus_bytes_und_begrenzt(rsync_daemon):
+    sy, aus = baue(rsync_daemon, mono=iter(range(0, 1000, 2)).__next__)
+
+    async def fake(cmd, je_zeile=None, **kw):
+        await je_zeile("  2,000,000,000B   5%    9.00MB/s    0:01:02 (xfr#3, to-chk=10/200)\r")
+        await je_zeile("  9,000,000,000   9%    9.00MB/s    0:02:02\r")
+        return 0, [], ""
+
+    sy._rsync_lauf = fake
+    sy._bytes_geplant = 4_000_000_000
+    await sy._rsync_holen(["rsync"])
+    assert _fortschritt(aus) == [50, 100]
+
+
+async def test_b10_ohne_geplante_bytes_gilt_rsync_zahl(rsync_daemon):
+    sy, aus = baue(rsync_daemon, mono=iter(range(0, 1000, 2)).__next__)
+
+    async def fake(cmd, je_zeile=None, **kw):
+        await je_zeile("cd+++++++++ 100% Wolf/")
+        await je_zeile("  2.000.000.000  12%  9.00MB/s  0:01:02 (xfr#3, to-chk=10/200)")
+        return 0, [], ""
+
+    sy._rsync_lauf = fake
+    await sy._rsync_holen(["rsync"])
+    assert _fortschritt(aus) == [12]
