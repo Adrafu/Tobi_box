@@ -100,6 +100,8 @@ TON_VOR_HERUNTERFAHREN_S = 5.0
 UPDATE_NOCH_NICHT_TEXT = "Update kommt mit Stufe 3b."
 #: Auswahl je Box (5.5): mehrere ``konfig_neu`` und ``auswahl_neu`` kurz hintereinander fasst die Box zu einem Lauf zusammen.
 AUSWAHL_SAMMELN_S = 2.0
+#: B9 (Auswahl je Box, 5.5): Kommt während des Holens eine neue Revision und danach so lange keine weitere, bricht die Box das Holen ab und startet neu.
+AUSWAHL_ABBRUCH_RUHE_S = 60.0
 #: CB-8: So lange wartet der erste Sync nach dem Start höchstens auf die zurückgehaltene Auswahl (nur mit ``[mqtt]``).
 AUSWAHL_THEMA_WARTEN_S = 60.0
 ENV_KONFIG = "TOBIBOX_CONFIG"
@@ -239,6 +241,7 @@ class App:
         #: Auswahl je Box (5.5): ein Lauf war gerade im Gange, als eine neue Revision oder eine Bestätigung kam; danach wird nachgeholt
         self._nachlauf: str | None = None
         self._auswahl_aufgabe: asyncio.Task | None = None
+        self._holen_abbruch_aufgabe: asyncio.Task | None = None  # B9: Ruhefrist, nach der ein laufendes Holen einer neuen Revision weicht
 
     def _baue_stufe_3a(self) -> None:
         """HA, Netz, Strom und Sync aus der Konfiguration (jeder Abschnitt ist optional)."""
@@ -605,6 +608,8 @@ class App:
         if isinstance(e, ev.SyncFertig) or (
             isinstance(e, ev.SyncAbgebrochen) and e.grund not in ("regel", "nicht_eingerichtet", "nichts_zu_holen")
         ):
+            if isinstance(e, ev.SyncAbgebrochen) and e.grund == "auswahl_neu" and self._nachlauf == "auswahl_neu":
+                self._nachlauf = None  # B9: ``_holen_abbrechen`` startet den neuen Lauf selbst, sofort
             self._nach_lauf()
 
     # ------------------------------------------------------------------
@@ -616,6 +621,45 @@ class App:
         Mehrere Revisionen kurz hintereinander werden zu einem Vergleich zusammengefasst."""
         eventlog.logge("app", "INFO", "auswahl", "neu", daten={"revision": e.revision})
         self._plane_auswahl_pruefung()
+        self._plane_holen_abbruch(e.revision)
+
+    def _plane_holen_abbruch(self, revision: int) -> None:
+        """B9: Steckt der Lauf im Holen einer **anderen** Revision, beginnt die Ruhefrist (jede weitere Revision startet sie neu).
+        Außerhalb des Holens (Liste, Plan, Aufräumen) passiert nichts: Der Lauf endet dann von selbst (``_revision_gilt``, ``_nachlauf``)."""
+        sy = self.sync
+        if sy is None or self._herunterfahren_laeuft():
+            return
+        t = self._holen_abbruch_aufgabe
+        if t is not None and not t.done():
+            t.cancel()
+        h = sy.holen_revision
+        if h is None or h == revision:
+            return
+        self._holen_abbruch_aufgabe = asyncio.get_running_loop().create_task(self._holen_abbrechen(revision), name="tobibox-holen-abbruch")
+        self._hintergrund.add(self._holen_abbruch_aufgabe)
+        self._holen_abbruch_aufgabe.add_done_callback(self._hintergrund.discard)
+
+    async def _holen_abbrechen(self, revision: int) -> None:
+        """B9: Nach der Ruhefrist das Holen abbrechen (``abgebrochen``/``auswahl_neu``) und sofort mit der neuen Revision neu starten,
+        aber nur, wenn ein Sync gerade erlaubt ist; sonst endet der Lauf normal und ``_nachlauf`` rechnet danach neu."""
+        try:
+            await asyncio.sleep(AUSWAHL_ABBRUCH_RUHE_S)
+            sy, a = self.sync, self.auswahl.auswahl
+            if sy is None or a is None or a.revision != revision or self._herunterfahren_laeuft():
+                return
+            h = sy.holen_revision
+            if h is None or h == revision or not sy.erlaubt():
+                return
+            eventlog.logge("app", "INFO", "auswahl", "holen_abbrechen", daten={"revision": revision, "holt": h})
+            if not sy.holen_abbrechen("auswahl_neu"):
+                return
+            await sy.warte_ende()
+            if not self._herunterfahren_laeuft():
+                self.befehle.put_nowait((ev.SyncStarten("auswahl_neu"), self.uhr.jetzt().mono))
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # noqa: BLE001
+            self._ausnahme("holen_abbrechen")
 
     def _herunterfahren_laeuft(self) -> bool:
         """Nach dem Entschluss zum Herunterfahren startet kein Sync mehr (B6), auch keiner, den ``app`` selbst anstößt."""

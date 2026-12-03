@@ -754,3 +754,35 @@ async def test_b10_ohne_geplante_bytes_gilt_rsync_zahl(rsync_daemon):
     sy._rsync_lauf = fake
     await sy._rsync_holen(["rsync"])
     assert _fortschritt(aus) == [12]
+
+
+async def test_b9_holen_revision_nur_waehrend_des_rsync_im_auswahl_modus(rsync_daemon):
+    sy, _aus = baue(rsync_daemon)
+    gesehen = []
+
+    async def fake(cmd, je_zeile=None, **kw):
+        gesehen.append((sy._holen_revision, sy.holen_abbrechen("auswahl_neu")))  # ohne laufende Aufgabe ist ``holen_revision`` ``None``
+        return 0, [], ""
+
+    sy._rsync_lauf = fake
+    sy._holen_naechste = 1234
+    await sy._rsync_holen(["rsync"])
+    assert gesehen == [(1234, False)] and sy._holen_revision is None and sy._abbruch_grund is None  # nicht ``laeuft``: kein Abbruch
+    sy._aufgabe = asyncio.get_running_loop().create_future()
+    assert sy.holen_revision is None and sy.holen_abbrechen("x") is False  # läuft, aber nicht im Holen
+    sy._holen_revision = 5
+    assert sy.holen_revision == 5 and sy.holen_abbrechen("auswahl_neu") is True and sy._abbruch_grund == "auswahl_neu"
+    sy._aufgabe.set_result(None)
+
+
+async def test_b9_alle_modus_hat_keine_holen_revision(rsync_daemon):
+    sy, _aus = baue(rsync_daemon)
+    gesehen = []
+
+    async def fake(cmd, je_zeile=None, **kw):
+        gesehen.append(sy._holen_revision)
+        return 0, [], ""
+
+    sy._rsync_lauf = fake
+    await sy._rsync_holen(["rsync"])
+    assert gesehen == [None]

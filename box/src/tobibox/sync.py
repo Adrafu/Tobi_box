@@ -292,6 +292,8 @@ class Sync:
         self._auswahl_gewartet = False
         self._geloescht = 0  # gelöscht im laufenden Lauf (rsync und Aufräumen); auch nach einem Abbruch gemeldet
         self._bytes_geplant = 0  # B10: geplante Bytes des nächsten ``_rsync_holen`` (Auswahl-Modus); 0 = rsync-Prozent
+        self._holen_naechste: int | None = None  # B9: Revision des nächsten ``_rsync_holen`` (Auswahl-Modus); ``None`` = Alle-Modus
+        self._holen_revision: int | None = None  # B9: Revision, für die der Lauf gerade im Auswahl-Modus holt (rsync läuft); sonst ``None``
         self._mono = mono
         self._umgebung = umgebung  # None: ``os.environ`` beim Start
         self._netz: str | None = None
@@ -336,6 +338,19 @@ class Sync:
     def laeuft(self) -> bool:
         """Für ``idle`` (keine Abschaltung) und das Update (Sperre): solange ein Sync läuft, ``True``."""
         return self._aufgabe is not None and not self._aufgabe.done()
+
+    @property
+    def holen_revision(self) -> int | None:
+        """B9: Steckt der Lauf gerade im Holen des Auswahl-Modus (``_rsync_holen``), ist es die Revision, für die er holt; sonst ``None``."""
+        return self._holen_revision if self.laeuft else None
+
+    def holen_abbrechen(self, grund: str) -> bool:
+        """B9: Bricht nur ein laufendes Holen des Auswahl-Modus ab (nicht die Listen-, Plan- oder Aufräumphase). ``False``, wenn keines läuft.
+        Die Prüfung und die Anforderung geschehen ohne ``await`` dazwischen, so kann der Abbruch nie ein Löschen treffen."""
+        if self.holen_revision is None:
+            return False
+        self._abbrechen_anfordern(grund)
+        return True
 
     def erlaubt(self) -> bool:
         return regel_erlaubt(self._netz, self._am_lader, self._akku)
@@ -543,7 +558,8 @@ class Sync:
     async def _rsync_holen(self, cmd: list[str]) -> int:
         """Der echte rsync-Lauf: zählt übertragene Dateien (Rückgabe) und gelöschte (``self._geloescht``), meldet den Fortschritt.
         B10: Mit ``self._bytes_geplant`` (Auswahl-Modus: Bytes des Trockenlaufs) rechnet die Box den Fortschritt selbst (übertragene Bytes / geplante Bytes),
-        weil rsync die Prozente auf die ganze Filterliste bezieht, auch auf Dateien, die schon da sind. Ohne (0) gilt die Zahl von rsync."""
+        weil rsync die Prozente auf die ganze Filterliste bezieht, auch auf Dateien, die schon da sind. Ohne (0) gilt die Zahl von rsync.
+        B9: Mit ``self._holen_naechste`` (Revision, Auswahl-Modus; wie ``_bytes_geplant``) gilt der Lauf während des rsync als „im Holen“ (``holen_revision``); dort darf ``holen_abbrechen`` ihn beenden."""
         neu = 0
         bytes_geplant, self._bytes_geplant = self._bytes_geplant, 0  # gilt nur für diesen Lauf
         letzte_meldung = self._mono() - FORTSCHRITT_ABSTAND_S
@@ -571,7 +587,12 @@ class Sync:
                     letzte_prozent, letzte_meldung = prozent, jetzt
                     await self._sende(SyncFortschritt(prozent, neu))
 
-        code, _, fehl = await self._rsync_lauf(cmd, je_zeile=zeile)
+        revision, self._holen_naechste = self._holen_naechste, None
+        self._holen_revision = revision
+        try:
+            code, _, fehl = await self._rsync_lauf(cmd, je_zeile=zeile)
+        finally:
+            self._holen_revision = None
         self._pruefe_abbruch()
         if code not in (0, _VANISHED):
             raise _Abbruch(self._grund_aus_code(code, fehl), fehl[-300:])
@@ -871,6 +892,7 @@ class Sync:
                 logge("sync", "WARNING", "sync", "holen_ohne_delete", daten={"grund": "mpd_ohne_auskunft"})
             optionen += [f"--partial-dir={self.partial_dir}", f"--temp-dir={self.temp_dir}"]
             self._bytes_geplant = bytes_noetig  # B10
+            self._holen_naechste = a.revision  # B9
             neu = await self._rsync_holen(self.befehl(optionen, filter_datei=sp.filter_pfad))
 
             # 8. Aufräumen: der Rest des Abgewählten
@@ -916,6 +938,7 @@ class Sync:
                 # AW3-Annahme: Der Lauf beim Warten hat **kein** ``--delete`` (die Box „löscht nichts“, O5): Auch Überzähliges in den geholten Ordnern bleibt liegen.
                 optionen = ["-i", "--info=progress2", "--no-inc-recursive", f"--partial-dir={self.partial_dir}", f"--temp-dir={self.temp_dir}"]
                 self._bytes_geplant = bytes_noetig  # B10
+                self._holen_naechste = a.revision  # B9
                 neu = await self._rsync_holen(self.befehl(optionen, filter_datei=sp.filter_pfad))
         if self._einlesen is not None and neu:
             try:

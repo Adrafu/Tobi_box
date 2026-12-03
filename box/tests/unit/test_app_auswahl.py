@@ -129,6 +129,126 @@ async def test_neue_revision_waehrend_eines_laufs_wird_danach_neu_gerechnet(d):
     await warte_start(d, "auswahl_neu")
 
 
+# --- B9: neue Revision während des Holens ------------------------------------------------------------------------------
+
+
+async def holen_laeuft(d, revision=1000, abbrechbar=True):
+    """Ein Lauf steckt im Holen der Revision ``revision``; er endet mit ``abgebrochen``/``auswahl_neu``, sobald ``holen_abbrechen`` ihn dazu auffordert."""
+    sy = d.app.sync
+    sy._holen_revision = revision
+
+    async def lauf():
+        while sy._abbruch_grund is None:
+            await asyncio.sleep(0.01)
+        sy._holen_revision = None
+        await d.sende(ev.SyncAbgebrochen(sy._abbruch_grund))
+
+    sy._abbruch_grund = None
+    sy._aufgabe = asyncio.get_running_loop().create_task(lauf())
+    return sy._aufgabe
+
+
+async def test_b9_nach_ruhe_im_holen_wird_abgebrochen_und_sofort_neu_gestartet(d, monkeypatch):
+    monkeypatch.setattr(app_modul, "AUSWAHL_ABBRUCH_RUHE_S", 0.3)
+    lauf = await holen_laeuft(d)
+    await melde(d, auswahl_fuer(["fehlt"], revision=1001))
+    await asyncio.sleep(0.15)
+    assert d.gestartet == [] and not lauf.done()  # noch in der Ruhefrist
+    await warte_start(d, "auswahl_neu")
+    assert lauf.done() and d.app.sync._abbruch_grund == "auswahl_neu"
+    assert d.gestartet == ["auswahl_neu"] and d.app._nachlauf is None  # ein Start, kein zweiter über ``_nachlauf``
+    await nichts(d, 0.5)
+    assert d.gestartet == ["auswahl_neu"]
+
+
+async def test_b9_ergebnis_abgebrochen_kommt_vor_dem_neuen_start(d, monkeypatch):
+    monkeypatch.setattr(app_modul, "AUSWAHL_ABBRUCH_RUHE_S", 0.2)
+    reihe: list[str] = []
+    orig_start = d.app.sync.start
+
+    async def start(grund="ha"):
+        if grund == "auswahl_neu":
+            reihe.append("start")
+        return await orig_start(grund)
+
+    d.app.sync.start = start
+    orig = d.app._melde_an_sync
+
+    def melde_an(e):
+        if isinstance(e, ev.SyncAbgebrochen):
+            reihe.append(f"abgebrochen:{e.grund}")
+        return orig(e)
+
+    d.app._melde_an_sync = melde_an
+    await holen_laeuft(d)
+    await melde(d, auswahl_fuer(["fehlt"], revision=1001))
+    await warte_start(d, "auswahl_neu")
+    assert reihe == ["abgebrochen:auswahl_neu", "start"]
+
+
+async def test_b9_weitere_revision_startet_die_ruhefrist_neu(d, monkeypatch):
+    monkeypatch.setattr(app_modul, "AUSWAHL_ABBRUCH_RUHE_S", 0.4)
+    lauf = await holen_laeuft(d)
+    await melde(d, auswahl_fuer(["fehlt"], revision=1001))
+    await asyncio.sleep(0.25)
+    await melde(d, auswahl_fuer(["fehlt"], revision=1002))  # nach 0,25 von 0,4: Zähler neu
+    await asyncio.sleep(0.25)  # 0,5 nach der ersten, 0,25 nach der zweiten
+    assert not lauf.done() and d.gestartet == []
+    await warte_start(d, "auswahl_neu")
+    assert lauf.done()
+
+
+async def test_b9_sync_nicht_erlaubt_kein_abbruch_nachlauf_wie_bisher(d, monkeypatch):
+    monkeypatch.setattr(app_modul, "AUSWAHL_ABBRUCH_RUHE_S", 0.2)
+    lauf = await holen_laeuft(d)
+    await d.sim(befehl="netz", klasse="hotspot")  # Hotspot ohne Lader: kein Sync erlaubt (regelwidrig, aber der Lauf wird nicht angefasst)
+    sy = d.app.sync
+    sy._am_lader = False
+    sy._akku = 40
+    assert not sy.erlaubt()
+    await melde(d, auswahl_fuer(["fehlt"], revision=1001))
+    await nichts(d, 0.5)
+    assert not lauf.done() and sy._abbruch_grund is None and d.gestartet == []
+    assert d.app._nachlauf == "auswahl_neu"  # der Lauf endet normal, danach wird neu gerechnet
+    lauf.cancel()
+
+
+async def test_b9_waehrend_der_planphase_kein_abbruch_kein_doppellauf(d, monkeypatch):
+    monkeypatch.setattr(app_modul, "AUSWAHL_ABBRUCH_RUHE_S", 0.2)
+    sy = d.app.sync
+    sy._aufgabe = asyncio.get_running_loop().create_future()  # Lauf in der Planphase: ``holen_revision`` ist ``None``
+    await melde(d, auswahl_fuer(["fehlt"], revision=1001))
+    await nichts(d, 0.5)
+    assert sy._abbruch_grund is None and d.gestartet == [] and d.app._holen_abbruch_aufgabe is None
+    sy._aufgabe.set_result(None)
+    await d.sende(ev.SyncFertig(0, 0))
+    await warte_start(d, "auswahl_neu")
+    await nichts(d, 0.4)
+    assert d.gestartet == ["auswahl_neu"]  # genau ein neuer Lauf
+
+
+async def test_b9_endet_das_holen_vor_der_ruhefrist_gilt_der_normale_nachlauf(d, monkeypatch):
+    monkeypatch.setattr(app_modul, "AUSWAHL_ABBRUCH_RUHE_S", 0.3)
+    lauf = await holen_laeuft(d)
+    await melde(d, auswahl_fuer(["fehlt"], revision=1001))
+    await asyncio.sleep(0.1)
+    d.app.sync._holen_revision = None  # rsync ist fertig, der Lauf räumt noch auf (Löschphase)
+    await nichts(d, 0.5)
+    assert d.app.sync._abbruch_grund is None and not lauf.done()  # das Aufräumen wird nie abgebrochen
+    lauf.cancel()
+
+
+async def test_b9_der_alle_modus_ohne_revision_wird_nicht_abgebrochen(d, monkeypatch):
+    monkeypatch.setattr(app_modul, "AUSWAHL_ABBRUCH_RUHE_S", 0.2)
+    sy = d.app.sync
+    sy._aufgabe = asyncio.get_running_loop().create_future()  # rsync im Alle-Modus: ``_holen_revision`` bleibt ``None``
+    assert sy.holen_revision is None and sy.holen_abbrechen("auswahl_neu") is False
+    await melde(d, auswahl_fuer(["fehlt"], revision=1001))
+    await nichts(d, 0.5)
+    assert sy._abbruch_grund is None
+    sy._aufgabe.set_result(None)
+
+
 # --- Bestätigung -----------------------------------------------------------------------------------------------------------
 
 
