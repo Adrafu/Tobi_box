@@ -33,7 +33,7 @@ echo "get battery" | nc -q 0 127.0.0.1 8423
 Der Server kennt vier Wege: TCP (8423), Unix-Socket
 (`/tmp/pisugar-server.sock`), WebSocket (8422) und HTTP (8421). Nur HTTP
 verlangt eine Anmeldung (Standard `admin`/`admin` in
-`/etc/pisugar/config.json`); TCP und Socket nicht. Die vollständige
+`/etc/pisugar-server/config.json`); TCP und Socket nicht. Die vollständige
 Befehlsliste liefert der Server selbst auf die Anfrage `help xx`.
 
 ## 2. Die Befehle, die `power.py` benutzt
@@ -79,7 +79,7 @@ Punkte, beide nur am Gerät zu klären:
 
 Ein Sicherheitshinweis: Der Server hört nach der Quelle auf `0.0.0.0:8423`,
 also auf allen Netzen. Auf der Box sollte er nur auf `127.0.0.1` hören. Das
-steht in `/etc/pisugar/config.json` (Schlüssel für die Adresse am Gerät
+steht in `/etc/pisugar-server/config.json` (Schlüssel für die Adresse am Gerät
 nachsehen). Die Box selbst ist über Tailscale im Netz, eine offene
 Strom-Schnittstelle gehört nicht dazu.
 
@@ -216,3 +216,37 @@ Vor der Entscheidung zu klären:
 - **Lader unbekannt beim Start.** Meldet `power.py` den Lader nie (Fehler im
   `pisugar-server`), startet kein Sync beim Start. Das ist die vorsichtige
   Seite.
+
+## Ladeschutz (seit 02.12.)
+
+**Was er tut.** Der PiSugar 3 lädt mit Ladeschutz nur bis etwa 80 %. Gemessen an Box 1: Er hält bei etwa 3,83 V, die Anzeige springt dort zwischen 77 und 85 %. Das schont den Akku. Die Box-Software schaltet den Ladeschutz bei jedem Start ein und prüft ihn alle 10 s. Nach einem Neustart des PiSugar ist er sonst aus.
+
+**Bedienen.** In HA auf der Box-Seite unter „Geräte“, Zeile „Ladeschutz“:
+
+- **An**: der Schutz ist dauerhaft an (Vorgabe).
+- **24 Stunden aus**: z. B. vor einer Reise voll laden. Danach ist er wieder an.
+- **Aus**: der Schutz ist dauerhaft aus.
+
+Alternativ geht es über die Auswahl-Entität „Ladeschutz“ am Gerät der Box.
+
+**Anzeige.** HA zeigt „lädt“ nur, wenn der Akku wirklich steigt. Sonst steht dort „am Strom“. Die ersten 15 min nach dem Anstecken zeigt HA neutral „am Strom“.
+
+**Notregel.** Fällt der Akku am Strom unter 30 %, setzt die Box den Ladeschutz aus und meldet es in HA (oranger Hinweis). Bis 50 % lädt der Akku dann voll durch; danach gilt wieder die Einstellung aus HA. Die Notregel endet auch, wenn der Strom getrennt wird oder der Dienst neu startet.
+
+**Nachsehen am Pi (nur lesen).**
+
+```
+echo "get battery_input_protect_enabled" | nc -q 1 127.0.0.1 8423
+```
+
+Die Antwort ist `battery_input_protect_enabled: true` (Schutz an) oder `false` (aus). Im Protokoll des Dienstes stehen die Zeilen `power` und `ladeschutz` mit den Ereignissen `gesetzt`, `gescheitert`, `wieder_gut`, `notregel_an` und `notregel_aus`.
+
+**Notbremse.** In `tobibox.toml` unter `[strom]` die Zeile `ladeschutz = false` eintragen, dann den Dienst neu starten. Die Box fasst den Ladeschutz dann nicht mehr an und schaltet ihn auch nicht aus. Soll er aus sein, geht das einmal von Hand:
+
+```
+echo "set_battery_input_protect false" | nc -q 1 127.0.0.1 8423
+```
+
+Die Notregel gilt dann nicht.
+
+**Hinweis.** Die Ladegrenze des Servers (`set_battery_charging_range`, `auto_charging_range`) wirkt beim PiSugar 3 nicht. Bitte nicht benutzen. `bat_protect` in `/etc/pisugar-server/config.json` bleibt `null`; die Box-Software ist dafür zuständig.
