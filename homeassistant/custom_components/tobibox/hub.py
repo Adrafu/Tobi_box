@@ -404,15 +404,23 @@ class Hub:
         """Höchstens ein Ereignis je Schlüssel und Fenster (Vorgabe: Sekunde): das erste sofort, weitere zusammengefasst (Abschnitt 4)."""
         z = self._buendel.get(schluessel)
         if z is None:
+            # B11: ``daten_fn`` zuerst und gesichert, den Schlüssel erst danach setzen; sonst bliebe er nach einem Fehler für immer stehen und alle weiteren Ereignisse gingen still verloren
+            try:
+                daten = daten_fn()
+            except Exception:
+                _LOGGER.warning("Ereignis %s/%s konnte nicht gebildet werden (Daten-Funktion), wird übersprungen", thema, art, exc_info=True)
+                return
             self._buendel[schluessel] = {"wartet": False}
-            self.emit(thema, art, daten_fn())
 
             async def frei(_now: Any) -> None:
                 z2 = self._buendel.pop(schluessel, None)
                 if z2 and z2["wartet"]:
-                    self.emit_gebuendelt(schluessel, thema, art, daten_fn, fenster_s)
+                    self.emit_gebuendelt(schluessel, thema, art, daten_fn, fenster_s)  # fängt Fehler der Daten-Funktion selbst ab (B11)
 
-            self.plane(fenster_s, frei)
+            try:
+                self.emit(thema, art, daten)
+            finally:  # B11: das Fenster wird immer geplant, auch wenn das Senden wirft
+                self.plane(fenster_s, frei)
         else:
             z["wartet"] = True
 
