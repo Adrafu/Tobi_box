@@ -43,6 +43,8 @@ EGM artifact directory: docs/egm
   `docs/egm/auswahl-je-box/`). Gebaut AW1 bis AW4 (b6e11fe), an Box 1 abgenommen (AW5, 04.12., `docs/egm/auswahl-je-box/abnahme_aw5.md`); B14 (Startzeit, Dauer-Speicher `var/dauern.json`) behoben (e0f07d5).
 - Angenommenes Design Ladeschutz für den Akku (PiSugar hält am Strom bei etwa 80 %): `docs/designs/akku-ladeschutz.md` (Entstehung, Messungen und Reviews:
   `docs/egm/akku-grenze/`). Gebaut LS0 bis LS3 (94b450b), eingespielt (49c1bd8) und an Box 1 abgenommen (LS4, 03.12., `docs/egm/akku-grenze/abnahme_ls4.md`); offen M1 von unten und Box 2.
+- Angenommenes Design Spielen während des Syncs (W1, Ziel zuerst holen, ab erstem Track spielen): `docs/designs/spielen-waehrend-sync.md` (Entstehung und Reviews:
+  `docs/egm/spielen-waehrend-sync/`). Angenommen 04.12., Bau ab W1-0 (Verträge).
 - Verträge (Stufe 0): `docs/protocol/`, `docs/data-model.md`. Agents ändern
   sie nicht eigenmächtig.
 

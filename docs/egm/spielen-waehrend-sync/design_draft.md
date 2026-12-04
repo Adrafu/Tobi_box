@@ -1,6 +1,6 @@
 # Spielen während des Syncs (W1): Entwurf
 
-Stand 04.12. · Rev. 3 · Projektleitung · EGM-Schritt 4 (nach Resolve und zweitem Goldfisch-Blick) · Grundlage: `concepts_brief.md` (S1 bis S8, Tobias 04.12.; P1 bis P7, PL),
+Stand 04.12. · Rev. 3 · Projektleitung · **angenommen (Tobias, 04.12.)**, abgelegt als `docs/designs/spielen-waehrend-sync.md` · Grundlage: `concepts_brief.md` (S1 bis S8, Tobias 04.12.; P1 bis P7, PL),
 `fakten.md` (Bestand mit Datei:Zeile, 04.12.), `resolve.md` (Befunde G1 bis G14, K1 bis K22, R2-1 bis R2-17; Entscheidungen K3, K14, K7, K9, K18 von Tobias).
 Bezüge: `docs/designs/box-software.md`, `docs/designs/auswahl-je-box.md` (Rev. 3, mit B9), `docs/protocol/core-interface.md`,
 `docs/protocol/mqtt-v1.md`, `docs/data-model.md`.
