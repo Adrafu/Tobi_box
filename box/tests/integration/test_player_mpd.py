@@ -574,3 +574,19 @@ async def test_ungekuerzte_liste_endet_mit_folge_zu_ende_ohne_teil(cd_medien, pr
     await probe.player.abspielen(ab_tracks())
     await warte(lambda: probe.alle(ev.FolgeZuEnde), 10.0, "(FolgeZuEnde nach drei Tracks)")
     assert [e.teil for e in probe.alle(ev.FolgeZuEnde)] == [False]
+
+
+async def test_aktualisiere_ordner_laesst_mpd_einen_neuen_ordner_einlesen(probe, mpd):
+    """W1-3: ``aktualisiere_ordner`` (Teilladen) stößt ``update`` für einen Ordner an, ohne die Wiedergabe oder den Zustand zu stören."""
+    from fixtures import audio
+
+    audio.erzeuge_serie(mpd.medien, "frisch", ["x.wav"], serie_id="frisch", dauer_s=1.0)
+    assert "frisch/x.wav" not in mpd.frage("listall")
+    await probe.player.aktualisiere_ordner("frisch")
+    ende = time.monotonic() + 8
+    while "frisch/x.wav" not in mpd.frage("listall") and time.monotonic() < ende:
+        await asyncio.sleep(0.1)
+    assert "frisch/x.wav" in mpd.frage("listall")
+    assert not probe.alle(ev.PlayerFehler)
+    await probe.player.aktualisiere_ordner("gibt-es-nicht")  # MPD lehnt ab: kein ``PlayerFehler``, keine Ausnahme
+    assert not probe.alle(ev.PlayerFehler)

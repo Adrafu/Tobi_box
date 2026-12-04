@@ -172,6 +172,17 @@ def test_sync_abgebrochen_aus_anderem_grund_ist_fehler():
     assert (d["zustand"], d["ergebnis"], d["grund"]) == ("fehler", "abgebrochen", "kein_platz")
 
 
+def test_sync_abgebrochen_fuer_ziel_bleibt_laeuft_ohne_prozent_und_ohne_fehler():
+    s = mit(ev.SyncGestartet(), SyncFortschritt(40, 2), ev.SyncAbgebrochen("ziel"))
+    d = s.als_dict(J, [], 1)["sync"]
+    assert d["zustand"] == "laeuft"
+    assert "prozent" not in d
+    s.beobachte(ev.SyncGestartet(), J)  # der Neustart
+    assert s.als_dict(J, [], 1)["sync"]["zustand"] == "laeuft"
+    s.beobachte(ev.SyncAbgebrochen("nichts_zu_holen"), J)  # folgt kein Neustart, gilt das schließende Ereignis
+    assert s.als_dict(J, [], 1)["sync"]["zustand"] != "laeuft"
+
+
 def test_update_testing_ok_und_failed():
     s = mit(ev.UpdateGestartet("1.3.0"))
     assert s.als_dict(J, [], 1)["update"] == {"zustand": "testing", "version": "1.3.0", "grund": None}

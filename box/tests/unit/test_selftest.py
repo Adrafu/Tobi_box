@@ -152,3 +152,21 @@ def test_pruefe_und_cli_bewerten_die_medien_gleich(tmp_path):
     punkt = st.pruefe(medien).punkte[1]
     assert not punkt.ok
     assert cli.sammle_status(konfig_modul.lade(toml))["medien"]["zustand"] == "FEHLER"
+
+
+def test_messe_und_pruefe_geben_den_teilfolgen_pfad_an_die_bibliothek(tmp_path):
+    """W1-3: ``tobibox status`` und die Prüfroutine lesen ``var/teilfolgen.json`` wie der Dienst (Teilfolge = Soll-Liste)."""
+    import json
+
+    from fixtures.audio import erzeuge_folge_ordner, schreibe_serie_json
+
+    serie = tmp_path / "medien" / "baer"
+    serie.mkdir(parents=True)
+    schreibe_serie_json(serie, "8c21d5e9a0b7", "Bär", ["cd"])
+    erzeuge_folge_ordner(serie, "cd", ["01.wav"])
+    tf = tmp_path / "teilfolgen.json"
+    tf.write_text(json.dumps({"schema_version": 1, "folgen": {"baer/cd": ["01.wav", "02.wav"]}}), encoding="utf-8")
+    ohne = st.messe(tmp_path / "medien").bibliothek.serie("8c21d5e9a0b7")
+    mit = st.messe(tmp_path / "medien", teilfolgen=tf).bibliothek.serie("8c21d5e9a0b7")
+    assert not ohne.fehlende_tracks and dict(mit.fehlende_tracks) == {"cd": frozenset({"cd/02.wav"})}
+    assert st.pruefe(tmp_path / "medien", teilfolgen=tf) is not None

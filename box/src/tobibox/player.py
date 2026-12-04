@@ -462,6 +462,21 @@ class Player:
             return True
         return schon_aktualisiert
 
+    async def aktualisiere_ordner(self, uri: str) -> None:
+        """MPD ``update`` für einen Ordner (W1-3, Teilladen), ohne auf das Ende zu warten: ``abspielen`` aktualisiert bei Bedarf selbst und wartet dann.
+        Ohne Verbindung nichts; ein Fehler bleibt ohne Folgen für die Wiedergabe (kein ``PlayerFehler``)."""
+        if not self._verbunden or self._client is None:
+            return
+        async with self._lock:
+            if self._client is None:
+                return
+            try:
+                await self._mpd(self._client.update(uri))
+            except CommandError as e:
+                logge("player", "WARNING", "update", "fehler", daten={"uri": uri, "detail": str(e)[:100]})
+            except _VERBINDUNGSFEHLER as e:
+                self._verbindung_weg(f"{type(e).__name__}: {e}")
+
     async def _aktualisiere(self, uri: str) -> None:
         assert self._client is not None
         with contextlib.suppress(CommandError):

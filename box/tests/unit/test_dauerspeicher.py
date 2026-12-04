@@ -398,3 +398,53 @@ def test_abbruch_beendet_viele_dateien_schnell(tmp_path, monkeypatch):
     with pytest.raises(library.LadenAbgebrochen):
         library.lade_bibliothek(medien, leise=True, dauern=DauerSpeicher(tmp_path / "v" / "dauern.json"), abbruch=stopp)
     assert n <= 6  # ein Track nach dem Setzen, nicht die übrigen 295
+
+
+# --- W1-3: Teilladen (``library.lade_teil``) und Speicher im Prozess ---------------------------------------------------------------
+
+
+def test_teilladen_liest_nur_den_ordner_und_schreibt_die_datei_nie(welt):
+    bib = welt.lade()  # volles Laden: schreibt die Datei
+    assert welt.datei.exists() and len(welt.gelesen) == 4
+    vorher = welt.datei.read_bytes()
+    erzeuge_serie(welt.medien, "c", ["01.wav"], serie_id="cccccccccccc", dauer_s=1.0)  # neu im Medienordner
+    welt.gelesen.clear()
+    teil = library.lade_teil(welt.medien, "c", bib, dauern=welt.speicher)
+    assert teil is not None
+    assert [s.ordner for s in teil.serien] == ["a", "b", "c"]  # sortiert eingefügt, die anderen unverändert
+    assert welt.gelesen == [str(welt.medien / "c" / "01.wav")]  # nur der neue Track wurde geöffnet
+    assert welt.datei.read_bytes() == vorher  # ``dauern.json`` bleibt unberührt
+    # das nächste Teilladen (5 s später) öffnet den Kopf nicht noch einmal: der Speicher im Prozess
+    welt.gelesen.clear()
+    library.lade_teil(welt.medien, "c", teil, dauern=welt.speicher)
+    assert welt.gelesen == []
+    # das nächste volle Laden schreibt die Datei und öffnet nichts mehr
+    welt.gelesen.clear()
+    welt.lade()
+    assert welt.gelesen == [] and "c/01.wav" in json.loads(welt.datei.read_text())["tracks"]
+
+
+def test_teilladen_ersetzt_den_ordner_und_entfernt_einen_verschwundenen(welt):
+    bib = welt.lade()
+    (welt.medien / "b" / "02.wav").unlink()
+    teil = library.lade_teil(welt.medien, "b", bib, dauern=welt.speicher)
+    assert [s.folgen for s in teil.serien if s.ordner == "b"] == [("01.wav",)]
+    import shutil
+
+    shutil.rmtree(welt.medien / "a")
+    teil2 = library.lade_teil(welt.medien, "a", teil, dauern=welt.speicher)
+    assert [s.ordner for s in teil2.serien] == ["b"]
+
+
+def test_teilladen_mit_doppelter_serien_id_gibt_none(welt):
+    bib = welt.lade()
+    erzeuge_serie(welt.medien, "d", ["01.wav"], serie_id="aaaaaaaaaaaa", dauer_s=1.0)  # dieselbe ID wie ``a``
+    assert library.lade_teil(welt.medien, "d", bib, dauern=welt.speicher) is None
+
+
+def test_teilladen_abbruch_wirft_und_aendert_nichts(welt):
+    bib = welt.lade()
+    ab = threading.Event()
+    ab.set()
+    with pytest.raises(library.LadenAbgebrochen):
+        library.lade_teil(welt.medien, "a", bib, dauern=welt.speicher, abbruch=ab)

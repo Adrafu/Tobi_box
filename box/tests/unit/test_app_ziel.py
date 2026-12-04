@@ -1,0 +1,524 @@
+"""``App`` und das Ziel (W1-3, ``docs/designs/spielen-waehrend-sync.md`` 5.1, 5.5, 6, 11 „``app``“).
+
+Ohne rsync: ``Sync`` ist durch ``FakeSync`` ersetzt (Zustand, ``start``, ``ziel_abbrechen``); die Rückrufe (``bei_phase``, ``bei_ziel_ende``,
+``bei_datei_da``) und die Ende-Ereignisse (``SyncFertig``, ``SyncAbgebrochen``) ruft der Test selbst, wie der echte ``Sync`` es tut
+(der Sync selbst: ``test_sync_ziel.py``; mit echtem rsync: ``cuj/test_cuj26_spielen_waehrend_sync.py``).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import time
+
+import pytest
+from fixtures.audio import erzeuge_serie
+from fixtures.dienst import baue_dienst, netz_strom_abschnitt, sync_abschnitt
+
+from tobibox import app as app_modul
+from tobibox import auswahl as a
+from tobibox import events as ev
+from tobibox import library
+from tobibox import zielvermittlung as zv
+
+pytestmark = pytest.mark.asyncio
+
+LISTE = "a3f9c1e07b2d4856"
+
+
+def auswahl_fuer(ordner, revision=1000):
+    eintraege = [{"serie": f"s-{o}", "ordner": o, "grund": "tobie", "bytes": 0} for o in ordner]
+    r = a.parse_auswahl({"v": 1, "revision": revision, "liste_id": LISTE, "auswahl_id": f"id{revision}", "gekuerzt": False, "eintraege": eintraege})
+    assert r.gueltig
+    return r.auswahl
+
+
+def Z(name, **kw):
+    return ev.Ziel(f"s-{name}", **kw)
+
+
+class FakeSync:
+    """Der Teil von ``Sync``, den ``app`` und ``ZielVermittlung`` benutzen."""
+
+    def __init__(self):
+        self.laeuft = False
+        self.phase = "aus"
+        self.ziel = None
+        self.starts: list[tuple] = []
+        self.start_geht = True
+        self.abbrechen_geht = True
+        self.abbrueche = 0
+        self.feste: list[tuple] = []
+        self.takts: list = []
+        self.netz_bekannt = True
+        self.holen_revision = None
+        self.letzter_start = None
+        self.fehler: Exception | None = None
+        self.aus = None  # Ausgabe für ``SyncAbgebrochen("regel")``, wie der echte ``Sync.start`` es sendet
+
+    async def start(self, grund="ha", ziel=None):
+        self.starts.append((grund, ziel))
+        if self.fehler is not None:
+            raise self.fehler
+        if not self.start_geht and not self.laeuft and self.aus is not None:
+            self.aus(ev.SyncAbgebrochen("regel"))
+        if self.start_geht and not self.laeuft:
+            self.laeuft, self.ziel, self.phase = True, ziel, "ziel" if ziel is not None else "haupt"
+            return True
+        return False
+
+    def ziel_abbrechen(self):
+        self.abbrueche += 1
+        return self.abbrechen_geht
+
+    async def takt(self, intervall_s=None, ziel=None):
+        self.takts.append(ziel)
+        return False
+
+    async def warte_ende(self):
+        pass
+
+    async def abbrechen(self, grund="x"):
+        pass
+
+    async def beenden(self):
+        pass
+
+    def erlaubt(self, nur_ziel=False):
+        return True
+
+    def setze_feste_ziele(self, ziele):
+        self.feste.append(tuple(sorted(z.ordner for z in ziele if z is not None)))
+
+    def __getattr__(self, name):  # ``setze_netz`` und die übrigen Eingaben
+        if name.startswith("setze_"):
+            return lambda *x, **k: None
+        raise AttributeError(name)
+
+    def ende(self):
+        self.laeuft, self.phase, self.ziel = False, "aus", None
+
+
+@pytest.fixture
+async def d(tmp_path, kurz, monkeypatch):
+    monkeypatch.setattr(zv, "ENTPRELLEN_S", 0.15)
+    monkeypatch.setattr(app_modul, "TEILLADEN_ABSTAND_S", 0.4)
+    dienst = baue_dienst(tmp_path, kurz, monkeypatch, netz_strom_abschnitt() + sync_abschnitt(1))
+    await dienst.app.starte()
+    fs = FakeSync()
+    dienst.app.sync = fs
+    dienst.app.ziele.sync = fs
+    dienst.fs = fs
+    fs.aus = dienst.app.ereignisse.put_nowait
+    dienst.zh = []  # alle ``ZielHolen`` in der Reihenfolge, in der sie in die Warteschlange gehen
+    orig = dienst.app.ziele._melde
+
+    def melde(e):
+        if isinstance(e, ev.ZielHolen):
+            dienst.zh.append((e.serie_id, e.stand, e.grund))
+        orig(e)
+
+    dienst.app.ziele._melde = melde
+    dienst.app.auswahl.annehmen(auswahl_fuer(["x", "y", "z"]))
+    yield dienst
+    await dienst.app.beende()
+
+
+def anfrage(ziel):
+    return ev.SyncStarten("ziel_fehlt", ziel)
+
+
+async def lauf_ende(d, e):
+    """Der Lauf ist zu Ende: ``bei_phase("aus")``, dann das Ereignis (wie ``Sync._lauf``)."""
+    d.fs.ende()
+    d.app.ziele.bei_phase("aus", None)
+    await d.sende(e)
+
+
+# --- 6.1 Antworten -------------------------------------------------------------------------------------------------------------
+
+
+async def test_anfrage_startet_mit_ordner_und_laeuft_kommt_mit_der_phase(d):
+    await d.app._sync_starten(anfrage(Z("x", lesezeichen_folge="f2", lesezeichen_track=3)))
+    assert d.fs.starts == [("ziel_fehlt", Z("x"))] and d.fs.starts[0][1].ordner == "x" and d.fs.starts[0][1].lesezeichen_track == 3
+    assert d.zh == []  # Ton und Ring erst, wenn das Holen wirklich läuft (K5)
+    d.app.ziele.bei_phase("ziel", d.fs.starts[0][1])
+    assert d.zh == [("s-x", "laeuft", None)]
+    await d.app.ziele.bei_ziel_ende(Z("x"), None)
+    assert d.zh[-1] == ("s-x", "ende", None) and d.app.ziele.offen is None
+    await lauf_ende(d, ev.SyncFertig(1, 0))
+
+
+async def test_nicht_in_der_auswahl_und_weggelassen_antworten_selbst_mit_ende(d):
+    await d.app._sync_starten(anfrage(Z("fremd")))
+    assert d.zh == [("s-fremd", "ende", "nicht_in_auswahl")] and d.fs.starts == []
+    d.app.auswahl.setze_fertig(1000, {"ignoriert": ["s-y"]})
+    await d.app._sync_starten(anfrage(Z("y")))
+    assert d.zh[-1] == ("s-y", "ende", "weggelassen") and d.fs.starts == []
+
+
+async def test_regel_nein_gibt_ende_regel(d):
+    d.fs.start_geht = False
+    await d.app._sync_starten(anfrage(Z("x")))
+    assert d.zh == [("s-x", "ende", "regel")]
+
+
+async def test_ohne_gespeicherte_auswahl_spiegelt_der_lauf_und_das_ziel_bekommt_ende(d):
+    d.app.auswahl.auswahl = None
+    await d.app._sync_starten(anfrage(Z("x")))
+    assert d.zh == [("s-x", "ende", "nicht_in_auswahl")] and d.fs.starts == [("ziel_fehlt", None)]
+
+
+async def test_ohne_sync_antwortet_app_mit_nicht_eingerichtet(d):
+    d.app.sync = None
+    await d.app._sync_starten(anfrage(Z("x")))
+    await d.ruhe()
+    assert "SyncAbgebrochen" in d.app.gesehen and "ZielHolen" in d.app.gesehen
+
+
+async def test_dasselbe_ziel_laeuft_als_antwort_und_bricht_nie_ab(d):
+    await d.app._sync_starten(anfrage(Z("x")))
+    d.app.ziele.bei_phase("ziel", d.fs.ziel)
+    await d.app._sync_starten(anfrage(Z("x", lesezeichen_track=5)))  # das Lesezeichen zählt nicht
+    await asyncio.sleep(0.3)
+    assert d.zh == [("s-x", "laeuft", None), ("s-x", "laeuft", None)] and d.fs.abbrueche == 0 and len(d.fs.starts) == 1
+
+
+async def test_anderes_ziel_in_der_ziel_phase_vorgemerkt_und_erst_nach_3_s_ruhe_abgebrochen(d):
+    await d.app._sync_starten(anfrage(Z("x")))
+    d.app.ziele.bei_phase("ziel", d.fs.ziel)
+    await d.app._sync_starten(anfrage(Z("y")))
+    assert d.zh[-1] == ("s-y", "vorgemerkt", None) and d.fs.abbrueche == 0
+    await asyncio.sleep(0.08)
+    await d.app._sync_starten(anfrage(Z("z")))  # weiterer Wechsel: die Frist beginnt neu, y ist ersetzt
+    assert ("s-y", "ende", "ersetzt") in d.zh
+    await asyncio.sleep(0.1)
+    assert d.fs.abbrueche == 0
+    await asyncio.sleep(0.2)
+    assert d.fs.abbrueche == 1
+
+
+async def test_zurueck_zum_laufenden_ziel_nimmt_den_wunsch_zurueck(d):
+    await d.app._sync_starten(anfrage(Z("x")))
+    d.app.ziele.bei_phase("ziel", d.fs.ziel)
+    await d.app._sync_starten(anfrage(Z("y")))
+    await d.app._sync_starten(anfrage(Z("x")))
+    await asyncio.sleep(0.4)
+    assert d.fs.abbrueche == 0 and ("s-y", "ende", "ersetzt") in d.zh and d.zh[-1] == ("s-x", "laeuft", None)
+
+
+async def test_abbruch_dann_neustart_mit_dem_neuen_ziel_und_ersetzt_fuer_das_alte(d):
+    await d.app._sync_starten(anfrage(Z("x")))
+    alt = d.fs.ziel
+    d.app.ziele.bei_phase("ziel", alt)
+    await d.app._sync_starten(anfrage(Z("y")))
+    await asyncio.sleep(0.4)
+    assert d.fs.abbrueche == 1
+    # der Sync meldet das Ende der alten Ziel-Phase (Grund ``ziel``), dann ``SyncAbgebrochen("ziel")``
+    await d.app.ziele.bei_ziel_ende(alt, "ziel")
+    assert d.zh[-1] == ("s-x", "ende", "ersetzt")
+    await lauf_ende(d, ev.SyncAbgebrochen("ziel"))
+    await d.warte(lambda: len(d.fs.starts) == 2, 3.0, "Neustart")
+    assert d.fs.starts[1] == ("ziel_fehlt", Z("y")) and d.fs.starts[1][1].ordner == "y"
+    d.app.ziele.bei_phase("ziel", d.fs.ziel)
+    assert d.zh[-1] == ("s-y", "laeuft", None)  # das neue Ziel bekommt sein eigenes ``laeuft``, kein falsches ``ende``
+    assert [z for z in d.zh if z[1] == "ende"] == [("s-x", "ende", "ersetzt")]
+
+
+@pytest.mark.parametrize("fall", ["herunterfahren", "ungueltig", "fehler", "regel", "ohne_wunsch"])
+async def test_pflicht_nach_abbruch_ziel_folgt_immer_ein_ende_fuer_idle(d, monkeypatch, fall):
+    """Jeder Weg, der nicht neu startet, gibt ``idle`` ein Ende (``SyncAbgebrochen``); der Weg, der startet, ``SyncGestartet`` (der echte ``Sync``)."""
+    d.fs.abbrechen_geht = True
+    d.app.ziele.abbruch_angefordert = True
+    d.app.ziele.wunsch = None if fall == "ohne_wunsch" else Z("y")
+    monkeypatch.setattr(d.app.ziele, "_herunterfahren", lambda: fall == "herunterfahren")
+    if fall == "ungueltig":
+        d.app.auswahl.annehmen(auswahl_fuer(["x"], revision=1001))
+    if fall == "fehler":
+        d.fs.fehler = RuntimeError("kaputt")
+    if fall == "regel":
+        d.fs.start_geht = False
+    await d.sende(ev.SyncGestartet())  # ``idle`` hält den Sync für laufend
+    assert d.app.kern.teil["idle"].sync_laeuft is True
+    vorher = len(d.gesehen("SyncAbgebrochen"))
+    await d.sende(ev.SyncAbgebrochen("ziel"))
+    await d.warte(lambda: len(d.gesehen("SyncAbgebrochen")) >= vorher + 2, 3.0, f"schließendes Ende für {fall}")
+    await d.ruhe()
+    assert len(d.gesehen("SyncAbgebrochen")) == vorher + 2, fall  # ``ziel`` und genau ein schließendes Ende
+    assert d.app.ziele.wunsch is None and not d.app.ziele.abbruch_angefordert
+    assert d.app.kern.teil["idle"].sync_laeuft is False  # die Pflicht selbst: ``idle`` hält den Sync nicht für ewig laufend (sonst fährt die Box nie herunter)
+
+
+async def test_wunsch_wird_geloescht_wenn_ein_lauf_das_ziel_schon_traegt(d):
+    d.fs.laeuft, d.fs.phase, d.fs.ziel = True, "ziel", Z("x")
+    await d.app._sync_starten(anfrage(Z("y")))
+    assert d.app.ziele.wunsch == Z("y")
+    d.app.ziele.bei_phase("ziel", Z("y"))
+    assert d.app.ziele.wunsch is None
+
+
+async def test_ende_ziel_im_sicherheitsnetz_wird_ersetzt(d):
+    await d.app._sync_starten(anfrage(Z("x")))
+    d.app.ziele.bei_phase("ziel", d.fs.ziel)
+    await lauf_ende(d, ev.SyncAbgebrochen("ziel"))
+    await d.warte(lambda: ("s-x", "ende", "ersetzt") in d.zh, 2.0, "ersetzt")
+
+
+async def test_start_ok_nach_abbruch_ziel_gibt_syncgestartet_statt_ende(d):
+    await d.app._sync_starten(anfrage(Z("x")))
+    d.app.ziele.bei_phase("ziel", d.fs.ziel)
+    d.app.ziele.wunsch = Z("y")
+    d.app.ziele.abbruch_angefordert = True
+    vorher = d.gesehen("SyncAbgebrochen")
+    await lauf_ende(d, ev.SyncAbgebrochen("ziel"))
+    await d.warte(lambda: len(d.fs.starts) == 2, 3.0, "Neustart")
+    assert len(d.gesehen("SyncAbgebrochen")) == len(vorher) + 1  # nur das ``ziel`` selbst; ``SyncGestartet`` schließt für ``idle`` (der echte Sync sendet es)
+
+
+async def test_vorgemerkt_wenn_abbruch_nicht_erlaubt_und_neustart_nach_dem_ende(d):
+    d.fs.laeuft, d.fs.phase, d.fs.ziel = True, "haupt", None  # ein Lauf im Aufräumen
+    d.fs.abbrechen_geht = False
+    await d.app._sync_starten(anfrage(Z("y")))
+    assert d.zh == [("s-y", "vorgemerkt", None)] and d.fs.abbrueche == 1 and not d.app.ziele.abbruch_angefordert
+    await lauf_ende(d, ev.SyncFertig(0, 2))
+    await d.warte(lambda: len(d.fs.starts) == 1, 3.0, "Neustart nach dem Ende")
+    assert d.fs.starts[0] == ("ziel_fehlt", Z("y"))
+
+
+async def test_hauptteil_wird_sofort_abgebrochen_ohne_entprellen(d):
+    d.fs.laeuft, d.fs.phase, d.fs.ziel = True, "haupt", None
+    await d.app._sync_starten(anfrage(Z("y")))
+    assert d.fs.abbrueche == 1 and d.app.ziele.abbruch_angefordert and d.zh == [("s-y", "vorgemerkt", None)]
+
+
+async def test_notfall_beim_ende_kein_neustart_der_wunsch_bekommt_ende(d):
+    await d.app._sync_starten(anfrage(Z("x")))
+    d.app.ziele.bei_phase("ziel", d.fs.ziel)
+    await d.app._sync_starten(anfrage(Z("y")))
+    await lauf_ende(d, ev.SyncAbgebrochen("netz_weg"))
+    await asyncio.sleep(0.3)
+    assert len(d.fs.starts) == 1 and d.zh[-1] == ("s-y", "ende", "netz_weg")
+    assert d.app.ziele.offen == Z("y")  # das Ziel bleibt offen für den nächsten Lauf
+
+
+async def test_laeuft_schon_ein_lauf_der_beim_start_dazwischenkam_nimmt_den_weg_lauf_aktiv(d):
+    ersatz = d.fs.start
+
+    async def start(grund="ha", ziel=None):
+        d.fs.laeuft, d.fs.phase, d.fs.ziel = True, "haupt", None  # ein Lauf begann inzwischen
+        return False
+
+    d.fs.start = start
+    await d.app._sync_starten(anfrage(Z("y")))
+    assert d.fs.abbrueche == 1 and d.zh == [("s-y", "vorgemerkt", None)]
+    d.fs.start = ersatz
+
+
+async def test_jedes_ende_aus_dem_sync_geht_durch(d):
+    for grund in ("rsync_fehler", "abgebrochen", "quelle_fehlt", "akku_tiefstand", "ziel", "kein_platz", "nicht_auf_nas"):
+        await d.app.ziele.bei_ziel_ende(Z("x"), grund)
+        assert d.zh[-1] == ("s-x", "ende", "ersetzt" if grund == "ziel" else grund)
+
+
+async def test_sicherheitsnetz_lauf_ohne_ende_gibt_eines_fuer_jede_offene_anfrage(d):
+    await d.app._sync_starten(anfrage(Z("x")))  # gestartet, aber der Lauf endet vor der Ziel-Phase
+    await lauf_ende(d, ev.SyncAbgebrochen("netz_weg"))
+    assert d.zh == [("s-x", "ende", "netz_weg")]
+
+
+# --- 6.3 Offenes Ziel ----------------------------------------------------------------------------------------------------------
+
+
+async def test_offenes_ziel_geht_an_jeden_lauf_takt_ha_netz_auswahl(d):
+    await d.app._sync_starten(anfrage(Z("x")))
+    await d.app.ziele.bei_ziel_ende(Z("x"), "netz_weg")  # bleibt offen
+    await lauf_ende(d, ev.SyncAbgebrochen("netz_weg"))
+    await asyncio.sleep(0.3)
+    assert d.fs.takts and d.fs.takts[-1] == Z("x") and d.fs.takts[-1].ordner == "x"
+    for grund in ("ha", "start_lader", "konfig_neu", "auswahl_neu"):
+        d.fs.ende()
+        await d.app._sync_starten(ev.SyncStarten(grund))
+        assert d.fs.starts[-1] == (grund, Z("x")), grund
+
+
+async def test_offenes_ziel_ende_bei_fertig_ersetzt_und_nicht_mehr_gilt(d):
+    v = d.app.ziele
+    await d.app._sync_starten(anfrage(Z("x")))
+    await v.bei_ziel_ende(Z("x"), None)
+    assert v.offen is None and v.ziel_fuer_lauf() is None
+    for grund in ("nicht_in_auswahl", "weggelassen", "nicht_auf_nas"):
+        v.offen = Z("y")
+        await v.bei_ziel_ende(Z("y"), grund)
+        assert v.offen is None, grund
+    v.offen = Z("y")
+    d.app.auswahl.annehmen(auswahl_fuer(["x"], revision=1005))  # y nicht mehr in der Auswahl
+    assert v.ziel_fuer_lauf() is None and v.offen is None
+
+
+async def test_nach_kein_platz_ruht_es_bis_ein_hauptteil_gelaufen_ist(d):
+    v = d.app.ziele
+    await d.app._sync_starten(anfrage(Z("x")))
+    v.bei_phase("ziel", d.fs.ziel)
+    await v.bei_ziel_ende(Z("x"), "kein_platz")
+    await lauf_ende(d, ev.SyncFertig(0, 0))
+    assert v.offen == Z("x") and v.ziel_fuer_lauf() is None  # ruht: der Takt-Lauf bekommt es nicht mit
+    d.zh.clear()
+    await d.app._sync_starten(anfrage(Z("x")))  # der Tobie liegt noch einmal auf: kein Abbruch für nichts
+    assert d.zh == [("s-x", "ende", "kein_platz")] and len(d.fs.starts) == 1
+    v.bei_phase("haupt", None)  # ein Hauptteil läuft
+    assert v.ziel_fuer_lauf() == Z("x")
+
+
+async def test_offenes_ziel_nicht_gespeichert(d):
+    await d.app._sync_starten(anfrage(Z("x")))
+    assert not any("ziel" in p.name for p in d.app.konfig.pfade.zustand.glob("*.json"))
+
+
+async def test_feste_ziele_offenes_ziel_und_liegender_tobie(d):
+    await d.app._sync_starten(anfrage(Z("y")))
+    await d.sende(ev.Takt())
+    assert d.fs.feste[-1] == ("y",)
+    # der Tobie BEKANNT ist der Serie ``BAER`` zugeordnet; sie steht in der Auswahl unter dem Ordner ``baer-ordner``
+    eintraege = [{"serie": "8c21d5e9a0b7", "ordner": "baer-ordner", "grund": "tobie", "bytes": 0}, {"serie": "s-y", "ordner": "y", "grund": "tobie", "bytes": 0}]
+    r = a.parse_auswahl({"v": 1, "revision": 1010, "liste_id": LISTE, "auswahl_id": "i", "gekuerzt": False, "eintraege": eintraege})
+    d.app.auswahl.annehmen(r.auswahl)
+    await d.auflegen("04a1b2c3")
+    assert d.fs.feste[-1] == ("baer-ordner", "y")
+
+
+# --- 6.2 Bibliothek nachziehen -------------------------------------------------------------------------------------------------
+
+
+def neue_serie(d, name="neu1", sid="dddddddddddd", tracks=("01.wav",)):
+    erzeuge_serie(d.medien, name, list(tracks), serie_id=sid, dauer_s=1.0)
+
+
+async def test_datei_da_teilladen_mit_mpd_update_und_ende_erst_danach(d):
+    aktualisiert = []
+
+    async def aktualisiere(ordner):
+        aktualisiert.append(ordner)
+
+    d.app.player.aktualisiere_ordner = aktualisiere
+    await d.app._sync_starten(anfrage(Z("neu1")))  # nur für ``ordner``
+    d.app.auswahl.annehmen(auswahl_fuer(["neu1"], revision=1020))
+    await d.app._sync_starten(anfrage(Z("neu1")))
+    ziel = d.fs.starts[-1][1]
+    neue_serie(d)
+    d.app._datei_da(ziel, ("neu1/01.wav",))
+    d.app._datei_da(ziel, ("neu1/01.wav",))  # doppelt gemeldet: unschädlich
+    await d.app.ziele.bei_ziel_ende(ziel, None)
+    await d.ruhe()
+    assert aktualisiert and set(aktualisiert) == {"neu1"}
+    assert d.app.bibliothek.serie("dddddddddddd") is not None
+    namen = d.app.gesehen
+    i_bib = max(i for i, n in enumerate(namen) if n == "BibliothekGeladen")
+    i_ende = max(i for i, n in enumerate(namen) if n == "ZielHolen")
+    assert i_bib < i_ende  # ``ZielHolen(ende)`` erst nach dem letzten ``BibliothekGeladen``
+    assert not (d.zustand / "dauern.json").read_bytes().count(b"neu1")  # das Teilladen schreibt ``dauern.json`` nicht
+
+
+async def test_teilladen_hoechstens_alle_5_s_das_erste_sofort(d, monkeypatch):
+    zeiten = []
+    echt = library.lade_teil
+
+    def lade(*a, **k):
+        zeiten.append(time.monotonic())
+        return echt(*a, **k)
+
+    monkeypatch.setattr(library, "lade_teil", lade)
+    ziel = ev.Ziel("s-neu1", ordner="neu1")
+    neue_serie(d)
+    t0 = time.monotonic()
+    d.app._datei_da(ziel, ("neu1/01.wav",))
+    await d.warte(lambda: len(zeiten) == 1, 2.0, "erstes Teilladen")
+    assert zeiten[0] - t0 < 0.3  # sofort
+    for _ in range(3):
+        d.app._datei_da(ziel, ("neu1/01.wav",))
+    await d.warte(lambda: len(zeiten) == 2, 2.0, "zweites Teilladen")
+    assert zeiten[1] - zeiten[0] >= 0.35  # (``TEILLADEN_ABSTAND_S`` im Test 0,4 s)
+    await asyncio.sleep(0.6)
+    assert len(zeiten) == 2  # drei Meldungen, ein Teilladen
+
+
+async def test_bibliothek_neu_laden_waehrend_eines_ladens_wird_gemerkt_und_nachgeholt(d, monkeypatch):
+    anzahl = []
+    echt = d.app._lade_voll
+
+    async def langsam():
+        anzahl.append(1)
+        await asyncio.sleep(0.2)
+        await echt()
+
+    monkeypatch.setattr(d.app, "_lade_voll", langsam)
+    t = asyncio.create_task(d.app._bibliothek_neu_laden())
+    await asyncio.sleep(0.05)
+    await d.app._bibliothek_neu_laden()  # während des Ladens: gemerkt
+    await asyncio.sleep(0.05)
+    await d.app._bibliothek_neu_laden()
+    await t
+    assert len(anzahl) == 2 and d.app._bibliothek_laedt is False
+
+
+async def test_lauf_ende_mit_geholtem_laedt_neu_auch_nach_abbruch(d, monkeypatch):
+    geladen = []
+
+    async def neu():
+        geladen.append(1)
+
+    monkeypatch.setattr(d.app, "_bibliothek_neu_laden", neu)
+    d.app._datei_da(ev.Ziel("s-x"), ("x/01.wav",))  # ohne ``ordner``: kein Teilladen, aber „geholt“
+    await lauf_ende(d, ev.SyncAbgebrochen("netz_weg"))
+    await d.ruhe()
+    await asyncio.sleep(0.05)
+    assert geladen == [1]
+    await lauf_ende(d, ev.SyncAbgebrochen("netz_weg"))  # nichts geholt: nichts laden
+    await asyncio.sleep(0.05)
+    assert geladen == [1]
+
+
+async def test_abbruch_nach_beginn_des_hauptteils_laedt_einmal_voll_neu(d, monkeypatch):
+    geladen = []
+
+    async def neu():
+        geladen.append(1)
+
+    monkeypatch.setattr(d.app, "_bibliothek_neu_laden", neu)
+    d.app._bei_phase("ziel", ev.Ziel("s-x"))
+    await lauf_ende(d, ev.SyncAbgebrochen("netz_weg"))  # nur Ziel-Phase, nichts geholt
+    await asyncio.sleep(0.05)
+    assert geladen == []
+    d.app._bei_phase("haupt", None)
+    assert d.app._haupt_begonnen
+    await lauf_ende(d, ev.SyncAbgebrochen("netz_weg"))  # Hauptteil begonnen: einmal voll neu
+    await asyncio.sleep(0.05)
+    assert geladen == [1]
+    assert not d.app._haupt_begonnen
+    await lauf_ende(d, ev.SyncAbgebrochen("netz_weg"))  # der Merker ist zurückgesetzt
+    await asyncio.sleep(0.05)
+    assert geladen == [1]
+
+
+async def test_fertig_ohne_neu_laedt_nicht_nur_wegen_des_hauptteils(d, monkeypatch):
+    geladen = []
+
+    async def neu():
+        geladen.append(1)
+
+    monkeypatch.setattr(d.app, "_bibliothek_neu_laden", neu)
+    d.app._bei_phase("haupt", None)
+    await lauf_ende(d, ev.SyncFertig(neu=0, geloescht=0))
+    await asyncio.sleep(0.05)
+    assert geladen == []
+    assert not d.app._haupt_begonnen
+
+
+async def test_takt_lauf_mit_offenem_ziel_meldet_laeuft(d):
+    d.app.ziele.offen = Z("x")
+    d.app.ziele.bei_phase("ziel", Z("x"))  # ein Takt-Lauf beginnt mit der Ziel-Phase
+    assert d.zh == [("s-x", "laeuft", None)]
+
+
+async def test_warnung_prozent_aus_der_konfiguration(tmp_path, kurz, monkeypatch):
+    strom = '[netz]\nquelle = "sim"\n[strom]\nquelle = "sim"\nwarnung_prozent = 17\ntiefstand_prozent = 4\n'
+    dienst = baue_dienst(tmp_path, kurz, monkeypatch, strom + sync_abschnitt(1))
+    assert dienst.app.kern.teil["idle"].warnung_prozent == 17 and dienst.app.sync._warnung_prozent == 17

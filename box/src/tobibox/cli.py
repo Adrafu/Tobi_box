@@ -113,7 +113,8 @@ def sammle_status(kfg: konfig_modul.BoxKonfig) -> dict:
     """Prüfpunkte als Wörterbuch (auch für Tests)."""
     # Medien und Speicher misst ``selftest`` (eine Stelle für 12.3); das Lesen schreibt keine Protokollzeilen.
     # B13/B14: die Dauern aus ``var/dauern.json`` nur lesen (``status`` schreibt nie, auch nicht als anderer Benutzer ohne Schreibrecht); ohne Zugriff wie bisher
-    messung = selftest.messe(kfg.pfade.medien, dauern=dauerspeicher.DauerSpeicher(kfg.pfade.zustand / dauerspeicher.NAME, nur_lesen=True))
+    messung = selftest.messe(kfg.pfade.medien, dauern=dauerspeicher.DauerSpeicher(kfg.pfade.zustand / dauerspeicher.NAME, nur_lesen=True),
+                            teilfolgen=kfg.pfade.zustand / library.TEILFOLGEN_DATEI)
     bib = messung.bibliothek or library.Bibliothek((), "keine")
 
     zustand = kfg.pfade.zustand
@@ -288,11 +289,11 @@ def status(args: argparse.Namespace, ausgabe: TextIO) -> int:
     return 0 if ok else 1
 
 
-def _pruefe_ziel(medien: Path, serie_id: str | None, folge: str | None) -> str | None:
+def _pruefe_ziel(medien: Path, serie_id: str | None, folge: str | None, teilfolgen: Path | None = None) -> str | None:
     """Fehlertext, wenn es die Serie (oder die Folge) in der geladenen Bibliothek nicht gibt, sonst ``None``."""
     if serie_id is None:
         return None
-    bib = library.lade_bibliothek(medien, leise=True)
+    bib = library.lade_bibliothek(medien, leise=True, teilfolgen=teilfolgen)
     normale = [s for s in bib.serien if s.typ == "normal"]
     vorhanden = ", ".join(f"{s.id} ({s.name})" for s in normale) or "keine"
     serie = next((s for s in normale if s.id == serie_id), None)
@@ -344,7 +345,7 @@ def _time_zeile(zeit: str) -> dict | str:
 def _sim_zeile(args: argparse.Namespace, zustand: Path, medien: Path | None = None) -> dict | str:
     """Die JSON-Zeile für ``sim.sock`` aus den Argumenten, oder ein Fehlertext."""
     if medien is not None and args.sim_befehl in ("learn", "card") and not getattr(args, "aktion", None):
-        fehler = _pruefe_ziel(medien, args.serie, args.folge)
+        fehler = _pruefe_ziel(medien, args.serie, args.folge, zustand / library.TEILFOLGEN_DATEI)
         if fehler is not None:
             return fehler
     if args.sim_befehl == "learn":

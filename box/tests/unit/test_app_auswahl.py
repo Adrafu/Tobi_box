@@ -35,13 +35,15 @@ async def d(tmp_path, kurz, monkeypatch):
     await dienst.app.starte()
     gestartet: list[str] = []
 
-    async def start(grund="ha"):
+    async def start(grund="ha", ziel=None):
         if grund != "takt":  # der Takt (alle 0,1 s) ruft ``start("takt")``: nicht Gegenstand dieser Tests
             gestartet.append(grund)
+            dienst.ziele_gestartet.append(ziel)
         return True
 
     dienst.app.sync.start = start
     dienst.gestartet = gestartet
+    dienst.ziele_gestartet = []
     await dienst.sim(befehl="netz", klasse="home")
     yield dienst
     await dienst.app.beende()
@@ -412,7 +414,7 @@ async def test_cb4_ein_ziel_ausserhalb_der_gueltigen_auswahl_startet_keinen_lauf
     fertig_mit(d, auswahl_fuer(["x"]), weggelassen_anzahl=0)
     await bedarf(d, "s-fremd")
     assert d.gestartet == []
-    assert "SyncAbgebrochen" in d.app.gesehen  # ``idle`` bekommt eine Antwort
+    assert "ZielHolen" in d.app.gesehen  # ``idle`` und die Sitzung bekommen eine Antwort (``ende("nicht_in_auswahl")``, W1-3)
 
 
 async def test_cb4_ziel_ausserhalb_auch_vor_dem_ersten_lauf_der_revision(d):
@@ -437,9 +439,16 @@ async def test_cb4_folge_im_folgen_ziel_startet_einen_lauf(d):
     assert d.gestartet == ["ziel_fehlt"]
 
 
-async def test_cb4_im_zustand_wartet_ist_die_ganze_revision_gesperrt(d):
+async def test_cb4_im_zustand_wartet_sperrt_nur_den_hauptteil_nicht_die_ziel_phase(d):
+    """W1 (``auswahl-je-box.md`` 5.5): Die Sperre im Zustand ``wartet`` gilt nur noch für den Hauptteil; die Ziel-Phase löscht nichts und läuft."""
     warten_lassen(d)
-    await bedarf(d, "s-x")
+    await d.sende(ev.SyncBedarf("ziel_fehlt", ziel=ev.Ziel("s-x")))
+    await d.ruhe()
+    assert d.gestartet == ["ziel_fehlt"] and d.ziele_gestartet[0].ordner == "x"
+    # ohne Ziel (``stumm``, E8) bleibt die grobe Sperre
+    d.gestartet.clear()
+    d.app.kern.teil["idle"] = replace(d.app.kern.teil["idle"], bedarf_ziel=("s-x", None), sync_laeuft=False, sync_offen_bis=None, ziel_versuche=())
+    await d.app._sync_starten(ev.SyncStarten("ziel_fehlt"))
     assert d.gestartet == []
 
 

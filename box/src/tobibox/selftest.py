@@ -115,10 +115,13 @@ class Messwerte:
         return None if self.bibliothek is None else tuple(self.bibliothek.serien)
 
 
-def messe(medien: str | Path, bibliothek: library.Bibliothek | None = None, dauern: DauerSpeicher | None = None) -> Messwerte:
+def messe(
+    medien: str | Path, bibliothek: library.Bibliothek | None = None, dauern: DauerSpeicher | None = None, teilfolgen: str | Path | None = None,
+) -> Messwerte:
     """Medienordner und freien Platz messen, ohne Protokollzeilen und ohne Änderungen.
 
     ``bibliothek``: die schon geladene Bibliothek des Dienstes; ohne Angabe wird der Ordner gelesen.
+    ``teilfolgen``: Pfad von ``var/teilfolgen.json`` (W1, nur lesen), damit Teilfolgen wie im Dienst zählen.
     ``dauern``: Zwischenspeicher der Dauern (B14); ``tobibox status`` gibt ihn nur lesend (``nur_lesen=True``), sonst öffnete es jede Datei.
     """
     medien = Path(medien)
@@ -129,7 +132,7 @@ def messe(medien: str | Path, bibliothek: library.Bibliothek | None = None, daue
         bib = bibliothek
     else:
         try:
-            bib = library.lade_bibliothek(medien, leise=True, dauern=dauern)
+            bib = library.lade_bibliothek(medien, leise=True, dauern=dauern, teilfolgen=teilfolgen)
         except OSError:
             bib = None
     return Messwerte(bib, freier_platz_mb(medien if medien.exists() else medien.parent))
@@ -144,13 +147,14 @@ def pruefe(
     datei_verloren: bool = False,
     min_frei_mb: int = SPEICHER_MIN_FREI_MB,
     bibliothek: library.Bibliothek | None = None,
+    teilfolgen: str | Path | None = None,
 ) -> Pruefbericht:
     """Eingebaute Prüfroutine. ``leser=None`` (kein Leser konfiguriert/verbunden) gilt als ``simulation``.
 
     Der Dienst reicht ``leser``, ``netz``, ``ha_verbunden``, ``datei_verloren`` und seine geladene
     ``bibliothek`` aus seinem Zustand herein; ohne Angabe gilt: Leser Simulation, Netz offline.
     """
-    m = messe(medien, bibliothek)
+    m = messe(medien, bibliothek, teilfolgen=teilfolgen)
     return Pruefbericht((
         pruefe_leser(leser or "simulation"),
         pruefe_medien(m.serien),

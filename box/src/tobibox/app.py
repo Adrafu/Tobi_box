@@ -58,6 +58,7 @@ from pathlib import Path
 
 from . import __version__, bootid, core, eventlog, fruehton, lauf, library, nachfuehrung, notify, selftest, store, uhrregel
 from . import config as konfig_modul
+from . import idle as idle_modul
 from . import simzustand
 from . import sync as sync_modul
 from . import events as ev
@@ -77,6 +78,7 @@ from .ladeschutz import DATEI as LADESCHUTZ_DATEI
 from .ladeschutz import Ladeschutz
 from .power import Power, SimStrom
 from .reader import Leser
+from .zielvermittlung import ZielVermittlung
 from .sounds import Kennlinie, Toene
 from .status import Statussammler
 from .sync import MpdHaken, Sync, SyncFortschritt
@@ -107,11 +109,18 @@ AUSWAHL_SAMMELN_S = 2.0
 AUSWAHL_ABBRUCH_RUHE_S = 60.0
 #: CB-8: So lange wartet der erste Sync nach dem Start höchstens auf die zurückgehaltene Auswahl (nur mit ``[mqtt]``).
 AUSWAHL_THEMA_WARTEN_S = 60.0
+#: W1-3 (6.2): Teilladen der Bibliothek für den Ziel-Ordner höchstens so oft (das erste nach einem Warten sofort)
+TEILLADEN_ABSTAND_S = 5.0
+#: W1-3: ``bei_ziel_ende`` wartet höchstens so lange auf das Teilladen, bevor ``ZielHolen(ende)`` in den Kern geht
+TEILLADEN_WARTEN_MAX_S = 60.0
 ENV_KONFIG = "TOBIBOX_CONFIG"
 STANDARD_KONFIG = "tobibox.toml"
 STANDARD_TOENE = Path(__file__).resolve().parents[2] / "sounds"
 
 log = logging.getLogger("tobibox.app")
+
+#: ``SyncAbgebrochen`` mit diesen Gründen ist kein Ende eines Laufs (``Sync.start`` oder ``app`` hat abgelehnt)
+_KEIN_LAUF = ("regel", "nicht_eingerichtet", "nichts_zu_holen")
 
 
 def _ziel_in_auswahl(a, ziel: tuple[str, str | None]) -> bool:
@@ -218,7 +227,10 @@ class App:
         self._baue_stufe_3a()
         self._baue_stufe_4(ring_ausgabe)
         self._verloren_basis = len(store.verlorene_dateien)  # ``datei_verloren`` zählt erst seit dem Start
-        self.kern = core.neuer_zustand(konfig.strom.leerlauf_abschalten if konfig.strom else True)
+        self.kern = core.neuer_zustand(
+            konfig.strom.leerlauf_abschalten if konfig.strom else True,
+            konfig.strom.warnung_prozent if konfig.strom else idle_modul.ZIEL_AKKU_VORGABE_PROZENT,
+        )
         self.ereignisse: asyncio.Queue[ev.Ereignis] = asyncio.Queue()
         self.befehle: asyncio.Queue[tuple[ev.Befehl, float]] = asyncio.Queue()
         self.player = Player(
@@ -245,6 +257,15 @@ class App:
         self._aufgaben: list[asyncio.Task] = []
         self._hintergrund: set[asyncio.Task] = set()  # kurze Aufgaben (Sync abbrechen, Bibliothek neu laden)
         self._bibliothek_laedt = False
+        # W1-3 (6.2): ein Laden nach dem anderen; Anforderungen während eines Ladens werden gemerkt, nicht verworfen
+        self._lade_sperre = asyncio.Lock()
+        self._neu_laden_gemerkt = False
+        self._teil_offen: set[str] = set()  # Ordner, die das nächste Teilladen liest
+        self._teil_aufgabe: asyncio.Task | None = None
+        self._teil_zuletzt = float("-inf")
+        self._haupt_begonnen = False  # der Lauf hat den Hauptteil begonnen (das Holen kann Dateien gebracht haben)
+        self._geholt = False  # der Lauf hat Dateien geholt (``bei_datei_da``): nach seinem Ende lädt ``app`` die Bibliothek neu
+        self._feste_ziele_stand: tuple[str, ...] | None = None
         #: Auswahl je Box (5.5): ein Lauf war gerade im Gange, als eine neue Revision oder eine Bestätigung kam; danach wird nachgeholt
         self._nachlauf: str | None = None
         self._auswahl_aufgabe: asyncio.Task | None = None
@@ -259,6 +280,7 @@ class App:
         self.ladeschutz: Ladeschutz | None = None  # nur mit ``[strom]`` (sonst kein Ladeschutz, Design 4.1)
         self.ha: Ha | None = None
         self.sync: Sync | None = None
+        self.ziele: ZielVermittlung | None = None  # nur mit ``[sync]``
         self._systemuhr_ntp: TimedatectlNtp | None = None
         self._netz_bekannt = asyncio.Event()  # erste ``NetzKlasse`` ist angekommen (B7)
         self._sim_werte = simzustand.SimWerte()  # zuletzt gesetzte Sim-Werte, über den Neustart gemerkt (``simzustand``)
@@ -316,7 +338,17 @@ class App:
                 zeit=lambda: (lambda j: (j.wall, j.zeit_ok))(self.uhr.jetzt()),
                 # CB-8: Mit ``[mqtt]`` wartet der erste Sync nach dem Start auf die zurückgehaltene Auswahl, bevor „nie gesehen“ gilt
                 auswahl_warten_s=AUSWAHL_THEMA_WARTEN_S if k.mqtt is not None else 0.0,
+                zustand=k.pfade.zustand,
+                warnung_prozent=k.strom.warnung_prozent if k.strom is not None else idle_modul.ZIEL_AKKU_VORGABE_PROZENT,
             )
+            # W1-3: ``ZielVermittlung`` führt Ziel und Phase je Lauf; ``Sync`` ruft sie und die Bibliothek über Rückrufe
+            self.ziele = ZielVermittlung(
+                self.sync, self.auswahl, lambda e: self.ereignisse.put_nowait(e), self._spawn, self._herunterfahren_laeuft,
+                self._teil_fertig, self._nach_lauf,
+            )
+            self.sync.bei_phase = self._bei_phase
+            self.sync.bei_ziel_ende = self.ziele.bei_ziel_ende
+            self.sync.bei_datei_da = self._datei_da
 
     def _systemuhr_pruefen_noetig(self) -> bool:
         """Echte Systemuhr auf Linux (Pi): ohne NTP ist die Zeit unsicher. Am Mac (und mit Test-Uhr) gilt sie als sicher.
@@ -487,10 +519,11 @@ class App:
         self._sim_merke(netz=klasse)
         await self.netz.pruefe()
 
-    def _spawn(self, coro, name: str) -> None:
+    def _spawn(self, coro, name: str) -> asyncio.Task:
         t = asyncio.get_running_loop().create_task(coro, name=name)
         self._hintergrund.add(t)
         t.add_done_callback(self._hintergrund.discard)
+        return t
 
     # ------------------------------------------------------------------
     # Kern
@@ -543,6 +576,7 @@ class App:
             self._marker_uid = None
         # Ab hier darf keine Ausnahme die Befehle dieses Schritts verlieren: der Kern ist schon weiter (B11)
         self._sicher(self._ton_pegel_nachfuehren, "ton_pegel")
+        self._sicher(self._feste_ziele_nachfuehren, "feste_ziele")
         self._sicher(lambda: self._nachfuehren_stufe_4(e, befehle, jetzt), "stufe_4")
         self._sicher(lambda: self.ausgang.nach_kern(self.kern), "ausgang")
         # „Gehört“ sieht Ereignis und Befehle; bei ``Herunterfahren`` schreibt es **synchron**, bevor der Befehl ausgeführt wird
@@ -608,16 +642,19 @@ class App:
                 sy.setze_lader(self.status.lader)  # der zusammengeführte Wert beider Quellen (Ein/Aus, 10.11.); ``status`` hat ``e`` schon gesehen
         elif isinstance(e, ev.AkkuStand):
             sy.setze_akku(e.prozent)
-        elif isinstance(e, ev.SyncFertig) and (e.neu or e.geloescht):
+        elif isinstance(e, ev.SyncFertig) and (e.neu or e.geloescht or self._geholt):
+            self._geholt = False
             self._spawn(self._bibliothek_neu_laden(), "tobibox-bibliothek")  # neue Folgen sind auf der Platte
-        elif isinstance(e, ev.SyncAbgebrochen) and e.geloescht > 0:
-            self._spawn(self._bibliothek_neu_laden(), "tobibox-bibliothek")  # gelöscht, dann abgebrochen (G2-7)
-        if isinstance(e, ev.SyncFertig) or (
-            isinstance(e, ev.SyncAbgebrochen) and e.grund not in ("regel", "nicht_eingerichtet", "nichts_zu_holen")
-        ):
+        elif isinstance(e, ev.SyncAbgebrochen) and (e.geloescht > 0 or ((self._geholt or self._haupt_begonnen) and e.grund not in _KEIN_LAUF)):
+            self._geholt = False
+            self._spawn(self._bibliothek_neu_laden(), "tobibox-bibliothek")  # gelöscht oder (Ziel-Phase) geholt, dann abgebrochen (G2-7, W1-3)
+        if isinstance(e, ev.SyncFertig) or (isinstance(e, ev.SyncAbgebrochen) and e.grund not in _KEIN_LAUF):
+            self._haupt_begonnen = False
             if isinstance(e, ev.SyncAbgebrochen) and e.grund == "auswahl_neu" and self._nachlauf == "auswahl_neu":
                 self._nachlauf = None  # B9: ``_holen_abbrechen`` startet den neuen Lauf selbst, sofort
-            self._nach_lauf()
+            # W1-3: Ende der Ziel-Phase oder des Laufs mit Ziel; nach ``ziel`` (oder mit vorgemerktem Ziel) startet ``ZielVermittlung`` neu und ruft ``_nach_lauf`` selbst
+            if self.ziele is None or not self.ziele.lauf_ende(e):
+                self._nach_lauf()
 
     # ------------------------------------------------------------------
     # Auswahl je Box (``auswahl-je-box.md`` 5.4, 5.5)
@@ -777,21 +814,123 @@ class App:
         return ziel[0] in set(st.get("ignoriert", ()))
 
     async def _bibliothek_neu_laden(self) -> None:
-        """Nach einem Sync: Medienordner neu lesen und als ``BibliothekGeladen`` in die Ereignisschleife geben."""
+        """Medienordner neu lesen und als ``BibliothekGeladen`` in die Ereignisschleife geben (nach einem Lauf, der etwas geholt oder gelöscht hat).
+
+        W1-3 (6.2): Eine Anforderung während eines Ladens wird **gemerkt** und danach nachgeholt (früher verworfen); das Laden läuft nie neben einem Teilladen."""
         if self._bibliothek_laedt:
-            return  # läuft schon; sie liest den Stand von jetzt
+            self._neu_laden_gemerkt = True  # sie liest den Stand von jetzt noch einmal, wenn dieses Laden fertig ist
+            return
         self._bibliothek_laedt = True
         try:
-            self.bibliothek = await asyncio.to_thread(
-                library.lade_bibliothek, self.konfig.pfade.medien, folgen_ziele=self.auswahl.folgen_ziele(),
-                dauern=self.dauern, abbruch=self._abbruch_laden, teilfolgen=self.teilfolgen_pfad,
-            )
-            self.ereignisse.put_nowait(self.bibliothek.ereignis())
-            eventlog.logge("app", "INFO", "bibliothek", "neu_geladen", daten={"serien": len(self.bibliothek.serien)})
+            while True:
+                self._neu_laden_gemerkt = False
+                async with self._lade_sperre:
+                    await self._lade_voll()
+                if not self._neu_laden_gemerkt:
+                    break
         except library.LadenAbgebrochen:
             eventlog.logge("app", "INFO", "bibliothek", "abgebrochen")  # Dienst endet während des Neuladens
         finally:
             self._bibliothek_laedt = False
+
+    async def _lade_voll(self) -> None:
+        """Das volle Laden (unter ``_lade_sperre``)."""
+        self.bibliothek = await asyncio.to_thread(
+            library.lade_bibliothek, self.konfig.pfade.medien, folgen_ziele=self.auswahl.folgen_ziele(),
+            dauern=self.dauern, abbruch=self._abbruch_laden, teilfolgen=self.teilfolgen_pfad,
+        )
+        self.ereignisse.put_nowait(self.bibliothek.ereignis())
+        eventlog.logge("app", "INFO", "bibliothek", "neu_geladen", daten={"serien": len(self.bibliothek.serien)})
+
+    # --- Teilladen (W1-3, 6.2) -------------------------------------------------------------------
+
+    def _bei_phase(self, phase: str, ziel: ev.Ziel | None) -> None:
+        """``bei_phase`` von ``sync``: an ``ZielVermittlung``; der Beginn des Hauptteils heißt „es kann geholt sein“ (Neuladen auch nach einem Abbruch, 6.2)."""
+        if phase == "haupt":
+            self._haupt_begonnen = True
+        if self.ziele is not None:
+            self.ziele.bei_phase(phase, ziel)
+
+    def _datei_da(self, ziel: ev.Ziel, pfade: tuple[str, ...]) -> None:
+        """``bei_datei_da`` von ``sync``: Tracks des Ziels sind fertig (auch doppelt gemeldet: das Teilladen ist wiederholbar, es zählt nichts)."""
+        self._geholt = True
+        if ziel.ordner:
+            self._teil_offen.add(ziel.ordner)
+            t = self._teil_aufgabe
+            if t is None or t.done():
+                self._teil_aufgabe = self._spawn(self._teil_lauf(), "tobibox-teilladen")
+
+    async def _teil_lauf(self) -> None:
+        """Höchstens ein Teilladen je ``TEILLADEN_ABSTAND_S``, das erste nach einem Warten sofort."""
+        try:
+            while self._teil_offen:
+                rest = self._teil_zuletzt + TEILLADEN_ABSTAND_S - time.monotonic()
+                if rest > 0:
+                    await asyncio.sleep(rest)
+                ordner = sorted(self._teil_offen)
+                self._teil_offen.clear()
+                self._teil_zuletzt = time.monotonic()
+                for o in ordner:
+                    await self._teil_laden(o)
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:  # noqa: BLE001 - das Teilladen darf nichts anhalten
+            self._ausnahme("teilladen")
+            eventlog.logge("app", "ERROR", "bibliothek", "teilladen_fehler", daten={"detail": repr(e)})
+
+    async def _teil_laden(self, ordner: str) -> None:
+        """MPD ``update`` für den Ordner, dann nur diesen Ordner neu lesen; ``BibliothekGeladen`` trägt die ganze Bibliothek."""
+        aktualisiere = getattr(self.player, "aktualisiere_ordner", None)
+        if aktualisiere is not None:
+            try:
+                await aktualisiere(ordner)
+            except Exception as e:  # noqa: BLE001
+                eventlog.logge("app", "WARNING", "bibliothek", "mpd_update_fehler", daten={"detail": repr(e)})
+        try:
+            async with self._lade_sperre:
+                bib = await asyncio.to_thread(
+                    library.lade_teil, self.konfig.pfade.medien, ordner, self.bibliothek, folgen_ziele=self.auswahl.folgen_ziele(),
+                    dauern=self.dauern, abbruch=self._abbruch_laden, teilfolgen=self.teilfolgen_pfad,
+                )
+                if bib is None:
+                    await self._lade_voll()  # nicht sicher teilbar (doppelte Serien-ID): das volle Laden
+                    return
+                self.bibliothek = bib
+                self.ereignisse.put_nowait(bib.ereignis())
+                eventlog.logge("app", "INFO", "bibliothek", "teil_geladen", daten={"ordner": ascii(ordner), "serien": len(bib.serien)})
+        except library.LadenAbgebrochen:
+            eventlog.logge("app", "INFO", "bibliothek", "abgebrochen")
+
+    async def _teil_fertig(self) -> None:
+        """Vor ``ZielHolen(ende)``: auf ein laufendes oder wartendes Teilladen warten (höchstens ``TEILLADEN_WARTEN_MAX_S``)."""
+        t = self._teil_aufgabe
+        if t is None or t.done():
+            return
+        with contextlib.suppress(asyncio.TimeoutError, asyncio.CancelledError, Exception):
+            await asyncio.wait_for(asyncio.shield(t), TEILLADEN_WARTEN_MAX_S)
+
+    # --- Feste Ziele (5.4) ----------------------------------------------------------------------
+
+    def _liegendes_ziel(self) -> ev.Ziel | None:
+        """Das Ziel des liegenden Tobies (Zuordnung ``serie`` oder ``folge``) mit Ordner aus der gültigen Auswahl; ``None``, wenn keines bekannt ist."""
+        z = self.kern.session
+        f, konfig = z.figur, z.konfig
+        if f is None or f.uid is None or f.art == "aktion" or konfig is None or self.ziele is None:
+            return None
+        zuo = konfig.zuordnungen.get(f.uid)
+        if zuo is None or zuo.typ not in ("serie", "folge") or zuo.serie_id is None:
+            return None
+        return self.ziele.gueltig(ev.Ziel(zuo.serie_id, folge=zuo.folge if zuo.typ == "folge" else None))[0]
+
+    def _feste_ziele_nachfuehren(self) -> None:
+        """``sync.setze_feste_ziele`` bei jeder Änderung: offenes Ziel und Ziel des liegenden Tobies."""
+        if self.sync is None or self.ziele is None:
+            return
+        ziele = [*self.ziele.feste_ziele(), self._liegendes_ziel()]
+        stand = tuple(sorted({z.ordner for z in ziele if z is not None and z.ordner}))
+        if stand != self._feste_ziele_stand:
+            self._feste_ziele_stand = stand
+            self.sync.setze_feste_ziele(ziele)
 
     def _ton_pegel_nachfuehren(self) -> None:
         """``grenze`` und ``lautstaerke`` für Töne aus dem Zustand des Kerns (``nachfuehrung.ton_pegel``)."""
@@ -835,7 +974,12 @@ class App:
                     isinstance(e, ev.Takt) and self.sync is not None
                     and self.kern.teil["idle"].modus != "herunterfahren"  # nach dem Entschluss zum Herunterfahren startet kein Sync mehr (B6)
                 ):
-                    await self.sync.takt()  # zeitgesteuerter Sync: startet nur, wenn Intervall und Regel es erlauben
+                    # zeitgesteuerter Sync: startet nur, wenn Intervall und Regel es erlauben; mit offenem Ziel beginnt er mit der Ziel-Phase (6.3)
+                    ziel = self.ziele.ziel_fuer_lauf() if self.ziele is not None else None
+                    if ziel is None:
+                        await self.sync.takt()
+                    else:
+                        await self.sync.takt(ziel=ziel)
             except Exception:  # ein Fehler im Kern darf die Box nicht anhalten
                 log.exception("Kern: Ausnahme bei %s", type(e).__name__)
                 eventlog.logge("app", "ERROR", "kern_ausnahme", "fehler", daten={"ereignis": type(e).__name__})
@@ -943,15 +1087,26 @@ class App:
         except asyncio.TimeoutError:
             eventlog.logge("app", "WARNING", "sync", "netz_klasse_fehlt", daten={"frist_s": NETZ_KLASSE_WARTEN_S})
         try:
-            await self.sync.start(b.grund)
+            await self._lauf_starten(b.grund)
         except asyncio.CancelledError:
             raise
         except Exception as e:  # noqa: BLE001
             eventlog.logge("app", "ERROR", "befehl_fehler", "fehler", daten={"befehl": "SyncStarten", "detail": repr(e)})
             self.ereignisse.put_nowait(ev.SyncAbgebrochen("rsync_fehler"))
 
+    async def _lauf_starten(self, grund: str) -> bool:
+        """Ein Lauf für jeden Auslöser außer ``ziel_fehlt`` mit Ziel: ``sync`` bekommt das offene Ziel mit (6.3)."""
+        assert self.sync is not None
+        ziel = self.ziele.ziel_fuer_lauf() if self.ziele is not None else None
+        if ziel is None:
+            return await self.sync.start(grund)
+        return await self.sync.start(grund, ziel)
+
     async def _sync_starten(self, b: ev.SyncStarten) -> None:
         if self.sync is not None:
+            if b.grund == "ziel_fehlt" and b.ziel is not None and self.ziele is not None:
+                await self.ziele.anfrage(b)  # 6.1: ``laeuft`` / ``vorgemerkt`` / ``ende``, Abbruch für ein anderes Ziel, offenes Ziel
+                return
             if b.grund == "ziel_fehlt" and self._ziel_fehlt_gesperrt(self.kern.teil["idle"].bedarf_ziel):
                 eventlog.logge("app", "INFO", "sync", "ziel_fehlt_gesperrt")
                 # ``idle`` wartet auf eine Antwort (``sync_offen``): ein eigener Grund, den der Statussammler nicht als Ergebnis zählt.
@@ -965,12 +1120,14 @@ class App:
                 # Eigene Aufgabe, damit der Ausführer (Pause, Zeiger) nicht wartet.
                 self._spawn(self._start_sync_nach_netz(b), "tobibox-sync-start")
                 return
-            await self.sync.start(b.grund)  # die Regel (Heim / Hotspot und Akku) prüft ``sync``; sonst ``SyncAbgebrochen("regel")``
+            await self._lauf_starten(b.grund)  # die Regel (Heim / Hotspot und Akku) prüft ``sync``; sonst ``SyncAbgebrochen("regel")``
             return
         # ohne ``[sync]`` gibt es nichts zu holen; die Antwort verhindert, dass ein Sync „offen“ bleibt (``idle``)
         eventlog.logge("app", "INFO", "sync", "nicht_eingerichtet", daten={"grund": b.grund})
         # ein eigener Grund, damit ``idle`` den Start-Sync am Lader nicht ständig wiederholt (nur ``netz_weg`` und ``regel``)
         self.ereignisse.put_nowait(ev.SyncAbgebrochen("nicht_eingerichtet"))
+        if b.ziel is not None:
+            self.ereignisse.put_nowait(ev.ZielHolen(b.ziel.serie_id, b.ziel.folge, "ende", "nicht_eingerichtet"))
 
     # ------------------------------------------------------------------
     # Wiedergabestart und Töne (Entscheidung L, 09.11.)
@@ -1066,6 +1223,7 @@ class App:
             ha_verbunden=self.status.ha_verbunden,
             datei_verloren=len(store.verlorene_dateien) > self._verloren_basis,
             bibliothek=self.bibliothek,
+            teilfolgen=self.teilfolgen_pfad,
         )
 
     def _status_pruefen(self, b: ev.StatusPruefen) -> None:

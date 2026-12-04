@@ -102,6 +102,10 @@ class Statussammler:
         elif isinstance(e, ev.SyncAbgebrochen):
             self.sync_fortschritt = None
             self._sync_prozent = None
+            if e.grund == "ziel":
+                # W1-3: Abbruch für ein anderes Ziel; ``app`` startet gleich neu. HA sieht keinen Fehler: der Stand bleibt „läuft“ (ohne ``prozent``)
+                # bis zum ``SyncGestartet`` des Neustarts (oder bis zum schließenden Ende, wenn keiner folgt).
+                return
             # ``regel``: die Regel hat den Sync nicht zugelassen, ``nicht_eingerichtet``: kein ``[sync]``; beides ist kein Fehler (12.1)
             zustand = "idle" if e.grund in ("regel", "nicht_eingerichtet", "nichts_zu_holen") else "fehler"
             if e.grund == "nichts_zu_holen":

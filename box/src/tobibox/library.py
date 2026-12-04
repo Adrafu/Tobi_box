@@ -496,6 +496,35 @@ def lade_bibliothek(
     return Bibliothek(ergebnis, status)
 
 
+def lade_teil(
+    medien: str | Path, ordner: str, bisher: Bibliothek, *, folgen_ziele: Mapping[str, frozenset[str]] | None = None,
+    dauern: DauerSpeicher | None = None, abbruch: threading.Event | None = None, teilfolgen: str | Path | None = None,
+) -> Bibliothek | None:
+    """Teilladen (W1-3, ``spielen-waehrend-sync.md`` 6.2): nur den Ordner ``ordner`` neu lesen und in ``bisher`` tauschen.
+
+    Gibt die ganze Bibliothek zurück. ``None``: Das geht nicht sicher (die Serien-ID kommt schon in einem anderen Ordner vor): dann gilt das volle Laden.
+    ``var/dauern.json`` wird nie geschrieben; die Dauern gehen in den Speicher im Prozess (``DauerSpeicher``)."""
+    medien = Path(medien)
+    pfad = medien / ordner
+    rest = [s for s in bisher.serien if s.ordner != ordner]
+    lauf = dauern.beginne(logge, abbruch, teil=ordner) if dauern is not None else None
+    neu: ev.Serie | None = None
+    if _ist_ordner_kandidat(pfad):
+        _pruefe_abbruch(abbruch)
+        e = _serie_aus_ordner(pfad, medien, folgen_ziele, lauf, abbruch, lies_teilfolgen(teilfolgen))
+        if e is not None:
+            neu = e[0]
+    if neu is not None and any(s.id == neu.id for s in rest):
+        return None
+    _pruefe_abbruch(abbruch)
+    if lauf is not None:
+        lauf.beende()
+    serien = rest + ([neu] if neu is not None else [])
+    serien.sort(key=lambda s: natuerlicher_schluessel(s.ordner))
+    ergebnis = tuple(serien)
+    return Bibliothek(ergebnis, ueberraschung_status(ergebnis))
+
+
 def abspielpfad(medien: str | Path, serie: ev.Serie, datei: str) -> Path | None:
     """Pfad der Folge (Datei oder Folgen-Ordner), nur wenn sie in ``serie.folgen`` steht (sonst ``None``)."""
     if datei not in serie.folgen or not dateiname_gueltig(datei):

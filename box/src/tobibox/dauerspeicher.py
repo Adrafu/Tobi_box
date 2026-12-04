@@ -83,11 +83,15 @@ class DauerSpeicher:
     def __init__(self, pfad: str | Path, *, nur_lesen: bool = False) -> None:
         self.pfad = Path(pfad)
         self.nur_lesen = nur_lesen
+        #: W1-3: Einträge im Prozess, die jedes Laden mitnutzt (auch ein Teilladen, das nie schreibt): kein Kopf wird zweimal gelesen.
+        #: Jeder Eintrag prüft sich selbst (Größe, ``st_mtime_ns``); die Datei ``dauern.json`` schreibt nur ein volles Laden.
+        self._im_prozess: dict[str, Eintrag] = {}
 
-    def beginne(self, logge: Callable[..., None] | None = None, abbruch: threading.Event | None = None) -> DauerLauf:
+    def beginne(self, logge: Callable[..., None] | None = None, abbruch: threading.Event | None = None, teil: str | None = None) -> DauerLauf:
         """Datei lesen. Fehlt sie, ist sie kaputt, hat sie ein anderes ``verfahren`` oder eine neuere ``schema_version``: leer (INFO).
 
-        ``logge``: Protokollfunktion (``library`` gibt ihre eigene mit, die bei ``leise`` schweigt). ``abbruch``: wird vor dem Schreiben noch einmal geprüft."""
+        ``logge``: Protokollfunktion (``library`` gibt ihre eigene mit, die bei ``leise`` schweigt). ``abbruch``: wird vor dem Schreiben noch einmal geprüft.
+        ``teil``: Pfad des einen Ordners, den ein Teilladen liest (W1-3): ``beende`` schreibt dann **nie** die Datei, sondern nur den Speicher im Prozess."""
         logge = logge or _logge
         alt: dict[str, Eintrag] = {}
         nicht_ueberschreiben = False
@@ -117,15 +121,19 @@ class DauerSpeicher:
                     grund = "kaputt"
         if grund is not None:
             logge("library", "INFO", "dauern", "leer", daten={"grund": grund})
-        return DauerLauf(self, alt, nicht_ueberschreiben, logge, abbruch)
+            if grund != "fehlt":
+                self._im_prozess = {}  # die Datei gilt nicht (anderes Verfahren, kaputt, unlesbar): der Speicher im Prozess auch nicht
+        return DauerLauf(self, alt, nicht_ueberschreiben, logge, abbruch, teil)
 
 
 class DauerLauf:
     """Ein Laden der Bibliothek: schlägt Dauern nach, sammelt den neuen Stand, schreibt am Ende nur bei Änderung."""
 
     def __init__(self, speicher: DauerSpeicher, alt: dict[str, Eintrag], nicht_ueberschreiben: bool, logge: Callable[..., None],
-                 abbruch: threading.Event | None = None) -> None:
+                 abbruch: threading.Event | None = None, teil: str | None = None) -> None:
         self._speicher = speicher
+        self._teil = teil
+        self._suche = {**alt, **speicher._im_prozess}  # Nachschlagen: Datei und Speicher im Prozess; ``_alt`` bleibt der Stand der Datei (Änderung erkennen)
         self._logge = logge
         self._abbruch = abbruch
         self._alt = alt
@@ -147,7 +155,7 @@ class DauerLauf:
             st = datei.stat()
         except OSError:
             return audiodauer.dauer_s(datei)  # nicht lesbar: ``None``, kein Eintrag
-        merk = self._alt.get(schluessel)
+        merk = self._suche.get(schluessel)
         if merk is not None and merk[0] == st.st_size and merk[1] == st.st_mtime_ns:
             self.treffer += 1
             self._neu[schluessel] = merk
@@ -170,7 +178,7 @@ class DauerLauf:
 
     def hat_geaendert(self) -> bool:
         """Neuer, geänderter oder weggefallener Eintrag gegenüber der gelesenen Datei?"""
-        return self._geaendert or self._neu.keys() != self._alt.keys()
+        return self._geaendert or self._neu != self._alt
 
     def beende(self) -> bool:
         """Schreiben, wenn sich etwas geändert hat (und der Speicher beschreibbar ist). Gibt zurück, ob geschrieben wurde.
@@ -178,6 +186,13 @@ class DauerLauf:
         Nach erkanntem Abbruch wird nicht mehr geschrieben; eine schon begonnene Schreibung bleibt atomar (die Datei ist die alte oder die neue Fassung).
         Ein leerer neuer Stand überschreibt einen vorhandenen nie (ein Lauf, der nichts sah, darf den Speicher nicht leeren)."""
         sp = self._speicher
+        if self._teil is not None:
+            # Teilladen: nur der Speicher im Prozess, die Einträge dieses Ordners werden ersetzt; die Datei bleibt unberührt
+            vorsatz = self._teil + "/"
+            sp._im_prozess = {k: e for k, e in sp._im_prozess.items() if not k.startswith(vorsatz)} | self._neu
+            return False
+        if self._neu:
+            sp._im_prozess = dict(self._neu)
         if sp.nur_lesen or self._gesperrt or not self.hat_geaendert():
             return False
         if not self._neu:
