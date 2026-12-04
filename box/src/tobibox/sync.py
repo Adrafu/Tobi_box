@@ -513,7 +513,7 @@ class Sync:
         self._phase = "ziel" if ziel is not None else "haupt"
         self._phase_gemeldet = "aus"
         self._ziel_abbruch_ok = True
-        self._ziel_ende_offen = False
+        self._ziel_ende_offen = ziel is not None  # auch wenn schon die Vorarbeit wirft, kommt ``bei_ziel_ende``
         self._aufgabe = asyncio.get_running_loop().create_task(self._lauf(grund, ziel), name="tobibox-sync")
         return True
 
@@ -1283,10 +1283,10 @@ class Sync:
                 if m and entschluessele_name(m.group(5)) == f"{o}/serie.json":
                     zeit = f"{m.group(3)} {m.group(4)}"
                     break
-            if not await asyncio.to_thread(self._serie_json_aktuell, o, qd["serie.json"], zeit):
-                r = await self._ziel_schritt(ziel, _Schritt("serie.json", oi + [f"+ /{po}/serie.json"], [(f"{o}/serie.json", qd["serie.json"])]), reserve)
-                if r is not None:
-                    return r
+            # immer holen lassen: rsync entscheidet (Größe und Zeit); eine gleich große, aber geänderte Datei gilt sonst als aktuell
+            r = await self._ziel_schritt(ziel, _Schritt("serie.json", oi + [f"+ /{po}/serie.json"], [(f"{o}/serie.json", qd["serie.json"])], immer=True), reserve)
+            if r is not None:
+                return r
         sj = await asyncio.to_thread(self._lies_serie_json_lokal, o)
         if sj is not None:
             soll = list(dict.fromkeys(sj.folgen))
@@ -1318,7 +1318,10 @@ class Sync:
             start = lf if lf in soll else (soll[0] if soll else None)  # Lesezeichen-Folge nicht in der Liste: erste Folge (K3: die Rückfall-Serie spielt die Sitzung)
         if start is None:
             return "nicht_auf_nas"
-        s = ziel.lesezeichen_track if (ziel.folge is not None or start == ziel.lesezeichen_folge) else 0
+        if ziel.folge is not None:
+            s = ziel.lesezeichen_track if ziel.lesezeichen_folge in (None, ziel.folge) else 0
+        else:
+            s = ziel.lesezeichen_track if start == ziel.lesezeichen_folge else 0
 
         schritte: list[_Schritt] = []
         if start in datei_folgen:
@@ -1381,8 +1384,8 @@ class Sync:
             self._ziel_neu += await self._ziel_rsync(cmd)
         finally:
             beobachter.cancel()
-            with contextlib.suppress(asyncio.CancelledError, Exception):
-                await beobachter
+            # nur auf das Ende des Beobachters warten; ein Abbruch der eigenen Aufgabe wird weitergereicht
+            await asyncio.wait({beobachter})
             with contextlib.suppress(Exception):
                 await self._ziel_dateien_pruefen(ziel, sch.dateien)  # was in den letzten Sekunden fertig wurde, auch nach einem Abbruch
         try:
@@ -1420,8 +1423,8 @@ class Sync:
             return
         da = await asyncio.to_thread(lambda: [rel for rel in offen if os.path.isfile(self.medien / rel)])
         if da:
-            self._ziel_gemeldet.update(da)
             await self._rufe(self.bei_datei_da, ziel, tuple(da))
+            self._ziel_gemeldet.update(da)  # erst nach dem Rückruf: bei einem Abbruch mittendrin gelten die Tracks nicht als gemeldet
 
     def _pruefe_dateien(self, dateien: Sequence[tuple[str, int]]) -> tuple[int, bool]:
         """``(Bytes der Dateien, die dem Namen nach fehlen, alle Dateien da und gleich groß)``. Blockierend: in einem Thread aufrufen."""
@@ -1453,14 +1456,6 @@ class Sync:
                 except OSError:
                     continue
         return aus
-
-    def _serie_json_aktuell(self, ordner: str, groesse: int, zeit: str | None) -> bool:
-        """Liegt ``serie.json`` lokal und stimmt sie in Größe und Zeit mit der Quelle überein (Zeit wie ``rsync --list-only``: ``JJJJ/MM/TT HH:MM:SS``)?"""
-        try:
-            st = os.stat(self.medien / ordner / "serie.json")
-        except OSError:
-            return False
-        return zeit is not None and st.st_size == groesse and time.strftime("%Y/%m/%d %H:%M:%S", time.localtime(st.st_mtime)) == zeit
 
     def _lies_serie_json_lokal(self, ordner: str) -> SerieJson | None:
         try:

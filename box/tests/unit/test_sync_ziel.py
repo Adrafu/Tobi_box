@@ -216,8 +216,8 @@ async def test_serie_json_wird_nur_geholt_wenn_sie_fehlt_oder_anders_ist(rsync_d
     w = baue(d, [E("reihe")], fertig=True)
     await lauf(w, ziel=ziel_von())
     aufrufe = spion_rsync(w, d)
-    await lauf(w, ziel=ziel_von())  # alles da: Liste und ein leerer Rest-Schritt
-    assert [x["liste"] for x in aufrufe] == [True, False]
+    await lauf(w, ziel=ziel_von())  # alles da: Liste, serie.json (rsync entscheidet) und ein leerer Rest-Schritt
+    assert [x["liste"] for x in aufrufe] == [True, False, False]
     schreibe(d.quelle / "reihe" / "serie.json", json.dumps(dict(SERIE_JSON, name="Neu", folgen=["f1"])))
     aufrufe.clear()
     await lauf(w, ziel=ziel_von())
@@ -603,3 +603,108 @@ async def test_ein_fehlerhafter_haken_kippt_den_sync_nicht(rsync_daemon):
     w.sy.bei_datei_da = w.sy.bei_ziel_ende = w.sy.bei_phase = kaputt
     await lauf(w, ziel=ziel_von())
     assert w.aus.fertig() is not None and w.aus.fertig().neu == 2
+
+
+async def test_gleich_grosse_aber_geaenderte_serie_json_wird_geholt(rsync_daemon):
+    d = rsync_daemon
+    reihe(d, folgen=("f1", "f2"), tracks=1)
+    w = baue(d, [E("reihe")], fertig=True)
+    await lauf(w, ziel=ziel_von())
+    neu = dict(SERIE_JSON, folgen=["f2", "f1"])
+    alt_text = (d.box / "reihe" / "serie.json").read_text()
+    text = json.dumps(neu)
+    assert len(text) == len(alt_text)
+    schreibe(d.quelle / "reihe" / "serie.json", text)
+    import os
+    os.utime(d.quelle / "reihe" / "serie.json", (time.time() + 60, time.time() + 60))  # gleiche Größe, neuere Zeit (wie jede echte Änderung)
+    await lauf(w, ziel=ziel_von())
+    assert json.loads((d.box / "reihe" / "serie.json").read_text())["folgen"] == ["f2", "f1"]
+
+
+async def test_bei_datei_da_abbruch_mitten_im_rueckruf_gilt_nicht_als_gemeldet(rsync_daemon):
+    d = rsync_daemon
+    reihe(d, folgen=("f1",), tracks=1)
+    w = baue(d, [E("reihe")], fertig=True)
+    sy = w.sy
+    ziel = ziel_von()
+    schreibe(d.box / "reihe" / "f1" / "01.mp3", b"x")
+    sy._ziel_gemeldet = set()
+    start = asyncio.Event()
+
+    async def haenger(z, pfade):
+        start.set()
+        await asyncio.sleep(10)
+
+    sy.bei_datei_da = haenger
+    t = asyncio.get_running_loop().create_task(sy._ziel_dateien_pruefen(ziel, [("reihe/f1/01.mp3", 1)]))
+    await start.wait()
+    t.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await t
+    assert sy._ziel_gemeldet == set()
+
+
+async def test_bei_ziel_ende_auch_wenn_die_vorarbeit_wirft(rsync_daemon):
+    d = rsync_daemon
+    reihe(d, folgen=("f1",), tracks=1)
+    w = baue(d, [E("reihe")], fertig=True)
+
+    def kaputt():
+        raise OSError("kaputt")
+
+    w.sy._bereite_vor = kaputt
+    await lauf(w, ziel=ziel_von())
+    assert [g for _z, g in w.enden] == ["rsync_fehler"] and w.aus.abbruch() == "rsync_fehler"
+
+
+async def test_folgen_ziel_nimmt_lesezeichen_track_nur_der_eigenen_folge(rsync_daemon):
+    d = rsync_daemon
+    reihe(d, folgen=("f1", "f2"), tracks=5)
+    w = baue(d, [E("reihe")], fertig=True)
+    aufrufe = spion_rsync(w, d)
+    await lauf(w, ziel=ziel_von(folge="f2", lz_folge="f1", lz_track=3))  # Lesezeichen gehört zu einer anderen Folge
+    schritte = [sorted(x["neu"]) for x in aufrufe if not x["liste"]]
+    assert schritte[1] == ["reihe/f2/01.mp3"]
+
+
+async def test_abbruch_der_lauf_aufgabe_wird_im_schritt_nicht_verschluckt(rsync_daemon):
+    d = rsync_daemon
+    reihe(d, folgen=("f1",), tracks=3, groesse=60_000)
+    w = baue(d, [E("reihe")], fertig=True, zusatz=("--bwlimit=40",))
+    assert await w.sy.start("ziel_fehlt", ziel_von(lz_folge="f1"))
+    while not w.sy.temp_dir.exists() or not any(w.sy.temp_dir.iterdir()):
+        await asyncio.sleep(0.05)
+    task = w.sy._aufgabe
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert [g for _z, g in w.enden] == ["abgebrochen"]
+
+
+async def test_sonderzeichen_in_namen_filter_und_soll_liste(rsync_daemon):
+    d = rsync_daemon
+    ordner = "Märchen [a]* ?"
+    folge = "Folge (1) *x?"
+    namen = ["01 ü[1]*?.mp3", "02 zwei (2).mp3", "03 ende .mp3"]
+    schreibe(d.quelle / ordner / "serie.json", json.dumps(dict(SERIE_JSON, id="maer", folgen=[folge])))
+    for n in namen:
+        schreibe(d.quelle / ordner / folge / n, n.encode() * 5)
+    schreibe(d.quelle / "anderer" / "x.mp3", b"x")
+    w = baue(d, [E(ordner)], fertig=True)
+    aufrufe = spion_rsync(w, d)
+    pfad = w.sy._teilfolgen_pfad
+    erster = {}
+    orig = w.sy._ziel_schritt
+
+    async def schritt(ziel, sch, reserve):
+        if sch.name.startswith("track") and not erster:
+            erster.update(json.loads(pfad.read_text())["folgen"])
+        return await orig(ziel, sch, reserve)
+
+    w.sy._ziel_schritt = schritt
+    await lauf(w, ziel=ev.Ziel("maer", ordner=ordner, folge=None, lesezeichen_folge=folge, lesezeichen_track=1))
+    assert w.aus.abbruch() is None, w.aus.abbruch()
+    assert dateien(d.box) == {f"{ordner}/serie.json"} | {f"{ordner}/{folge}/{n}" for n in namen}
+    assert erster == {f"{ordner}/{folge}": sorted(namen)}
+    assert not (d.box / "anderer").exists()
+    assert [sorted(x["neu"])[0].rsplit("/", 1)[-1] for x in aufrufe if not x["liste"]][1] == namen[1]
