@@ -48,7 +48,7 @@ Nicht Ziel: Streamen vom NAS; paralleles Holen; Anzeige in HA (S8); Änderungen 
 - **E3 Ziel-Phase ohne Löschen:** kein `--delete`, kein Trockenlauf der ganzen Auswahl, keine 25-%-Grenze, kein Vorab-Löschen.
 - **E4 Bibliothek kennt das Soll:** `Serie.soll` (Folgen laut `serie.json`, in dieser Reihenfolge) und die Soll-Tracks von Teilfolgen (5.3).
 - **E5 Ein Ereignis für das Holen:** `ZielHolen(stand="laeuft" | "ende", grund)`. „Track da“ erfährt die Sitzung über `BibliothekGeladen`.
-- **E6 Tasten im Warten:** Hauptknopf kurz: Ton `holen` als Rückmeldung (höchstens alle 10 s; Vorschlag, Tobias bestätigt). Vor: nichts.
+- **E6 Tasten im Warten:** Hauptknopf kurz: Ton `holen` als Rückmeldung (höchstens alle 10 s; Tobias 04.12.). Vor: nichts.
   Zurück: im S4-Warten wie heute in `beendet` (eben gehörte Folge noch einmal). Abnehmen beendet das Warten (P3); geholt wird weiter.
 - **E7 Ein Ton für Warten:** neuer Ton `holen` (kurz, freundlich, Pegel nach Entscheidung J): bei Beginn des Wartens, beim Umschalten aus der
   Überraschung (S3, bewusst über das laufende Hörspiel) und bei der Pause am Folgen- oder Track-Ende (S4).
@@ -209,7 +209,7 @@ Nur bei `bibliothek_da`.
 | Warten | `StummBeginnt` | Warten beenden wie bei `spielt` | `gehalten` |
 | Warten | `KonfigGeladen`, Zuordnung zeigt jetzt anders | wie neues `PLACED` mit dem neuen Ziel | je nach Ziel |
 | Überraschung im Rückfall, `spielt` oder `beendet` | `BibliothekGeladen`, Ziel jetzt da, nicht „stumm“ | Zeiger der Überraschung speichern, `TonSpielen("holen")`, Abspielen Ziel ab Lesezeichen (S3) | `spielt` |
-| Überraschung im Rückfall, `pausiert` | `BibliothekGeladen`, Ziel jetzt da | still tauschen: Zeiger speichern, Ziel setzen, nicht spielen; der nächste Hauptknopf spielt das Ziel (Vorschlag) | `pausiert` |
+| Überraschung im Rückfall, `pausiert` | `BibliothekGeladen`, Ziel jetzt da | still tauschen: Zeiger speichern, Ziel setzen, nicht spielen; der nächste Hauptknopf spielt das Ziel (Tobias 04.12.) | `pausiert` |
 | `spielt` | Folge oder Teilfolge zu Ende, nächster Track oder nächste Folge (in `soll`) fehlt, `holen` ist diese Serie | Zeiger auf den fehlenden Track bzw. die fehlende Folge (Track 0, Position 0) speichern; `TonSpielen("holen")` | `beendet` + Warten (ohne Frist) |
 | `beendet` + Warten (S4) | `BibliothekGeladen`, der Track ist da | Abspielen ab Zeiger | `spielt` |
 | `beendet` + Warten (S4) | `ZielHolen(ende)` und Track fehlt weiter, oder 10 min ohne neue Datei des Ziels | Warten beenden; wie heutiges Folgenende (nächste vorhandene Folge, sonst `beendet`) | wie heute |

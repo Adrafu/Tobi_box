@@ -67,12 +67,13 @@ PL = Projektleitung. „Rev. 2“ nennt den Abschnitt im Entwurf.
 | K21 `Zeiger.index` | **PL:** Index immer aus `soll`. | 7.3 |
 | K22 Ziel-Phase unter „stumm“ | **PL:** Unter „stumm“ `SyncBedarf` ohne Ziel (wie heute), keine Ziel-Phase, keine Akku-Ausnahme. | 7.2 |
 
-## 3. Offen für Tobias (mit der Freigabe der Verträge)
+## 3. Von Tobias bestätigt (04.12., „Ja, alle drei“)
 
 1. **K9:** S3 in `pausiert` still tauschen (nichts spielt von selbst, der nächste Hauptknopf spielt das richtige Hörspiel).
-2. **K18:** Hauptknopf kurz während des Wartens: Ton `holen` als Rückmeldung.
-3. **K7:** Sicherheitsnetz 10 Minuten ohne neue Datei.
-4. Freigabe der Vertragsänderungen nach `design_draft.md` Abschnitt 10.
+2. **K18:** Hauptknopf kurz während des Wartens: Ton `holen` als Rückmeldung (höchstens alle 10 s).
+3. **K7:** Sicherheitsnetz 10 Minuten ohne neue Datei des Ziels beendet das Warten am Folgenende.
+
+Offen: Freigabe der Vertragsänderungen nach `design_draft.md` Abschnitt 10 (nach dem zweiten Goldfisch-Blick).
 
 ## 4. Nächster Schritt
 
