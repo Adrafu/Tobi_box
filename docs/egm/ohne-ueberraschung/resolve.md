@@ -39,3 +39,31 @@ Stand 04.12. · Projektleitung · Grundlage: `design_draft.md` Rev. 1, `review_g
 | OH12 „Gehört“ | Alte Sitzungen der Überraschung bleiben; nach Ü3 erscheinen sie wie bei jeder gelöschten Serie |
 | OH13 Ansage `fehlt` | Text bleibt. Der Grund steht in HA (OH7) |
 | OH14 Vormerkung „nächster neuer Tobie“ | Bleibt: erst die Ansage, dann (durch die Zuordnung) das Hörspiel. Selten (nur mit Vormerkung); kein Eingriff |
+
+## 3. Runde 2: Befunde zu Rev. 2 (`review_goldfisch_rev2.md`, R2-1 bis R2-16)
+
+Festlegungen der Projektleitung (PL, 04.12.). R2-7 hat Tobias entschieden (Ü7, Abschnitt 4).
+
+| Befund | Entscheidung |
+|---|---|
+| R2-1 Selbststart nur in zwei Zeilen geprüft | Neues Feld `kein_selbststart` (gesetzt bei Dienst-Neustart und Start durch Strom, gelöscht bei Abheben und beim Auflegen eines anderen Tobies). Hilfsfunktion `selbststart_erlaubt(z)` = nicht „stumm“, nicht Lernmodus, nicht `kein_selbststart`. Sie steht vor **jedem** Übergang, der ohne Tastendruck spielt oder ins Warten führt (Zuordnung kommt, Zuordnung zeigt anders, Ziel-Phase startet, Ziel spielbar, Serie jetzt da). Fällt sie: Ziel spielbar → `pausiert` mit Ziel (unter „stumm“ `gehalten`), der nächste Hauptknopf spielt; sonst bleibt das Stillsein, Ring pulsiert weiter. Ü1 gilt darum „außer nach Neustart oder Start durch Strom“ (Ü6 ist enger und geht vor). Hauptknopf unter „stumm“: `SyncBedarf` ohne Ziel (E8) |
+| R2-2 `wartet_daten` verbraucht den Neustart-Schutz (blockierend) | Beim Auflegen wird **zuerst** entschieden, ob der Tobie vom Neustart oder vom Start durch Strom ist (`neustart_uid`, `_start_entscheiden`, Prüfung wie heute, solange der Modus noch `leer` ist). Das Ergebnis steht danach in `kein_selbststart`; erst dann wartet die Sitzung auf Daten. Das Warten auf die Strom-Messung (HW8) bleibt davor. Test: Dienst-Neustart mit liegendem Tobie, Konfiguration 10 s später, Zuordnung und Hörspiel da → spielt nicht |
+| R2-3 Warten am Anfang und am Ende | Zwei Tabellen: „Warten am Anfang“ (neu) und „Warten am Ende (S4)“ (unverändert nach W1). Ein Tobie im Warten am Ende hat schon gehört; er kommt **nie** ins Stillsein und behält seinen Zeiger |
+| R2-4 K3-Frist, Netz, Antwortfrist | Felder `medien_art` (`serie_fehlt` \| `folge_fehlt` \| `nur_lesezeichen`) und `k3_seit`. Die Frist beginnt, sobald die Art `nur_lesezeichen` ist: beim Auflegen oder beim Wechsel durch `BibliothekGeladen`; weitere `ZielHolen(laeuft)` setzen sie nicht neu. Netz: 10 min ohne Fortschritt, Bezug `max(Zeit von laeuft, letzte Datei)`. Antwortfrist ohne `laeuft`: bei `nur_lesezeichen` wie heute die nächste vorhandene Folge; sonst Stillsein `fehlt`. Folgen-Tobie ohne weiteren Track: Frist oder `ende` → Stillsein `fehlt` |
+| R2-5 Konfiguration zuerst | `KonfigGeladen` in `wartet_daten` entscheidet sofort, wenn die Zuordnung fehlt oder eine Aktion ist; nur „Zuordnung da, Bibliothek fehlt“ wartet weiter. 15 s ohne Konfiguration: weiter still warten, nur Protokoll `wartet_daten abgelaufen` (kein falsches „unbekannt“). 15 s ohne Bibliothek: Ziel gilt als fehlend → Warten |
+| R2-6 Ring-Vorrang | `still` steht hinter dem Zweig „stumm“ und vor der Pause: über Pause, unter Lernmodus, `laedt` und „stumm“. Unter „stumm“ kein Pulsieren. Test mit Leerlauf und liegendem Tobie |
+| R2-7 Gute Nacht im Kern nicht sichtbar | Ü7 (Tobias): Gute Nacht gilt wie „leiser“. P8 lautet nur noch: Selbststart nicht unter „stumm“, nicht im Lernmodus, nicht nach Neustart oder Start durch Strom. Keine Vertragsänderung |
+| R2-8 Ton `fehlt` einmal, Ton `holen` beim Start | „wie Auflegen“ in den Stillsein-Zeilen löscht `still_angesagt` **nicht**, solange derselbe Tobie liegt; nur Abheben und ein anderer Tobie löschen es. Ein Warten, das aus dem Stillsein kam (`still_ziel` gesetzt), spielt beim Start Ton `holen`; beim Eintritt in dieses Warten kein Ton (nur Komet) |
+| R2-9 Vorrang der Zeilen | Vorrangregel: „derselbe Tobie, neue Vorgangs-ID“ und „anderer Tobie“ vor allen übrigen Auflege-Zeilen. Die Neustart-Zeile wird eine Bedingung (`kein_selbststart`), keine eigene Zeile. Bei derselben Kennung wird `figur.vorgang` übernommen. Ausgangszustände einheitlich `leer`, `pausiert`, `beendet`, `gehalten` |
+| R2-10 Lernwarten | Zeile „ohne Zuordnung“ gilt „nicht im Lernwarten“. Das Ende des Lernwartens bekommt eine eigene Zeile (Tobie schon gemeldet: Ton `unbekannt`, Stillsein `ohne_zuordnung`, keine zweite Meldung) |
+| R2-11 Fehlende Zeilen | Je eine Zeile: Abheben in `wartet_daten` (Feld löschen, wie heute `leer`/`pausiert`); `StummBeginnt` im Stillsein (→ `gehalten`, Felder bleiben); `ZielHolen(ende)` für `still_ziel` (`holen` löschen, sonst nichts); Ende von „stumm“ oder Lernmodus im Stillsein (Ziel spielbar → `pausiert` mit Ziel, kein Selbststart). Neustart und Start durch Strom mit fehlendem Ziel: Stillsein `fehlt` ohne Ton, **mit** `SyncBedarf("ziel_fehlt", ziel)`; das Hörspiel wird geholt, gespielt wird erst auf Tastendruck |
+| R2-12 Streichliste | `_ziel_still_vorbereiten` bleibt, gekürzt um den Überraschungs-Zweig. Der Satz zu „`pausiert`: still tauschen“ und K9 entfällt (die Zeile entfällt ganz) |
+| R2-13 Ziel im Status | `ZustandMelden` bekommt `still_serie` und `still_folge` (aus `still_ziel`). Status an HA: Objekt `still: {grund, serie_id, folge}`. HA sucht den Namen in der eigenen Bibliothek |
+| R2-14 Antwortfelder | Feld `ueberraschung` entfällt in den Antworten von `serien/list`, `serie/delete`, `folge/delete` (nicht additiv); `serie/auf_boxen` ohne `ueberraschung_immer`. Fundstellen `ha-websocket-v1.md:527, 694-697, 1898` |
+| R2-15 Rest OH3, OH4 | Text „Keine Einträge in der Auswahl“ in die Tabelle 6.3. `typ` bleibt in den Antworten; `online.js:51` (`=== 'normal'`) bleibt richtig. Ü-2 prüft `eingang.py:1115`, `neu_einsortieren.py:360`, `online.py:1037, 1738, 1787, 2239`, `media.py:1603`: Prüfungen auf `normal` lesen `ueberraschung` wie `normal` (P7). Die P7-Stellen stehen als Liste in Abschnitt 7; der Suchtest nutzt sie |
+| R2-16 `docs/plan/` | Eingetragen mit Rev. 3 (vor der Freigabe der Verträge) |
+
+## 4. Entscheidung von Tobias zu Runde 2 (04.12.)
+
+- **Ü7 Selbststart unter Gute Nacht** (R2-7): „Ja, wie bei „leiser““. Kommt das Hörspiel, während Gute Nacht läuft, startet es leise von selbst
+  (wie heute der Hauptknopf unter Gute Nacht).
