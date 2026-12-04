@@ -232,7 +232,7 @@ Nach dem Fehlerton bleibt die Sitzung `pausiert` (`session.py:670`, `:760`).
   - „Es gibt mehr als eine Überraschungs-Serie.“ (`:1252`, `:1628`).
   - „Die Überraschungs-Serie ist noch leer.“ (`:1253`, `:1629`).
 - **Warnung beim Papierkorb** eines Tonies mit Zuordnung: „Die Box spielt bis zur Wiederherstellung die Überraschung.“ (`tobibox-panel.js:549`). Der Papierkorb-Befehl liefert den Status `ueberraschung` zurück (`media.py:1491`).
-- **Meldung nach Verschieben** (`tobibox-panel.js:558`): „Tobie spielt jetzt die Überraschung, bis die Folge zurück ist.“
+- **Meldung nach Papierkorb einer Folge** (`folge/delete`, nicht Verschieben; berichtigt nach `review_goldfisch_ha.md` OH1; `tobibox-panel.js:558`, alte Seite): „Tobie spielt jetzt die Überraschung, bis die Folge zurück ist.“
 - **Fehlertexte:** `tobibox-panel.js:40` (`ziel_ungueltig`), `:49` (`ueberraschung_existiert`), `frontend/texte.js:100` (`ueberraschung_immer`), `:128`.
 - **Übersetzungen:** `homeassistant/custom_components/tobibox/strings.json:136-140`, `:490`, `translations/de.json:136-140`, `:490`.
 - **Fehlercodes:** `homeassistant/custom_components/tobibox/fehler.py:34` (`ueberraschung_existiert`, 409), `:65` (`ueberraschung_immer`, 409).

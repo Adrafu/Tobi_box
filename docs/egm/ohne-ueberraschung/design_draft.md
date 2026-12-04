@@ -1,171 +1,231 @@
 # Ohne Überraschung: Design-Entwurf
 
-Rev. 1 · 04.12. · Projektleitung · Entwurf, nicht angenommen.
-Grundlage: `concepts_brief.md` (Entscheidungen Ü1 bis Ü3 von Tobias, 04.12.), `fakten.md` (Bestand mit Belegstellen, Abschnitte 1 bis 9).
+Rev. 2 · 04.12. · Projektleitung · Entwurf, nicht angenommen.
+Grundlage: `concepts_brief.md` (Ü1 bis Ü3), `resolve.md` (Ü4 bis Ü6 von Tobias, PL-Festlegungen zu OB1 bis OB16 und OH1 bis OH15), `fakten.md`.
 Bezüge: `docs/designs/box-software.md`, `docs/designs/spielen-waehrend-sync.md` (W1, Rev. 3), `docs/designs/auswahl-je-box.md`,
-`docs/designs/ha-oberflaeche.md`, `docs/protocol/core-interface.md`, `docs/protocol/mqtt-v1.md`, `docs/protocol/ha-websocket-v1.md`, `docs/data-model.md`.
+`docs/designs/ha-oberflaeche.md`, `docs/protocol/core-interface.md`, `docs/protocol/mqtt-v1.md`, `docs/protocol/ha-websocket-v1.md`,
+`docs/protocol/reader-v1.md`, `docs/data-model.md`.
+
+**Rev. 2 gegenüber Rev. 1:** kein neuer Modus, sondern Felder (OB3); eigener Ring blau pulsierend (Ü4); eigene Ansage für gesperrte Tonies (Ü5);
+Selbststart auch unter „leiser“ (Ü6); jedes Ende des Wartens ohne Spielen endet im Stillsein (OB1); Warten auf Konfiguration und Bibliothek (OB2);
+Ton `fehlt` einmal je Auflegen, Sicherheitsnetz 10 min, K3-Frist ab Wechsel der Art (OB5); Hauptknopf fragt neu an (OB16); Statuszeile in HA (OH7);
+Reihenfolge Box vor HA als Pflicht (OH2); Oberfläche nach der echten Seite (OH1); Verträge als Tabelle (OB10, OH6).
 
 ## 1. Ziel
 
-Die Box spielt nur, was zu einem Tobie gehört. Hat sie nichts Passendes, sagt sie kurz, warum, und bleibt still. Kommt das Hörspiel,
-während der Tobie liegt, startet es von selbst. Die Überraschungs-Serie entfällt ganz, in der Box, in HA und in den Verträgen.
+Die Box spielt nur, was zu einem Tobie gehört. Hat sie nichts Passendes, sagt sie kurz, warum, pulsiert blau und bleibt still. Kommt das Hörspiel
+oder die Zuordnung, während der Tobie liegt, startet es von selbst. Die Überraschungs-Serie entfällt ganz, in der Box, in HA und in den Verträgen.
 
-Nicht Ziel: neue Funktionen für Eltern in HA; Änderungen an Lernmodus, Warteschlange „nächster neuer Tobie“ und Meldung unbekannter Tobies.
+Nicht Ziel: Änderungen an Lernmodus, Vormerkung „nächster neuer Tobie“ und Meldung unbekannter Tobies.
 
 ## 2. Begriffe
 
-- **Still mit Tobie:** Ein Tobie liegt, die Box spielt nichts und wartet nicht auf ein laufendes Holen. Neuer Zustand der Sitzung (5.1).
-- **Grund des Stillseins:** `unbekannt` (keine Zuordnung, auch gesperrter Tobie) oder `fehlt` (Zuordnung da, Hörspiel nicht auf der Box, Holen läuft nicht).
+- **Stillsein:** Ein Tobie liegt, die Box spielt nichts und holt nicht gerade sein Ziel. Kein eigener Modus: `pausiert` (unter „stumm“ `gehalten`) mit
+  `still_grund` gesetzt.
+- **Grund des Stillseins** (`still_grund`): `ohne_zuordnung` (Kennung gelesen, keine Zuordnung), `gesperrt` (Kennung nicht lesbar), `fehlt` (Zuordnung da,
+  Hörspiel nicht auf der Box, Holen läuft nicht).
 - **Warten auf Medien, Ziel, Ziel-Phase, offenes Ziel:** wie W1 (`spielen-waehrend-sync.md` Abschnitt 2).
 
 ## 3. Entscheidungen
 
 ### Von Tobias (04.12.)
 
-- **Ü1 Unbekannter Tobie:** Ansage „Diesen Tobie kenne ich noch nicht.“, Ring magenta, Meldung an HA, dann still. Wird er zugeordnet, während er liegt:
-  wie neu aufgelegt.
+- **Ü1 Tobie ohne Zuordnung:** Ansage „Diesen Tobie kenne ich noch nicht.“, Ring kurz magenta, Meldung an HA, dann still. Wird er zugeordnet, während er
+  liegt: wie neu aufgelegt.
 - **Ü2 Warten:** solange das Ziel geholt wird, ohne 2-Minuten-Grenze; Start ab dem ersten Track. Geht Holen nicht: Ansage „Dieses Hörspiel ist noch
   nicht auf der Box.“, dann still. Kommt es später, während der Tobie liegt: Start von selbst.
-- **Ü3 Bestand:** Die vorhandene Überraschungs-Serie wird gelöscht. Tobias löscht sie selbst in HA, nach dem Bau (6.4).
+- **Ü3 Bestand:** Die Überraschungs-Serie wird gelöscht, von Tobias selbst in HA (6.4).
+- **Ü4 Ring im Stillsein:** blau pulsierend, bis der Tobie zugeordnet ist bzw. bis sein Hörspiel da ist.
+- **Ü5 Gesperrter Tonie:** Ansage „Diesen Tobie kann ich nicht lesen.“, dann still, keine Meldung an HA.
+- **Ü6 Selbststart unter „leiser“:** ja, mit der leisen Lautstärke. Nie unter „stumm“, nie im Lernmodus, nie nach Neustart oder Start durch Strom.
 
-### Festlegungen der Projektleitung (PL, 04.12., zur Prüfung)
+### Festlegungen der Projektleitung (PL, 04.12.)
 
-- **P1 Gesperrter Tobie** (Kennung nicht lesbar): wie unbekannt, ohne Meldung an HA (heute auch keine).
-- **P2 K3 bleibt:** Serie da, nur Lesezeichen-Folge oder -Track fehlt: warten, nach 2 Minuten oder bei `ende` die nächste vorhandene Folge (W1 K3).
-  Ü2 gilt nur, wenn vom Tobie gar nichts spielbar ist. Begründung: Hier gibt es etwas Richtiges zu hören, und Tobias hat K3 so entschieden.
-- **P3 Hauptknopf im Stillsein:** wiederholt die Ansage (`unbekannt` bzw. `fehlt`), höchstens alle 10 s (wie Ton `holen` im Warten, E6).
-- **P4 Ring im Stillsein:** `unbekannt` wie heute (magenta, 1 s), danach wie `fehlt`: schwaches Glühen wie in der Pause. Der Ring zeigt so, dass die Box
-  wach ist und den Tobie gesehen hat.
-- **P5 Bibliothek beim Auflegen noch nicht geladen** (Start): Die Sitzung entscheidet erst bei `BibliothekGeladen` (still, ohne Ton). Heute spielt sie sofort
-  die Überraschung.
-- **P6 Zuordnung entfernt, während der Tobie spielt:** Die Box spielt weiter, bis er abgehoben wird (kein Abbruch mitten im Hörspiel). Beim nächsten Auflegen gilt Ü1.
-- **P7 Übergang:** Die Box liest `typ = "ueberraschung"` weiter ohne Fehler, behandelt solche Serien aber wie normale Serien. HA legt keine mehr an und
-  schickt den Grund `immer` nicht mehr. So passt jede Reihenfolge des Einspielens (Box und HA einzeln).
+- **P2 K3 bleibt:** Serie da, nur Lesezeichen-Folge oder -Track fehlt: warten, nach 2 Minuten oder bei `ende` die nächste vorhandene Folge. Die
+  2 Minuten zählen ab dem Moment, in dem die Art zu „nur Lesezeichen fehlt“ wird (OB5). Ü2 gilt nur, wenn vom Tobie nichts spielbar ist.
+- **P3 Hauptknopf im Stillsein:** wiederholt die Ansage, höchstens alle 10 s (die erste Ansage zählt mit). Bei `fehlt` fragt er zusätzlich neu an (OB16).
+- **P5 Daten noch nicht da:** siehe 5.2, Block „Auflegen“ (OB2, OH9).
+- **P6 Zuordnung entfernt, während der Tobie spielt:** Die Box spielt weiter, bis er abgehoben wird.
+- **P7 Übergang:** Box und HA lesen `typ = "ueberraschung"` wie `normal`. Die Box liest den Auswahl-Grund `immer` wie `tobie`. **Reihenfolge ist Pflicht**:
+  erst alle Boxen im Einsatz neu (Box 2 ist noch nicht im Einsatz und bekommt den neuen Stand vorher), dann HA (OH2).
+- **P8 Selbststart** nur, wenn auch der Hauptknopf jetzt spielen dürfte (Gute Nacht, Lernmodus und Konflikte im Kern sperren) (OB6).
+- **P9 Ton `fehlt` einmal je Auflegen** (`still_angesagt`); spätere Wechsel ins Stillsein ohne Ton (OB5).
 
 ## 4. Ablauf im Überblick
 
-1. Tobie aufgelegt, keine Zuordnung: Meldung an HA, Ton `unbekannt`, Ring magenta, **still** (`unbekannt`).
+1. Tobie aufgelegt, Konfiguration da, keine Zuordnung: Meldung an HA, Ton `unbekannt`, Ring kurz magenta, dann blau pulsierend, Stillsein `ohne_zuordnung`.
 2. Zuordnung kommt (`KonfigGeladen`), Tobie liegt: wie neues Auflegen mit dieser Zuordnung (weiter mit 3).
 3. Zuordnung da, Hörspiel da: spielt wie heute.
-4. Zuordnung da, Hörspiel fehlt, nicht „stumm“: Warten wie W1 (Antwortfrist 5 s still; bei `laeuft` Ton `holen`, Ring `laedt`). Gewartet wird, **solange
-   die Ziel-Phase läuft**. Der erste Track da: spielt.
-5. Holen geht nicht oder endet, ohne dass etwas da ist: Ton `fehlt`, **still** (`fehlt`). `app` behält das offene Ziel (W1 6.3).
-6. Startet später eine Ziel-Phase für dieses Ziel (`ZielHolen(laeuft)`), während der Tobie liegt: wieder Warten (Ring `laedt`, kein Ton). Kommt das
-   Hörspiel: Ton `holen`, spielt (S3 neu).
+4. Zuordnung da, Hörspiel fehlt, nicht „stumm“: Warten wie W1 (Antwortfrist 5 s still; bei `laeuft` Ton `holen`, Komet `laedt`). Gewartet wird, solange die
+   Ziel-Phase läuft (Sicherheitsnetz 10 min ohne neue Datei). Der erste Track da: spielt.
+5. Holen geht nicht oder endet, ohne dass etwas spielbar ist: Ton `fehlt` (einmal je Auflegen), blau pulsierend, Stillsein `fehlt`. `app` behält das offene Ziel (W1 6.3).
+6. Startet später eine Ziel-Phase für dieses Ziel (`ZielHolen(laeuft)`): wieder Warten (Komet, kein Ton). Kommt das Hörspiel: Ton `holen`, spielt.
+7. Das gilt nur, solange die Box an ist: Das Stillsein zählt im Leerlauf wie `pausiert`, die Box schaltet nach der Leerlaufzeit ab.
 
 ## 5. Box
 
-### 5.1 Sitzung: Zustand „still“
+### 5.1 Sitzung: Felder
 
-Neuer Modus der Sitzung `still` mit Feld `still_grund` (`unbekannt` | `fehlt`) und dem Ziel (bei `fehlt`). Kein Abspielen, kein Zeiger, keine Sitzung in „Gehört“.
-`ZustandMelden` und `SitzungGeaendert` melden `still` als `pausiert` nach außen (MQTT unverändert, wie W1 Abschnitt 9).
+Neue Felder im Zustand der Sitzung: `still_grund` (s. 2), `still_ziel` (das Ziel bei `fehlt`), `still_angesagt` (bool, je Auflegen), `still_ton_zuletzt`
+(Zeit), `wartet_daten` (bool, seit Zeit). `modus` bleibt `pausiert` bzw. `gehalten`. Der Eintritt ins Stillsein löscht `ziel`, `serie_id`, `datei`, Index,
+Track und Position (wie `_warten_beginnen`, OB9). Abheben und jedes neue Auflegen löschen alle `still_*`-Felder. `ZustandMelden` bekommt `still`
+(`still_grund` oder `None`) für Ring und Status. Der Hilfsname `_still` (Antwortfrist) wird umbenannt.
 
-### 5.2 Zeilen der Tabelle „Wiedergabe-Sitzung“ (neu oder geändert)
+### 5.2 Zeilen der Tabelle „Wiedergabe-Sitzung“
+
+**Auflegen**
 
 | Zustand | Ereignis | Aktion | neuer Zustand |
 |---|---|---|---|
-| `leer`, `pausiert`, `beendet` | `PLACED`, keine Zuordnung (oder gesperrt), nicht Lernmodus | `Melden("unbekannt")` (nicht bei gesperrt), `TonSpielen("unbekannt")`, Ring magenta | `still` (`unbekannt`) |
-| `leer`, `pausiert`, `beendet` | `PLACED`, Bibliothek noch nicht geladen | nichts; Entscheidung bei `BibliothekGeladen` (P5) | wartet auf Bibliothek |
-| Warten | `ZielHolen(ende)` oder Antwortfrist abgelaufen, Ziel fehlt weiter, Serie fehlt oder Folgen-Ziel fehlt | `holen` löschen, `TonSpielen("fehlt")` | `still` (`fehlt`) |
-| Warten | `ZielHolen(ende)` oder **2 Minuten**, nur Lesezeichen fehlt (K3) | nächste vorhandene Folge (wie W1) | `spielt` |
-| Warten | Frist 2 Minuten (Serie oder Folgen-Ziel fehlt) | **entfällt** (Ü2): weiter warten, solange `laeuft` | Warten |
-| `still` (`unbekannt`) | `KonfigGeladen`, Zuordnung für diesen Tobie jetzt da | wie `PLACED` mit der Zuordnung (B3) | je nach Ziel |
-| `still` (`unbekannt`) | Entsperrt (Kennung jetzt lesbar) | wie `PLACED` mit der Kennung | je nach Ziel |
-| `still` (`fehlt`) | `ZielHolen(laeuft)` für dieses Ziel | Ring `laedt`, kein Ton, kein neuer `SyncBedarf` | Warten |
-| `still` (`fehlt`) | `BibliothekGeladen`, Ziel jetzt da, nicht „stumm“ | `TonSpielen("holen")`, Abspielen ab Lesezeichen (S3 neu) | `spielt` |
-| `still` (`fehlt`) | `KonfigGeladen`, Zuordnung zeigt jetzt anders | wie `PLACED` mit der neuen Zuordnung | je nach Ziel |
-| `still` | Hauptknopf kurz | Ansage wiederholen, höchstens alle 10 s (P3) | `still` |
-| `still` | `REMOVED` | nichts zu speichern | `leer` |
-| `still` | `StummBeginnt` | nichts | `still` |
-| `still`, „stumm“ | `BibliothekGeladen`, Ziel jetzt da | nicht starten (E8); der nächste Hauptknopf spielt | `pausiert` mit Ziel |
+| `leer`, `pausiert`, `beendet` | `PLACED`, Konfiguration noch nicht geladen | nichts melden, nichts ansagen; `wartet_daten` | `pausiert` (wartet) |
+| `leer`, `pausiert`, `beendet` | `PLACED`, Kennung gelesen, keine Zuordnung, nicht Lernmodus | `Melden("unbekannt")`, `TonSpielen("unbekannt")` | Stillsein `ohne_zuordnung` |
+| `leer`, `pausiert`, `beendet` | `PLACED` gesperrt (Kennung nicht lesbar) | `TonSpielen("gesperrt")`, keine Meldung | Stillsein `gesperrt` |
+| `leer`, `pausiert`, `beendet` | `PLACED`, Zuordnung da, Bibliothek noch nicht geladen | `wartet_daten` | `pausiert` (wartet) |
+| `pausiert` (wartet) | `KonfigGeladen` oder `BibliothekGeladen`, jetzt beides da | wie `PLACED` | je nach Fall |
+| `pausiert` (wartet) | 15 s seit dem Auflegen (Takt) | entscheiden mit dem, was da ist; ohne Bibliothek gilt das Ziel als fehlend → Warten | je nach Fall |
+| `leer`, `pausiert`, `beendet` | `PLACED`, Ziel fehlt, nicht „stumm“ | Warten wie W1 | Warten |
+| `leer`, `pausiert` | `PLACED`, Ziel fehlt, „stumm“ | `TonSpielen("hinweis")`, `SyncBedarf` ohne Ziel (E8) | `gehalten`, Stillsein `fehlt` |
+| Neustart, Start durch Strom | Tobie liegt, keine Zuordnung oder Ziel fehlt | kein Ton (Entscheidung G); bei `ohne_zuordnung` `Melden` | Stillsein, Selbststart gesperrt (Ü6) |
+| beliebig | `PLACED` desselben Tobies mit neuer Vorgangs-ID im Stillsein | keine zweite Ansage, keine zweite Meldung | unverändert |
+| beliebig | `PLACED` eines anderen Tobies | `still_*` löschen, wie heute | je nach Tobie |
+
+**Warten** (W1, geändert)
+
+| Zustand | Ereignis | Aktion | neuer Zustand |
+|---|---|---|---|
+| Warten | Frist 2 Minuten | nur bei K3 (Beginn beim Wechsel der Art); sonst entfällt | `spielt` (nächste Folge) |
+| Warten | 10 min ohne neue Datei des Ziels | wie `ZielHolen(ende)` | s. nächste Zeile |
+| Warten | `ZielHolen(ende)` oder Antwortfrist abgelaufen, nichts spielbar (Serie fehlt, Folgen-Ziel fehlt, Folgen-Tobie ohne weiteren Track) | `holen` löschen; `TonSpielen("fehlt")`, wenn noch nicht angesagt | Stillsein `fehlt` |
+| Warten | `ZielHolen(ende)`, nur Lesezeichen fehlt (K3) | nächste vorhandene Folge | `spielt` |
+| Warten | `StummBeginnt`, `LernenGeaendert(True)`, `HerunterfahrenAngefordert`, `DienstEndet` | Warten beenden ohne Ton | Stillsein `fehlt` (unter „stumm“ `gehalten`) |
+| Warten | `KonfigGeladen`, Zuordnung entfernt | `Melden("unbekannt")`, `TonSpielen("unbekannt")` | Stillsein `ohne_zuordnung` |
+| Warten | `KonfigGeladen`, Zuordnung zeigt anders / gleich | wie W1 | wie W1 |
+
+**Stillsein**
+
+| Zustand | Ereignis | Aktion | neuer Zustand |
+|---|---|---|---|
+| Stillsein `ohne_zuordnung` | `KonfigGeladen`, Zuordnung für diesen Tobie jetzt da | wie `PLACED` mit der Zuordnung (B3) | je nach Ziel |
+| Stillsein | `KonfigGeladen` ohne Änderung für diesen Tobie | nichts | unverändert |
+| Stillsein `fehlt` | `KonfigGeladen`, Zuordnung zeigt anders | wie `PLACED` mit der neuen Zuordnung | je nach Ziel |
+| Stillsein `fehlt` | `KonfigGeladen`, Zuordnung entfernt | `TonSpielen("unbekannt")`, `Melden("unbekannt")` | Stillsein `ohne_zuordnung` |
+| Stillsein `fehlt` | `ZielHolen(laeuft)` für `still_ziel` | Komet, kein Ton, Frist wie W1 (Sicherheitsnetz); sofort prüfen, ob schon spielbar | Warten |
+| Stillsein `fehlt` | `ZielHolen` für ein anderes Ziel, `ZielHolen(vorgemerkt)` | nichts | unverändert |
+| Stillsein `fehlt` | `BibliothekGeladen`, Ziel jetzt spielbar, Selbststart erlaubt (Ü6, P8) | `TonSpielen("holen")`, Abspielen ab Lesezeichen | `spielt` |
+| Stillsein `fehlt` | `BibliothekGeladen`, Ziel jetzt spielbar, Selbststart gesperrt | Ziel still setzen; der nächste Hauptknopf spielt | `pausiert` mit Ziel |
+| Stillsein `fehlt` | `BibliothekGeladen`, Serie jetzt da, nur Lesezeichen fehlt | wie `PLACED` (K3) | Warten |
+| Stillsein | Hauptknopf kurz, nicht Lernmodus | Ansage wiederholen (höchstens alle 10 s); bei `fehlt` zusätzlich `SyncBedarf("ziel_fehlt", ziel)` | unverändert / Warten |
+| Stillsein | Hauptknopf im Lernmodus, Vor, Zurück, `FolgeZuEnde`, `TrackWechsel`, `PlayerFehler`, Kopfhörer, Gute Nacht | nichts (Player-Ereignisse sind veraltet) | unverändert |
+| Stillsein | `LernenGeaendert(True)` | nichts; Ende des Lernwartens wie Auflegen | unverändert |
+| Stillsein | `REMOVED` | `still_*` löschen | `pausiert` |
+| Stillsein `gehalten` („stumm“) | `StummEndet` | Ziel inzwischen spielbar: `pausiert` mit Ziel; sonst Stillsein | `pausiert` |
 | `spielt`, `pausiert` | `KonfigGeladen`, Zuordnung entfernt | weiter wie bisher (P6) | unverändert |
-| beliebig | `PLACED` mit Zuordnung, Folgen-Tobie, Lesezeichen-Track fehlt und kein weiterer Track (heute `folge_fehlt` mit Überraschung, `fakten.md` D) | wie Folgen-Ziel fehlt: Warten, sonst `still` (`fehlt`) | Warten / `still` |
 
-Entfällt: alle Zeilen mit „Überraschung“, „Rückfall“ auf die Überraschung, S3 aus der Überraschung (`spielt`, `beendet`, `pausiert` still tauschen), die Prüfung
-„Rückfall erkennen“, `ueberraschung_fehlt`.
+Entfällt: alle Zeilen mit „Überraschung“, der Rückfall auf die Überraschung, S3 aus der Überraschung, „Rückfall erkennen“, `ueberraschung_fehlt`,
+`_ziel_still_vorbereiten`, der Fehlerton-Zweig beim Auflegen. Die W1-Zeilen „`pausiert`: still tauschen“ und K9 gelten nur für echtes `pausiert` mit Hörspiel,
+nicht für das Stillsein. Fehlerton bleibt für Player-Fehler und `serie_leer`.
 
-Unter „stumm“: Ton `unbekannt` und `fehlt` werden zu `hinweis` (`_TOENE_UNTER_STUMM`). Kein Warten (E8), sofort `still` (`fehlt`) ohne `SyncBedarf` mit Ziel.
-
-Dienst-Neustart oder Start durch Strom mit liegendem Tobie (Entscheidung G): unbekannt → `still` ohne Ton; Ziel fehlt → `pausiert` mit Ziel, kein Warten.
+Protokoll: neues Ereignis `session still` mit `grund` und, bei `fehlt`, dem Ende-Grund der Ziel-Phase (`nicht_in_auswahl`, `offline` …).
 
 ### 5.3 Töne und Ring
 
-- Ton `unbekannt`: neuer Text „Diesen Tobie kenne ich noch nicht.“ (`make_sprache.py`, `toene-liste.md`).
-- Neuer Ton `fehlt`: „Dieses Hörspiel ist noch nicht auf der Box.“ (`events.TonSpielen`, `make_sounds.py`, `make_sprache.py`, `lautheit.json`, Tests).
-- Ring: `still` (`unbekannt`) magenta wie heute, danach schwaches Glühen wie Pause; `still` (`fehlt`) schwaches Glühen. Vorrang wie Pause.
+- Ton `unbekannt`: neuer Text „Diesen Tobie kenne ich noch nicht.“
+- Neuer Ton `gesperrt`: „Diesen Tobie kann ich nicht lesen.“
+- Neuer Ton `fehlt`: „Dieses Hörspiel ist noch nicht auf der Box.“
+- Alle drei in `events.TonSpielen`, `make_sounds.py`, `make_sprache.py`, `lautheit.json`, `toene-liste.md`; in `_TOENE_UNTER_STUMM` (werden zu `hinweis`).
+- **Ring `still`** (Ü4): blau, langsam pulsierend (atmend), gedämpft wie `laedt` (12 bis 25 %, in „leiser“ und Gute Nacht 3 bis 5 %), solange
+  `ZustandMelden.still` gesetzt ist. Unterscheidet sich vom Kometen `laedt` (umlaufender Punkt = es wird geholt). Vorrang wie `laedt`. Davor beim
+  Auflegen ohne Zuordnung wie heute 1 s magenta. Auch im Leerlauf mit liegendem Tobie. Unter „stumm“ wie heute (kein Pulsieren).
 
 ### 5.4 Bibliothek, Prüfung, Status
 
-- `library`: `typ = "ueberraschung"` wird gelesen, aber wie `normal` behandelt (P7). Status der Überraschung (`keine`, `mehrere`, `leer`) und `ueberraschung_ungueltig` entfallen.
-- `selftest`: Prüfpunkt „Überraschungs-Serie“ entfällt; `medien` prüft nur noch „Medienordner lesbar“.
+- `library`: `typ = "ueberraschung"` wird gelesen wie `normal` (P7). Status der Überraschung und `ueberraschung_ungueltig` entfallen.
+- `selftest`: Prüfpunkt „Überraschungs-Serie“ entfällt; `medien` prüft „Medienordner lesbar“.
 - `cli status`: Zeile zur Überraschung entfällt.
-- `auswahl` (Box): Grund `immer` bleibt lesbar (P7), wird aber wie `tobie` behandelt; `immer_passt_nicht` entfällt.
+- `auswahl` (Box): Grund `immer` gelesen wie `tobie` (P7); `immer_passt_nicht` entfällt, `kein_platz` nur aus der Platzrechnung.
+- Status an HA: neues optionales Feld `still` (`ohne_zuordnung` | `gesperrt` | `fehlt`), bei `fehlt` mit `serie` und `folge` des Ziels (OH7).
 
 ### 5.5 `idle`, `app`, `sync`
 
-Keine neue Logik. `ZielHolen` wie W1. Die Frist von 2 Minuten bleibt nur für K3 (P2). Das offene Ziel (W1 6.3) bleibt; mit ihm startet ein späterer Lauf die
-Ziel-Phase, deren `laeuft` die Sitzung aus `still` (`fehlt`) wieder ins Warten holt.
+Keine neue Logik. `ZielHolen` wie W1. Das offene Ziel bleibt (W1 6.3); mit ihm startet ein späterer Lauf die Ziel-Phase, deren `laeuft` die Sitzung aus dem
+Stillsein ins Warten holt. Der Hauptknopf im Stillsein `fehlt` stellt die Anfrage neu; die Sperre je Ziel in `idle` bremst.
 
 ## 6. HA
 
 ### 6.1 Auswahl
 
-`auswahl.py`: Stufe `immer` entfällt. Grund `immer` wird nicht mehr geschickt. Fehlercode `ueberraschung_immer` entfällt.
+`auswahl.py`: Stufe `immer` und die `typ`-Ausnahmen entfallen; Grund `immer` wird nicht mehr geschickt; `ueberraschung_immer` entfällt. Ergibt die Rechnung keine
+Einträge, zeigt „Auf den Boxen“ „Keine Einträge in der Auswahl“ statt des alten Stands; veröffentlicht wird weiterhin nichts (OH3).
 
 ### 6.2 Medien und Dienste
 
-- `serie/create` und Dienst `serie_anlegen`: kein `typ` mehr (immer `normal`); `ueberraschung_existiert` entfällt.
-- `folge/verschieben`: Ausnahme „Überraschung nur für Admins“ entfällt.
-- `hub.py`, `lernmodus.py`: Verbot „Ziel ist die Überraschung“ entfällt (es gibt keine mehr).
-- Papierkorb eines Tobies oder einer Serie mit Zuordnung: Status `ueberraschung` in der Antwort entfällt.
+- `typ` bleibt Pflichtfeld in `serie.json`; HA schreibt `normal` und liest `ueberraschung` wie `normal`.
+- `serie/create` und `serie_anlegen` nehmen `typ` weiter an, gültig ist nur `normal` (nicht additiv vermeiden); `ueberraschung_existiert` entfällt.
+- `folge/verschieben`: Ausnahme „Überraschung nur für Admins“ entfällt. `hub.py`, `lernmodus.py`: Verbot „Ziel ist die Überraschung“ entfällt.
+- `serien/list`: Feld `ueberraschung` entfällt (siehe 7, nicht additiv).
 
-### 6.3 Oberfläche
+### 6.3 Oberfläche (echte Seite: `tobibox-app.js`, `texte.js`, `seiten/*`)
 
-Entfällt: Banner (fehlt, mehrere, leer), Knopf „Überraschungs-Serie anlegen“, Marke „Überraschung“, Filter in Technik, Suche, Online-Suche und Zielwahl.
-Neue Texte:
-- Papierkorb eines Tobies mit Zuordnung: „Die Box kennt diesen Tobie danach nicht mehr.“
-- Verschieben der Folge eines Folgen-Tobies: „Dieser Tobie findet seine Folge dann nicht mehr, bis sie zurück ist.“
+| Stelle | Änderung |
+|---|---|
+| `texte.js:100`, `:128` | Fehlertexte `ueberraschung_immer`, `ueberraschung_existiert` entfallen |
+| `texte.js:1193`, `:1196` | `grund.immer`, `plakette.immer` entfallen |
+| `serie.js:231-239`, `:312`, `:384`, `:567` | Sonderfälle der Überraschung (Zielwahl, Häkchen) entfallen |
+| `technik.js:278`, `tobies.js:357`, `online.js:50` | Filter `typ !== 'ueberraschung'` entfallen |
+| Statuszeile (`texte.js` Status, `geraete.js`) | drei neue Sätze für `still` (OH7): „{Box}: Ein Tobie liegt auf, die Box kennt ihn noch nicht.“, „{Box}: Ein Tobie liegt auf, den die Box nicht lesen kann.“, „{Box}: „{Serie}“ ist noch nicht auf der Box.“ |
+| `tobibox-panel.js` | Agent prüft, ob die Seite noch geladen wird; wenn nicht, wird sie mit ihren Tests entfernt (eigener Commit) |
 
-### 6.4 Bestand (Ü3)
+Die vorhandenen Texte zu Papierkorb und „Diesen Tobie vergessen“ (`texte.js:341-345`, `:1071-1076`) stimmen nach dem Umbau und bleiben.
 
-Nach dem Einspielen von Box und HA löscht Tobias die Überraschungs-Serie in HA wie jede andere Serie (Papierkorb). Agents und Projektleitung löschen nichts.
+### 6.4 Bestand (Ü3), Checkliste für Tobias
+
+Gleich nach dem Einspielen von HA (ein Zeitpunkt):
+1. In HA prüfen, ob Tobies auf die Überraschungs-Serie oder eine ihrer Folgen zeigen; wenn ja, neu zuordnen.
+2. Die Serie in den Papierkorb legen.
+3. Alte „Gehört“-Einträge der Serie bleiben und erscheinen wie bei jeder gelöschten Serie.
 
 ## 7. Änderungen an Verträgen (nur mit Zustimmung von Tobias)
 
-- **`core-interface.md`:** Sitzungstabelle (5.2), Modus `still`, `TonSpielen` `fehlt`, Text Ton `unbekannt`, `ueberraschung_fehlt` entfällt, Zeilen zu S3 und
-  zum Rückfall (W1), Abschnitt 9 (Fälle), `Gesperrt`.
-- **`data-model.md`:** `serie.json` `typ` (nur `normal`; `ueberraschung` wird gelesen wie `normal`, P7), Regeln 14 und 25, die Zeilen zur Überraschung
-  (Fehlerton, genau eine), `zuordnungen` (unbekannt und gesperrt spielen nichts).
-- **`mqtt-v1.md`:** Auswahl-Grund `immer` entfällt (Empfänger lesen ihn noch, P7).
-- **`ha-websocket-v1.md`:** `serie/create` ohne `typ`, Fehlercodes `ueberraschung_existiert` und `ueberraschung_immer` entfallen, `folge/verschieben`.
-- **`reader-v1.md`:** Entsperren: „wie neu aufgelegt“ statt „beendet die Überraschung“.
-- **Designs:** `box-software.md` (Sitzungstabelle, Töne, CUJs), `spielen-waehrend-sync.md` Rev. 4 (Rückfall, S3, S5, 2 Minuten nur für K3, R5 entfällt),
-  `auswahl-je-box.md` (Stufe `immer`, P4, `kein_platz` durch die Überraschung), `ha-oberflaeche.md` (Banner, Anlegen, Verschieben).
+| Vertrag | Änderung | additiv |
+|---|---|---|
+| `core-interface.md` | Sitzungstabelle (5.2), Felder `still_*`, `ZustandMelden.still`, Töne `gesperrt` und `fehlt`, Text `unbekannt`, `ueberraschung_fehlt` entfällt, Zuordnungsregeln (691-703), Lernen-Ablehnung (1186-1206), `Gesperrt` (1233), Prüfung `medien` (1716 ff.), Tonliste, `Serie.typ` (314), S3/Rückfall-Zeilen (17, 1543-1544, 1556-1559) | intern |
+| `data-model.md` | `serie.json` `typ` (nur `normal` geschrieben, `ueberraschung` gelesen wie `normal`), Regeln 14 und 25, Zeilen zur Überraschung (794-800, 457, 1274-1276), `zuordnungen` (513-514) | ja |
+| `mqtt-v1.md` | Status-Feld `still` (neu, optional); Grund `immer` wird nicht mehr gesendet (Box liest ihn weiter); Texte 234, 586, 680, 723, 733 (Box-Verhalten bei unbekanntem Tobie, Ablehnung, Lernmodus) | ja |
+| `ha-websocket-v1.md` | `serien/list.ueberraschung` entfällt; `serie/create` `typ` nur `normal`; Fehlercodes `ueberraschung_existiert`, `ueberraschung_immer` entfallen; `folge/verschieben` (110, 755-766) | **nein** (Feld und Codes entfallen; einziger Nutzer ist die eigene Seite, gleich mit eingespielt) |
+| `reader-v1.md` | 447-449: Entsperren gilt als neues Auflegen | ja |
+| Designs | `box-software.md` (Sitzungstabelle, Töne, Ring, CUJs), `spielen-waehrend-sync.md` Rev. 4 (Rückfall, S3, S5, 2 Minuten nur K3, R5 entfällt, E8, 7.4), `auswahl-je-box.md` (Stufe `immer`, P4, `kein_platz`), `ha-oberflaeche.md` (Banner, Anlegen, Verschieben, Statuszeile) | – |
+| Betrieb und Werkzeuge | `docs/timing.md:58`, `docs/betrieb/` (`mac-prototyp.md`, `toene-liste.md`, `pi-installation.md`, `auswahl-je-box.md`), `homeassistant/README.md`, `box/sounds/sprache/README.md`, `box/lautheit.json`, `box/tools/lautheit.py`, `box/tools/make_sprache.py`, `.gitignore`, Beispiel-Medien `box/medien-beispiel/ueberraschung/` | – |
 
-## 8. Tests (Auszug)
+Ü-0 (Haiku) sucht dazu jede weitere Fundstelle mit `grep -i berraschung` und legt die vollständige Liste vor.
 
-- **Kern:** jede Zeile aus 5.2; unbekannt und gesperrt ohne Spiel; `KonfigGeladen` im Stillsein startet (B3); Warten ohne 2-Minuten-Grenze; K3 mit 2 Minuten;
-  `still` (`fehlt`) und spätere Ziel-Phase; Start aus `still` mit Ton `holen`; „stumm“; Hauptknopf höchstens alle 10 s; Neustart mit liegendem Tobie;
-  Folgen-Tobie ohne weiteren Track.
-- **Bibliothek:** `typ = "ueberraschung"` wie normal; kein Status mehr.
-- **HA:** Auswahl ohne `immer`; Anlegen ohne `typ`; Oberfläche ohne Banner und Knopf (jsdom).
-- **CUJ:** neuer Tobie auflegen, zuordnen, während er liegt: Ansage, still, dann Hörspiel (ggf. Warten). Hörspiel fehlt offline: Ansage `fehlt`, still; Netz
-  zurück: Ziel-Phase, Start mit Ton `holen`.
-- Bestehende Tests mit der Überraschung (rund 30 Dateien Box, 10 HA, `fakten.md` Abschnitt 8) werden angepasst oder entfallen.
+## 8. Tests
+
+- **Kern:** eine Tabelle „Zeile aus 5.2 → Test“ im Testmodul; jede Zeile mit mindestens einem Test. Zusätzlich:
+  - Invariantentest über zufällige Ereignisfolgen: Stillsein ⇒ `figur` gesetzt, keine Zeigerfelder, kein `medien_ziel`; nie `Abspielen` einer fremden Serie;
+    nie Fehlerton aus Auflegen oder Warten-Ende.
+  - Nach außen: `ZustandMelden.sitzung` ist nie ein neuer Wert; `still` gesetzt genau im Stillsein.
+  - Kein `ZeigerSpeichern` für einen vorigen Tobie (OB9). Ton `fehlt` einmal je Auflegen über mehrere gescheiterte Läufe (P9). K3-Frist ab Wechsel der Art.
+- **Ring:** `still` blau pulsierend, gedämpft, Vorrang, Leerlauf, „stumm“.
+- **`app`** mit echter `ZielVermittlung`: offenes Ziel überlebt `regel`, `offline`; Stillsein → Ziel-Phase → Warten → Start (CUJ).
+- **Bibliothek, Auswahl:** `typ = "ueberraschung"` wie `normal`; Grund `immer` wie `tobie`.
+- **HA:** Auswahl ohne `immer`; leere Rechnung; `serie/create` nur `normal`; Statuszeile (jsdom); keine Überraschungs-Sonderfälle in der Seite.
+- **Suchtest:** `ueberraschung` kommt in `box/src` und `homeassistant/custom_components` nur noch an den P7-Stellen vor.
+- **CUJ:** neuer Tobie: auflegen, zuordnen, während er liegt: Ansage, Pulsieren, dann Hörspiel (ggf. Warten). Hörspiel fehlt offline: Ansage `fehlt`, Pulsieren;
+  Netz zurück: Ziel-Phase, Komet, Start mit Ton `holen`.
 
 ## 9. Risiken und offene Punkte
 
 - **R1 Langes Warten über das Relais:** Ohne 2-Minuten-Grenze kann ein Kind minutenlang den Kometen sehen. Gewollt (Ü2); der Hauptknopf gibt Ton `holen`.
-- **R2 Stillsein ohne Ende:** Ein Tobie im Stillsein bleibt still, bis er abgehoben wird oder sein Hörspiel kommt. Der Leerlauf (Abschalten) zählt `still` wie
-  `pausiert`.
-- **R3 Ältere Box mit neuem HA:** Ohne Überraschung spielt eine alte Box bei unbekannten Tobies den Fehlerton. Darum zuerst die Box einspielen (P7).
+- **R2 Stillsein bis zum Abschalten:** Die Box schaltet im Leerlauf ab; „startet von selbst“ gilt nur, solange sie an ist.
+- **R3 Reihenfolge:** HA vor einer Box im Einsatz entzieht dieser Box die Überraschung (Fehlerton bei unbekannten Tobies). Darum P7 als Pflicht.
 - **R4 Abnahme W1:** Die Schritte zum Rückfall (W1-4 Schritte 4 und 5) prüfen wir nach diesem Bau neu.
+- **R5 Vormerkung „nächster neuer Tobie“:** erst „kenne ich noch nicht“, Sekunden später das Hörspiel. Bleibt (OH14).
 
 ## 10. Arbeitspakete (Vorschlag)
 
-- **Ü-0 Verträge** (nach Freigabe durch Tobias): Haiku je Datei, PL prüft.
-- **Ü-1 Box** (Sonnet): Sitzung, Töne, Ring, Bibliothek, Prüfung, Status.
-- **Ü-2 HA** (Sonnet): Auswahl, Medien, Dienste, Oberfläche, Übersetzungen.
-- **Ü-3 Abnahme** am Pi mit Tobias, zusammen mit dem Rest von W1-4; danach löscht Tobias die Überraschungs-Serie (Ü3).
+- **Ü-0 Verträge** (nach Freigabe durch Tobias): Haiku je Datei, PL prüft; vollständige Fundstellen-Liste.
+- **Ü-1 Box** (Sonnet): Sitzung, Töne, Ring, Bibliothek, Auswahl, Prüfung, Status.
+- **Ü-2 HA** (Sonnet): Auswahl, Medien, Dienste, Oberfläche, Statuszeile, Übersetzungen; `tobibox-panel.js` prüfen.
+- **Ü-3 Abnahme** am Pi mit Tobias, zusammen mit dem Rest von W1-4: zuerst Box (Ü-1 eingespielt), dann HA (Ü-2), dann Checkliste 6.4.
 
-Reihenfolge: Ü-0, dann Ü-1, Box einspielen, dann Ü-2.
+Reihenfolge: Ü-0, dann Ü-1, Box einspielen und prüfen, dann Ü-2, HA einspielen, gleich danach 6.4.
