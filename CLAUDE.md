@@ -45,6 +45,8 @@ EGM artifact directory: docs/egm
   `docs/egm/akku-grenze/`). Gebaut LS0 bis LS3 (94b450b), eingespielt (49c1bd8) und an Box 1 abgenommen (LS4, 03.12., `docs/egm/akku-grenze/abnahme_ls4.md`); offen M1 von unten und Box 2.
 - Angenommenes Design Spielen während des Syncs (W1, Ziel zuerst holen, ab erstem Track spielen): `docs/designs/spielen-waehrend-sync.md` (Entstehung und Reviews:
   `docs/egm/spielen-waehrend-sync/`). Angenommen 04.12., gebaut W1-0 bis W1-3 (03aa868); Abnahme W1-4 am Pi: `docs/egm/spielen-waehrend-sync/abnahme_w1.md`.
+- Angenommenes Design Ohne Überraschung (Überraschungs-Serie entfällt, unbekannter oder fehlender Tobie: Ansage, dann still, Start von selbst): `docs/designs/ohne-ueberraschung.md` (Entstehung und Reviews:
+  `docs/egm/ohne-ueberraschung/`). Angenommen 04.12., Bau ab Ü-0; W1-4 ruht für die Schritte zum Rückfall.
 - Verträge (Stufe 0): `docs/protocol/`, `docs/data-model.md`. Agents ändern
   sie nicht eigenmächtig.
 

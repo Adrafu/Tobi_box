@@ -1,6 +1,6 @@
 # Ohne Überraschung: Design-Entwurf
 
-Rev. 3 · 04.12. · Projektleitung · Entwurf, nicht angenommen.
+Rev. 3 · 04.12. · Projektleitung · Angenommen 04.12. (Tobias), übernommen nach `docs/designs/ohne-ueberraschung.md`.
 Grundlage: `concepts_brief.md` (Ü1 bis Ü3), `resolve.md` (Ü4 bis Ü7 von Tobias, PL-Festlegungen zu OB1 bis OB16, OH1 bis OH15, R2-1 bis R2-16), `fakten.md`.
 Bezüge: `docs/designs/box-software.md`, `docs/designs/spielen-waehrend-sync.md` (W1, Rev. 3), `docs/designs/auswahl-je-box.md`,
 `docs/designs/ha-oberflaeche.md`, `docs/protocol/core-interface.md`, `docs/protocol/mqtt-v1.md`, `docs/protocol/ha-websocket-v1.md`,
