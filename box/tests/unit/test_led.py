@@ -1025,3 +1025,113 @@ def test_blinkmuster_bleiben_hart_nur_eintritt_und_austritt_sind_weich():
     # danach wechselt das Blinken selbst hart (gleicher Zustand, keine Überblendung)
     hell = {lg.ring(1.0 + led.UEBERGANG_S + 0.1 + k * 0.05).helligkeit for k in range(0, 5)}
     assert hell <= {DECKEL_PROZENT, 0}
+
+
+# -- W1 (04.12.): Zustand „laedt“, solange die Sitzung auf Medien wartet ---------------------------
+
+
+def laedt_logik(**kw):
+    lg = LedLogik()
+    kw.setdefault("sitzung", "pausiert")
+    lg.beobachte(melden(wartet_medien=True, **kw), 0.0)
+    return lg
+
+
+def test_laedt_blauer_punkt_mit_schweif_laeuft_langsam_um():
+    lg = laedt_logik()
+    r = lg.ring(1.0)
+    assert r.zustand == led.LAEDT == "laedt"
+    leds = an_leds(r)
+    assert 0 < len(leds) <= led.KOMET_LAENGE
+    assert all(c[2] > 0 and c[0] == 0 for c in leds)  # nur Blau (und Grün), kein Rot
+    # Kopf wandert: nach einer Viertelrunde an anderer Stelle, nach einer ganzen Runde wieder an derselben
+    kopf = lambda r: max(range(ANZAHL), key=lambda i: sum(r.leds[i]))
+    assert kopf(lg.ring(1.0)) != kopf(lg.ring(1.0 + led.LAEDT_UMLAUF_S / 4))
+    assert kopf(lg.ring(1.0)) == kopf(lg.ring(1.0 + led.LAEDT_UMLAUF_S))
+    assert led.LAEDT_UMLAUF_S > led.AUFWACHEN_S / led.KOMET_RUNDEN  # langsamer als das Aufwachen
+
+
+def test_laedt_helligkeit_12_bis_25_prozent():
+    lg = laedt_logik()
+    h = [lg.ring(i * 0.05).helligkeit for i in range(int(led.LAEDT_ATMEN_S / 0.05) + 1)]
+    assert min(h) == pytest.approx(12, abs=0.1)
+    assert max(h) == pytest.approx(25, abs=0.1)
+    assert max(h) <= DECKEL_PROZENT
+
+
+@pytest.mark.parametrize("kw", [{"ruhe": "leiser"}, {"ruhe": "stumm"}, {"gute_nacht": "laeuft"}, {"gute_nacht": "ausblenden"}])
+def test_laedt_gedaempft_in_leiser_stumm_und_gute_nacht(kw):
+    lg = laedt_logik(**kw)
+    h = [lg.ring(i * 0.05).helligkeit for i in range(int(led.LAEDT_ATMEN_S / 0.05) + 1)]
+    assert lg.zustand(1.0) == led.LAEDT
+    assert min(h) >= led.LADEN_HELL_RUHE - 0.01
+    assert max(h) <= led.AKKU_HELL_LEISER + 0.01
+
+
+@pytest.mark.parametrize("sitzung", ["pausiert", "gehalten", "beendet", "spielt", "leer"])
+def test_laedt_gilt_ueber_der_pause_ohne_die_10_s_regel(sitzung):
+    lg = LedLogik()
+    lg.beobachte(melden("leer"), 0.0)
+    lg.beobachte(melden(sitzung, wartet_medien=True), 0.0)
+    for t in (0.5, led.PAUSE_ANZEIGE_S + 1, 120.0):
+        assert lg.zustand(t) == led.LAEDT
+
+
+@pytest.mark.parametrize("figur_liegt", [True, False])
+def test_laedt_gilt_auch_im_leerlauf(figur_liegt):
+    lg = laedt_logik(strom="leerlauf", figur_liegt=figur_liegt)
+    assert lg.zustand(300.0) == led.LAEDT
+
+
+def test_laedt_herunterfahren_ist_aus():
+    lg = laedt_logik(strom="herunterfahren")
+    assert lg.zustand(1.0) == led.AUS
+
+
+def test_laedt_vorrang():
+    lg = laedt_logik()
+    assert lg.zustand(1.0) == led.LAEDT
+    # Lernmodus geht vor
+    lg.beobachte(melden("pausiert", lernmodus=True, wartet_medien=True), 1.0)
+    assert lg.zustand(1.1) == led.LERNEN
+    # Leser unterbrochen geht vor
+    lg.beobachte(melden("unbekannt", wartet_medien=True), 1.2)
+    assert lg.zustand(1.3) == led.LESER_UNTERBROCHEN
+    # unbekannte Karte geht vor
+    lg.beobachte(melden("pausiert", wartet_medien=True), 1.4)
+    lg.unbekannter_tobie(1.5)
+    assert lg.zustand(1.6) == led.UNBEKANNTE_KARTE
+    assert lg.zustand(1.5 + led.BLINK_UNBEKANNT_ANZEIGE_S + 0.1) == led.LAEDT
+    # Akku-Anzeige geht vor
+    lg.beobachte(ev.AkkuStand(70), 3.0)
+    lg.akku_zeigen(3.0)
+    assert lg.zustand(3.1) == led.AKKU
+    assert lg.zustand(3.0 + led.AKKU_ANZEIGE_S + 0.1) == led.LAEDT
+    # Tiefstand geht vor
+    lg.beobachte(ev.AkkuTiefstand(), 10.0)
+    assert lg.zustand(10.1) == led.AKKU
+    lg.tiefstand = False
+    # Aufwachen geht vor
+    lg.aufwachen(20.0)
+    assert lg.zustand(20.5) == led.AUFWACHEN
+    assert lg.zustand(20.0 + led.AUFWACHEN_S + 0.1) == led.LAEDT
+
+
+def test_laedt_endet_wenn_wartet_medien_falsch_wird():
+    lg = laedt_logik()
+    assert lg.zustand(1.0) == led.LAEDT
+    lg.beobachte(melden("spielt", wartet_medien=False, serie_id="s"), 2.0)
+    assert lg.zustand(2.1) == led.LAEUFT
+    lg.beobachte(melden("pausiert", wartet_medien=True), 3.0)
+    assert lg.zustand(3.1) == led.LAEDT
+    lg.beobachte(melden("pausiert", wartet_medien=False), 4.0)
+    assert lg.zustand(4.1) == led.PAUSE  # die Pause (10 s) lief schon seit 3,0 s
+    lg.beobachte(melden("leer", strom="leerlauf"), 5.0)
+    assert lg.zustand(5.1) == led.AUS
+
+
+def test_laedt_ohne_logik_und_deckel():
+    r = led.ring_fuer(led.LAEDT, 0.0)
+    assert r.zustand == led.LAEDT
+    assert r.helligkeit == pytest.approx(12)
+    assert led.ring_fuer(led.LAEDT, led.LAEDT_ATMEN_S / 2).helligkeit == pytest.approx(25)
