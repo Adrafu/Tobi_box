@@ -196,3 +196,15 @@ Was die Zahlen sagen:
 - Stört MPD gerade (`updating_db`), sind die Werte höher; dann nach einigen Minuten Ruhe wiederholen.
 
 Der Befehl wurde am Mac mit demselben Python-Code gegen den Testbaum geprüft (nur der Pfad kam dort aus einer Testvariablen statt aus der Konfiguration); am Pi liest er den Medienpfad aus der Konfiguration des Dienstes, ohne ihn oder andere Werte auszugeben.
+
+
+## 6. Messung am Pi (Tobias, 04.12.)
+
+```
+Dateien: 3438 {'.mp3': 3438} Summe MB: 30863 kleiner als 256 KB: 2
+1 nur Ordner und Dateinamen (ohne Dauer): wall    0.7 s, cpu    0.6 s
+2 komplett mit Dauer, Lauf 1: wall   82.7 s, cpu   10.2 s
+3 komplett mit Dauer, Lauf 2: wall   83.0 s, cpu   10.5 s
+```
+
+Bewertung (PL): Die Struktur kostet unter 1 s. Die Dauern kosten 82 s, davon etwa 10 s Rechnen und etwa 72 s Warten auf die SD-Karte. Lauf 2 ist nicht schneller: 3438 × 256 KB passen nicht in den Seitenspeicher. Der Zwischenspeicher (A) trifft also den Hauptteil; kürzeres Lesen (F) hilft beim ersten Start und bei neuen Dateien nach einem Sync, aber nur, wenn die MP3 einen Xing/Info-Kopf haben.
