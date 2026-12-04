@@ -24,7 +24,7 @@ hören soll. Ergebnisse trägt die Projektleitung hier ein. Nichts wird nebenher
 
 | Nr. | Schritt | Soll | Ergebnis |
 |---|---|---|---|
-| 0 | Vorbereitung (PL) | Ü-1 und Ü-2 gebaut, Code-Reviews behoben, volle Testreihen grün, gepusht; B1 behoben | |
+| 0 | Vorbereitung (PL) | Ü-1 und Ü-2 gebaut, Code-Reviews behoben, volle Testreihen grün, gepusht; B1 behoben | Erledigt (05.12., `0c2eef4`): Box 4338 grün, HA Python 2730 grün (1 rot, ogg, Umgebung), jsdom 1017 grün. Offen: gesprochene Ansagen sind Platzhalter (Melodien) |
 | 1 | Box 1 aktualisieren | Zuhause. `cd ~/Tobi_box && git pull && sudo deploy/pi/install.sh`. Dienst „bereit“, kein ERROR. `tobibox status` (B1: jetzt ohne Pfad und ohne `--config`) zeigt keine Zeile zur Überraschung | |
 | 2 | Unbekannter Tobie | Neue Test-Karte auflegen. Ansage „Diesen Tobie kenne ich noch nicht.“, Ring kurz magenta, dann blau pulsierend, sonst still. HA zeigt ihn als neuen Tobie. Hauptknopf kurz: Ansage noch einmal (nicht öfter als alle 10 s). Protokoll: `session still` mit `grund` `ohne_zuordnung` | |
 | 3 | Zuordnen, während er liegt (B3, Ü1) | Karte liegen lassen. In HA einer Serie zuordnen, die **auf** der Box ist. Die Box startet von selbst, ohne zweite Ansage | |

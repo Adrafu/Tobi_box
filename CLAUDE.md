@@ -46,7 +46,7 @@ EGM artifact directory: docs/egm
 - Angenommenes Design Spielen während des Syncs (W1, Ziel zuerst holen, ab erstem Track spielen): `docs/designs/spielen-waehrend-sync.md` (Entstehung und Reviews:
   `docs/egm/spielen-waehrend-sync/`). Angenommen 04.12., gebaut W1-0 bis W1-3 (03aa868); Abnahme W1-4 am Pi: `docs/egm/spielen-waehrend-sync/abnahme_w1.md`.
 - Angenommenes Design Ohne Überraschung (Überraschungs-Serie entfällt, unbekannter oder fehlender Tobie: Ansage, dann still, Start von selbst): `docs/designs/ohne-ueberraschung.md` (Entstehung und Reviews:
-  `docs/egm/ohne-ueberraschung/`). Angenommen 04.12., Bau ab Ü-0; W1-4 ruht für die Schritte zum Rückfall.
+  `docs/egm/ohne-ueberraschung/`). Angenommen 04.12., gebaut Ü-0 bis Ü-2 (0c2eef4); Abnahme Ü-3 mit dem Rest von W1-4: `docs/egm/ohne-ueberraschung/abnahme_ue3.md`.
 - Verträge (Stufe 0): `docs/protocol/`, `docs/data-model.md`. Agents ändern
   sie nicht eigenmächtig.
 
