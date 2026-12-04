@@ -24,6 +24,7 @@
 *   **Änderung 11.11.:** Entscheidung Y eingearbeitet (Hauptknopf lang bei laufendem Hörspiel: 2 s ausblenden, dann Pause, Zeiger speichern, Herunterfahren). Betroffen: CUJ 16, Tabelle „Strom / Leerlauf“. Markiert mit „(Entscheidung Y, 11.11.)“.
 *   **Änderung 11.11.:** Entscheidung Z eingearbeitet (Akku in zwei Stufen, Plan Rev. 3.20). Erste Stufe: bei 5 % ohne Strom die Durchsage `akku_leer`, dann 2 s ausblenden und herunterfahren. **Zweite Stufe:** bei 10 % ohne Strom einmal die Warnung `akku_warnung` („Mein Akku wird leer. Bitte bald laden.“); das Hörspiel läuft weiter, der Ring zeigt 5 s den Ladestand (neue Schwelle `warnung_prozent` in `[strom]`). Betroffen: CUJ 16, Tabelle „Strom / Leerlauf“. Markiert mit „(Entscheidung Z, 11.11.)“.
 *   **Änderung 01.12.:** Auswahl je Box eingearbeitet (Paket AW1, Vertragsänderungen von Tobias am 01.12. freigegeben; Design `docs/designs/auswahl-je-box.md`, Rev. 3). Im Baustein Sync (Abschnitt „Netz, Sync, Strom“) ersetzt eine **Auswahl** das Spiegeln des ganzen Ordners; der bisherige Modus bleibt nur als Rückfall (P7). Markiert mit „(Auswahl je Box, 01.12.)“.
+*   **Ergänzung 04.12. (W1 Spielen während des Syncs, Tobias freigegeben):** Design `docs/designs/spielen-waehrend-sync.md` (Rev. 3; Entstehung: `docs/egm/spielen-waehrend-sync/`) nachgeführt. Legt man einen Tobie auf, dessen Serie, Folge oder Lesezeichen noch nicht auf der Box ist, holt die Box das Ziel zuerst (**Ziel-Phase** im Sync) und wartet mit Ton `holen` und Ring `laedt`, statt gleich die Überraschung zu spielen; nur wenn Holen nicht geht oder über 2 Minuten dauert, gilt der Rückfall (K3). Betroffen: Tabelle „Wiedergabe-Sitzung“, Absatz „Zeiger auf eine fehlende Folge“, CUJ 18, Töne, „Netz, Sync, Strom“. Markiert mit „(W1, 04.12.)“.
 *   **Grundlage:** `concepts_brief.md` (gleicher Ordner) inkl. Entscheidungen
     Runde 1 und 2
 
@@ -648,7 +649,7 @@ Alternativen“.
 *   **Audio-Rückmeldungen:** Offen ist die genaue Liste der Töne und wie sie
     klingen. Gebraucht werden Töne für: Start, unbekannter Tobie / Überraschung,
     Fehler, Lernmodus Beginn und Ende, Status-Karte in Ordnung / Fehler,
-    Akku fast leer, Tobie erkannt bei „stumm“. Bis zur Entscheidung gibt es
+    Akku fast leer, Tobie erkannt bei „stumm“, **Warten auf Medien (`holen`, W1, 04.12.)**. Bis zur Entscheidung gibt es
     Platzhalter-Töne; eigene Aufnahmen von Tobias sind möglich.
 *   **Pi-Probelauf:** Der Termin hängt an der Bestellung des Pi 3A+. Die
     Soll-Werte (Tabelle im Pi-Probelauf) sind ein Vorschlag; Tobias bestätigt
@@ -956,6 +957,10 @@ Zustände, Übergänge und Konflikte: siehe „Kern-Zustände“.
 *   **Zustände des Rings** (AP 4.8, 09.11.; Lernmodus und Gute Nacht von Tobias bestätigt, Entscheidung V, 10.11.). Die Farben und Muster stehen als
     benannte Konstanten oben in `box/src/tobibox/led.py`.
     *   Lernmodus: blaues Atmen, 3 s, 8 bis 25 % (bestätigt, Entscheidung V, 10.11.).
+    *   **Lädt (W1, 04.12.):** Während die Box auf ein Ziel wartet (`wartet_medien`), läuft ein langsam umlaufender blauer Punkt mit Schweif (Vorlage Komet aus Aufwachen),
+        12 bis 25 %. Zustandsname `laedt`. In „leiser“ und bei Gute Nacht gedämpft wie die Lade-Anzeige (`LADEN_HELL_RUHE`, `AKKU_HELL_LEISER`). Vorrang: unter Aufwachen, Akku,
+        unbekannte Karte, Leser unterbrochen, Lernmodus; **vor** Pause. Gilt auch im Strom-Zustand *Bereit* mit liegendem Tobie. Neues Feld `ZustandMelden.wartet_medien`
+        (`core-interface.md`).
     *   Gute Nacht, nur während der Wiedergabe: warmes Orange, Glimmen 3 bis 8 % (Periode 4 s), dunkler beim Ausblenden (mit dem Ausblende-Faktor
         multipliziert); danach normale Pause (bestätigt, Entscheidung V, 10.11.).
     *   **Pause (Entscheidung V, 10.11.):** bernstein (10 %) wie bisher, aber nach **10 s** (`PAUSE_ANZEIGE_S`) aus. Danach bleibt der Ring dunkel, bis etwas
@@ -1420,6 +1425,10 @@ Baustein 4, D6) verweisen hierher.
   Hörspiel. Er ist nie lauter als die wirksame Grenze. Die Kennlinie hängt von der
   Plattform ab (Mac: Software-Mixer von MPD, Pi: ALSA-`softvol`) und steht in der
   Konfiguration. Siehe Entscheidung J und `core-interface.md`, 8.1.
+- **Ton `holen` (W1, 04.12.):** Kurz und freundlich, Pegel nach Entscheidung J (`make_sounds.py`, `lautheit.json`). Er kommt beim Beginn des Wartens auf Medien, beim
+  Umschalten aus der Überraschung auf das gewünschte Ziel und bei der Pause am Folgen- oder Track-Ende, wenn der nächste Teil noch geholt wird; Hauptknopf kurz im Warten
+  spielt ihn als Rückmeldung (höchstens alle 10 s). **Beim Umschalten kommt er bewusst über das laufende Hörspiel** (der Ton hält es kurz an, Regel L). Er steht
+  zusätzlich in der Liste der Töne, die unter „stumm“ erlaubt wären, falls er doch einmal dort ausgelöst wird (`_TOENE_UNTER_STUMM`); unter „stumm“ wartet die Box aber nicht.
 - **Töne und Hörspiel nie gleichzeitig (Entscheidung L, 09.11.):** Töne laufen einzeln über eine
   Spur. Ein Start nach einem Ton wartet auf das Ende des Tons; ein Ton während des Hörspiels hält es
   kurz an und setzt es an derselben Stelle fort. Siehe Entscheidung L und `core-interface.md`, 6.5 Punkt 6.
@@ -1469,7 +1478,8 @@ wegen „stumm“ nicht gespielt), `unbekannt` (Leser-Zustand unbekannt).
 | `leer`, `pausiert` | `PLACED`, Kennung unbekannt | Kennung in `unknown.json`, Überraschungs-Serie abspielen, Ton | `spielt` |
 | `leer`, `pausiert` | `LOCKED` | Überraschungs-Serie abspielen | `spielt` |
 | `leer`, `pausiert` | `PLACED`, Ziel `aktion` | Aktion auslösen (Status: Tonfolge; Gute Nacht: an Ruhe-Regeln) | unverändert |
-| `leer`, `pausiert` | `PLACED`, Ziel `serie` oder `folge` zeigt auf eine fehlende Serie oder Folge (Entscheidung F, 05.11.) | Überraschungs-Serie abspielen, Protokoll `serie_fehlt` bzw. `folge_fehlt`, **kein** Melden (der Tobie ist ja zugeordnet) | `spielt` |
+| `leer`, `pausiert`, `beendet` | `PLACED`, Ziel `serie` oder `folge` zeigt auf eine fehlende Serie oder Folge, Lesezeichen-Folge oder Lesezeichen-Track fehlt, `bibliothek_da`, nicht stumm; `holen` ist dieses Ziel (W1, 04.12.) | wie die Zeile `ZielHolen(laeuft)` unten (die Frist läuft weiter ab `laeuft_seit`) | Warten |
+| `leer`, `pausiert`, `beendet` | `PLACED`, Ziel fehlt wie oben, nicht stumm, `holen` ist nicht dieses Ziel (W1, 04.12.; ersetzt die Zeile „sofort Überraschung“ aus Entscheidung F, 05.11.) | `SyncBedarf("ziel_fehlt", ziel)`, Antwortfrist 5 s, still (kein Ton, kein Ring), **kein** Melden | Warten (still) |
 | `leer`, `pausiert` | `PLACED`, stumm aktiv (Serie oder Folge) (Entscheidung F, 05.11.) | leiser Hinweiston, nichts abspielen | `gehalten` |
 | `pausiert`, `beendet`, `gehalten` | Hauptknopf kurz, `Vor` oder `Zurück`, solange stumm gilt (Entscheidung F, 05.11.) | nur Hinweiston, nichts startet, Zeiger unverändert (Zeilen „Im stumm-Fenster“ in `core-interface.md`, 9.12) | unverändert |
 | `spielt` | `REMOVED` | Pause, Zeiger speichern | `pausiert` |
@@ -1505,9 +1515,46 @@ wegen „stumm“ nicht gespielt), `unbekannt` (Leser-Zustand unbekannt).
 | `pausiert` (wartet) | Hauptknopf kurz, `Vor`, `Zurück` (Entscheidung H, 07.11.) | nichts (Lautstärke wirkt wie immer) | unverändert |
 | `leer` | Start mit liegendem Tobie (CUJ 20) | wie `PLACED`, sobald alles bereit ist; nach Dienst-Neustart ohne Ausschalten und bei Start durch Strom nichts (Entscheidung G, 06.11.; HW8, 11.11.) | `spielt`; nach Dienst-Neustart und bei Start durch Strom `pausiert` |
 | beliebig | Kopfhörer rein/raus | erst Grenze setzen, dann Ausgang umschalten | unverändert |
+| Warten | `ZielHolen(laeuft)` für das Ziel (W1, 04.12.) | `holen` setzen, `TonSpielen("holen")` (höchstens alle 10 s), Ring `laedt`, Frist = `laeuft_seit` + 120 s | Warten |
+| Warten (still) | `ZielHolen(vorgemerkt)` (W1, 04.12.) | Antwortfrist auf 30 s ab Auflegen verlängern; kein Ton, kein Ring | Warten (still) |
+| Warten (still) | Antwortfrist abgelaufen ohne `laeuft` (W1, 04.12.) | **Rückfall (K3)**, siehe unten | `spielt` |
+| Warten | `BibliothekGeladen`, Lesezeichen-Track jetzt da (W1, 04.12.) | Abspielen ab Lesezeichen (ohne Ton) | `spielt` |
+| Warten | `ZielHolen(ende)`, Antwortfrist oder Frist abgelaufen, Ziel fehlt weiter (W1, 04.12.) | `holen` löschen (bei `ende`); **Rückfall (K3)** | `spielt` |
+| Warten | `REMOVED` (W1, 04.12.) | Warten beenden (geholt wird weiter) | `pausiert` (ohne Tobie) |
+| Warten | Hauptknopf kurz (W1, 04.12.) | `TonSpielen("holen")` (höchstens alle 10 s) | Warten |
+| Warten | `Vor` (W1, 04.12.) | nichts | Warten |
+| Warten | `StummBeginnt` (W1, 04.12.) | Warten beenden wie bei `spielt` | `gehalten` |
+| Warten | `KonfigGeladen`, Zuordnung zeigt jetzt anders (W1, 04.12.) | wie neues `PLACED` mit dem neuen Ziel | je nach Ziel |
+| Warten | `KonfigGeladen`, Zuordnung gleich (W1, 04.12.) | nichts | Warten |
+| Warten | `LernenGeaendert(True)`, `HerunterfahrenAngefordert`, `DienstEndet` (W1, 04.12.) | Warten beenden (wie Abnehmen), dann wie heute | wie heute |
+| Überraschung im Rückfall, `spielt` oder `beendet` | `BibliothekGeladen`, Ziel jetzt da, nicht stumm (W1, 04.12.) | Zeiger der Überraschung speichern, `TonSpielen("holen")` (bewusst über das laufende Hörspiel), Abspielen Ziel ab Lesezeichen (S3) | `spielt` |
+| Überraschung im Rückfall, `pausiert` | `BibliothekGeladen`, Ziel jetzt da (W1, 04.12.) | still tauschen: Zeiger speichern, Ziel setzen, nicht spielen; der nächste Hauptknopf spielt das Ziel | `pausiert` |
+| `spielt` | `FolgeZuEnde(teil=True)`, nächster Track inzwischen da (W1, 04.12.) | `Abspielen` ab dem nächsten Track (ohne Ton, ohne Pause) | `spielt` |
+| `spielt` | `Vor`, nächster Track fehlt, `holen` ist diese Serie (W1, 04.12.) | wie die S4-Zeile unten (Zeiger auf den fehlenden Track, Ton `holen`, Warten) | `beendet` + Warten |
+| `spielt` | `Vor`, nächster Track fehlt, sonst (W1, 04.12.) | nächster vorhandener Track, sonst nächste Folge (wie heute) | `spielt` |
+| `spielt` | Folge oder Teilfolge (`teil=True`) zu Ende, nächster Track oder nächste Folge (in `soll`) fehlt, `holen` ist diese Serie (W1, 04.12., S4) | Zeiger auf den fehlenden Track bzw. die fehlende Folge (Track 0, Position 0) speichern; `TonSpielen("holen")` | `beendet` + Warten (ohne Frist) |
+| `beendet` + Warten (S4) | `BibliothekGeladen`, der Track ist da (W1, 04.12.) | Abspielen ab Zeiger | `spielt` |
+| `beendet` + Warten (S4) | `ZielHolen(ende)` und Track fehlt weiter, oder 10 min ohne neue Datei des Ziels (W1, 04.12.) | Warten beenden; wie heutiges Folgenende (nächste vorhandene Folge, sonst `beendet`) | wie heute |
+| `beendet` + Warten (S4) | `PLACED` eines anderen Tobies (W1, 04.12.) | wie heute (`_auflegen` löscht das Warten) | je nach Tobie |
+| `beendet` + Warten (S4) | `Zurück` (W1, 04.12.) | wie heute in `beendet` (eben gehörte Folge noch einmal) | `spielt` |
+| `leer`, `pausiert` | `PLACED`, Ziel fehlt, stumm (W1, 04.12., E8) | wie die Zeile „stumm aktiv“ oben (`gehalten`, Hinweiston), `SyncBedarf` **ohne** Ziel | `gehalten` |
 
 Kommt nach der Frist dieselbe Kennung wieder, ist das ein normales Auflegen
 mit Resume am gespeicherten Zeiger (erste Zeile).
+
+**Warten auf Medien (W1, 04.12.; Einzelheiten `docs/designs/spielen-waehrend-sync.md`, 7.2):**
+„Ziel fehlt“ heißt: Serie fehlt, Folgen-Ziel fehlt, Lesezeichen-Folge steht in `fehlend` oder Lesezeichen-Track steht in `fehlende_tracks`.
+„Serie da“ heißt: mindestens eine Folge der Serie ist da; eine Serie mit `serie.json`, aber ohne Folge, gilt als fehlend. Die Warten-Zeilen gelten nur bei
+`bibliothek_da`. Das Warten ist kein eigener Sitzungszustand: `sitzung` bleibt `pausiert` bzw. `beendet`, ein Feld im Zustand (`medien_ziel`) markiert es.
+Es endet beim Abnehmen, bei „stumm“, im Lernmodus, beim Herunterfahren und mit jedem neuen `PLACED`; geholt wird weiter.
+
+**Rückfall (K3):**
+- **Serie fehlt** oder **Folgen-Ziel fehlt:** Überraschung wie bisher (`serie_fehlt` bzw. `folge_fehlt`). Kommt das Ziel später, gilt S3 (Zeilen „Überraschung im Rückfall“).
+- **Serie da, nur Lesezeichen-Folge oder Lesezeichen-Track fehlt:** die erste vorhandene Folge in `soll` nach dem Lesezeichen (Protokoll `zeiger_folge_fehlt`). Kein S3.
+
+Der Rückfall braucht kein eigenes Feld: Tobie liegt, seine Zuordnung zeigt auf X, gespielt wird die Überraschungs-Serie. **Unter „stumm“** startet die Sitzung nie von
+selbst (kein Warten, kein S3, kein S4-Weiter). **„Gehört“:** `FolgeZuEnde(teil=True)` ist kein Ende der Folge; die „Gehört“-Sitzung bleibt offen
+(`docs/designs/gehoert.md`).
 
 **Ohne Tobie auf der Box (Zustände `leer`, `pausiert` nach Abheben, `beendet`)
 startet Hauptknopf kurz, `Vor` und `Zurück` nichts (Entscheidung Q, 10.11.):**
@@ -1679,12 +1726,22 @@ möglichst abwärtskompatibel sein.
   3 s liegt und es einen vorigen Track gibt, sonst startet der aktuelle Track
   neu. Jeder Sprung setzt Position 0 und speichert den Zeiger.
 - **Zeiger auf eine fehlende Folge** (gelöscht, umbenannt, aus der Liste): Bei
-  einem Serien-Zeiger geht der Zeiger auf die nächste vorhandene Folge in der
-  Reihenfolge, Track 0, Position 0, und die Box protokolliert das. Ist die Serie
+  einem Serien-Zeiger wartet die Box zuerst auf das Holen, wenn die Folge laut
+  `serie.json` fehlt (W1, 04.12., K3: Ton `holen`, Ring `laedt`, höchstens
+  2 Minuten); geht Holen nicht, dauert es länger oder ist die Folge gewollt
+  weggelassen, geht der Zeiger auf die nächste vorhandene Folge in der
+  Reihenfolge, Track 0, Position 0, und die Box protokolliert das (kein
+  Umschalten, wenn die Folge später kommt). Ist die Serie
   leer: Fehlerton. Zeigt ein Folgen-Tobie auf eine Folge, die es auf der Box
-  nicht gibt, gilt wie bei einer fehlenden Serie: Die Box spielt die
-  Überraschungs-Serie und protokolliert den Grund; kommt die Folge später, gilt
-  die Zuordnung beim nächsten Auflegen. **Fehlender Track** (die Folge hat jetzt
+  nicht gibt, gilt wie bei einer fehlenden Serie: Die Box wartet zuerst auf das
+  Holen (Ton `holen`, Ring `laedt`, höchstens 2 Minuten); geht Holen nicht oder
+  dauert es länger, spielt sie die Überraschungs-Serie und protokolliert den
+  Grund (Rückfall K3). Kommt die Folge danach, während der Tobie liegt, schaltet
+  die Sitzung um (Ton `holen`; in `pausiert` still getauscht; unter „stumm“ nicht)
+  (W1, 04.12.; früher: „kommt die Folge später, gilt die Zuordnung beim nächsten
+  Auflegen“). Die nächste Folge zählt in `Serie.soll` (Folgen laut `serie.json`);
+  fehlt sie und wird geholt, wartet die Box (S4: Pause am Folgenende, dann weiter).
+  **Fehlender Track** (die Folge hat jetzt
   weniger Tracks als der Zeiger meint): Track 0, Position 0, Protokolleintrag.
   **Fehlender oder unlesbarer Track innerhalb einer Folge mit mehreren Tracks**
   (Festlegung, bestätigt 05.11.): Die Box überspringt ihn und spielt den
@@ -1918,6 +1975,16 @@ Skripte, Automationen) liegt als Dateien im Repo unter `homeassistant/`.
     nicht. Nach dem Sync lädt `app` die Bibliothek wie bisher neu; ein danach neu
     aufgelegter Tobie spielt das richtige Ziel. Bis dahin spielt die Box die
     Überraschung (`serie_fehlt`).
+  - **(W1, 04.12.) Ziel-Phase:** Hat `app` ein offenes Ziel (Serie, Folge, Lesezeichen des gerade aufgelegten Tobies), beginnt **jeder** Lauf damit, bevor der Hauptteil
+    (Schritt 1 ff.) kommt. Die Ziel-Phase holt zuerst den Track am Lesezeichen, die zwei danach, dann den Rest der Folge, die nächsten drei Folgen und den Rest des Ziels;
+    sie löscht nichts (kein `--delete`, keine 25-%-Grenze). Ein neues Ziel bricht einen laufenden Lauf in einer Netz-Phase ab und startet ihn mit Ziel-Phase neu (nach 3 s Entprellung
+    bei einem anderen Ziel); nie zwei rsync gleichzeitig. Auslöser `ziel_fehlt` führt nur die Ziel-Phase aus, außer der Hauptteil wäre ohnehin dran. Regel: `home` immer;
+    `hotspot` mit Lader **oder** Akku über `warnung_prozent`; `offline` nein. **Tracks einzeln sichtbar:** Jeder fertige Track erscheint sofort im Medienordner (weiter ohne
+    `--delay-updates`); Sync prüft während eines Schritts alle 2 s, was neu da ist. Für Ordner-Folgen mit fehlenden Tracks schreibt Sync die Soll-Liste in die neue
+    Zustandsdatei **`var/teilfolgen.json`** (`data-model.md`); die Bibliothek liest sie nur und kennt so `Serie.fehlende_tracks`. **Offenes Ziel:** `app` merkt sich das Ziel des
+    letzten `SyncStarten` mit Ziel, bis es ganz da ist, ersetzt wird oder nicht mehr in der Auswahl steht; es bleibt über `regel`, `offline`, Netz weg und Akku-Tiefstand, wird nicht gespeichert
+    und ist nach einem Neustart weg. Das Ziel eines liegenden Tobies und das offene Ziel gelten beim Vorab-Löschen als fest. HA und `mqtt-v1.md` bleiben unverändert (in der Ziel-Phase
+    kein `prozent`; neuer Abbruchgrund `ziel` als Freitext). Alles Weitere: `docs/designs/spielen-waehrend-sync.md`, Abschnitte 5 und 6.
   - Dateien landen erst nach vollständiger Übertragung sichtbar im
     Medienordner: `--partial-dir` mit **absolutem Pfad außerhalb des
     Medienordners, aber auf demselben Dateisystem**
@@ -2369,6 +2436,7 @@ Ergebnis: Der Dienst spielt über MPD und lässt sich mit Leser (oder
 | `box/tests/unit/test_lautheit.py` | neu | (Entscheidung J, 09.11.) Alle Töne und Testmedien liegen innerhalb ±1 LU bei −18 LUFS: mit `ffmpeg` gemessen, sonst über `lautheit.json`; MP3 mit ReplayGain-Tags; Messhelfer an einem Sinus. |
 | `box/sounds/start.wav` | neu | Platzhalter-Ton: Start. |
 | `box/sounds/unbekannt.wav` | neu | Platzhalter-Ton: unbekannter Tobie. |
+| `box/sounds/holen.wav` | neu (W1, 04.12.) | Platzhalter-Ton: Warten auf Medien, Umschalten auf das Ziel, Pause am Folgenende mit Holen (`spielen-waehrend-sync.md`, 8). |
 | `box/sounds/fehler.wav` | neu | Platzhalter-Ton: Fehler. |
 | `box/sounds/hinweis.wav` | neu | Leiser Hinweiston (Tobie erkannt bei „stumm“). Auch die Sprachfassung `box/sounds/sprache/hinweis.wav` ist nur dieser Klang, kein gesprochenes „Hinweis.“ (Entscheidung T, 10.11.). |
 | `box/sounds/lernen_beginn.wav` | neu | Platzhalter-Ton: Lernmodus beginnt. |

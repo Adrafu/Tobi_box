@@ -1,5 +1,7 @@
 # Stufe B „Gehört“: Design (angenommen 17.11.)
 
+**Änderung 04.12. (W1 Spielen während des Syncs, Tobias freigegeben, `docs/designs/spielen-waehrend-sync.md`):** `FolgeZuEnde(teil=True)` ist kein Folgenende (3.2, letzter Absatz).
+
 Angenommen von Tobias am 17.11. mit der Freigabe der Verträge B0 (Entstehung, Reviews und Resolve: `docs/egm/stufe-b/`). Stand 16.11., **Rev. 3.1** (Auflagen der Kurzprüfung in Abschnitt 11; Rev. 3: Runde 2 der Goldfische eingearbeitet, `resolve.md`). Rev. 2: Entscheidungen R1 bis R4.
 Grundlage: `concepts_brief.md`, Faktenbericht zum Code vom 16.11., alter Entwurf in `docs/designs/ha-oberflaeche.md`
 Abschnitte 5.1, 5.10, 12 und 15.2. Dieser Entwurf **ersetzt** Abschnitt 12 und 15.2 der HA-Oberfläche; 5.10 (Seite
@@ -68,6 +70,8 @@ Dasselbe Modul treibt Tests und Simulator (9, B5).
 
 Track-Wechsel in einer Ordner-Folge und Springen innerhalb der Folge beenden die Sitzung nicht. Eine Sitzung mit
 Hörzeit 0 wird verworfen.
+
+**Teilfolge (W1, 04.12.; `docs/designs/spielen-waehrend-sync.md` 7.2, Absatz „Gehört“):** `FolgeZuEnde(teil=True)` ist **kein** `ende_der_folge`. Die Sitzung bleibt offen und läuft weiter, wenn das Hörspiel nach dem Warten weiterspielt (Pausenregel wie oben, 30 Minuten). Die 60-s-Regel bei unbekannter Dauer greift dabei nicht.
 
 ### 3.3 Uhr
 

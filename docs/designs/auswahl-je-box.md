@@ -1,6 +1,7 @@
 # Auswahl je Box: Design
 
 Rev. 3 · 01.12. · **Angenommen (Tobias, 01.12.)** · Entstehung: `docs/egm/auswahl-je-box/` (Entwurf, drei Goldfisch-Reviews, Resolve Runde 1 bis 3) ·
+**Änderung 04.12. (W1 Spielen während des Syncs, Tobias freigegeben, `docs/designs/spielen-waehrend-sync.md`):** Abschnitt 5.3 (Ziel-Phase vor Schritt 1), 5.4 (Ziel gilt als fest), 5.5 (Abbruch für ein Ziel, B9 trifft die Ziel-Phase nicht, Sperre `ziel_fehlt` im Zustand `wartet`).
 **Änderung gegenüber Rev. 2:** Entscheidungen G2-1 bis G2-14 aus `resolve.md` „Runde 3“ eingearbeitet (Revision als Unix-Zeit, neue Platzprüfung,
 Bestätigung als Obergrenze mit Holen ohne Löschen (O5 neu), O1 und O3 im Text, eine Filterdatei, zwei getrennte Schutzgrenzen, Einzelpunkte). Befunde: `review_goldfisch_rev2.md`.
 Grundlage: `docs/egm/auswahl-je-box/concepts_brief.md` (Entscheidungen S1 bis S8 und F1 bis F6),
@@ -271,6 +272,9 @@ bietet 0 bis 12 an (`serie.js:565`); die Altersgrenze erlaubt 0 bis 18.
 0. **Vorarbeit:** liegen gebliebene `.loeschen-*` und `.rsync-tmp` entfernen. In `.rsync-partial` (flach: Teildateien liegen nach **Dateiname** in einem Ordner) entfernt die Box Teildateien, deren Dateiname zu **keinem Namen in der Vereinigung aller
    genommenen Dateinamen** passt; bei gleichen Namen verschiedener Serien darf die Wiederaufnahme verloren gehen (G2-12, GB-15, GB-16). Teildateien **älter als 3 Tage** entfernt die Box **nur bei `zeit_ok`**; ohne `zeit_ok` wird das Alter nicht geprüft
    und nichts nach Alter entfernt (G2-13).
+0a. **Ziel-Phase (W1, 04.12.; Ablauf in `spielen-waehrend-sync.md` 5.1 und 5.2):** Hat `app` ein offenes Ziel, läuft vor Schritt 1 die Ziel-Phase. Sie holt nur die Schritte des Ziels mit `var/ziel.filter` (Regeln (1) bis (3) wie `var/auswahl.filter`, dann nur die Includes des Schritts, dann `- *`), **ohne `--delete`**. Vor jedem Schritt prüft sie den Platz; reicht er nicht, endet das Ziel mit `kein_platz`, und der Hauptteil schafft nach 5.2 bis 5.4 Platz. Z0 (Liste des Ziel-Ordners) schreibt `var/teilfolgen.json` (`spielen-waehrend-sync.md` 5.3).
+   **Modus am Auslöser:** Bei `ziel_fehlt` läuft **nur** die Ziel-Phase, außer der Hauptteil wäre ohnehin dran (Revision nicht fertig, nicht im Zustand `wartet`, normale Regel erfüllt). Bei anderen Auslösern (Takt, Netz wieder da, Auswahl neu, Bestätigung) mit offenem Ziel: erst die Ziel-Phase nach der Ziel-Regel, dann der volle Hauptteil, wenn die normale Regel gilt.
+   **Vor Schritt 1** prüft der Hauptteil die **normale** Regel neu. Gilt sie nicht, endet der Lauf mit `SyncFertig(neu=…)`.
 1. Auswahl prüfen und zusammenfassen (5.1), Quelle prüfen und Plan rechnen (5.2); Löschgrenzen (5.4).
 2. **Trockenlauf, Platzprüfung und Löschen vor dem Holen nur wenn nötig (F5, GB-4, G2-2, G2-3):**
    - Der Trockenlauf läuft mit denselben Filtern wie der echte Lauf (`sync.py:378-398`; die Filterdatei wird dafür neu geschrieben, Schritt 3). **Die alte Platzprüfung des Trockenlaufs (`sync.py:397`) entfällt im Auswahl-Modus.**
@@ -321,16 +325,21 @@ bietet 0 bis 12 an (`serie.js:565`); die Altersgrenze erlaubt 0 bis 18.
   wegfällt (6).
 - **Bei Wechsel von `liste_id`:** die Grenzen gelten unverändert; es wird nie ohne Bestätigung viel gelöscht (GB-3).
 - **Ersatzlos entfallen:** Karenz über zwei Syncs (GB-3 b), die R2 überflüssig macht.
+- **Ziel gilt als fest (W1, G6, 04.12.):** Das Ziel eines liegenden Tobies und das offene Ziel gelten beim Vorab-Löschen und Aufräumen als **fest**, wie die spielende Serie und die Warteschlange heute (`_fest_ordner`). Ist das Ziel nicht mehr in der Auswahl, wird es gelöscht, sobald es nicht mehr fest ist.
+- **Teilfolgen (W1, `spielen-waehrend-sync.md` 5.3):** Der Hauptteil schreibt nach der Quellen-Liste `var/teilfolgen.json` für alle Ordner-Folgen im Plan mit fehlenden Tracks (atomar, nur bei Änderung).
 
 ### 5.5 Auslöser und Verdrahtung
 
 **Auslöser:** wie heute (Takt, Netz neu, Lader, Andocken, HA-Befehl, `ziel_fehlt`); `sync_erlaubt` (Netz, Akku, `syncregel.py:21-33`) gilt unverändert, **auch für `loeschen_bestaetigt`** (G2-14). Neu: Eine **neue Auswahl-Revision** löst `SyncStarten("auswahl_neu")` aus, wenn sich der Plan gegenüber der
 Bibliothek ändert (ein ausgewählter Eintrag fehlt, ein nicht ausgewählter ist noch da). Mehrere `konfig_neu` und `auswahl_neu` kurz hintereinander fasst die Box zu einem Lauf zusammen. `ziel_fehlt` und `auswahl_neu` zählen **nur Einträge, die
-der letzte Lauf nicht bewusst weggelassen hat** (nicht in `weggelassen_ab` ff. und nicht in `uebersprungen`, 5.6); je Auswahl-Revision gibt es danach eine kleine Sperre, damit sich das nicht endlos wiederholt (GB-12). Im Zustand `wartet` gilt die Sperre für die ganze Revision. **Die Sperre setzen eine Bestätigung oder eine neue Revision zurück** (G2-14). Ein Tobie, dessen Ziel noch nicht in der gültigen Auswahl steht, löst `ziel_fehlt` nicht aus
+der letzte Lauf nicht bewusst weggelassen hat** (nicht in `weggelassen_ab` ff. und nicht in `uebersprungen`, 5.6); je Auswahl-Revision gibt es danach eine kleine Sperre, damit sich das nicht endlos wiederholt (GB-12). Im Zustand `wartet` gilt die Sperre für die ganze Revision, aber nur für den Hauptteil: Die Ziel-Phase eines Tobies mit fehlendem Ziel läuft trotzdem (sie löscht nichts; W1, 04.12., `spielen-waehrend-sync.md` 5.1). **Die Sperre setzen eine Bestätigung oder eine neue Revision zurück** (G2-14). Ein Tobie, dessen Ziel noch nicht in der gültigen Auswahl steht, löst `ziel_fehlt` nicht aus
 (die Auswahl folgt gleich, 4.3). Das ist auch bei einer abgelehnten Auswahl tragbar: Mit der Zeit-Revision tritt `revision_zu_niedrig` praktisch nur bei falsch gehender HA-Uhr auf, `liste_id_fremd` nur kurz nach „Liste neu ausrollen“ (HA rechnet im selben Schritt neu, 4.5);
 in beiden Fällen meldet der Status `abgelehnt` und HA warnt auf „Geräte“ (Box-Karte; AW1, PL 01.12.).
 
 **Konkurrenz (G2-14, geändert durch B9 der Abnahme AW5, Tobias 03.12.):** Kommt eine neue Revision während eines laufenden Syncs, rechnet die Box danach neu. Steckt der Lauf gerade im **Holen** (rsync) und kommt nach der neuen Revision **60 s** lang keine weitere, bricht die Box das Holen ab (Ergebnis `abgebrochen`, Grund `auswahl_neu`) und startet sofort einen neuen Lauf mit der neuen Revision, aber nur, wenn ein Sync gerade erlaubt ist (`sync_erlaubt`); sonst endet der Lauf normal wie bisher. Halb geholte Dateien bleiben im `--partial-dir`. Löschen bleibt wie bisher geschützt (vor jedem Löschen prüft der Lauf die Revision). Grund: Über ein langsames Netz (Relais) wartete eine Änderung sonst stundenlang, und HA zeigte so lange „übernimmt“.
+
+**Ziel-Phase (W1, 04.12.):** B9 trifft die Ziel-Phase nicht. Sie setzt `holen_revision` nicht; eine neue Revision während der Ziel-Phase bricht sie nicht ab und wirkt erst im Hauptteil.
+**Abbruch für ein Ziel:** Kommt ein anderes Ziel, bricht die Box einen laufenden Lauf mit Grund `ziel` ab und startet neu, nur in Phasen mit erlaubtem Abbruch (Quelle listen, Trockenlauf, Holen des Hauptteils, Ziel-Schritte). Beim Vorab-Löschen, Aufräumen und Einlesen merkt sie sich das Ziel und startet nach dem Ende sofort einen neuen Lauf; Löschen wird nie unterbrochen. Dasselbe Ziel bricht nie ab. Ein **anderes** Ziel bricht eine laufende Ziel-Phase erst nach **3 s** ohne weiteren Wechsel ab; das alte Ziel geht als „ersetzt“ an `app`. Erster Grund gewinnt: Der Neustart kommt nur, wenn der Abbruchgrund noch `ziel` ist.
 
 **Verdrahtung (GB-13):**
 - `ha.py` liest `tobibox/auswahl` und meldet neue Ereignisse `ev.AuswahlNeu` (und `auswahl_abgelehnt`, 4.5); ein eigener Speicher (`var/auswahl.json`) hält Auswahl und Stand. `ev.Konfig` bleibt unverändert, `_KONFIG_FELDER` (`store.py:632-635`) und `validiere_konfig` kennen die Auswahl nicht.
