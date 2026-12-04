@@ -13,7 +13,7 @@ eine offene Sitzung. Die Kennung des Tobies kommt nie vor (Frage 9): Die Sitzung
 bei ``dp ≤ 0`` neu gesetzt.
 
 **Grenzen** (3.2, Vorrang von oben nach unten): ``herunterfahren`` (Befehl ``Herunterfahren``), ``dienst_ende`` (Ereignis
-``DienstEndet``), ``abbruch`` (offene Sitzung beim Start), ``ende_der_folge`` (``FolgeZuEnde`` der laufenden Folge),
+``DienstEndet``), ``abbruch`` (offene Sitzung beim Start), ``ende_der_folge`` (``FolgeZuEnde`` der laufenden Folge; nicht bei ``teil=True``, dem Ende des vorhandenen Stücks einer Teilfolge, W1),
 ``wechsel`` (erste gespielte Sekunde einer anderen Folge), ``pause`` (30 Minuten ohne gespielte Sekunde, ``grund`` = letzter
 Pausegrund). Track-Wechsel und Springen in der Folge beenden nichts. Eine Sitzung mit Hörzeit 0 wird verworfen.
 """
@@ -416,6 +416,10 @@ def _folge_zu_ende(z: Zustand, e: ev.FolgeZuEnde) -> tuple[Zustand, list[Ausgabe
         return z, []
     o = z.offen
     z = replace(z, laeuft=False)
+    if e.teil:
+        # W1 (04.12.): das Ende des vorhandenen Stücks einer Teilfolge, kein Folgenende. Die Sitzung bleibt offen und läuft weiter, wenn das Hörspiel nach
+        # dem Warten weiterspielt (Pausenregel wie sonst, 30 Minuten).
+        return z, []
     if o is None or (o.serie, o.folge) != (e.serie_id[:MAX_SERIE], _kappe(e.datei, MAX_FOLGE_BYTES)):
         return z, []
     return _beende(z, "ende_der_folge")

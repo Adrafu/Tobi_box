@@ -111,16 +111,23 @@ def test_ziel_schon_vorhanden_kein_sync(tmp_path):
 
 
 def test_auflegen_mit_fehlendem_ziel_syncht_hoechstens_alle_60_s(tmp_path):
+    """W1 (04.12.): Die Sperre gilt je Ziel. Ein Versuch ``konfig_neu`` sperrt das Ziel eines aufgelegten Tobies nicht (ein Kind wartet darauf),
+    dasselbe Ziel dagegen höchstens alle 60 s."""
     box = neue_box(tmp_path)
     konfig_mit_neuer_serie(box)  # Versuch 1 (konfig_neu)
     box.sende(ev.SyncGestartet())
     box.sende(ev.SyncAbgebrochen("rsync_fehler"))
     box.auflege(UID_NEU)
-    assert syncs(box) == ["konfig_neu"]  # seit dem letzten Versuch < 60 s
+    assert syncs(box) == ["konfig_neu", "ziel_fehlt"]  # das Ziel hat noch keinen Versuch
+    box.sende(ev.SyncAbgebrochen("rsync_fehler"))
+    box.hebe_ab()
+    box.laufe(10.0)
+    box.auflege(UID_NEU, "v2")
+    assert syncs(box) == ["konfig_neu", "ziel_fehlt"]  # dasselbe Ziel, seit dem letzten Versuch < 60 s
     box.hebe_ab()
     box.laufe(61.0)
-    box.auflege(UID_NEU, "v2")
-    assert syncs(box) == ["konfig_neu", "ziel_fehlt"]
+    box.auflege(UID_NEU, "v3")
+    assert syncs(box) == ["konfig_neu", "ziel_fehlt", "ziel_fehlt"]
 
 
 def test_fehlende_folge_syncht(tmp_path):

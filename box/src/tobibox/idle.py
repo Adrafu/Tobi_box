@@ -58,6 +58,18 @@ Sync läuft oder offen ist; ``ziel_fehlt`` zusätzlich frühestens ``ZIEL_FEHLT_
 ``LoeschenBestaetigen`` gehen an ``app``, nicht an den Kern); ``idle`` sieht sie nur als ``SyncGestartet`` und ``SyncFertig`` / ``SyncAbgebrochen``. Ein von
 ``app`` unterdrücktes ``ziel_fehlt`` (der letzte Lauf hat das Ziel bewusst weggelassen) wird mit ``SyncAbgebrochen("nichts_zu_holen")`` beantwortet, damit
 ``sync_offen`` nicht hängen bleibt.
+
+**Das Ziel eines aufgelegten Tobies (W1, 04.12.; ``docs/designs/spielen-waehrend-sync.md`` 7.1).** ``SyncBedarf("ziel_fehlt")`` **mit** ``ziel``:
+
+* wird bei laufendem oder offenem Sync **nicht** ignoriert, sondern als ``SyncStarten("ziel_fehlt", ziel)`` weitergegeben (``app`` bricht den laufenden Lauf
+  für das Ziel ab oder merkt es vor); ohne ``ziel`` bleibt alles wie vorher;
+* die 60-s-Sperre ``ZIEL_FEHLT_SPERRE_S`` gilt **je Ziel** (``ziel_versuche``);
+* jede Ablehnung (Herunterfahren, Update, Regel, offline, Sperre) wird im selben Durchlauf als ``ZielHolen(ende, grund)`` an die Sitzung gegeben, damit
+  sie nicht auf die Antwortfrist wartet; ``grund``: ``beschaeftigt``, ``regel``, ``offline``, ``zu_frueh``;
+* die Regel ist die Ziel-Regel (``sync_erlaubt(..., nur_ziel=True)``): im Hotspot genügt der Akku über ``warnung_prozent`` (kommt wie
+  ``leerlauf_abschalten`` über den Zustand);
+* ``SyncAbgebrochen("ziel")`` beendet den Sync **nicht** (``app`` startet gleich neu; sonst führe die Box in der Lücke herunter);
+* Warten auf Medien (``SitzungGeaendert.wartet_medien``) zählt als belegt; jedes ``ZielHolen`` löscht ``sync_offen``.
 """
 
 from __future__ import annotations
@@ -67,7 +79,7 @@ from dataclasses import dataclass, replace
 from . import events as ev
 from .events import Jetzt
 from .stromwert import StromQuellen
-from .syncregel import sync_erlaubt
+from .syncregel import ZIEL_AKKU_VORGABE_PROZENT, sync_erlaubt
 from .volume import GRENZE_AUSBLENDEN
 
 #: 10 min Leerlauf ohne Strom bis zur Abschaltung (``core-interface.md``, Konstanten; vorher 20 min).
@@ -86,6 +98,8 @@ WARNUNG_RING_S = 5.0  # Entscheidung Z, zweite Stufe (11.11.): so lange zeigt de
 SYNC_ANTWORT_FRIST_S = 60.0
 #: Sync-Bedarf ``ziel_fehlt`` (12.11.): frühestens so lange nach dem letzten Versuch wieder (``konfig_neu`` wartet nicht).
 ZIEL_FEHLT_SPERRE_S = 60.0
+#: Abbruchgrund des Syncs für ein neues Ziel (W1): kein Ende des Syncs, ``app`` startet sofort neu
+ABBRUCH_FUER_ZIEL = "ziel"
 #: Hauptknopf lang bei laufendem Hörspiel: so lange wird ausgeblendet, dann Pause, Zeiger, Herunterfahren (Entscheidung Y, 11.11.).
 AUSSCHALT_AUSBLENDEN_S = 2.0
 #: Akku-Tiefstand bei laufendem Hörspiel: so lange wartet ``idle`` höchstens auf das Ende des Tons ``akku_leer`` (``TonFolgeEnde``),
@@ -113,7 +127,10 @@ class Zustand:
     sync_offen_bis: float | None = None  # mono; ``SyncStarten`` ausgegeben, Antwort fehlt
     akku: int | None = None  # letzter ``AkkuStand`` (für die Sync-Regel bei ``SyncBedarf``)
     bedarf_mono: float | None = None  # mono des letzten Versuchs, wegen fehlender Medien zu syncen (12.11.)
-    bedarf_ziel: tuple[str, str | None] | None = None  # ``SyncBedarf.ziel`` dieses Versuchs (CB-4): ``app`` liest es beim ``SyncStarten("ziel_fehlt")``
+    bedarf_ziel: tuple[str, str | None] | None = None  # ``(serie_id, folge)`` von ``SyncBedarf.ziel`` dieses Versuchs (CB-4): ``app`` liest es beim ``SyncStarten("ziel_fehlt")``
+    # Sperre ``ZIEL_FEHLT_SPERRE_S`` je Ziel (W1): ``((serie_id, folge), mono)`` der letzten Versuche, höchstens die der letzten 60 s
+    ziel_versuche: tuple[tuple[tuple[str, str | None], float], ...] = ()
+    wartet_medien: bool = False  # die Sitzung wartet auf Medien (W1): zählt als belegt
     # Umgebung
     quellen: StromQuellen = StromQuellen()  # Strom: letzter Wert je Quelle
     gemessen: bool = False  # irgendeine Quelle hat schon einen Wert geliefert (die erste Messung ist vorbei)
@@ -134,6 +151,8 @@ class Zustand:
     ton_bis: float | None = None
     # Wartungsmodus (Tobias, 01.12.): ``False`` (``[strom] leerlauf_abschalten = false``): der Leerlauf löst keine Abschaltung aus
     leerlauf_abschalten: bool = True
+    # ``[strom] warnung_prozent``: im Hotspot genügt für das Ziel eines aufgelegten Tobies ein Akku darüber (W1, Ziel-Regel)
+    warnung_prozent: int = ZIEL_AKKU_VORGABE_PROZENT
 
     @property
     def am_lader(self) -> bool | None:
@@ -141,8 +160,8 @@ class Zustand:
         return self.quellen.wert
 
 
-def neuer_zustand(leerlauf_abschalten: bool = True) -> Zustand:
-    return Zustand(leerlauf_abschalten=leerlauf_abschalten)
+def neuer_zustand(leerlauf_abschalten: bool = True, warnung_prozent: int = ZIEL_AKKU_VORGABE_PROZENT) -> Zustand:
+    return Zustand(leerlauf_abschalten=leerlauf_abschalten, warnung_prozent=warnung_prozent)
 
 
 def kennzeichen(zustand: Zustand) -> str:
@@ -150,8 +169,8 @@ def kennzeichen(zustand: Zustand) -> str:
 
 
 def belegt(z: Zustand) -> bool:
-    """Gegenteil von Leerlauf: es spielt etwas (ein liegender Tobie allein zählt nicht, Entscheidung O)."""
-    return z.spielt or z.unbekannt
+    """Gegenteil von Leerlauf: es spielt etwas oder die Sitzung wartet auf Medien (ein liegender Tobie allein zählt nicht, Entscheidung O)."""
+    return z.spielt or z.unbekannt or z.wartet_medien
 
 
 def ausschalten_laeuft(z: Zustand) -> bool:
@@ -237,26 +256,55 @@ def _sync_check(z: Zustand, jetzt: Jetzt) -> tuple[Zustand, Ausgabe]:
     )
 
 
+def _als_ziel(ziel: ev.Ziel | tuple[str, str | None] | None) -> ev.Ziel | None:
+    """``SyncBedarf.ziel`` als ``Ziel``; das alte Paar ``(serie_id, folge)`` wird angenommen."""
+    if ziel is None or isinstance(ziel, ev.Ziel):
+        return ziel
+    return ev.Ziel(ziel[0], None, ziel[1])
+
+
 def _sync_bedarf(z: Zustand, e: ev.SyncBedarf, jetzt: Jetzt) -> tuple[Zustand, Ausgabe]:
-    """Medien fehlen lokal (12.11.): sofort syncen, unter denselben Regeln wie jeder Sync. Ist keiner erlaubt, nur Protokoll."""
-    def nein(grund: str, ergebnis: str = "nicht_erlaubt") -> tuple[Zustand, Ausgabe]:
-        return z, (_prot("INFO", "sync", ergebnis, sync_grund=e.grund, grund=grund),)
+    """Medien fehlen lokal (12.11.): sofort syncen, unter denselben Regeln wie jeder Sync. Ist keiner erlaubt, nur Protokoll.
+
+    Mit Ziel (``ziel_fehlt``, W1) gilt statt „kein Sync läuft schon“ die Sperre je Ziel und die Ziel-Regel, und jede Ablehnung geht als
+    ``ZielHolen(ende, grund)`` an die Sitzung."""
+    ziel = _als_ziel(e.ziel) if e.grund == "ziel_fehlt" else None
+
+    def nein(grund: str, ergebnis: str = "nicht_erlaubt", ende: str | None = None) -> tuple[Zustand, Ausgabe]:
+        aus: list[ev.Befehl | ev.InternesEreignis] = [_prot("INFO", "sync", ergebnis, sync_grund=e.grund, grund=grund)]
+        if ziel is not None and ende is not None:
+            aus.append(ev.ZielHolen(ziel.serie_id, ziel.folge, "ende", ende))
+        return z, tuple(aus)
 
     if z.modus == "herunterfahren":
-        return nein("herunterfahren")
+        return nein("herunterfahren", ende="beschaeftigt")
     if z.update_laeuft:
-        return nein("update")
-    if z.sync_laeuft or sync_offen(z):
-        return nein("laeuft_schon", "ignoriert")
-    if e.grund == "ziel_fehlt" and z.bedarf_mono is not None and jetzt.mono - z.bedarf_mono < ZIEL_FEHLT_SPERRE_S:
-        return nein("zu_frueh", "ignoriert")
-    z = replace(z, bedarf_mono=jetzt.mono, bedarf_ziel=e.ziel)
-    erlaubt, grund = sync_erlaubt(z.klasse, z.am_lader, z.akku)
+        return nein("update", ende="beschaeftigt")
+    if ziel is None:
+        if z.sync_laeuft or sync_offen(z):
+            return nein("laeuft_schon", "ignoriert")
+        if e.grund == "ziel_fehlt" and z.bedarf_mono is not None and jetzt.mono - z.bedarf_mono < ZIEL_FEHLT_SPERRE_S:
+            return nein("zu_frueh", "ignoriert")
+        z = replace(z, bedarf_mono=jetzt.mono, bedarf_ziel=None)
+        erlaubt, grund = sync_erlaubt(z.klasse, z.am_lader, z.akku)
+        if not erlaubt:
+            return nein(grund)
+        return replace(z, sync_offen_bis=jetzt.mono + SYNC_ANTWORT_FRIST_S), (
+            ev.SyncStarten(e.grund),
+            _prot("INFO", "start_sync", "angefordert", grund=e.grund),
+        )
+    schluessel = (ziel.serie_id, ziel.folge)
+    letzter = dict(z.ziel_versuche).get(schluessel)
+    if letzter is not None and jetzt.mono - letzter < ZIEL_FEHLT_SPERRE_S:
+        return nein("zu_frueh", "ignoriert", "zu_frueh")
+    versuche = tuple((k, t) for k, t in z.ziel_versuche if k != schluessel and jetzt.mono - t < ZIEL_FEHLT_SPERRE_S)
+    z = replace(z, bedarf_mono=jetzt.mono, bedarf_ziel=schluessel, ziel_versuche=versuche + ((schluessel, jetzt.mono),))
+    erlaubt, grund = sync_erlaubt(z.klasse, z.am_lader, z.akku, nur_ziel=True, warnung_prozent=z.warnung_prozent)
     if not erlaubt:
-        return nein(grund)
+        return nein(grund, ende="offline" if grund == "netz_weg" else "regel")
     return replace(z, sync_offen_bis=jetzt.mono + SYNC_ANTWORT_FRIST_S), (
-        ev.SyncStarten(e.grund),
-        _prot("INFO", "start_sync", "angefordert", grund=e.grund),
+        ev.SyncStarten("ziel_fehlt", ziel),
+        _prot("INFO", "start_sync", "angefordert", grund="ziel_fehlt", ziel=ziel.serie_id, folge=ziel.folge),
     )
 
 
@@ -387,7 +435,7 @@ def _leser_verbindung(z: Zustand, jetzt: Jetzt, grund: str) -> tuple[Zustand, Au
 
 def _verarbeite(z: Zustand, e: ev.Ereignis | ev.InternesEreignis, jetzt: Jetzt) -> tuple[Zustand, Ausgabe]:
     if isinstance(e, ev.SitzungGeaendert):
-        z = replace(z, spielt=e.spielt, figur_liegt=e.figur_liegt, unbekannt=e.zustand == "unbekannt")
+        z = replace(z, spielt=e.spielt, figur_liegt=e.figur_liegt, unbekannt=e.zustand == "unbekannt", wartet_medien=e.wartet_medien)
         if ausschalten_laeuft(z) and not z.spielt:
             # vor oder während des Ausblendens hat das Hörspiel geendet (Folge zu Ende, abgehoben): nichts mehr auszublenden
             return _herunterfahren(z, z.aus_grund, ev.GrenzeGesetzt(GRENZE_AUSBLENDEN, None))
@@ -473,6 +521,11 @@ def _verarbeite(z: Zustand, e: ev.Ereignis | ev.InternesEreignis, jetzt: Jetzt) 
 
     if isinstance(e, ev.SyncGestartet):
         return replace(z, sync_laeuft=True, sync_offen_bis=None), ()
+    if isinstance(e, ev.SyncAbgebrochen) and e.grund == ABBRUCH_FUER_ZIEL:
+        # ein Abbruch für ein neues Ziel (W1): ``app`` startet gleich neu, der Sync läuft für ``idle`` weiter (sonst fährt die Box in der Lücke herunter)
+        return z, (_prot("DEBUG", "sync", "abbruch_fuer_ziel"),)
+    if isinstance(e, ev.ZielHolen):
+        return replace(z, sync_offen_bis=None), ()  # jedes ``ZielHolen`` ist die Antwort auf die Anfrage
     if isinstance(e, (ev.SyncFertig, ev.SyncAbgebrochen)):
         return replace(z, sync_laeuft=False, sync_offen_bis=None), ()
     if isinstance(e, ev.UpdateGestartet):
@@ -535,7 +588,7 @@ def _im_herunterfahren(z: Zustand, e: ev.Ereignis | ev.InternesEreignis, jetzt: 
         return _zurueck_aus_herunterfahren(z, jetzt, _prot("INFO", "herunterfahren", "simulation_zurueck"))
     # Umgebung nachführen, damit die Rückkehr auf dem richtigen Stand beginnt (keine Befehle)
     if isinstance(e, ev.SitzungGeaendert):
-        z = replace(z, spielt=e.spielt, figur_liegt=e.figur_liegt, unbekannt=e.zustand == "unbekannt")
+        z = replace(z, spielt=e.spielt, figur_liegt=e.figur_liegt, unbekannt=e.zustand == "unbekannt", wartet_medien=e.wartet_medien)
     elif isinstance(e, ev.LernenGeaendert):
         z = replace(z, lernt=e.aktiv)
     elif isinstance(e, ev.LaderGeaendert):
@@ -544,6 +597,13 @@ def _im_herunterfahren(z: Zustand, e: ev.Ereignis | ev.InternesEreignis, jetzt: 
         z = replace(z, quellen=StromQuellen(z.quellen.pisugar, None))
     elif isinstance(e, ev.NetzKlasse):
         z = replace(z, klasse=e.klasse)
+    elif isinstance(e, ev.SyncBedarf) and e.grund == "ziel_fehlt":
+        ziel = _als_ziel(e.ziel)
+        if ziel is not None:  # die Sitzung wartet auf die Antwort (W1): beschlossenes Herunterfahren heißt „beschäftigt“
+            return z, (
+                _prot("INFO", "sync", "nicht_erlaubt", sync_grund=e.grund, grund="herunterfahren"),
+                ev.ZielHolen(ziel.serie_id, ziel.folge, "ende", "beschaeftigt"),
+            )
     return z, ()
 
 

@@ -319,12 +319,12 @@ def test_herunterfahren_mit_laufender_wiedergabe_pausiert_zuerst(monkeypatch):
     ]
 
 
-ALLE_TOENE = ["start", "unbekannt", "fehler", "hinweis", "lernen_beginn", "lernen_ende", "akku_leer", "akku_warnung", "lader", "gute_nacht", "pruef_ok", "pruef_fehler"]
+ALLE_TOENE = ["start", "unbekannt", "fehler", "hinweis", "lernen_beginn", "lernen_ende", "akku_leer", "akku_warnung", "lader", "gute_nacht", "holen", "pruef_ok", "pruef_fehler"]
 
 
 @pytest.mark.parametrize(
     "ton, erwartet",
-    [(t, "hinweis" if t in {"start", "unbekannt", "lernen_beginn", "lernen_ende", "fehler", "akku_leer", "akku_warnung"} else t) for t in ALLE_TOENE],
+    [(t, "hinweis" if t in {"start", "unbekannt", "lernen_beginn", "lernen_ende", "fehler", "akku_leer", "akku_warnung", "holen"} else t) for t in ALLE_TOENE],
 )
 def test_regel2_toene_unter_stumm(monkeypatch, ton, erwartet):
     k = baue(monkeypatch, ("quiet", fake_teil({ev.Takt: [ev.TonSpielen(ton)]}, kennzeichen="stumm")))
@@ -659,3 +659,73 @@ def test_kern_frist_10_s_ohne_antwort():
     assert not [b for b in k.sende(ev.Takt(), dt=9.9) if isinstance(b, ev.Abspielen)]
     out = k.sende(ev.Takt(), dt=0.2)
     assert [b.serie_id for b in out if isinstance(b, ev.Abspielen)] == ["ueb"]
+
+
+# --- W1: Spielen während des Syncs (Kette Sitzung -> idle -> Sitzung in einem Durchlauf; ``ZustandMelden.wartet_medien``) ------------
+
+
+def _kern_mit_netz(klasse, strom=False, akku=80):
+    from conftest import KernHarnisch
+
+    k = KernHarnisch()
+    k.sende(ev.NetzKlasse(klasse))
+    k.sende(ev.LaderGeaendert(strom))
+    if akku is not None:
+        k.sende(ev.AkkuStand(akku))
+    return k
+
+
+def _befehle(out):
+    return [o for o in out if not isinstance(o, (ev.ZustandMelden, ev.Protokoll))]
+
+
+def test_kette_auflegen_bedarf_ablehnung_rueckfall_in_einem_durchlauf():
+    from conftest import UID_FEHLT
+
+    k = _kern_mit_netz("offline")
+    out = k.sende(ev.Aufgelegt(UID_FEHLT, "ntag", False, 1, "v1"))
+    abspielen = [o for o in out if isinstance(o, ev.Abspielen)]
+    assert [(a.serie_id, a.datei) for a in abspielen] == [("ueb", "u1.mp3")]  # ``idle`` lehnt ab (offline), der Rückfall spielt sofort
+    assert not [o for o in out if isinstance(o, ev.SyncStarten)]
+    assert k.modus == "spielt" and k.z.session.medien_ziel is None
+
+
+def test_kette_auflegen_bedarf_sync_starten_und_warten_bis_zielholen_laeuft():
+    from conftest import UID_FEHLT
+
+    k = _kern_mit_netz("home")
+    out = k.sende(ev.Aufgelegt(UID_FEHLT, "ntag", False, 1, "v1"))
+    (start,) = [o for o in out if isinstance(o, ev.SyncStarten)]
+    assert start.grund == "ziel_fehlt" and start.ziel == ev.Ziel("unbekannte-serie")
+    assert not [o for o in out if isinstance(o, ev.Abspielen)]  # die Sitzung wartet still auf ``app``
+    assert k.modus == "pausiert"
+    assert [m.wartet_medien for m in out if isinstance(m, ev.ZustandMelden)] == [False]
+    out = k.sende(ev.ZielHolen("unbekannte-serie", None, "laeuft"))
+    assert ev.TonSpielen("holen") in out
+    assert [m.wartet_medien for m in out if isinstance(m, ev.ZustandMelden)] == [True]
+    assert k.z.teil["idle"].wartet_medien  # für ``idle`` ist das „belegt“
+
+
+def test_kette_ablehnung_im_hotspot_mit_wenig_akku_ist_regel_und_rueckfall():
+    from conftest import UID_FEHLT
+
+    k = _kern_mit_netz("hotspot", strom=False, akku=10)
+    out = k.sende(ev.Aufgelegt(UID_FEHLT, "ntag", False, 1, "v1"))
+    assert [o.serie_id for o in out if isinstance(o, ev.Abspielen)] == ["ueb"]
+
+
+def test_ziel_holen_ende_aus_app_erreicht_die_sitzung_ueber_den_kern():
+    from conftest import UID_FEHLT
+
+    k = _kern_mit_netz("home")
+    k.sende(ev.Aufgelegt(UID_FEHLT, "ntag", False, 1, "v1"))
+    out = k.sende(ev.ZielHolen("unbekannte-serie", None, "ende", "abbruch"))
+    assert [o.serie_id for o in out if isinstance(o, ev.Abspielen)] == ["ueb"]
+
+
+def test_zustand_melden_traegt_wartet_medien_nur_im_warten_mit_laufendem_holen():
+    from conftest import UID_S1
+
+    k = _kern_mit_netz("home")
+    out = k.sende(ev.Aufgelegt(UID_S1, "ntag", False, 1, "v1"))
+    assert [m.wartet_medien for m in out if isinstance(m, ev.ZustandMelden)] == [False]

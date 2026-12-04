@@ -134,3 +134,19 @@ async def test_verbindungsverlust_beendet_die_ton_pause():
     p._ton_pause = True
     p._trenne()
     assert p._ton_pause is False
+
+
+async def test_folge_ende_traegt_teil_nur_wenn_das_abspielen_gekuerzt_war():
+    """W1: ``FolgeZuEnde.teil`` kommt aus ``Abspielen.gekuerzt`` des laufenden Abspielens; ein späteres ungekürztes Abspielen setzt es zurück."""
+    c = FakeClient(zustaende=("stop",))
+    p, e = mk(c)
+    p._gen = 4
+    p._gekuerzt = True
+    p._folge_ende({})
+    (ende,) = [x for x in e if isinstance(x, ev.FolgeZuEnde)]
+    assert ende.teil is True and ende.gen == 4
+    e.clear()
+    p._gekuerzt = False
+    p._folge_ende({})
+    (ende,) = [x for x in e if isinstance(x, ev.FolgeZuEnde)]
+    assert ende.teil is False

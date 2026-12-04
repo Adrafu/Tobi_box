@@ -246,3 +246,107 @@ def test_weiter_nach_track(art, datei, index, track, erwartet):
 def test_zurueck_nach_track_mit_3_s_grenze(track, position, erwartet_track):
     s = pointer.zurueck("rip", 1, track, position)
     assert (s.datei, s.index, s.track, s.grund) == ("rip", 1, erwartet_track, "trackwechsel")
+
+
+# --- W1: Rechnen in ``Serie.soll``, Lücken, Teilfolgen (``spielen-waehrend-sync.md`` 7.3) ----------------------------
+
+
+def _soll_serie(**kw):
+    """Soll f1, f2, f3, f4; da sind f1 und f3 (f2 und f4 fehlen); f3 ist eine Teilfolge (Track 2 fehlt noch)."""
+    felder = dict(
+        folgen=("f1", "f3"),
+        tracks={"f1": ("f1",), "f3": ("f3/01.mp3", "f3/02.mp3")},
+        soll=("f1", "f2", "f3", "f4"),
+        fehlende_tracks={"f3": frozenset({"f3/02.mp3"})},
+    )
+    felder.update(kw)
+    return ev.Serie("s", "S", "normal", "s", **felder)
+
+
+def test_folgen_von_ist_soll_sonst_folgen():
+    assert pointer.folgen_von(_soll_serie()) == ("f1", "f2", "f3", "f4")
+    assert pointer.folgen_von(ev.Serie("s", "S", "normal", "s", ("a", "b"))) == ("a", "b")
+
+
+def test_track_fehlt_nur_fuer_tracks_in_der_fehlend_liste():
+    s = _soll_serie()
+    assert pointer.track_fehlt(s, "f3", 1) and not pointer.track_fehlt(s, "f3", 0) and not pointer.track_fehlt(s, "f1", 0)
+    assert not pointer.track_fehlt(s, "f3", 7)  # ausserhalb der Liste: nicht „fehlend“
+
+
+def test_index_zaehlt_in_soll():
+    s = _soll_serie()
+    z = ev.Zeiger("serie", "s", "f3", 2, 0, 0.0, 1)
+    assert pointer.index_am_zeiger(s, z) == 2 and pointer.aktueller_index(s, "f3", 0) == 2
+    assert pointer.springe(s, 2, 1) == ("f4", 3) and pointer.springe(s, 3, 1) == ("f1", 0)
+
+
+def test_ort_am_zeiger_fehlende_folge_nimmt_die_erste_vorhandene_ab_dem_platz_der_fehlenden():
+    s = _soll_serie()
+    z = ev.Zeiger("serie", "s", "f2", 1, 0, 12.0, 1)
+    o = pointer.ort_am_zeiger(s, z)
+    assert (o.datei, o.index, o.track, o.position_s, o.folge_fehlte) == ("f3", 2, 0, 0.0, True)
+
+
+def test_ort_am_zeiger_fehlender_track_nimmt_die_naechste_vorhandene_folge():
+    s = _soll_serie()
+    z = ev.Zeiger("serie", "s", "f3", 2, 1, 5.0, 1)
+    o = pointer.ort_am_zeiger(s, z)
+    assert (o.datei, o.index, o.track, o.folge_fehlte) == ("f1", 0, 0, True)  # nach f3 kommt f4 (fehlt) und dann zyklisch f1
+
+
+def test_ort_am_zeiger_ohne_zeiger_erste_folge_in_soll_fehlt_dann_die_erste_vorhandene():
+    s = _soll_serie(soll=("f0", "f1", "f2", "f3"))
+    o = pointer.ort_am_zeiger(s, None)
+    assert (o.datei, o.index, o.folge_fehlte) == ("f1", 1, True)
+
+
+def test_lesezeichen_nennt_folge_und_track_ohne_ruecksprung_auch_wenn_sie_fehlen():
+    s = _soll_serie()
+    assert pointer.lesezeichen(s, "serie", None, None) == ("f1", 0)
+    assert pointer.lesezeichen(s, "serie", None, ev.Zeiger("serie", "s", "f2", 1, 3, 9.0, 1)) == ("f2", 0)  # Track hinter der Liste: 0
+    assert pointer.lesezeichen(s, "serie", None, ev.Zeiger("serie", "s", "f3", 2, 1, 9.0, 1)) == ("f3", 1)
+    assert pointer.lesezeichen(s, "serie", None, ev.Zeiger("serie", "s", "weg", 3, 0, 0.0, 1)) == ("f4", 0)  # unbekannte Folge: Platz laut Index
+    assert pointer.lesezeichen(s, "folge", "f3", ev.Zeiger("folge", "s", "f3", None, 1, 1.0, 1)) == ("f3", 1)
+    assert pointer.lesezeichen(ev.Serie("s", "S", "normal", "s", ()), "serie", None, None) == (None, 0)
+
+
+def test_naechste_ohne_geholt_ist_die_naechste_vorhandene_folge():
+    s = _soll_serie()
+    n = pointer.naechste(s, "f1", 0)
+    assert (n.datei, n.index, n.fehlt) == ("f3", 2, False)
+    assert pointer.naechste_folge(s, "f3", 2) == ("f1", 0)  # f4 fehlt: zyklisch zur ersten vorhandenen
+
+
+def test_naechste_mit_geholt_und_fehlender_folge_zeigt_auf_sie():
+    s = _soll_serie()
+    n = pointer.naechste(s, "f1", 0, geholt=True)
+    assert (n.datei, n.index, n.fehlt) == ("f2", 1, True)
+    n = pointer.naechste(s, "f3", 2, geholt=True)
+    assert (n.datei, n.fehlt) == ("f4", True)
+
+
+def test_naechste_mit_geholt_aber_folge_da_ist_normal():
+    s = _soll_serie(folgen=("f1", "f2", "f3"), tracks={"f1": ("f1",), "f2": ("f2",), "f3": ("f3/01.mp3", "f3/02.mp3")})
+    n = pointer.naechste(s, "f1", 0, geholt=True)
+    assert (n.datei, n.fehlt) == ("f2", False)
+
+
+def test_weiter_naechster_track_fehlt_geholt_gibt_fehlt_sonst_naechster_vorhandener():
+    s = ev.Serie(
+        "s", "S", "normal", "s", ("f1",), {"f1": ("f1/01.mp3", "f1/02.mp3", "f1/03.mp3")}, soll=("f1",),
+        fehlende_tracks={"f1": frozenset({"f1/02.mp3"})},
+    )
+    sp = pointer.weiter(s, "serie", "f1", 0, 0, geholt=True)
+    assert (sp.datei, sp.track, sp.fehlt) == ("f1", 1, True)
+    sp = pointer.weiter(s, "serie", "f1", 0, 0)
+    assert (sp.track, sp.fehlt) == (2, False)
+
+
+def test_weiter_letzter_track_naechste_folge_fehlt_geholt_gibt_fehlt():
+    s = _soll_serie()
+    sp = pointer.weiter(s, "serie", "f1", 0, 0, geholt=True)
+    assert (sp.datei, sp.index, sp.track, sp.grund, sp.fehlt) == ("f2", 1, 0, "folgenende", True)
+    sp = pointer.weiter(s, "serie", "f1", 0, 0)
+    assert (sp.datei, sp.fehlt) == ("f3", False)
+    assert pointer.weiter(s, "folge", "f1", 0, 0, geholt=True) is None  # Folgen-Tobie am letzten Track: nur Hinweiston

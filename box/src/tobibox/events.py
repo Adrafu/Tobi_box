@@ -49,6 +49,18 @@ class Serie:
     #: Dauer je Track in Sekunden, parallel zu ``tracks`` (Entscheidung I, 09.11.); ``None``: unbekannt.
     #: Fehlt der Eintrag einer Folge, ist ihre Dauer unbekannt.
     dauern: Mapping[str, tuple[float | None, ...]] = field(default_factory=dict)
+    #: Folgen laut ``serie.json`` in maßgeblicher Reihenfolge, ohne die gewollt Weggelassenen (B4); leer ohne ``serie.json``
+    #: (04.12., W1). ``folgen`` sind die vorhandenen, ``fehlend`` (abgeleitet) die in ``soll``, die noch nicht da sind.
+    soll: tuple[str, ...] = ()
+    #: Teilfolgen (W1, ``var/teilfolgen.json``): Name der Folge -> Tracks, die noch nicht da sind (gleiche Pfade wie in ``tracks``).
+    #: Eine Folge ohne Eintrag ist vollständig. Bei einer Teilfolge ist ``tracks[folge]`` die **Soll-Liste** aller Tracks.
+    fehlende_tracks: Mapping[str, frozenset[str]] = field(default_factory=dict)
+
+    @property
+    def fehlend(self) -> tuple[str, ...]:
+        """Folgen in ``soll``, die noch nicht da sind (Reihenfolge von ``soll``)."""
+        da = set(self.folgen)
+        return tuple(f for f in self.soll if f not in da)
 
     def __post_init__(self) -> None:
         fehlend = [f for f in self.folgen if f not in self.tracks]
@@ -57,6 +69,21 @@ class Serie:
             for f in fehlend:
                 voll[f] = (f,)
             object.__setattr__(self, "tracks", voll)
+
+
+@dataclass(frozen=True, slots=True)
+class Ziel:
+    """Was geholt wird (04.12., W1): Serie (Serien-Tobie, ``folge`` ``None``) oder Folge (Folgen-Tobie) mit Lesezeichen.
+
+    Die Sitzung füllt Serie, Folge und Lesezeichen (``lesezeichen_track`` ist der **wirksame** Start: Der Lesezeichen-Ablauf, Entscheidung N,
+    ist schon angewandt); ``app`` ergänzt ``ordner`` aus der gültigen Auswahl. **Gleichheit** nur über ``serie_id`` und ``folge``
+    (das Lesezeichen und ``ordner`` zählen nicht)."""
+
+    serie_id: str
+    ordner: str | None = field(default=None, compare=False)
+    folge: str | None = None
+    lesezeichen_folge: str | None = field(default=None, compare=False)
+    lesezeichen_track: int = field(default=0, compare=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -231,6 +258,9 @@ class FolgeZuEnde(Ereignis):
     serie_id: str
     datei: str
     gen: int | None = field(default=None, compare=False)  # Generation des letzten ``Abspielen``
+    #: 04.12., W1: Das letzte ``Abspielen`` hatte ``gekuerzt=True`` (Liste vor einer Lücke abgeschnitten): Das ist das Ende des vorhandenen
+    #: Stücks, **nicht** das Ende der Folge (``core-interface.md`` 9, Punkt 16).
+    teil: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -479,6 +509,20 @@ class SyncAbgebrochen(Ereignis):
 
 
 @dataclass(frozen=True, slots=True)
+class ZielHolen(Ereignis):
+    """Was mit dem Holen **dieses** Ziels geschieht (04.12., W1; ``core-interface.md`` 3.6): Antwort auf eine Anfrage mit Ziel (``SyncBedarf``,
+    ``SyncStarten``). Von ``app`` oder intern von ``idle`` (Ablehnung). ``folge`` ist ``None`` bei einem Serien-Ziel.
+
+    ``laeuft``: die Ziel-Phase des Syncs hat begonnen. ``vorgemerkt``: Ein Lauf ist in einer Phase ohne Abbruch, die Ziel-Phase folgt gleich.
+    ``ende``: genau eins beim Verlassen der Ziel-Phase, ``grund`` ist ``None`` bei „fertig“, sonst der Grund."""
+
+    serie_id: str
+    folge: str | None
+    stand: Literal["laeuft", "vorgemerkt", "ende"]
+    grund: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class UpdateGestartet(Ereignis):
     version: str
 
@@ -522,6 +566,8 @@ class SitzungGeaendert(InternesEreignis):
     figur_liegt: bool
     spielt: bool
     serie_id: str | None
+    #: 04.12., W1: Die Sitzung wartet auf Medien (Holen läuft); für ``idle`` ist das „belegt“.
+    wartet_medien: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -530,9 +576,10 @@ class SyncBedarf(InternesEreignis):
     ``idle`` entscheidet nach den Regeln des Syncs, ob daraus ein ``SyncStarten`` wird."""
 
     grund: Literal["konfig_neu", "ziel_fehlt"]
-    #: Nur bei ``ziel_fehlt`` (Runde 4, CB-4): ``(serie_id, folge)`` des Ziels, das fehlt (``folge`` ``None`` bei einem Serien-Ziel). ``app`` entscheidet damit
+    #: Nur bei ``ziel_fehlt`` (Runde 4, CB-4; 04.12., W1: jetzt ``Ziel``, bisher ``(serie_id, folge)``): das Ziel, das fehlt. ``app`` entscheidet damit
     #: nach 5.5, ob ein Lauf etwas holen kann. Zählt nicht zum Vergleich (wie ``Zuordnung.name``): bestehende Aufrufer und Tests bleiben gültig.
-    ziel: tuple[str, str | None] | None = field(default=None, compare=False)
+    #: ``idle`` nimmt auch das alte Paar ``(serie_id, folge)`` an.
+    ziel: Ziel | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -619,6 +666,8 @@ class Abspielen(Befehl):
     #: trägt sie in ``PlayerPosition``, ``TrackWechsel`` und ``FolgeZuEnde`` ein. Gehört nicht
     #: zum Vergleich (Tests prüfen sie gezielt).
     gen: int = field(default=0, compare=False)
+    #: 04.12., W1: Die Liste ist vor einer Lücke abgeschnitten (Teilfolge, solange geholt wird); der Player setzt dann ``FolgeZuEnde.teil``.
+    gekuerzt: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -666,6 +715,7 @@ class TonSpielen(Befehl):
         "gute_nacht",
         "pruef_ok",
         "pruef_fehler",
+        "holen",
     ]
 
 
@@ -698,6 +748,8 @@ class ZustandMelden(Befehl):
     figur_liegt: bool
     folge: str | None = None  # Name der aktuellen Folge (Statusfeld ``folge``, optional)
     track: int | None = None
+    #: 04.12., W1: Die Sitzung wartet auf Medien und das Holen läuft (der Ring zeigt ``laedt``); ``session`` berechnet es wie ``kennzeichen``
+    wartet_medien: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -710,6 +762,9 @@ class SyncStarten(Befehl):
     #: ``konfig_neu`` und ``ziel_fehlt`` (12.11.): die Konfiguration oder ein aufgelegter Tobie zeigt auf Medien, die lokal fehlen
     #: ``auswahl_neu`` und ``loeschen_bestaetigt`` (01.12., Auswahl je Box): ``app`` gibt sie selbst aus
     grund: Literal["ha", "start_lader", "konfig_neu", "ziel_fehlt", "auswahl_neu", "loeschen_bestaetigt"]
+    #: 04.12., W1: nur bei ``ziel_fehlt``: das Ziel, das gerade fehlt; der Lauf beginnt dann mit der Ziel-Phase. Zählt nicht zum Vergleich (wie ``SyncBedarf.ziel``):
+    #: bestehende Tests, die ``SyncStarten("ziel_fehlt")`` erwarten, bleiben gültig; wer das Ziel prüft, liest ``.ziel``.
+    ziel: Ziel | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True, slots=True)

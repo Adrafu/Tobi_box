@@ -38,6 +38,7 @@ PEGEL_DB: dict[str, float] = {
     "akku_warnung": -7.33,  # gemessen mit tools/lautheit.py (-18,0 LUFS)
     "lader": -6.93,  # gemessen mit tools/lautheit.py (-18,0 LUFS)
     "gute_nacht": -8.57,  # gemessen mit tools/lautheit.py (-18,0 LUFS)
+    "holen": -7.86,  # gemessen mit tools/lautheit.py (-18,0 LUFS)
 }
 
 # Name -> Folge aus (Frequenz in Hz, Dauer in s); 0 Hz ist eine Pause
@@ -57,6 +58,8 @@ TOENE: dict[str, list[tuple[float, float]]] = {
     "lader": [(698.46, 0.07), (1046.5, 0.12)],
     # Gute Nacht (Entscheidung R, 10.11.): Karte aufgelegt; ruhig, abwärts, etwas länger als ``hinweis``
     "gute_nacht": [(783.99, 0.14), (659.25, 0.14), (523.25, 0.28)],
+    # Holen (W1, 04.12., E7): Die Box holt das Hörspiel erst; kurz, freundlich, aufwärts, ein wenig offen am Ende (Platzhalter bis zur echten Fassung)
+    "holen": [(587.33, 0.10), (880.0, 0.10), (783.99, 0.16)],
 }
 
 

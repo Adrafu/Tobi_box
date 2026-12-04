@@ -174,6 +174,10 @@ class SitzungsHarnisch:
             gesammelt += self.sende(ev.Takt(), dt=schritt)
         return gesammelt
 
+    def rueckfall(self) -> list:
+        """Die Antwortfrist des stillen Wartens auf Medien läuft ab (W1): gibt alles zurück, was dabei geschieht (der Rückfall, K3)."""
+        return self.takt(session.MEDIEN_ANTWORT_FRIST_S + 0.1)
+
     # --- Hilfen zum Herstellen der sechs Zustände -------------------------
 
     def auflegen(self, uid=UID_S1, vorgang="v1", typ="ntag") -> list:

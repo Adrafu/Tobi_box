@@ -58,6 +58,10 @@
       "sha256": "e4f92982d1ae199b886e4dde839f5c3e811b74639bff7f85d0dbc11917b96259",
       "lufs": -18.0
     },
+    "sounds/holen.wav": {
+      "sha256": "e83e443e5dfd6cbc431b76cda4e3a1c67c8cb5065b8e3fd5586cac5692cab368",
+      "lufs": -18.0
+    },
     "sounds/lader.wav": {
       "sha256": "2cc4b682835e9a3821f36d7187d4da2188155fa6b3b43d3a9d5eb26339ed11e0",
       "lufs": -18.0
@@ -96,6 +100,10 @@
     },
     "sounds/sprache/hinweis.wav": {
       "sha256": "e4f92982d1ae199b886e4dde839f5c3e811b74639bff7f85d0dbc11917b96259",
+      "lufs": -18.0
+    },
+    "sounds/sprache/holen.wav": {
+      "sha256": "e83e443e5dfd6cbc431b76cda4e3a1c67c8cb5065b8e3fd5586cac5692cab368",
       "lufs": -18.0
     },
     "sounds/sprache/lader.wav": {

@@ -255,7 +255,7 @@ Nur bei `bibliothek_da`. **„Serie da“** heißt: mindestens eine Folge der Se
 | `spielt` | Vor, nächster Track fehlt, sonst | nächster vorhandener Track, sonst nächste Folge (wie heute) | `spielt` |
 | `spielt` | Folge oder Teilfolge (`teil=True`) zu Ende, nächster Track oder nächste Folge (in `soll`) fehlt, `holen` ist diese Serie | Zeiger auf den fehlenden Track bzw. die fehlende Folge (Track 0, Position 0) speichern; `TonSpielen("holen")` | `beendet` + Warten (ohne Frist) |
 | `beendet` + Warten (S4) | `BibliothekGeladen`, der Track ist da | Abspielen ab Zeiger | `spielt` |
-| `beendet` + Warten (S4) | `ZielHolen(ende)` und Track fehlt weiter, oder 10 min ohne neue Datei des Ziels | Warten beenden; wie heutiges Folgenende (nächste vorhandene Folge, sonst `beendet`) | wie heute |
+| `beendet` + Warten (S4) | `ZielHolen(ende)` und Track fehlt weiter, oder 10 min ohne neue Datei des Ziels | Warten beenden; bei einer Track-Lücke zuerst die übrigen vorhandenen Tracks derselben Folge, sonst wie heutiges Folgenende (nächste vorhandene Folge, sonst `beendet`) (PL, Review W1-2) | wie heute |
 | `beendet` + Warten (S4) | `PLACED` eines anderen Tobies | wie heute (`_auflegen` löscht das Warten) | je nach Tobie |
 | `beendet` + Warten (S4) | Zurück | wie heute in `beendet` (eben gehörte Folge noch einmal) | `spielt` |
 | `leer`, `pausiert` | `PLACED`, Ziel fehlt, „stumm“ | wie heute (`gehalten`, Hinweiston), `SyncBedarf` **ohne** Ziel (E8) | `gehalten` |

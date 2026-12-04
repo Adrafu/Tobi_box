@@ -109,6 +109,7 @@ class Player:
         self._track = 0  # Nummer des laufenden Tracks in der Folge
         self._gen = 0  # Generation des letzten ``Abspielen``; trägt jedes Ereignis
         self._gespielt = False  # es lief mindestens ein Track seit dem letzten Abspielen
+        self._gekuerzt = False  # das letzte ``Abspielen`` hatte eine vor einer Lücke abgeschnittene Liste (W1): das Ende ist ``FolgeZuEnde.teil``
         self._nichts_zu_spielen = False  # Start hinter dem letzten spielbaren Track
         self._phase = "aus"  # "aus" | "spielt" | "pause"
         self._ton_pause = False  # MPD ist nur für einen Ton angehalten (Entscheidung L); kein echtes Pausieren
@@ -209,6 +210,7 @@ class Player:
             self._ton_pause = False  # ... und gegen eine, die schon gilt (unter der Sperre: kein Wettlauf, B1)
             self._serie, self._datei = b.serie_id, b.datei
             self._gen = b.gen
+            self._gekuerzt = b.gekuerzt
             self._phase = "aus"
             self._elapsed = max(0.0, b.position_s)
             self._dauer = 0.0
@@ -734,4 +736,4 @@ class Player:
         ende = self._dauer if self._dauer > 0 else self._elapsed
         self._sende_position(spielt=False, position_s=max(ende, self._elapsed))
         logge("player", "INFO", "folge_zu_ende", "ok", daten={"serie": serie, "datei": datei})
-        self._ausgabe(ev.FolgeZuEnde(serie, datei, self._gen))
+        self._ausgabe(ev.FolgeZuEnde(serie, datei, self._gen, self._gekuerzt))

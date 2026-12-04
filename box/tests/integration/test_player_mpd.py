@@ -556,3 +556,21 @@ async def test_alle_ereignisse_tragen_die_generation_des_letzten_abspielen(cd_me
     assert spiel and {e.gen for e in spiel} == {7}
     await probe.player.abspielen(ab_tracks(gen=8))
     assert probe.alle(ev.PlayerPosition)[-1].gen == 8
+
+
+async def test_gekuerzte_liste_endet_mit_folge_zu_ende_teil(cd_medien, probe):
+    """W1: Ist das ``Abspielen`` vor einer Lücke abgeschnitten (``gekuerzt``), ist das Ende ``FolgeZuEnde(teil=True)``: ein Stück, keine fertige Folge."""
+    await probe.player.lautstaerke_setzen(20, 50)
+    b = ev.Abspielen("cdserie", "cdserie", "rip", CD3[:2], 0, 0.0, "v1", 0, True)
+    await probe.player.abspielen(b)
+    await warte(lambda: probe.alle(ev.FolgeZuEnde), 10.0, "(FolgeZuEnde nach dem gekürzten Stück)")
+    (ende,) = probe.alle(ev.FolgeZuEnde)
+    assert ende.teil is True and (ende.serie_id, ende.datei) == ("cdserie", "rip")
+    assert [w.track for w in probe.alle(ev.TrackWechsel)] == [1]
+
+
+async def test_ungekuerzte_liste_endet_mit_folge_zu_ende_ohne_teil(cd_medien, probe):
+    await probe.player.lautstaerke_setzen(20, 50)
+    await probe.player.abspielen(ab_tracks())
+    await warte(lambda: probe.alle(ev.FolgeZuEnde), 10.0, "(FolgeZuEnde nach drei Tracks)")
+    assert [e.teil for e in probe.alle(ev.FolgeZuEnde)] == [False]

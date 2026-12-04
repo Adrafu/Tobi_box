@@ -41,7 +41,7 @@ TEILAUTOMATEN: tuple[tuple[str, ModuleType], ...] = (
 
 MAX_EREIGNISSE = 32
 
-_TOENE_UNTER_STUMM = frozenset({"unbekannt", "lernen_beginn", "lernen_ende", "fehler", "akku_leer", "akku_warnung"})
+_TOENE_UNTER_STUMM = frozenset({"unbekannt", "lernen_beginn", "lernen_ende", "fehler", "akku_leer", "akku_warnung", "holen"})
 
 _RANG: dict[type, int] = {
     ev.LautstaerkeSetzen: 1,
@@ -79,10 +79,13 @@ class KernZustand:
         return self.teil["session"]
 
 
-def neuer_zustand(leerlauf_abschalten: bool = True) -> KernZustand:
-    """``leerlauf_abschalten = False``: Wartungsmodus (``[strom] leerlauf_abschalten``), nur ``idle`` wertet ihn aus."""
+def neuer_zustand(leerlauf_abschalten: bool = True, warnung_prozent: int = idle.ZIEL_AKKU_VORGABE_PROZENT) -> KernZustand:
+    """``leerlauf_abschalten = False``: Wartungsmodus (``[strom] leerlauf_abschalten``), nur ``idle`` wertet ihn aus.
+
+    ``warnung_prozent`` (``[strom] warnung_prozent``, W1): im Hotspot genügt für das Ziel eines aufgelegten Tobies ein Akku darüber (Ziel-Regel in ``idle``);
+    der Kern liest keine Konfiguration, ``app`` gibt den Wert beim Start mit."""
     teil = {name: modul.neuer_zustand() for name, modul in TEILAUTOMATEN}
-    teil["idle"] = idle.neuer_zustand(leerlauf_abschalten)
+    teil["idle"] = idle.neuer_zustand(leerlauf_abschalten, warnung_prozent)
     return KernZustand(teil=teil)
 
 
@@ -104,6 +107,7 @@ def _zusammenfassung(teil: Mapping[str, Any]) -> ev.ZustandMelden:
         figur_liegt=session.figur_liegt(sz),
         folge=sz.datei if sz.serie_id is not None else None,
         track=sz.track if sz.serie_id is not None and sz.datei is not None else None,
+        wartet_medien=session.wartet_medien(sz),
     )
 
 
@@ -227,7 +231,8 @@ def step(
             for name, modul in TEILAUTOMATEN:
                 teil[name], out = modul.step(teil[name], e, jetzt)
                 for o in out:
-                    if isinstance(o, ev.InternesEreignis):
+                    # ``ZielHolen`` ist ein äußeres Ereignis (von ``app``); gibt ``idle`` es aus (Ablehnung, W1), geht es zurück in die Warteschlange
+                    if isinstance(o, (ev.InternesEreignis, ev.ZielHolen)):
                         schlange.append(o)
                     else:
                         befehle.append(o)

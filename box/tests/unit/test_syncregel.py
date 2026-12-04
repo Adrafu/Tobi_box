@@ -105,3 +105,42 @@ async def test_nicht_erlaubter_start_meldet_immer_regel_auch_offline(tmp_path):
     sy.setze_netz("offline")
     assert await sy.start("ha") is False
     assert aus == [ev.SyncAbgebrochen("regel")]
+
+
+# --- W1: Ziel-Regel (``nur_ziel=True``, Entscheidung S6; ``spielen-waehrend-sync.md`` 5.4) ----------------------------
+
+# (Netz-Klasse, Lader, Akku, Warnung) -> erlaubt? Nur im Hotspot zählt die Warnung; genau auf der Warnung reicht nicht.
+ZIEL_TABELLE = [
+    ("home", None, None, 10, True),
+    ("home", False, 0, 10, True),
+    ("hotspot", True, None, 10, True),
+    ("hotspot", True, 1, 10, True),
+    ("hotspot", False, 11, 10, True),  # über der Warnung: das Ziel wird geholt
+    ("hotspot", False, 10, 10, False),  # genau auf der Warnung: nein
+    ("hotspot", False, 5, 10, False),
+    ("hotspot", False, 21, 20, True),  # die Warnung kommt aus der Konfiguration
+    ("hotspot", False, 20, 20, False),
+    ("hotspot", False, None, 10, False),  # Akku unbekannt, kein Lader: lieber nicht
+    ("hotspot", None, None, 10, False),
+    ("hotspot", None, 11, 10, True),
+    ("offline", True, 100, 10, False),
+    (None, True, 100, 10, False),
+]
+
+
+@pytest.mark.parametrize("klasse, lader, akku, warnung, erwartet", ZIEL_TABELLE)
+def test_ziel_regel(klasse, lader, akku, warnung, erwartet):
+    assert syncregel.sync_erlaubt(klasse, lader, akku, nur_ziel=True, warnung_prozent=warnung)[0] is erwartet
+
+
+def test_ziel_regel_ist_nie_strenger_als_die_normale_regel():
+    for klasse, lader, akku in itertools.product(("home", "hotspot", "offline", None), (True, False, None), (None, 0, 10, 11, 50, 51, 100)):
+        if syncregel.sync_erlaubt(klasse, lader, akku)[0]:
+            assert syncregel.sync_erlaubt(klasse, lader, akku, nur_ziel=True)[0], (klasse, lader, akku)
+
+
+def test_ziel_regel_grund_und_vorgabe():
+    assert syncregel.ZIEL_AKKU_VORGABE_PROZENT == 10
+    assert syncregel.sync_erlaubt("hotspot", False, 10, nur_ziel=True) == (False, "regel")
+    assert syncregel.sync_erlaubt("offline", True, 100, nur_ziel=True) == (False, "netz_weg")
+    assert syncregel.sync_erlaubt("hotspot", False, 30) == (False, "regel")  # ohne ``nur_ziel`` bleibt es bei 50 %

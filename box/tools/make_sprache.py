@@ -56,7 +56,7 @@ ANGELEGT_AM = "2026-11-09T09:00:00Z"
 
 # Kein Sprachtext (Entscheidung T, 10.11.): ``hinweis`` ist auch in der Sprachfassung nur der leise Ton.
 # Die Datei wird unverändert aus ``box/sounds/`` übernommen (gleiche Bytes, -18 LUFS, inkl. Vorlauf).
-TOENE_OHNE_SPRACHE = ("hinweis",)
+TOENE_OHNE_SPRACHE = ("hinweis", "holen")  # ``holen`` (W1, 04.12.): vorerst der Melodie-Ton; die gesprochene Fassung steht aus
 
 TOENE: dict[str, str] = {
     "start": "Tobi Box ist bereit.",

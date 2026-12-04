@@ -1519,7 +1519,7 @@ gekennzeichneten sind von Tobias oder der Projektleitung entschieden
         `holen: (Ziel, laeuft_seit: float) | None` (das Ziel, das gerade geholt wird; höchstens eins), `holen_ton_zuletzt: float | None`,
         `letzte_datei: float | None` (Zeit des letzten `BibliothekGeladen` mit neuer Datei des Ziels; für das 10-Minuten-Netz).
         `ZielHolen(laeuft)` ohne Warten setzt nur `holen`. `ZielHolen(ende)` löscht `holen` nur, wenn das Ziel gleich ist; ein `ende` für ein anderes Ziel als `medien_ziel`
-        ändert am Warten nichts. `ZustandMelden.wartet_medien` ist wahr im Warten (4).
+        ändert am Warten nichts. `ZustandMelden.wartet_medien` ist wahr im Warten, sobald das Holen läuft (`ZielHolen(laeuft)`); in der stillen Antwortfrist ist es falsch (kein Ring) (4).
     *   **„Ziel fehlt“** heißt: Serie fehlt, Folgen-Ziel fehlt, Lesezeichen-Folge steht unter den fehlenden Folgen oder Lesezeichen-Track steht in `Serie.fehlende_tracks`.
         Nur bei `bibliothek_da`. **„Serie da“** heißt: mindestens eine Folge der Serie ist da; eine Serie mit `serie.json`, aber ohne Folge, gilt als fehlend.
     *   **Zeilen der Sitzung** (neu oder geändert):

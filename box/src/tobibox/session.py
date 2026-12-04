@@ -19,6 +19,13 @@ bleibt ein beim Start liegender Tobie still und ``pausiert`` wie nach einem Dien
 Ein „beim Start liegender“ Tobie ist der erste, der höchstens ``START_TOBIE_FENSTER_S`` nach ``Bereit`` gemeldet wird. ``session`` führt die
 Strom-Quellen selbst mit (``stromwert``, ``LaderGeaendert``). Ist der Strom beim Auflegen noch unbekannt, wartet der Tobie bis zur ersten
 Messung, höchstens bis ``STROM_START_WARTEN_S`` nach ``Bereit`` (Feld ``strom_wartet_bis``); danach gilt „ohne Strom“ und er spielt.
+
+Spielen während des Syncs (W1, 04.12.; ``docs/designs/spielen-waehrend-sync.md`` 7, ``core-interface.md`` 9 Punkt 16): Fehlt das Ziel eines aufgelegten Tobies
+(Serie, Folge, Lesezeichen-Folge oder Lesezeichen-Track), wartet die Sitzung auf das Holen (``medien_ziel`` gesetzt, Zustand ``pausiert`` oder, beim
+Warten auf einen Track oder eine Folge mitten im Hören, ``beendet``). Sie fragt mit ``SyncBedarf("ziel_fehlt", ziel)`` und wartet zuerst still
+(Antwortfrist), bis ``ZielHolen(laeuft)`` kommt (dann Ton ``holen``, Ring ``laedt``, Frist ab dem ersten ``laeuft``). Kommt das Ziel (``BibliothekGeladen``),
+spielt sie ab dem Lesezeichen; geht Holen nicht oder dauert es zu lange, gilt der **Rückfall** (K3). Kommt das Ziel später, schaltet sie aus der Überraschung um
+(S3); fehlt beim Weiterspielen der nächste Track oder die nächste Folge, wartet sie am Ende (S4). Unter „stumm“ startet die Sitzung nie von selbst.
 """
 
 from __future__ import annotations
@@ -58,6 +65,16 @@ REST_REGEL_MIN_FOLGE_S = 60.0
 REST_TOLERANZ_S = 2.0
 #: Vorgabe für ``Konfig.lesezeichen_tage`` (Entscheidung N, 09.11.)
 LESEZEICHEN_TAGE = 14
+#: W1 (04.12.): So lange wartet die Sitzung still auf die Antwort auf ``SyncBedarf`` (``ZielHolen``): kein Ton, kein Ring (Design 4, Schritt 3)
+MEDIEN_ANTWORT_FRIST_S = 5.0
+#: W1: ``ZielHolen(vorgemerkt)``: die Antwortfrist wird auf so viel ab dem Auflegen verlängert (ein Lauf ist in einer Phase ohne Abbruch)
+MEDIEN_VORGEMERKT_FRIST_S = 30.0
+#: W1: So lange wartet die Sitzung ab dem ersten ``ZielHolen(laeuft)`` für das Ziel (S5), dann gilt der Rückfall
+MEDIEN_WARTEN_S = 120.0
+#: W1: Der Ton ``holen`` beim Beginn des Wartens und beim Hauptknopf kommt höchstens so oft (Tobias, 04.12.)
+HOLEN_TON_ABSTAND_S = 10.0
+#: W1: Sicherheitsnetz im Warten am Ende (S4): So lange ohne neue Datei des Ziels, dann endet das Warten wie ein Folgenende
+MEDIEN_NETZ_S = 600.0
 _EPS = 1e-9
 
 Modus = Literal["leer", "spielt", "pausiert", "beendet", "gehalten", "unbekannt"]
@@ -122,6 +139,16 @@ class Zustand:
     lern_wartet_bis: float | None = None
     # Ziel, das der wartende Tobie beim Beginn des Wartens hatte; ``None``: unbekannter Tobie (Entscheidung H, 07.11.).
     lern_ziel: ev.Zuordnung | None = None
+    # --- Spielen während des Syncs (W1, 04.12.; ``core-interface.md`` 9 Punkt 16) ---
+    # ``medien_ziel``: gesetzt = die Sitzung wartet auf Medien. ``medien_seit``: ``mono`` des Auflegens (für die verlängerte Antwortfrist).
+    # ``medien_wartet_bis``: Ende der Antwortfrist bzw. der Frist (``mono``); ``None``: Warten ohne Frist (S4, am Ende des Vorhandenen).
+    medien_ziel: ev.Ziel | None = None
+    medien_seit: float | None = None
+    medien_wartet_bis: float | None = None
+    # ``holen``: das Ziel, das gerade geholt wird, mit ``mono`` des ersten ``laeuft`` (höchstens eins); nur ``ZielHolen(ende)`` löscht es
+    holen: tuple[ev.Ziel, float] | None = None
+    holen_ton_zuletzt: float | None = None  # ``mono`` des letzten Tons ``holen`` (höchstens alle ``HOLEN_TON_ABSTAND_S``)
+    letzte_datei: float | None = None  # ``mono`` der letzten neuen Datei des Ziels (``BibliothekGeladen``); Sicherheitsnetz ``MEDIEN_NETZ_S``
 
 
 def neuer_zustand() -> Zustand:
@@ -134,6 +161,108 @@ def kennzeichen(zustand: Zustand) -> str:
 
 def figur_liegt(zustand: Zustand) -> bool:
     return zustand.figur is not None
+
+
+def _still(z: Zustand) -> bool:
+    """Wartet die Sitzung noch still (Antwortfrist, das Holen läuft für dieses Ziel noch nicht)? Dann kein Ton und kein Ring (K5)."""
+    return z.medien_ziel is not None and (z.holen is None or z.holen[0] != z.medien_ziel)
+
+
+def wartet_medien(zustand: Zustand) -> bool:
+    """Die Sitzung wartet auf Medien **und** das Holen läuft (``ZustandMelden.wartet_medien``, ``SitzungGeaendert.wartet_medien``): Ring ``laedt``, für ``idle`` belegt."""
+    return zustand.medien_ziel is not None and not _still(zustand)
+
+
+def _holt(z: Zustand, serie_id: str | None, art: str | None = None, folge: str | None = None) -> bool:
+    """Wird für diesen Tobie gerade geholt (``ZielHolen(laeuft)`` ohne ``ende``)?
+
+    Wahr nur, wenn ``holen`` ein Serien-Ziel dieser Serie ist (``folge`` ``None``) oder genau die Folge des Tobies. Ein Folgen-Ziel ``(Serie, f3)``
+    zählt für einen Serien-Tobie nicht. ``art``/``folge`` sind die des Tobies; ohne Angabe die des laufenden Ziels (``z.ziel``, ``z.datei``)."""
+    if serie_id is None or z.holen is None or z.holen[0].serie_id != serie_id:
+        return False
+    if art is None:
+        art, folge = z.ziel, z.datei
+    h = z.holen[0].folge
+    return h is None or (art == "folge" and h == folge)
+
+
+def _ohne_warten(z: Zustand) -> Zustand:
+    """Das Warten auf Medien endet (Auflegen, Abheben, Start eines Ziels); ``holen`` bleibt: geholt wird weiter."""
+    return replace(z, **_MEDIEN_AUS)
+
+
+#: Felder, die das Warten auf Medien beenden (für ``replace`` und ``_ruhe``); ``holen`` und ``holen_ton_zuletzt`` bleiben
+_MEDIEN_AUS: dict[str, None] = {"medien_ziel": None, "medien_seit": None, "medien_wartet_bis": None}
+
+
+def _tracks_da(serien: tuple[ev.Serie, ...], serie_id: str | None) -> int:
+    """Anzahl der Tracks der Serie, die wirklich da sind (ohne die fehlenden Tracks von Teilfolgen)."""
+    for s in serien:
+        if s.id == serie_id:
+            return sum(len(pointer.tracks_von(s, f)) - len(s.fehlende_tracks.get(f, ())) for f in s.folgen)
+    return 0
+
+
+def _lesezeichen_abgelaufen(z: Zustand, zeiger: ev.Zeiger | None, jetzt: Jetzt) -> bool:
+    """Wie in ``_lesezeichen`` (Entscheidung N): ist der Zeiger länger als ``lesezeichen_tage`` nicht benutzt?"""
+    tage = z.konfig.lesezeichen_tage if z.konfig is not None else LESEZEICHEN_TAGE
+    return pointer.lesezeichen_abgelaufen(pointer.lesezeichen_alter_s(zeiger, jetzt.wall, jetzt.zeit_ok), tage)
+
+
+def _ziel_fehlt_art(z: Zustand, zuo: ev.Zuordnung | None, jetzt: Jetzt) -> tuple[ev.Ziel, str] | None:
+    """Fehlt das Ziel der Zuordnung? (Nur bei geladener Bibliothek; Aktionen und unbekannte Tobies nie.)
+
+    Gibt ``(Ziel, Art)`` zurück, das Ziel mit dem **wirksamen** Lesezeichen (Ablauf nach Entscheidung N schon angewandt). Art:
+    ``serie_fehlt`` (Serie fehlt oder hat laut ``serie.json`` keine einzige Folge, R2-7), ``folge_fehlt`` (Folgen-Ziel fehlt) oder
+    ``lesezeichen`` (Serie da; die Lesezeichen-Folge steht in ``fehlend`` oder der Lesezeichen-Track in ``fehlende_tracks``).
+    Ohne ``Serie.soll`` und ohne Teilfolgen kann nur Serie oder Folgen-Ziel fehlen (wie vor W1)."""
+    if not z.bibliothek_da or zuo is None or zuo.typ not in ("serie", "folge") or zuo.serie_id is None:
+        return None
+    folge = zuo.folge if zuo.typ == "folge" else None
+    serie = _serie(z, zuo.serie_id)
+    art = "folge" if zuo.typ == "folge" else "serie"
+
+    def _mit_lesezeichen(ordner: str | None, ziel_folge: str | None, art_: str) -> ev.Ziel:
+        """Das Ziel mit dem Lesezeichen des Zeigers (auch wenn die Serie fehlt), damit der Sync dort anfängt und der Zeiger nicht überschrieben wird."""
+        zg = z.zeiger.get(pointer.schluessel(art_, zuo.serie_id, ziel_folge or ""))  # type: ignore[arg-type]
+        if zg is None or not zg.datei or (art_ == "folge" and zg.datei != ziel_folge):
+            return ev.Ziel(zuo.serie_id, ordner, ziel_folge)  # type: ignore[arg-type]
+        return ev.Ziel(zuo.serie_id, ordner, ziel_folge, zg.datei, 0 if _lesezeichen_abgelaufen(z, zg, jetzt) else zg.track)  # type: ignore[arg-type]
+
+    if serie is None or (not serie.folgen and serie.soll):
+        return _mit_lesezeichen(serie.ordner if serie is not None else None, folge, art), "serie_fehlt"
+    if zuo.typ == "folge" and (zuo.folge is None or zuo.folge not in serie.folgen):
+        return _mit_lesezeichen(serie.ordner, folge, art), "folge_fehlt"
+    zeiger = z.zeiger.get(pointer.schluessel(art, serie.id, folge or ""))  # type: ignore[arg-type]
+    datei, track = pointer.lesezeichen(serie, art, folge, zeiger)  # type: ignore[arg-type]
+    if datei is None:
+        return None
+    if zeiger is not None and zeiger.datei == datei and _lesezeichen_abgelaufen(z, zeiger, jetzt):
+        track = 0  # abgelaufen: die Folge beginnt von vorn
+    if datei not in serie.folgen or pointer.track_fehlt(serie, datei, track):
+        return ev.Ziel(serie.id, serie.ordner, folge, datei, track), "lesezeichen"
+    return None
+
+
+def _figur_ziel(z: Zustand, konfig: ev.Konfig) -> tuple[ev.Zuordnung, ev.Serie, str | None] | None:
+    """Das Ziel der liegenden Figur nach ``konfig``, wenn Serie (und bei einem Folgen-Ziel die Folge) da sind: ``(Zuordnung, Serie, Folge)``.
+
+    Gemeinsam für ``_konfig_figur`` und den Rückfall (S3, ``fakten.md`` 4.4). ``None``: keine Figur, Aktion, unbekannt, Serie oder Folge fehlt."""
+    f = z.figur
+    if f is None or f.uid is None or f.art == "aktion":
+        return None
+    zuo = konfig.zuordnungen.get(f.uid)
+    if zuo is None or zuo.typ not in ("serie", "folge"):
+        return None
+    serie = _serie(z, zuo.serie_id)
+    if serie is None:
+        return None
+    folge: str | None = None
+    if zuo.typ == "folge":
+        if zuo.folge is None or zuo.folge not in serie.folgen:
+            return None
+        folge = zuo.folge
+    return zuo, serie, folge
 
 
 # --------------------------------------------------------------------------
@@ -196,6 +325,8 @@ def _rest_regel(
     """
     if ort.folge_fehlte or ort.track_fehlte:
         return ort, []
+    if serie.fehlende_tracks.get(ort.datei):
+        return ort, []  # Teilfolge: die Dauer ist unbekannt, keine Restregel (W1, Design 7.3)
     key = pointer.schluessel("folge" if art == "folge" else "serie", serie.id, ort.datei)
     zeiger = z.zeiger.get(key)
     if zeiger is None or zeiger.datei != ort.datei:
@@ -219,8 +350,8 @@ def _rest_regel(
         neu = pointer.Ort(ort.datei, ort.index, 0, 0.0)
         ergebnis = "von_vorn"
     else:
-        datei, nxt = pointer.naechste_folge(serie, ort.datei, ort.index)
-        neu = pointer.Ort(datei, nxt, 0, 0.0)
+        n = pointer.naechste(serie, ort.datei, ort.index, _holt(z, serie.id, "serie"))  # fehlt sie und wird geholt: ``noch_nicht_da`` (R2-5)
+        neu = pointer.Ort(n.datei, n.index, 0, 0.0, noch_nicht_da=n.fehlt)
         ergebnis = "naechste_folge"
     zeile = _prot(
         "INFO", "rest_regel", ergebnis, vorgang, uid=uid, art=art, serie=serie.id, folge=ort.datei,
@@ -261,12 +392,36 @@ def _lesezeichen(
     return neu, True, [zeile]
 
 
+def _abspielen_ort(
+    z: Zustand, serie: ev.Serie, datei: str, track: int, position_s: float, vorgang: str | None, gen: int, art: str | None = None
+) -> tuple[ev.Abspielen, int, float]:
+    """``Abspielen`` mit Start-Track und Position, wie sie wirklich gelten: ``(Befehl, Track, Position)``.
+
+    Teilfolge (W1, Design 7.3): Ist der Start-Track noch nicht da, beginnt es beim ersten vorhandenen danach (Position 0). Wird die Serie gerade
+    geholt (``holen``), ist die Liste **vor dem ersten fehlenden Track ab dem Start-Track abgeschnitten** (``gekuerzt``): MPD spielt nie über eine
+    Lücke. Sonst die ganze Soll-Liste, der Player überspringt fehlende Tracks."""
+    tracks = pointer.tracks_von(serie, datei)
+    fehlt = serie.fehlende_tracks.get(datei, frozenset())
+    gekuerzt = False
+    if fehlt:
+        t = track
+        while t < len(tracks) and tracks[t] in fehlt:
+            t += 1
+        if t >= len(tracks):
+            t = next((i for i, pfad in enumerate(tracks) if pfad not in fehlt), 0)
+        if t != track:
+            track, position_s = t, 0.0
+        if _holt(z, serie.id, art, datei):
+            k = next((i for i in range(track + 1, len(tracks)) if tracks[i] in fehlt), None)
+            if k is not None:
+                tracks, gekuerzt = tracks[:k], True
+    return ev.Abspielen(serie.id, serie.ordner, datei, tracks, track, position_s, vorgang, gen, gekuerzt), track, position_s
+
+
 def _abspielen(
-    serie: ev.Serie, datei: str, track: int, position_s: float, vorgang: str | None, gen: int
+    z: Zustand, serie: ev.Serie, datei: str, track: int, position_s: float, vorgang: str | None, gen: int
 ) -> ev.Abspielen:
-    return ev.Abspielen(
-        serie.id, serie.ordner, datei, pointer.tracks_von(serie, datei), track, position_s, vorgang, gen
-    )
+    return _abspielen_ort(z, serie, datei, track, position_s, vorgang, gen)[0]
 
 
 def _veraltet(z: Zustand, e: ev.TrackWechsel | ev.FolgeZuEnde | ev.PlayerPosition) -> bool:
@@ -320,22 +475,31 @@ def _start(
             ev.TonSpielen("fehler"),
             _prot("ERROR", "serie_leer", "fehlerton", vorgang, serie=serie.id),
         ]
-        return _ruhe(z, modus="pausiert", ziel=None, serie_id=None, datei=None), out
+        return _ruhe(z, modus="pausiert", ziel=None, serie_id=None, datei=None, **_MEDIEN_AUS), out
     out = []
     ort, abgelaufen, ablauf = _lesezeichen(z, serie, art, ort, vorgang, jetzt)
     out += ablauf
+    vor_datei = ort.datei
     if not abgelaufen:  # abgelaufen: die Folge beginnt von vorn, die Restregel ist nicht nötig (Entscheidung N)
         ort, regel = _rest_regel(z, serie, art, ort, vorgang)
         out += regel
+    if ort.noch_nicht_da:
+        # R2-5: die Restregel führt in eine Folge, die noch nicht da ist, und die Serie wird geholt: neues Warten, neue Frist, kein Ton
+        z, warten = _warten_am_ende(
+            z, serie, vorgang, jetzt, art=art, datei=ort.datei, index=ort.index, track=0, ende=(serie.id, vor_datei), ton=False, frist=True,
+            pausieren=z.modus == "spielt",  # aus einer laufenden Wiedergabe (Konfig, S3) hält MPD an
+        )
+        return z, out + warten
     if ort.folge_fehlte:
         out.append(_prot("WARNING", "zeiger_folge_fehlt", "naechste_folge", vorgang, serie=serie.id, datei=ort.datei))
     if ort.track_fehlte:
         out.append(_prot("WARNING", "zeiger_track_fehlt", "track_0", vorgang, serie=serie.id, datei=ort.datei))
-    out.append(_abspielen(serie, ort.datei, ort.track, ort.position_s, vorgang, z.gen + 1))
+    befehl, track, position_s = _abspielen_ort(z, serie, ort.datei, ort.track, ort.position_s, vorgang, z.gen + 1, art)
+    out.append(befehl)
     out.append(
         _prot(
             "INFO", "spielt", "ok", vorgang, uid=z.figur.uid if z.figur else None, art=art, serie=serie.id,
-            folge=ort.datei, track=ort.track, position_s=ort.position_s,
+            folge=ort.datei, track=track, position_s=position_s,
         )
     )
     z = _ruhe(
@@ -346,9 +510,35 @@ def _start(
         serie_id=serie.id,
         datei=ort.datei,
         index=ort.index,
-        track=ort.track,
-        position_s=ort.position_s,
+        track=track,
+        position_s=position_s,
         letzte_speicherung=jetzt.mono,
+        **_MEDIEN_AUS,
+    )
+    return z, out
+
+
+def _warten_am_ende(
+    z: Zustand, serie: ev.Serie, vorgang: str | None, jetzt: Jetzt, *, art: str, datei: str, index: int, track: int,
+    ende: tuple[str, str] | None, ton: bool, frist: bool, pausieren: bool = False,
+) -> tuple[Zustand, Ausgabe]:
+    """Warten am Ende des Vorhandenen (S4, Design 7.2): Der Zeiger steht auf dem Track oder der Folge, die noch nicht da ist (Position 0), der Zustand ist
+    ``beendet`` und die Sitzung wartet. ``ton``: Ton ``holen`` (nicht beim neuen Warten nach der Restregel, R2-5). ``frist``: Frist 2 Minuten ab jetzt
+    (R2-5); sonst ohne Frist, nur die ``ZielHolen(ende)`` oder 10 Minuten ohne neue Datei beenden es. Das Ziel des Wartens ist das, das geholt wird.
+    ``pausieren``: MPD läuft noch (Vor) und bekommt ``Pausieren("folgenende")`` nach dem Speichern des Zeigers."""
+    ziel = z.holen[0] if z.holen is not None else ev.Ziel(serie.id)
+    z = replace(z, ziel=art, serie_id=serie.id, datei=datei, index=index, track=track, position_s=0.0)  # type: ignore[arg-type]
+    z, out = _speichern(z, "folgenende", jetzt)
+    if pausieren:
+        out = out + [ev.Pausieren("folgenende")]
+    ton_zuletzt = z.holen_ton_zuletzt
+    if ton:
+        out = out + [ev.TonSpielen("holen")]
+        ton_zuletzt = jetzt.mono
+    out = out + [_prot("INFO", "medien_warten", "am_ende", vorgang, serie=serie.id, folge=datei, track=track, frist=frist)]
+    z = _ruhe(
+        z, modus="beendet", ende=ende, medien_ziel=ziel, medien_seit=jetzt.mono,
+        medien_wartet_bis=jetzt.mono + MEDIEN_WARTEN_S if frist else None, letzte_datei=jetzt.mono, holen_ton_zuletzt=ton_zuletzt,
     )
     return z, out
 
@@ -382,7 +572,8 @@ def _auflegen(
     Der Tobie wurde schon gemeldet und wird nicht noch einmal abgewartet.
     """
     zuo = z.konfig.zuordnungen.get(uid) if (uid is not None and z.konfig is not None) else None
-    z = replace(z, lern_wartet_bis=None, lern_ziel=None, strom_wartet_bis=None)  # (HW8: ein neuer Tobie beendet das Warten auf die Strom-Messung)
+    # (HW8: ein neuer Tobie beendet das Warten auf die Strom-Messung; W1: und das Warten auf Medien, ``holen`` bleibt)
+    z = replace(z, lern_wartet_bis=None, lern_ziel=None, strom_wartet_bis=None, **_MEDIEN_AUS)
     if warten and z.lernt and uid is not None:
         return _lern_warten(z, uid, vorgang, zuo, jetzt)
     # Dienst-Neustart (Entscheidung G, 06.11.): der Tobie, der schon vorher lag, startet nicht
@@ -401,6 +592,11 @@ def _auflegen(
     strom_start = entscheid == "strom"
     if aktion:
         return replace(z, figur=Figur(vorgang, uid, "aktion")), [ev.AktionAusgeloest(zuo.aktion, vorgang)]  # type: ignore[union-attr, arg-type]
+    neustart = neustart or strom_start  # HW8: Start durch Strom verhält sich wie der Dienst-Neustart: pausiert, still
+    # W1: Fehlt das Ziel, wartet die Sitzung (nach Lernen, Strom-Start, Dienst-Neustart, „stumm“ und Aktion; Design 7.4)
+    fehlt = _ziel_fehlt_art(z, zuo, jetzt) if (uid is not None and not z.stumm and not neustart) else None
+    if fehlt is not None:
+        return _warten_beginnen(z, uid, vorgang, fehlt[0], jetzt)  # type: ignore[arg-type]
 
     out: Ausgabe = []
     serie: ev.Serie | None
@@ -420,7 +616,7 @@ def _auflegen(
         if serie is None:
             out.append(_prot("WARNING", "serie_fehlt", "ueberraschung", vorgang, uid=uid, serie=zuo.serie_id))
             if z.bibliothek_da:
-                out.append(ev.SyncBedarf("ziel_fehlt", ziel=_bedarf_ziel(zuo)))  # 12.11.: ``idle`` prüft Regel und 60-s-Sperre
+                out.append(ev.SyncBedarf("ziel_fehlt"))  # 12.11.: ``idle`` prüft Regel und 60-s-Sperre; W1 (E8): ohne Ziel, nichts wartet
             serie = _ueberraschung(z)
         elif zuo.typ == "folge":
             if zuo.folge is not None and zuo.folge in serie.folgen:
@@ -430,7 +626,7 @@ def _auflegen(
                     _prot("WARNING", "folge_fehlt", "ueberraschung", vorgang, uid=uid, serie=zuo.serie_id, folge=zuo.folge)
                 )
                 if z.bibliothek_da:
-                    out.append(ev.SyncBedarf("ziel_fehlt", ziel=_bedarf_ziel(zuo)))  # 12.11.
+                    out.append(ev.SyncBedarf("ziel_fehlt"))  # 12.11.; W1 (E8): ohne Ziel
                 serie = _ueberraschung(z)
     z = replace(z, figur=Figur(vorgang, uid, art))
     eigenes_ziel = art == "serie" and zuo is not None and serie is not None and serie.id == zuo.serie_id
@@ -442,7 +638,6 @@ def _auflegen(
         )
     )
 
-    neustart = neustart or strom_start  # HW8: Start durch Strom verhält sich wie der Dienst-Neustart: pausiert, still
     if z.stumm or (neustart and serie is not None):
         # „stumm“: gehalten, Hinweiston. Dienst-Neustart und Start durch Strom: pausiert, still (Zeiger bleibt, Hauptknopf spielt)
         if neustart:
@@ -478,6 +673,145 @@ def _auflegen(
         out.append(ev.TonSpielen("unbekannt"))
     z, start = _start(z, serie, vorgang, jetzt, ziel_art, folge)
     return z, out + start
+
+
+def _warten_beginnen(z: Zustand, uid: str, vorgang: str, ziel: ev.Ziel, jetzt: Jetzt) -> tuple[Zustand, Ausgabe]:
+    """Das Ziel des aufgelegten Tobies fehlt: warten (Design 4 und 7.2). Zustand ``pausiert``, der Tobie liegt, es spielt nichts.
+
+    Wird dieses Ziel schon geholt (``holen``), geht es gleich weiter wie bei ``ZielHolen(laeuft)`` (Frist ab ``laeuft_seit``, Ton). Sonst fragt die Sitzung
+    mit ``SyncBedarf("ziel_fehlt", ziel)`` und wartet still (Antwortfrist ``MEDIEN_ANTWORT_FRIST_S``, kein Ton, kein Ring)."""
+    out: Ausgabe = [_prot("INFO", "medien_warten", "beginn", vorgang, uid=uid, serie=ziel.serie_id, folge=ziel.folge)]
+    z = _ruhe(
+        replace(z, figur=Figur(vorgang, uid, "serie")),
+        modus="pausiert", ziel=None, serie_id=None, datei=None, index=0, track=0, position_s=0.0,
+        medien_ziel=ziel, medien_seit=jetzt.mono, medien_wartet_bis=jetzt.mono + MEDIEN_ANTWORT_FRIST_S, letzte_datei=None,
+    )
+    if z.holen is not None and z.holen[0] == ziel:
+        z, mehr = _holen_laeuft_warten(z, jetzt)
+        return z, out + mehr
+    return z, out + [ev.SyncBedarf("ziel_fehlt", ziel=ziel)]
+
+
+def _holen_laeuft_warten(z: Zustand, jetzt: Jetzt) -> tuple[Zustand, Ausgabe]:
+    """Das Holen des Ziels, auf das die Sitzung wartet, läuft: Frist ab dem ersten ``laeuft`` (``MEDIEN_WARTEN_S``), Ton ``holen`` höchstens alle 10 s.
+
+    Im Warten am Ende (``beendet``, S4) bleibt die Frist, wie sie ist (ohne Frist oder die der Restregel, R2-5). Ist die Frist schon um: Rückfall."""
+    assert z.holen is not None
+    if z.modus != "beendet":
+        bis = z.holen[1] + MEDIEN_WARTEN_S
+        z = replace(z, medien_wartet_bis=bis)
+        if jetzt.mono >= bis - _EPS:
+            return _rueckfall(z, jetzt, "frist")
+    if z.holen_ton_zuletzt is None or jetzt.mono - z.holen_ton_zuletzt >= HOLEN_TON_ABSTAND_S - _EPS:
+        return replace(z, holen_ton_zuletzt=jetzt.mono), [ev.TonSpielen("holen")]
+    return z, []
+
+
+def _start_nach_warten(z: Zustand, jetzt: Jetzt) -> tuple[Zustand, Ausgabe] | None:
+    """Ist das Ziel des wartenden Tobies jetzt da? Dann startet es am Lesezeichen (ohne Ton); sonst ``None``."""
+    f = z.figur
+    zuo = z.konfig.zuordnungen.get(f.uid) if (f is not None and f.uid is not None and z.konfig is not None) else None
+    if zuo is None or zuo.typ not in ("serie", "folge") or _ziel_fehlt_art(z, zuo, jetzt) is not None:
+        return None
+    serie = _serie(z, zuo.serie_id)
+    if serie is None or f is None:
+        return None
+    folge = zuo.folge if zuo.typ == "folge" else None
+    z, start = _start(z, serie, f.vorgang, jetzt, zuo.typ, folge)
+    log = _prot("INFO", "zugeordnet", "ok", f.vorgang, uid=f.uid, art=zuo.typ, ziel=zuo.typ, serie=serie.id, folge=folge)
+    return z, [log] + start
+
+
+def _rueckfall(z: Zustand, jetzt: Jetzt, grund: str) -> tuple[Zustand, Ausgabe]:
+    """Das Warten auf das Ziel am Anfang endet ohne Ziel: Rückfall (K3, Design 7.2).
+
+    **Serie oder Folgen-Ziel fehlt:** Überraschung wie vor W1 (``serie_fehlt``/``folge_fehlt``); kommt das Ziel später, gilt S3 (``_umschalten``).
+    **Serie da, nur Lesezeichen-Folge oder -Track fehlt:** die erste vorhandene Folge in ``soll`` nach dem Lesezeichen (``zeiger_folge_fehlt``), kein S3.
+    Ist das Ziel inzwischen doch da, startet es. ``holen`` bleibt (nur ``ZielHolen(ende)`` löscht es)."""
+    f = z.figur
+    z = _ohne_warten(z)
+    zuo = z.konfig.zuordnungen.get(f.uid) if (f is not None and f.uid is not None and z.konfig is not None) else None
+    if f is None or f.uid is None or zuo is None or zuo.serie_id is None:
+        return z, [_prot("INFO", "medien_warten", "ohne_ziel", f.vorgang if f else None, grund=grund)]
+    out: Ausgabe = [_prot("INFO", "medien_warten", "rueckfall", f.vorgang, uid=f.uid, grund=grund, serie=zuo.serie_id)]
+    fertig = _start_nach_warten(z, jetzt)
+    if fertig is not None:
+        return fertig[0], out + fertig[1]
+    fehlt = _ziel_fehlt_art(z, zuo, jetzt)
+    art = fehlt[1] if fehlt is not None else "serie_fehlt"
+    serie = _serie(z, zuo.serie_id)
+    if art == "lesezeichen" and serie is not None and zuo.typ == "folge" and fehlt is not None and zuo.folge is not None:
+        # Folgen-Tobie, Lesezeichen-Track fehlt: weiter ab dem nächsten vorhandenen Track **nach** dem Lesezeichen, nie davor. Gibt es keinen, gilt
+        # „Folgen-Ziel fehlt“ (Überraschung, S3 später).
+        anzahl = len(pointer.tracks_von(serie, zuo.folge))
+        if not any(not pointer.track_fehlt(serie, zuo.folge, i) for i in range(fehlt[0].lesezeichen_track, anzahl)):
+            art = "folge_fehlt"
+    if art == "lesezeichen" and serie is not None:
+        z, start = _start(z, serie, f.vorgang, jetzt, zuo.typ, zuo.folge if zuo.typ == "folge" else None)
+        return z, out + start
+    out.append(_prot("WARNING", art, "ueberraschung", f.vorgang, uid=f.uid, serie=zuo.serie_id, **({"folge": zuo.folge} if art == "folge_fehlt" else {})))
+    ueb = _ueberraschung(z)
+    out.append(
+        _prot("INFO", "zugeordnet", "ueberraschung", f.vorgang, uid=f.uid, art="serie", ziel="serie", serie=ueb.id if ueb else None, folge=None)
+    )
+    if ueb is None:
+        out.append(ev.TonSpielen("fehler"))
+        out.append(_prot("ERROR", "ueberraschung_fehlt", "fehlerton", f.vorgang, art="serie"))
+        return _ruhe(z, modus="pausiert", ziel=None, serie_id=None, datei=None), out
+    z, start = _start(z, ueb, f.vorgang, jetzt)
+    return z, out + start
+
+
+def _warten_am_ende_bereit(z: Zustand) -> bool:
+    """Warten am Ende (S4): Ist der Track oder die Folge, auf die der Zeiger zeigt, jetzt da?"""
+    serie = _serie(z, z.serie_id)
+    return serie is not None and z.datei is not None and z.datei in serie.folgen and not pointer.track_fehlt(serie, z.datei, z.track)
+
+
+def _warten_ende_am_ende(z: Zustand, grund: str, jetzt: Jetzt) -> tuple[Zustand, Ausgabe]:
+    """Das Warten am Ende (S4) endet ohne den Track: wie heutiges Folgenende (7.2). Der Zeiger geht auf die nächste vorhandene Folge (Serie) bzw. an den
+    Anfang der Folge (Folgen-Tobie) und wird gespeichert; der Zustand bleibt ``beendet``, der nächste Hauptknopf spielt von dort."""
+    vorgang = z.figur.vorgang if z.figur else None
+    z = _ohne_warten(z)
+    out: Ausgabe = [_prot("INFO", "medien_warten", "ende_am_ende", vorgang, grund=grund)]
+    serie = _serie(z, z.serie_id)
+    if serie is not None and serie.folgen and z.datei is not None and z.ziel is not None:
+        if z.datei in serie.folgen and pointer.track_fehlt(serie, z.datei, z.track):
+            # Track-Lücke: zuerst die übrigen vorhandenen Tracks derselben Folge hinter der Lücke (7.3 „ohne Holen“), erst dann die nächste Folge
+            tracks = pointer.tracks_von(serie, z.datei)
+            j = next((i for i in range(z.track + 1, len(tracks)) if not pointer.track_fehlt(serie, z.datei, i)), None)
+            if j is not None:
+                befehl, t, p = _abspielen_ort(z, serie, z.datei, j, 0.0, vorgang, z.gen + 1)
+                z = replace(z, gen=z.gen + 1, modus="spielt", ende=None, track=t, position_s=p, letzte_speicherung=jetzt.mono)
+                z, sp = _speichern(z, "trackwechsel", jetzt)
+                return z, out + sp + [befehl]
+        if z.ziel == "folge":
+            z = replace(z, track=0, position_s=0.0)
+        else:
+            n = pointer.naechste(serie, z.datei, z.index, False)
+            z = replace(z, datei=n.datei, index=n.index, track=0, position_s=0.0)
+        z, sp = _speichern(z, "folgenende", jetzt)
+        out += sp
+    return z, out
+
+
+def _ziel_still_vorbereiten(z: Zustand, jetzt: Jetzt) -> Zustand:
+    """Endet das Warten am Anfang, ohne dass etwas spielt (``stumm``, Lernmodus), setzt es still das Ziel, das der Hauptknopf später spielt: das Ziel selbst,
+    wenn es da ist (auch am Lesezeichen laut ``pointer``), sonst bei fehlender Serie oder Folge die Überraschung (wie der Rückfall). Sonst bliebe der Tobie ohne Ziel."""
+    f = z.figur
+    zuo = z.konfig.zuordnungen.get(f.uid) if (f is not None and f.uid is not None and z.konfig is not None) else None
+    if zuo is None or zuo.typ not in ("serie", "folge") or zuo.serie_id is None:
+        return z
+    fehlt = _ziel_fehlt_art(z, zuo, jetzt)
+    art: str = zuo.typ
+    folge = zuo.folge if zuo.typ == "folge" else None
+    serie = _serie(z, zuo.serie_id)
+    if fehlt is not None and fehlt[1] in ("serie_fehlt", "folge_fehlt"):
+        serie, art, folge = _ueberraschung(z), "serie", None
+    ort = _ort(z, serie, art, folge) if serie is not None else None
+    if serie is None or ort is None:
+        return z
+    return replace(z, ziel=art, serie_id=serie.id, datei=ort.datei, index=ort.index, track=ort.track, position_s=ort.position_s)  # type: ignore[arg-type]
 
 
 def _start_entscheiden(
@@ -623,7 +957,7 @@ def _abgehoben(z: Zustand, jetzt: Jetzt) -> tuple[Zustand, Ausgabe]:
     if z.figur is None:
         return z, []
     out: Ausgabe = []
-    z = replace(z, figur=None, hb_abweichungen=0, neustart_uid=None, lern_wartet_bis=None, lern_ziel=None, strom_wartet_bis=None)
+    z = replace(z, figur=None, hb_abweichungen=0, neustart_uid=None, lern_wartet_bis=None, lern_ziel=None, strom_wartet_bis=None, **_MEDIEN_AUS)
     if z.modus in ("spielt", "unbekannt"):
         out += _grenze_weg(z)
         out.append(ev.Pausieren("abgehoben"))
@@ -712,7 +1046,11 @@ def _folge_zu_ende(z: Zustand, e: ev.FolgeZuEnde, jetzt: Jetzt) -> tuple[Zustand
     """Letzter Track zu Ende: Pause, Zeiger je Ziel (Serie: nächste Folge; Folge: zurück auf den Anfang).
 
     Gilt in jedem Zustand mit laufendem MPD. In ``spielt`` (auch in der MPD-Frist) und in
-    ``unbekannt`` folgt ``beendet``; beim Ausblenden wegen „stumm“ folgt ``gehalten``."""
+    ``unbekannt`` folgt ``beendet``; beim Ausblenden wegen „stumm“ folgt ``gehalten``.
+
+    W1 (04.12.): ``teil=True``: die vor einer Lücke abgeschnittene Liste ist zu Ende (7.2): Ist der nächste Track inzwischen da, geht es ohne Ton und
+    ohne Pause weiter; fehlt er und wird die Serie geholt, wartet die Sitzung am Track (S4). Fehlt die nächste **Folge** und wird die Serie geholt, wartet sie
+    an der Folge (S4). Unter „stumm“ (Ausblenden) startet nie etwas von selbst."""
     if z.modus not in ("spielt", "unbekannt"):
         return z, []
     if _veraltet(z, e):
@@ -722,14 +1060,48 @@ def _folge_zu_ende(z: Zustand, e: ev.FolgeZuEnde, jetzt: Jetzt) -> tuple[Zustand
     out: Ausgabe = _grenze_weg(z)
     serie = _serie(z, z.serie_id)
     ausblenden = z.ausblenden is not None
+    vorgang = z.figur.vorgang if z.figur else None
     beendete = (z.serie_id, e.datei)
+    holt = serie is not None and not ausblenden and not z.stumm and _holt(z, serie.id)
+    if e.teil and serie is not None:
+        tracks = pointer.tracks_von(serie, e.datei)
+        naechst = z.track + 1
+        if naechst < len(tracks):
+            if ausblenden:
+                # „stumm“: nichts startet von selbst; der Zeiger steht auf dem nächsten Track
+                z = _ruhe(replace(z, track=naechst, position_s=0.0), modus="gehalten", ende=None)
+                z, sp = _speichern(z, "folgenende", jetzt)
+                return z, out + sp + [ev.Pausieren("folgenende")]
+            j = naechst
+            while j < len(tracks) and pointer.track_fehlt(serie, e.datei, j):
+                j += 1
+            if j < len(tracks) and (j == naechst or not holt):
+                # der nächste Track ist da (oder das Holen ist vorbei und hinter der Lücke liegt ein Track): weiter, ohne Ton und ohne Pause
+                befehl, t, p = _abspielen_ort(z, serie, e.datei, j, 0.0, vorgang, z.gen + 1)
+                z, sp = _speichern(replace(z, track=t, position_s=p), "trackwechsel", jetzt)
+                # der Zustand bleibt, wie er ist (auch ``unbekannt``: die Frist des Lesers läuft weiter, wie bei ``TrackWechsel``)
+                return replace(z, gen=z.gen + 1, letzte_speicherung=jetzt.mono), out + sp + [befehl]
+            if holt and j != naechst:
+                z, warten = _warten_am_ende(
+                    z, serie, vorgang, jetzt, art=z.ziel or "serie", datei=e.datei, index=z.index, track=naechst, ende=beendete, ton=True, frist=False,
+                    pausieren=True,
+                )
+                return z, out + warten
+        # sonst (kein weiterer Track da, das Holen ist vorbei): wie ein normales Folgenende
+    elif holt and serie is not None and serie.folgen and z.ziel != "folge":
+        nxt = pointer.naechste(serie, e.datei, z.index, True)
+        if nxt.fehlt:
+            z, warten = _warten_am_ende(
+                z, serie, vorgang, jetzt, art="serie", datei=nxt.datei, index=nxt.index, track=0, ende=beendete, ton=True, frist=False, pausieren=True
+            )
+            return z, out + warten
     z = _ruhe(z, modus="gehalten" if ausblenden else "beendet", ende=None if ausblenden else beendete)
     if serie is not None and serie.folgen:
         if z.ziel == "folge":
             z = replace(z, track=0, position_s=0.0)
         else:
-            datei, nxt = pointer.naechste_folge(serie, e.datei, z.index)
-            z = replace(z, datei=datei, index=nxt, track=0, position_s=0.0)
+            n = pointer.naechste(serie, e.datei, z.index, False)
+            z = replace(z, datei=n.datei, index=n.index, track=0, position_s=0.0)
         z, sp = _speichern(z, "folgenende", jetzt)
         out += sp
     out.append(ev.Pausieren("folgenende"))
@@ -754,8 +1126,8 @@ def _player_fehler(z: Zustand, e: ev.PlayerFehler, jetzt: Jetzt) -> tuple[Zustan
         if z.ziel == "folge":  # Folgen-Zeiger: dieselbe Folge, Track 0, Position 0
             z = replace(z, track=0, position_s=0.0)
         else:
-            datei, nxt = pointer.naechste_folge(serie, z.datei or "", z.index)
-            z = replace(z, datei=datei, index=nxt, track=0, position_s=0.0)
+            n = pointer.naechste(serie, z.datei or "", z.index, _holt(z, serie.id))  # fehlt sie und wird geholt: der Zeiger zeigt auf sie
+            z = replace(z, datei=n.datei, index=n.index, track=0, position_s=0.0)
         z, sp = _speichern(z, "pause", jetzt)
         out += sp
     return _ruhe(z, modus="pausiert"), out
@@ -787,7 +1159,7 @@ def _verbindung(z: Zustand, e: ev.PlayerVerbindung, jetzt: Jetzt) -> tuple[Zusta
         ausgang = "kopfhoerer" if z.kopfhoerer_steckt else "lautsprecher"
         out = [
             ev.AusgangWaehlen(ausgang),
-            _abspielen(serie, z.datei, z.track, pos, z.figur.vorgang, z.gen + 1),
+            _abspielen(z, serie, z.datei, z.track, pos, z.figur.vorgang, z.gen + 1),
         ]
         return replace(z, mpd_verloren=False, mpd_bis=None, position_s=pos, letzte_speicherung=jetzt.mono, gen=z.gen + 1), out
     return _mpd_frist_ende(z)
@@ -814,6 +1186,11 @@ def _hauptknopf(z: Zustand, e: ev.Hauptknopf, jetzt: Jetzt) -> tuple[Zustand, Au
         return z, []  # Hauptknopf lang gehört dem Teilautomat `idle`
     if z.lern_wartet_bis is not None:
         return z, [_prot("INFO", "hauptknopf", "ignoriert", z.figur.vorgang if z.figur else None, grund="lern_warten")]
+    if z.medien_ziel is not None:
+        # Warten auf Medien (E6): nur der Ton ``holen`` als Rückmeldung, höchstens alle 10 s; solange still gewartet wird, nichts
+        if _still(z) or (z.holen_ton_zuletzt is not None and jetzt.mono - z.holen_ton_zuletzt < HOLEN_TON_ABSTAND_S - _EPS):
+            return z, []
+        return replace(z, holen_ton_zuletzt=jetzt.mono), [ev.TonSpielen("holen")]
     if z.modus == "spielt" and z.ausschalten:
         return z, [_prot("INFO", "hauptknopf", "ignoriert", z.figur.vorgang if z.figur else None, grund="ausschalten")]  # Entscheidung Y
     if z.modus == "spielt":
@@ -834,6 +1211,11 @@ def _springen(z: Zustand, delta: int, jetzt: Jetzt) -> tuple[Zustand, Ausgabe]:
     vorgang = z.figur.vorgang if z.figur else None
     if z.lern_wartet_bis is not None:
         return z, [_prot("INFO", "springen", "ignoriert", vorgang, delta=delta, grund="lern_warten")]
+    if z.medien_ziel is not None:
+        # Warten auf Medien (E6): Vor tut nichts; Zurück im Warten am Ende (S4) wie in ``beendet`` (die eben gehörte Folge noch einmal)
+        if delta < 0 and z.modus == "beendet":
+            return _zurueck_nach_ende(z, vorgang, jetzt)
+        return z, []
     if z.modus == "spielt" and (z.ausblenden is not None or z.mpd_bis is not None):
         # während des Ausblendens und der MPD-Frist ignoriert (9.10, 9.12)
         return z, [_prot("INFO", "springen", "ignoriert", vorgang, delta=delta)]
@@ -854,15 +1236,24 @@ def _springen(z: Zustand, delta: int, jetzt: Jetzt) -> tuple[Zustand, Ausgabe]:
             return _ziel_start(z, vorgang, jetzt) or (z, [])
         return _zurueck_nach_ende(z, vorgang, jetzt)
     if delta > 0:
-        sprung = pointer.weiter(serie, z.ziel, z.datei, z.index, z.track)
+        sprung = pointer.weiter(serie, z.ziel, z.datei, z.index, z.track, _holt(z, serie.id))
         if sprung is None:  # Folgen-Tobie am letzten Track: nur Hinweiston
             return z, [ev.TonSpielen("hinweis")]
+        if sprung.fehlt:
+            # S4: der nächste Track oder die nächste Folge ist noch nicht da und wird geholt: der Zeiger geht dorthin, die Sitzung wartet
+            vorne: Ausgabe = _grenze_weg(z)
+            z, warten = _warten_am_ende(
+                z, serie, vorgang, jetzt, art=z.ziel, datei=sprung.datei, index=sprung.index, track=sprung.track,
+                ende=(serie.id, z.datei), ton=True, frist=False, pausieren=z.modus == "spielt",
+            )
+            return z, vorne + warten
     else:
         sprung = pointer.zurueck(z.datei, z.index, z.track, z.position_s)
-    z = replace(z, datei=sprung.datei, index=sprung.index, track=sprung.track, position_s=0.0)
+    befehl, track, position_s = _abspielen_ort(z, serie, sprung.datei, sprung.track, 0.0, vorgang, z.gen + 1)
+    z = replace(z, datei=sprung.datei, index=sprung.index, track=track, position_s=position_s)
     z, sp = _speichern(z, sprung.grund, jetzt)
     z = _ruhe(z, modus="spielt", letzte_speicherung=jetzt.mono, gen=z.gen + 1)
-    return z, sp + [_abspielen(serie, sprung.datei, sprung.track, 0.0, vorgang, z.gen)]
+    return z, sp + [befehl]
 
 
 def _zurueck_nach_ende(z: Zustand, vorgang: str | None, jetzt: Jetzt) -> tuple[Zustand, Ausgabe]:
@@ -871,10 +1262,11 @@ def _zurueck_nach_ende(z: Zustand, vorgang: str | None, jetzt: Jetzt) -> tuple[Z
     if serie is None or z.ende is None or z.ende[1] not in serie.folgen:
         return z, [ev.TonSpielen("hinweis"), _prot("WARNING", "zurueck_folge_fehlt", "hinweis", vorgang)]
     name = z.ende[1]
-    z = replace(z, serie_id=serie.id, datei=name, index=serie.folgen.index(name), track=0, position_s=0.0)
+    z = replace(z, serie_id=serie.id, datei=name, index=pointer.folgen_von(serie).index(name), track=0, position_s=0.0)
     z, sp = _speichern(z, "zurueck", jetzt)
-    z = _ruhe(z, modus="spielt", letzte_speicherung=jetzt.mono, gen=z.gen + 1)
-    return z, sp + [_abspielen(serie, name, 0, 0.0, vorgang, z.gen)]
+    befehl, track, position_s = _abspielen_ort(z, serie, name, 0, 0.0, vorgang, z.gen + 1)
+    z = _ruhe(replace(z, track=track, position_s=position_s), modus="spielt", letzte_speicherung=jetzt.mono, gen=z.gen + 1, **_MEDIEN_AUS)
+    return z, sp + [befehl]
 
 
 def _weiter(z: Zustand, e: ev.Weiter, jetzt: Jetzt) -> tuple[Zustand, Ausgabe]:
@@ -932,7 +1324,86 @@ def _einstellungen(z: Zustand, e: ev.GeraeteEinstellungen, jetzt: Jetzt) -> tupl
 
 
 def _bibliothek(z: Zustand, e: ev.BibliothekGeladen, jetzt: Jetzt) -> tuple[Zustand, Ausgabe]:
-    return replace(z, serien=e.serien, bibliothek_da=True), []
+    """Neue Bibliothek. W1 (Design 7.2): Wartet die Sitzung und ist das Ziel (oder der Track am Zeiger) jetzt da, spielt sie ohne Ton ab dem Lesezeichen.
+    Läuft im Rückfall die Überraschung und ist das Ziel jetzt da, schaltet sie um (S3). ``letzte_datei`` merkt die Zeit der letzten neuen Datei des Ziels."""
+    alt = z.serien
+    z = replace(z, serien=e.serien, bibliothek_da=True)
+    if z.medien_ziel is not None:
+        sid = z.serie_id if z.modus == "beendet" else z.medien_ziel.serie_id
+        if _tracks_da(e.serien, sid) > _tracks_da(alt, sid):
+            z = replace(z, letzte_datei=jetzt.mono)
+        if z.modus == "beendet":
+            if _warten_am_ende_bereit(z) and z.figur is not None and z.ziel is not None:
+                serie = _serie(z, z.serie_id)
+                if serie is not None:
+                    return _start(z, serie, z.figur.vorgang, jetzt, z.ziel, z.datei if z.ziel == "folge" else None)
+            return z, []
+        return _start_nach_warten(z, jetzt) or (z, [])
+    return _umschalten(z, jetzt) or (z, [])
+
+
+def _umschalten(z: Zustand, jetzt: Jetzt) -> tuple[Zustand, Ausgabe] | None:
+    """S3 (Design 7.2): Im Rückfall läuft die Überraschung, das Ziel des liegenden Tobies ist jetzt da. Nicht unter „stumm“.
+
+    ``spielt``: Zeiger der Überraschung speichern, Ton ``holen`` (bewusst über das laufende Hörspiel), Ziel ab Lesezeichen. ``beendet``: dasselbe ohne
+    Speichern. ``pausiert``: still tauschen (Zeiger speichern, Ziel setzen, nicht spielen; der nächste Hauptknopf spielt das Ziel)."""
+    f = z.figur
+    if f is None or z.konfig is None or z.stumm or z.modus not in ("spielt", "beendet", "pausiert"):
+        return None
+    ft = _figur_ziel(z, z.konfig)
+    ueb = _ueberraschung(z)
+    if ft is None or ueb is None:
+        return None
+    zuo, serie, folge = ft
+    if z.serie_id != ueb.id or z.ziel != "serie" or serie.id == ueb.id or _ziel_fehlt_art(z, zuo, jetzt) is not None:
+        return None
+    log = _prot("INFO", "medien_warten", "umgeschaltet", f.vorgang, uid=f.uid, serie=serie.id, folge=folge, modus=z.modus)
+    if z.modus == "pausiert":
+        ort = _ort(z, serie, zuo.typ, folge)
+        if ort is None:
+            return None
+        z, sp = _speichern(z, "figurwechsel", jetzt)
+        z = replace(z, ziel=zuo.typ, serie_id=serie.id, datei=ort.datei, index=ort.index, track=ort.track, position_s=ort.position_s)  # type: ignore[arg-type]
+        return z, sp + [log]
+    sp = []
+    if z.modus == "spielt":
+        if z.ausblenden is not None or z.mpd_bis is not None or z.ausschalten:
+            return None
+        z, sp = _speichern(z, "figurwechsel", jetzt)
+    z, start = _start(z, serie, f.vorgang, jetzt, zuo.typ, folge)
+    return z, sp + [log, ev.TonSpielen("holen")] + start
+
+
+def _ziel_holen(z: Zustand, e: ev.ZielHolen, jetzt: Jetzt) -> tuple[Zustand, Ausgabe]:
+    """Was mit dem Holen eines Ziels geschieht (``app`` oder ``idle``); Design 7.1 und 7.2.
+
+    ``laeuft``: ``holen`` setzen (die erste Zeit bleibt); wartet die Sitzung auf dieses Ziel: Frist ab ``laeuft_seit``, Ton, Ring. ``vorgemerkt``: die
+    Antwortfrist des stillen Wartens wird auf 30 s ab Auflegen verlängert. ``ende``: ``holen`` löschen, wenn es dasselbe Ziel ist; wartet die Sitzung auf
+    dieses Ziel und es fehlt weiter: Rückfall (am Anfang) bzw. das Warten am Ende (S4) endet. Ein ``ende`` für ein anderes Ziel ändert am Warten nichts."""
+    ziel = ev.Ziel(e.serie_id, folge=e.folge)
+    if e.stand == "laeuft":
+        if z.holen is None or z.holen[0] != ziel:
+            z = replace(z, holen=(ziel, jetzt.mono))
+            if z.medien_ziel is not None and z.modus == "beendet" and z.medien_ziel.serie_id == ziel.serie_id:
+                z = replace(z, medien_ziel=ziel)  # S4: das Holen für diese Serie wurde neu gestartet
+        if z.medien_ziel is not None and z.medien_ziel == ziel:
+            return _holen_laeuft_warten(z, jetzt)
+        return z, []
+    if e.stand == "vorgemerkt":
+        if z.medien_ziel is not None and z.medien_ziel == ziel and z.modus != "beendet" and _still(z) and z.medien_seit is not None:
+            z = replace(z, medien_wartet_bis=z.medien_seit + MEDIEN_VORGEMERKT_FRIST_S)
+        return z, []
+    if z.holen is not None and z.holen[0] == ziel:
+        z = replace(z, holen=None)
+    if z.medien_ziel is None or z.medien_ziel != ziel:
+        return z, []
+    if z.modus == "beendet":
+        if _warten_am_ende_bereit(z) and z.figur is not None and z.ziel is not None:
+            serie = _serie(z, z.serie_id)
+            if serie is not None:
+                return _start(z, serie, z.figur.vorgang, jetzt, z.ziel, z.datei if z.ziel == "folge" else None)
+        return _warten_ende_am_ende(z, "ende", jetzt)
+    return _rueckfall(z, jetzt, "ende")
 
 
 def _resume(z: Zustand, e: ev.ResumeGeladen, jetzt: Jetzt) -> tuple[Zustand, Ausgabe]:
@@ -946,13 +1417,6 @@ def _bereit(z: Zustand, e: ev.Bereit, jetzt: Jetzt) -> tuple[Zustand, Ausgabe]:
         # und unter „stumm“ auch kein ``hinweis`` an seiner Stelle (Ein/Aus, 10.11.; ``core-interface.md``, 3.3)
         return z, []
     return z, [ev.TonSpielen("start")]
-
-
-def _bedarf_ziel(zuo: ev.Zuordnung) -> tuple[str, str | None] | None:
-    """``SyncBedarf.ziel``: ``(serie_id, folge)`` der Zuordnung (``folge`` nur bei einem Folgen-Ziel)."""
-    if zuo.serie_id is None:
-        return None
-    return zuo.serie_id, (zuo.folge if zuo.typ == "folge" else None)
 
 
 def _ziel_fehlt(z: Zustand, zuo: ev.Zuordnung) -> bool:
@@ -984,19 +1448,19 @@ def _konfig_figur(z: Zustand, e: ev.KonfigGeladen, jetzt: Jetzt) -> tuple[Zustan
         if neu is not None and neu != z.lern_ziel:
             return _lern_warten_ende(z, "zugeordnet", jetzt)
         return z, []
-    if f is None or f.uid is None or f.art == "aktion":
-        return z, []
-    zuo = e.konfig.zuordnungen.get(f.uid)
-    if zuo is None or zuo.typ not in ("serie", "folge"):
-        return z, []
-    serie = _serie(z, zuo.serie_id)
-    if serie is None:
-        return z, []  # „Serie fehlt“: nichts (6.3)
-    folge: str | None = None
-    if zuo.typ == "folge":
-        if zuo.folge is None or zuo.folge not in serie.folgen:
-            return z, []  # „Folge fehlt“: nichts (6.3)
-        folge = zuo.folge
+    if z.medien_ziel is not None and z.modus != "beendet" and f is not None and f.uid is not None:
+        # Warten auf Medien am Anfang (W1, Design 7.2): zeigt die Zuordnung jetzt anders, gilt es wie ein neues Auflegen; sonst nichts
+        neu = e.konfig.zuordnungen.get(f.uid)
+        neu_ziel = ev.Ziel(neu.serie_id, folge=neu.folge if neu.typ == "folge" else None) if (
+            neu is not None and neu.typ in ("serie", "folge") and neu.serie_id is not None
+        ) else None
+        if neu_ziel is not None and neu_ziel == z.medien_ziel:
+            return z, []
+        return _auflegen(z, f.uid, f.vorgang, jetzt, warten=False, melden=False)
+    ft = _figur_ziel(z, e.konfig)
+    if f is None or ft is None:
+        return z, []  # keine Figur, Aktion, unbekannt, „Serie fehlt“ oder „Folge fehlt“: nichts (6.3)
+    zuo, serie, folge = ft
     # nicht das zuletzt gestartete Ziel (anderer Typ, andere Serie oder andere Folge)?
     if z.ziel == zuo.typ and z.serie_id == serie.id and (folge is None or z.datei == folge):
         return z, []
@@ -1013,7 +1477,12 @@ def _konfig_figur(z: Zustand, e: ev.KonfigGeladen, jetzt: Jetzt) -> tuple[Zustan
 
 
 def _lernen(z: Zustand, e: ev.LernenGeaendert, jetzt: Jetzt) -> tuple[Zustand, Ausgabe]:
-    return replace(z, lernt=e.aktiv), []
+    z = replace(z, lernt=e.aktiv)
+    if e.aktiv and z.medien_ziel is not None:  # W1: der Lernmodus beendet das Warten auf Medien (``holen`` bleibt); der Tobie behält sein Ziel
+        anfang = z.modus != "beendet"
+        z = _ohne_warten(z)
+        return (_ziel_still_vorbereiten(z, jetzt) if anfang else z), []
+    return z, []
 
 
 def _lautstaerke(z: Zustand, e: ev.LautstaerkeGeaendert, jetzt: Jetzt) -> tuple[Zustand, Ausgabe]:
@@ -1025,8 +1494,23 @@ def _lautstaerke(z: Zustand, e: ev.LautstaerkeGeaendert, jetzt: Jetzt) -> tuple[
 # --------------------------------------------------------------------------
 
 
+def _warten_beenden_still(z: Zustand, jetzt: Jetzt) -> Zustand:
+    """Herunterfahren und Dienst-Ende beenden das Warten auf Medien; steht es am Anfang (nicht S4), bekommt der Tobie still sein Ziel wie bei „stumm“."""
+    if z.medien_ziel is None:
+        return z
+    anfang = z.modus != "beendet"
+    z = _ohne_warten(z)
+    return _ziel_still_vorbereiten(z, jetzt) if anfang else z
+
+
 def _stumm_beginnt(z: Zustand, e: ev.StummBeginnt, jetzt: Jetzt) -> tuple[Zustand, Ausgabe]:
     z = replace(z, stumm=True)
+    if z.medien_ziel is not None:
+        # W1: „stumm“ beendet das Warten auf Medien wie die Wiedergabe; am Anfang steht dann still das Ziel, das der Hauptknopf nach „stumm“ spielt
+        anfang = z.modus != "beendet"
+        z = _ohne_warten(z)
+        # im S4-Warten (``beendet``) bleibt ``ende``, damit Zurück danach geht
+        return _ruhe(_ziel_still_vorbereiten(z, jetzt) if anfang else z, modus="gehalten", ende=None if anfang else z.ende), []
     if z.modus == "spielt" and z.ausblenden is None:
         if z.mpd_verloren:
             # MPD weg: kein Ausblenden, der Zeiger ist gespeichert (9.10)
@@ -1049,6 +1533,7 @@ def _gute_nacht_ende(z: Zustand, e: ev.GuteNachtEnde, jetzt: Jetzt) -> tuple[Zus
 
 
 def _herunterfahren(z: Zustand, e: ev.HerunterfahrenAngefordert, jetzt: Jetzt) -> tuple[Zustand, Ausgabe]:
+    z = _warten_beenden_still(z, jetzt)  # W1: beendet das Warten auf Medien
     if z.modus in ("spielt", "unbekannt"):
         return _pausiere(z, "herunterfahren", "herunterfahren", jetzt)
     return z, []
@@ -1064,6 +1549,7 @@ def _ausschalten_ausblenden(z: Zustand, e: ev.AusschaltenAusblenden, jetzt: Jetz
 
 def _dienst_endet(z: Zustand, e: ev.DienstEndet, jetzt: Jetzt) -> tuple[Zustand, Ausgabe]:
     """Dienst-Ende: pausieren und Zeiger sichern, aber das Gerät nicht herunterfahren."""
+    z = _warten_beenden_still(z, jetzt)  # W1: beendet das Warten auf Medien
     if z.modus in ("spielt", "unbekannt"):
         return _pausiere(z, "herunterfahren", "herunterfahren", jetzt)
     return z, []
@@ -1072,6 +1558,20 @@ def _dienst_endet(z: Zustand, e: ev.DienstEndet, jetzt: Jetzt) -> tuple[Zustand,
 # --------------------------------------------------------------------------
 # Takt
 # --------------------------------------------------------------------------
+
+
+def _medien_takt(z: Zustand, jetzt: Jetzt) -> tuple[Zustand, Ausgabe]:
+    """Fristen des Wartens auf Medien (W1, Design 7.2 und 7.4): am Anfang Antwortfrist oder Frist -> Rückfall; am Ende (S4) die Frist der Restregel (R2-5)
+    oder das Sicherheitsnetz ``MEDIEN_NETZ_S`` ohne neue Datei des Ziels -> das Warten endet wie ein Folgenende."""
+    if z.modus == "beendet":
+        if z.medien_wartet_bis is not None and jetzt.mono >= z.medien_wartet_bis - _EPS:
+            return _warten_ende_am_ende(z, "frist", jetzt)
+        if z.letzte_datei is not None and jetzt.mono - z.letzte_datei >= MEDIEN_NETZ_S - _EPS:
+            return _warten_ende_am_ende(z, "netz", jetzt)
+        return z, []
+    if z.medien_wartet_bis is not None and jetzt.mono >= z.medien_wartet_bis - _EPS:
+        return _rueckfall(z, jetzt, "antwortfrist" if _still(z) else "frist")
+    return z, []
 
 
 def _takt(z: Zustand, e: ev.Takt, jetzt: Jetzt) -> tuple[Zustand, Ausgabe]:
@@ -1083,6 +1583,8 @@ def _takt(z: Zustand, e: ev.Takt, jetzt: Jetzt) -> tuple[Zustand, Ausgabe]:
         if jetzt.mono >= z.lern_wartet_bis - _EPS:
             return _lern_warten_ende(z, "frist", jetzt)
         return z, []
+    if z.medien_ziel is not None:
+        return _medien_takt(z, jetzt)
     if z.modus == "unbekannt":
         if z.unbekannt_seit is not None and jetzt.mono - z.unbekannt_seit >= LESER_FRIST_S - _EPS:
             return _pausiere(z, "leser_unbekannt", "pause", jetzt)
@@ -1149,11 +1651,12 @@ _HANDLER: dict[type, _Handler] = {
     ev.HerunterfahrenAngefordert: _herunterfahren,
     ev.AusschaltenAusblenden: _ausschalten_ausblenden,
     ev.DienstEndet: _dienst_endet,
+    ev.ZielHolen: _ziel_holen,
 }
 
 
-def _signatur(z: Zustand) -> tuple[str, bool, bool, str | None]:
-    return (z.modus, z.figur is not None, z.modus == "spielt", z.serie_id)
+def _signatur(z: Zustand) -> tuple[str, bool, bool, str | None, bool]:
+    return (z.modus, z.figur is not None, z.modus == "spielt", z.serie_id, wartet_medien(z))
 
 
 def step(
@@ -1164,5 +1667,5 @@ def step(
         return zustand, ()
     neu, out = handler(zustand, ereignis, jetzt)  # type: ignore[arg-type]
     if _signatur(neu) != _signatur(zustand):
-        out = list(out) + [ev.SitzungGeaendert(neu.modus, neu.figur is not None, neu.modus == "spielt", neu.serie_id)]
+        out = list(out) + [ev.SitzungGeaendert(neu.modus, neu.figur is not None, neu.modus == "spielt", neu.serie_id, wartet_medien(neu))]
     return neu, tuple(out)

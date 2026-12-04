@@ -12,6 +12,11 @@ sind die Audiodateien direkt darin (ohne Dotfiles, gleiche Endungsliste), in
 natürlicher Sortierung. ``Serie.tracks`` nennt je Folge die Track-Pfade relativ
 zum Serien-Ordner: ``(name,)`` bei einer Datei, ``("Ordner/01.wav", …)`` bei
 einem Folgen-Ordner.
+
+**Teilfolgen (W1, 04.12.; ``data-model.md``, ``var/teilfolgen.json``):** Eine Ordner-Folge, von der erst ein Teil der Tracks da ist, steht mit ihrer
+Soll-Liste in dieser Datei (nur lesen). Für sie ist ``Serie.tracks[folge]`` die Soll-Liste aller Tracks, ``Serie.fehlende_tracks[folge]`` nennt die
+Tracks, die noch fehlen (gleiche Pfade wie in ``tracks``, also ``Ordner/01.mp3``). Eine Teilfolge ohne einen einzigen Track zählt als fehlende Folge.
+Ohne Eintrag (und ohne Pfad) gilt alles wie vorher. ``Serie.soll`` ist die Reihenfolge laut ``serie.json`` ohne gewollt Weggelassene.
 """
 
 from __future__ import annotations
@@ -20,7 +25,7 @@ import contextvars
 import json
 import re
 import threading
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -35,6 +40,10 @@ from .eventlog import logge as _logge
 AUDIO_ENDUNGEN = frozenset({".mp3", ".m4a", ".m4b", ".aac", ".flac", ".ogg", ".opus", ".wav"})
 
 BEKANNTE_VERSIONEN = frozenset({1})
+
+#: Name der Zustandsdatei mit den Soll-Tracks der Teilfolgen (``var/``, neben ``dauern.json``); ``sync`` schreibt sie, die Bibliothek liest sie nur
+TEILFOLGEN_DATEI = "teilfolgen.json"
+TEILFOLGEN_VERSIONEN = frozenset({1})
 
 #: Wahr, solange ``lade_bibliothek(leise=True)`` läuft: keine Protokollzeilen (nur im eigenen Kontext, keine Handler-Änderung).
 _LEISE: contextvars.ContextVar[bool] = contextvars.ContextVar("tobibox_bibliothek_leise", default=False)
@@ -80,6 +89,9 @@ def sortiere_natuerlich(namen: list[str]) -> list[str]:
 # Gültigkeit
 # --------------------------------------------------------------------------
 
+#: Ordner mit diesen Anfängen sind keine Serien und keine Folgen (versteckt, Systemordner ``@eaDir``, ``#recycle``, ``$RECYCLE.BIN``)
+_UNSICHTBAR = (".", "@", "#", "$")
+
 
 def serien_id_gueltig(sid: object) -> bool:
     """1 bis 64 Zeichen, ohne ``/``, ohne Steuerzeichen."""
@@ -100,6 +112,24 @@ def dateiname_gueltig(name: object) -> bool:
         and "\x00" not in name
         and len(name.encode("utf-8", "surrogateescape")) <= 255
     )
+
+
+def ist_audio(name: str) -> bool:
+    """Zählt der Dateiname als Track? Nicht versteckt (kein ``.`` am Anfang), Endung aus ``AUDIO_ENDUNGEN``, gültiger Name."""
+    return not name.startswith(".") and Path(name).suffix.lower() in AUDIO_ENDUNGEN and dateiname_gueltig(name)
+
+
+def audio_tracks(namen: Iterable[str]) -> list[str]:
+    """Die eine Regel für Tracks (R2-13): Audio-Erkennung, Ausschlüsse und natürliche Sortierung.
+
+    Die Bibliothek benutzt sie für die Dateien eines Folgen-Ordners; ``sync`` benutzt dieselbe Funktion für die Soll-Liste der Teilfolgen
+    (``--list-only`` des Ziel-Ordners und des Hauptteils), damit beide Seiten gleich zählen und sortieren."""
+    return sortiere_natuerlich([n for n in namen if ist_audio(n)])
+
+
+def folgen_ordner_name_gueltig(name: str) -> bool:
+    """Kann ein Unterordner eine Folge sein (Ausschlüsse wie ``_ist_ordner_kandidat``, dazu gültiger Name)? Auch für die Liste von ``sync``."""
+    return not name.startswith(_UNSICHTBAR) and dateiname_gueltig(name)
 
 
 @dataclass(frozen=True, slots=True)
@@ -174,11 +204,10 @@ def _ist_ordner_kandidat(p: Path) -> bool:
     """Ordner, die Serie oder Folge sein können: nicht versteckt, kein Systemordner (``@eaDir``, ``#recycle``,
     ``$RECYCLE.BIN``; 11.11., Vertrag W Abschnitt 12 reserviert nur ``_…`` und ``eingang``, die der Sync fernhält)."""
     n = p.name
-    return p.is_dir() and not n.startswith((".", "@", "#", "$"))
+    return p.is_dir() and not n.startswith(_UNSICHTBAR)
 
 
-def _ist_audio(name: str) -> bool:
-    return not name.startswith(".") and Path(name).suffix.lower() in AUDIO_ENDUNGEN and dateiname_gueltig(name)
+_ist_audio = ist_audio  # alter Name im Modul
 
 
 def _vorhandene_dateien(ordner: Path) -> set[str]:
@@ -202,11 +231,52 @@ def _folgen_ordner(ordner: Path) -> dict[str, tuple[str, ...]]:
         if not dateiname_gueltig(sub.name):
             continue
         try:
-            namen = [q.name for q in sub.iterdir() if q.is_file() and _ist_audio(q.name)]
+            namen = audio_tracks(q.name for q in sub.iterdir() if q.is_file())
         except OSError:
             namen = []
-        aus[sub.name] = tuple(f"{sub.name}/{n}" for n in sortiere_natuerlich(namen))
+        aus[sub.name] = tuple(f"{sub.name}/{n}" for n in namen)
     return aus
+
+
+def lies_teilfolgen(pfad: str | Path | None) -> dict[str, tuple[str, ...]]:
+    """``var/teilfolgen.json`` lesen (nur lesen): Schlüssel ``<Serien-Ordner>/<Folge>`` -> Soll-Tracks (nur Namen, in der Reihenfolge der Datei).
+
+    ``None``: kein Pfad, nichts wird gelesen (Aufrufer ohne Zustandsverzeichnis). Fehlt die Datei (Normalfall, keine Teilfolgen), gilt sie als leer (DEBUG). Ist sie unlesbar, kaputt oder hat sie eine unbekannte
+    ``schema_version``, gilt sie auch als leer und es gibt eine WARNING (``data-model.md``); die Datei wird nicht angefasst, die nächste Quellen-Liste
+    von ``sync`` schreibt sie neu. Ein Eintrag ohne Track fällt weg."""
+    if pfad is None:
+        return {}
+    pfad = Path(pfad)
+    try:
+        raw = pfad.read_bytes()
+    except FileNotFoundError:
+        logge("library", "DEBUG", "teilfolgen_fehlt", "leer", daten={"datei": pfad.name})
+        return {}
+    except OSError as e:
+        logge("library", "WARNING", "teilfolgen_unlesbar", "leer", daten={"datei": pfad.name, "detail": str(e)})
+        return {}
+    try:
+        roh = json.loads(raw.decode("utf-8"))
+        if not isinstance(roh, dict):
+            raise ValueError("kein Objekt")
+        v = roh.get("schema_version")
+        if isinstance(v, bool) or not isinstance(v, int) or v not in TEILFOLGEN_VERSIONEN:
+            raise ValueError(f"schema_version {v!r}")
+        folgen = roh.get("folgen")
+        if not isinstance(folgen, dict):
+            raise ValueError("folgen")
+        aus: dict[str, tuple[str, ...]] = {}
+        for schluessel, namen in folgen.items():
+            if not (isinstance(schluessel, str) and "/" in schluessel and isinstance(namen, list)
+                    and all(dateiname_gueltig(n) for n in namen)):
+                logge("library", "WARNING", "teilfolgen_eintrag", "uebersprungen", daten={"datei": pfad.name, "schluessel": str(schluessel)})
+                continue  # ein ungültiger Eintrag fällt einzeln weg, die übrigen gelten
+            if namen:
+                aus[schluessel] = tuple(namen)
+        return aus
+    except (ValueError, UnicodeDecodeError) as e:
+        logge("library", "WARNING", "teilfolgen_kaputt", "leer", daten={"datei": pfad.name, "grund": str(e)})
+        return {}
 
 
 class LadenAbgebrochen(Exception):
@@ -220,17 +290,22 @@ def _pruefe_abbruch(abbruch: threading.Event | None) -> None:
 
 def _dauern(
     ordner: Path, tracks: dict[str, tuple[str, ...]], rel: str = "", lauf: DauerLauf | None = None, abbruch: threading.Event | None = None,
+    fehlende: Mapping[str, frozenset[str]] | None = None,
 ) -> dict[str, tuple[float | None, ...]]:
     """Dauer je Track aus den Kopfdaten der Dateien (Entscheidung I, 09.11.); unbekannt ist ``None``.
 
     Mit ``lauf`` (``var/dauern.json``, B14) wird eine Datei mit gleicher Größe und Änderungszeit nicht geöffnet; ``rel`` ist der Serien-Ordner relativ zum Medienordner.
-    ``abbruch`` wird je Track geprüft."""
+    ``abbruch`` wird je Track geprüft. ``fehlende`` (Teilfolgen): Tracks, die noch nicht da sind, werden nicht geöffnet; ihre Dauer ist ``None``
+    (die Liste bleibt parallel zu ``tracks``)."""
     aus: dict[str, tuple[float | None, ...]] = {}
     for f, ts in tracks.items():
         dauern: list[float | None] = []
+        weg = fehlende.get(f, frozenset()) if fehlende else frozenset()
         for t in ts:
             _pruefe_abbruch(abbruch)
-            if lauf is None:
+            if t in weg:
+                dauern.append(None)
+            elif lauf is None:
                 dauern.append(audiodauer.dauer_s(ordner / t))
             else:
                 dauern.append(lauf.dauer(ordner / t, f"{rel}/{t}" if rel else t))
@@ -256,26 +331,54 @@ def _lies_serie_json(pfad: Path, ordner_name: str) -> SerieJson | None:
 def _serie_aus_ordner(
     ordner: Path, medien: Path, folgen_ziele: Mapping[str, frozenset[str]] | None = None,
     lauf: DauerLauf | None = None, abbruch: threading.Event | None = None,
+    teilfolgen: Mapping[str, tuple[str, ...]] | None = None,
 ) -> tuple[ev.Serie, str] | None:
     """(Serie, angelegt_am) oder ``None``, wenn der Ordner nicht gespielt wird.
 
-    ``folgen_ziele``: Serien-ID -> Folgen, die die Auswahl je Box für diese Serie holt (nur Serien, die **nur** über Folgen-Ziele in der Auswahl stehen)."""
+    ``folgen_ziele``: Serien-ID -> Folgen, die die Auswahl je Box für diese Serie holt (nur Serien, die **nur** über Folgen-Ziele in der Auswahl stehen).
+    ``teilfolgen``: der Inhalt von ``var/teilfolgen.json`` (``lies_teilfolgen``), Schlüssel ``<Serien-Ordner>/<Folge>``."""
     dateien = _vorhandene_dateien(ordner)
     ordner_tracks = _folgen_ordner(ordner)
     sj = _lies_serie_json(ordner / "serie.json", ordner.name)
     rel = ordner.relative_to(medien).as_posix()
+    # Soll-Listen der Teilfolgen dieses Serien-Ordners: Folge -> Pfade ``Folge/Track`` (wie in ``tracks``)
+    soll_tracks: dict[str, tuple[str, ...]] = {}
+    for schluessel, namen in (teilfolgen or {}).items():
+        kopf, _, folge = schluessel.rpartition("/")
+        if kopf == rel and folge:
+            soll_tracks[folge] = tuple(f"{folge}/{n}" for n in namen)
+
+    def folge_tracks(f: str) -> tuple[tuple[str, ...], frozenset[str]] | None:
+        """(Tracks, fehlende Tracks) einer Ordner-Folge oder ``None``, wenn nichts von ihr da ist (leere Teilfolge zählt als fehlend)."""
+        da = ordner_tracks.get(f, ())
+        if f in soll_tracks:
+            vorhanden = set(da)
+            if not any(t in vorhanden for t in soll_tracks[f]):
+                return None
+            return soll_tracks[f], frozenset(t for t in soll_tracks[f] if t not in vorhanden)
+        return (da, frozenset()) if da else None
+
+    fehlende_tracks: dict[str, frozenset[str]] = {}
     if sj is None:
         if not serien_id_gueltig(ordner.name):
             logge("library", "ERROR", "ordner_name_ungueltig", "uebersprungen", daten={"ordner": ordner.name})
             return None
         audio = [n for n in dateien if _ist_audio(n)]
-        mit_tracks = [n for n, tr in ordner_tracks.items() if tr]
+        mit_tracks = [n for n in ordner_tracks if folge_tracks(n) is not None]
         for n, tr in ordner_tracks.items():
-            if not tr:
+            if not tr and n not in soll_tracks:  # eine leere Teilfolge ist erwartet (der Sync holt sie gerade): keine WARNING
                 logge("library", "WARNING", "folge_leer", "uebersprungen", daten={"serie": ordner.name, "folge": n})
         folgen = tuple(sortiere_natuerlich(audio + mit_tracks))
-        tracks = {f: (ordner_tracks[f] if f in ordner_tracks else (f,)) for f in folgen}
-        return ev.Serie(ordner.name, ordner.name, "normal", rel, folgen, tracks, _dauern(ordner, tracks, rel, lauf, abbruch)), ""
+        tracks = {}
+        for f in folgen:
+            ft = folge_tracks(f) if f in ordner_tracks else None
+            tracks[f] = ft[0] if ft is not None else (f,)
+            if ft is not None and ft[1]:
+                fehlende_tracks[f] = ft[1]
+        return ev.Serie(
+            ordner.name, ordner.name, "normal", rel, folgen, tracks, _dauern(ordner, tracks, rel, lauf, abbruch, fehlende_tracks),
+            (), fehlende_tracks,
+        ), ""
     gesehen: set[str] = set()
     fehlend: list[str] = []
     folgen_l: list[str] = []
@@ -287,16 +390,19 @@ def _serie_aus_ordner(
         if f in dateien:
             folgen_l.append(f)
             tracks[f] = (f,)
-        elif f in ordner_tracks and ordner_tracks[f]:
+        elif f in ordner_tracks and folge_tracks(f) is not None:
             folgen_l.append(f)
-            tracks[f] = ordner_tracks[f]
-        elif f in ordner_tracks:
+            tracks[f], fehl = folge_tracks(f)  # type: ignore[misc]
+            if fehl:
+                fehlende_tracks[f] = fehl
+        elif f in ordner_tracks and f not in soll_tracks:
             logge("library", "WARNING", "folge_leer", "uebersprungen", daten={"serie": sj.id, "folge": f})
         else:
-            fehlend.append(f)
+            fehlend.append(f)  # auch eine leere Teilfolge: der Sync holt sie gerade
     # Auswahl je Box (5.6, GB-19): Ein Folgen-Ziel-Ordner hat absichtlich nur einen Teil der Folgen. Fehlt eine Folge, die das Ziel nennt, bleibt es eine
     # WARNING; die übrigen (gewollt weggelassenen) Folgen ergeben höchstens eine INFO-Zeile je Serie (B4, 02.12.). Viele fehlende Folgen: eine Zeile, nicht je Folge eine.
     ziel = folgen_ziele.get(sj.id) if folgen_ziele else None
+    weggelassen: list[str] = []
     if ziel is not None:
         weggelassen = [f for f in fehlend if f not in ziel]
         fehlend = [f for f in fehlend if f in ziel]
@@ -307,7 +413,11 @@ def _serie_aus_ordner(
     elif fehlend:
         logge("library", "WARNING", "folge_fehlt", "uebersprungen",
               daten={"serie": sj.id, "anzahl": len(fehlend), "beispiele": " | ".join(fehlend[:3])})
-    return ev.Serie(sj.id, sj.name, sj.typ, rel, tuple(folgen_l), tracks, _dauern(ordner, tracks, rel, lauf, abbruch)), sj.angelegt_am  # type: ignore[arg-type]
+    soll = tuple(f for f in dict.fromkeys(sj.folgen) if f not in set(weggelassen))  # Reihenfolge laut ``serie.json``, ohne gewollt Weggelassene (B4)
+    return ev.Serie(
+        sj.id, sj.name, sj.typ, rel, tuple(folgen_l), tracks, _dauern(ordner, tracks, rel, lauf, abbruch, fehlende_tracks),
+        soll, fehlende_tracks,
+    ), sj.angelegt_am  # type: ignore[arg-type]
 
 
 _JUENGSTE = datetime.max.replace(tzinfo=timezone.utc)
@@ -324,7 +434,7 @@ def _anlegezeit(text: str) -> datetime:
 
 def lade_bibliothek(
     medien: str | Path, *, leise: bool = False, folgen_ziele: Mapping[str, frozenset[str]] | None = None,
-    dauern: DauerSpeicher | None = None, abbruch: threading.Event | None = None,
+    dauern: DauerSpeicher | None = None, abbruch: threading.Event | None = None, teilfolgen: str | Path | None = None,
 ) -> Bibliothek:
     """Alle Serien im Medienordner. Fehler einzelner Ordner stoppen die anderen nicht.
 
@@ -332,11 +442,12 @@ def lade_bibliothek(
     ``folgen_ziele``: ``AuswahlSpeicher.folgen_ziele()``; fehlende Folgen außerhalb der Ziele sind gewollt weggelassen (B4).
     ``dauern``: Zwischenspeicher ``var/dauern.json`` (B14); ohne Angabe wird jede Datei geöffnet. Geschrieben wird am Ende, nur bei Änderung und nie nach einem Abbruch.
     ``abbruch``: wird je Ordner und Track geprüft; ist es gesetzt, endet das Laden mit ``LadenAbgebrochen`` (nichts wird geschrieben).
+    ``teilfolgen``: Pfad von ``var/teilfolgen.json`` (W1, nur lesen); ``None``: Ordner-Folgen gelten wie vorher als das, was im Ordner liegt.
     """
     if leise:
         marke = _LEISE.set(True)
         try:
-            return lade_bibliothek(medien, folgen_ziele=folgen_ziele, dauern=dauern, abbruch=abbruch)
+            return lade_bibliothek(medien, folgen_ziele=folgen_ziele, dauern=dauern, abbruch=abbruch, teilfolgen=teilfolgen)
         finally:
             _LEISE.reset(marke)
     medien = Path(medien)
@@ -344,12 +455,13 @@ def lade_bibliothek(
         logge("library", "ERROR", "medienordner_fehlt", "fehler", daten={"pfad": str(medien)})
         return Bibliothek((), "keine")
     lauf = dauern.beginne(logge, abbruch) if dauern is not None else None
+    tf = lies_teilfolgen(teilfolgen)
     kandidaten: list[tuple[ev.Serie, str]] = []
     for ordner in sorted((p for p in medien.iterdir() if _ist_ordner_kandidat(p)),
                          key=lambda p: natuerlicher_schluessel(p.name)):
         _pruefe_abbruch(abbruch)
         try:
-            e = _serie_aus_ordner(ordner, medien, folgen_ziele, lauf, abbruch)
+            e = _serie_aus_ordner(ordner, medien, folgen_ziele, lauf, abbruch, tf)
         except LadenAbgebrochen:
             raise
         except Exception as ex:  # ein kaputter Ordner stoppt die anderen nicht

@@ -857,9 +857,10 @@ def test_ueberraschungs_serie_fehlerfaelle_geben_fehlerton(serien):
 
 def test_zuordnung_auf_unbekannte_serie_spielt_ueberraschung_ohne_melden():
     h = SitzungsHarnisch()
-    out = h.sende(A(UID_FEHLT))
+    assert h.sende(A(UID_FEHLT)) == []  # W1: erst wartet die Sitzung still (Antwortfrist), dann der Rückfall (K3)
+    out = h.rueckfall()
     assert out == [ABSPIELEN_UEB]
-    log = [o for o in h.voll if isinstance(o, ev.Protokoll) and o.ebene == "WARNING"]  # INFO-Kette: CUJ 1
+    log = [o for o in h.alle if isinstance(o, ev.Protokoll) and o.ebene == "WARNING"]  # INFO-Kette: CUJ 1
     assert [(p.ebene, p.ereignis) for p in log] == [("WARNING", "serie_fehlt")]
     assert dict(log[0].daten) == {"uid": UID_FEHLT, "serie": "unbekannte-serie"}
 
@@ -867,9 +868,12 @@ def test_zuordnung_auf_unbekannte_serie_spielt_ueberraschung_ohne_melden():
 def test_serie_kommt_spaeter_gilt_beim_naechsten_auflegen():
     h = SitzungsHarnisch()
     h.sende(A(UID_FEHLT, "v1"))
+    h.rueckfall()
     neu = ev.Serie("unbekannte-serie", "Neu", "normal", "neu", ("n1.mp3",))
+    h.sende(ev.StummBeginnt())  # unter „stumm“ schaltet nichts um (S3); der Tobie wird erst beim nächsten Auflegen gespielt
     assert h.sende(ev.BibliothekGeladen((S1, S2, UEB, neu))) == []
-    assert h.z.serie_id == "ueb" and h.modus == "spielt"  # die laufende Serie wechselt nicht
+    assert h.z.serie_id == "ueb"  # die laufende Serie wechselt nicht
+    h.sende(ev.StummEndet())
     h.sende(ev.Abgehoben(6, "v1"))
     assert h.sende(A(UID_FEHLT, "v3")) == [abspielen("unbekannte-serie", "neu", "n1.mp3", 0.0, "v3")]
 
@@ -1267,7 +1271,8 @@ def test_folgen_tobie_speichert_in_den_folgen_zeiger_und_nicht_in_den_serien_zei
 
 def test_folgen_tobie_auf_fehlende_folge_spielt_ueberraschung_ohne_melden_und_protokolliert():
     h = SitzungsHarnisch()
-    out = h.auflegen(UID_FOLGE_FEHLT)
+    assert h.auflegen(UID_FOLGE_FEHLT) == []
+    out = h.rueckfall()
     assert out == [abspielen("ueb", "ueb", "u1.mp3", 0.0, "v1")]
     assert not any(isinstance(o, ev.Melden) for o in h.alle)
     p = next(o for o in h.alle if isinstance(o, ev.Protokoll) and o.ereignis == "folge_fehlt")
@@ -1278,7 +1283,8 @@ def test_folgen_tobie_auf_fehlende_folge_spielt_ueberraschung_ohne_melden_und_pr
 
 def test_zuordnung_auf_fehlende_serie_spielt_ueberraschung_ohne_melden_und_protokolliert():
     h = SitzungsHarnisch()
-    out = h.auflegen(UID_FEHLT)
+    assert h.auflegen(UID_FEHLT) == []
+    out = h.rueckfall()
     assert [type(o) for o in out] == [ev.Abspielen] and out[0].serie_id == "ueb"
     assert not any(isinstance(o, ev.Melden) for o in h.alle)
     p = next(o for o in h.alle if isinstance(o, ev.Protokoll) and o.ereignis == "serie_fehlt")
@@ -1287,7 +1293,8 @@ def test_zuordnung_auf_fehlende_serie_spielt_ueberraschung_ohne_melden_und_proto
 
 def test_folgen_tobie_auf_fehlende_folge_ohne_ueberraschung_gibt_fehlerton():
     h = SitzungsHarnisch(serien=(S1,))
-    out = h.auflegen(UID_FOLGE_FEHLT)
+    assert h.auflegen(UID_FOLGE_FEHLT) == []
+    out = h.rueckfall()
     assert out == [ev.TonSpielen("fehler")]
     assert h.modus == "pausiert"
 
@@ -1303,9 +1310,12 @@ def test_folge_kommt_spaeter_gilt_beim_naechsten_auflegen_laufende_ueberraschung
     s1_ohne = ev.Serie("s1", "Serie 1", "normal", "s1", ("a.mp3", "c.mp3"))
     h = SitzungsHarnisch(serien=(s1_ohne, S2, UEB, S3))
     h.auflegen(UID_FOLGE)  # b.mp3 gibt es noch nicht
+    h.rueckfall()
     assert h.z.serie_id == "ueb"
+    h.sende(ev.StummBeginnt())  # unter „stumm“ schaltet nichts um (S3)
     assert h.sende(ev.BibliothekGeladen((S1, S2, UEB, S3))) == []
-    assert h.z.serie_id == "ueb" and h.modus == "spielt"  # läuft weiter
+    assert h.z.serie_id == "ueb"  # läuft weiter
+    h.sende(ev.StummEndet())
     h.sende(ev.Abgehoben(1, "v1"))
     assert h.auflegen(UID_FOLGE, "v2")[-1] == abspielen("s1", "s1", "b.mp3", 0.0, "v2")
 
@@ -2077,6 +2087,7 @@ def _zugeordnet(h):
 def test_zugeordnet_art_nennt_serie_oder_folge(uid, art, ziel, ergebnis):
     h = SitzungsHarnisch()
     h.auflegen(uid)
+    h.rueckfall()  # (fehlt das Ziel, wartet die Sitzung zuerst, W1)
     z = _zugeordnet(h)
     assert (z.daten["art"], z.daten["ziel"], z.ergebnis) == (art, ziel, ergebnis)
 
@@ -2140,12 +2151,12 @@ def test_auflegen_mit_vorhandenem_ziel_oder_unbekanntem_tobie_kein_ziel_fehlt():
 
 
 def test_cb4_sync_bedarf_ziel_fehlt_traegt_das_ziel():
-    """Runde 4 (CB-4): ``app`` entscheidet je Ziel; ``ziel`` ist ``(serie_id, folge)`` (``folge`` nur bei einem Folgen-Ziel)."""
+    """Runde 4 (CB-4), W1: ``app`` entscheidet je Ziel; ``ziel`` ist ein ``Ziel`` (``folge`` nur bei einem Folgen-Ziel)."""
     h = SitzungsHarnisch()
     h.auflegen(UID_FEHLT)
     ziele = [x.ziel for x in h.alle if isinstance(x, ev.SyncBedarf) and x.grund == "ziel_fehlt"]
-    assert ziele == [("unbekannte-serie", None)]
+    assert [(z.serie_id, z.folge) for z in ziele] == [("unbekannte-serie", None)]
     n = len(h.alle)
     h.auflegen(UID_FOLGE_FEHLT, vorgang="v2")
     ziele = [x.ziel for x in h.alle[n:] if isinstance(x, ev.SyncBedarf) and x.grund == "ziel_fehlt"]
-    assert ziele == [("s1", "gibt-es-nicht.mp3")]
+    assert [(z.serie_id, z.folge) for z in ziele] == [("s1", "gibt-es-nicht.mp3")]

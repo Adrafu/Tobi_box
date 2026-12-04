@@ -200,6 +200,7 @@ class App:
         self.auswahl = AuswahlSpeicher(zustand)  # ``var/auswahl.json`` (Auswahl je Box); ``ha`` und ``sync`` teilen ihn
         self.bibliothek = library.Bibliothek((), "keine")
         self.dauern = DauerSpeicher(Path(zustand) / DAUERN_DATEI)  # ``var/dauern.json``: Dauern je Track, damit Start und Neuladen nicht jede Datei öffnen (B14)
+        self.teilfolgen_pfad = Path(zustand) / library.TEILFOLGEN_DATEI  # ``var/teilfolgen.json``: Soll-Tracks der Teilfolgen (W1; nur lesen, ``sync`` schreibt)
         self._bereit_gesendet = False  # ab ``Bereit`` gehört das Beenden dem normalen Weg (``beende``), nicht dem Abbruch des Starts (B14)
         self._abbruch_laden = threading.Event()  # ``anhalten`` setzt es; ``lade_bibliothek`` (Thread) endet dann schnell, ohne zu schreiben (B14)
         # ``leser.geraet = "sim"``: kein Leser, die Leser-Ereignisse kommen aus ``sim`` (12.2: ``simulation``)
@@ -783,7 +784,7 @@ class App:
         try:
             self.bibliothek = await asyncio.to_thread(
                 library.lade_bibliothek, self.konfig.pfade.medien, folgen_ziele=self.auswahl.folgen_ziele(),
-                dauern=self.dauern, abbruch=self._abbruch_laden,
+                dauern=self.dauern, abbruch=self._abbruch_laden, teilfolgen=self.teilfolgen_pfad,
             )
             self.ereignisse.put_nowait(self.bibliothek.ereignis())
             eventlog.logge("app", "INFO", "bibliothek", "neu_geladen", daten={"serien": len(self.bibliothek.serien)})
@@ -1217,7 +1218,7 @@ class App:
         await asyncio.to_thread(self.auswahl.laden)  # ``var/auswahl.json``: auch ohne Netz (5.1); vor der Bibliothek (B4: Folgen-Ziele)
         self.bibliothek = await asyncio.to_thread(
             library.lade_bibliothek, self.konfig.pfade.medien, folgen_ziele=self.auswahl.folgen_ziele(),
-            dauern=self.dauern, abbruch=self._abbruch_laden,
+            dauern=self.dauern, abbruch=self._abbruch_laden, teilfolgen=self.teilfolgen_pfad,
         )
         self.outbox.laden()  # offene Meldungen (unknown.json) bleiben über den Neustart
         self.gehoert.laden(self.uhr.jetzt())  # gehoert.json: eine offene Sitzung (Absturz, Strom weg) wird zur Zeile ``abbruch``

@@ -5,9 +5,10 @@ ist (Folge, Track, Position im Track) (Entscheidung F, 05.11.). Es gibt den
 **Serien-Zeiger** (``art="serie"``, ein Zeiger je Serie) und den
 **Folgen-Zeiger** (``art="folge"``, ein Zeiger je Serie und Folge).
 
-Die Bibliothek liefert ``Serie.folgen`` nur mit vorhandenen Folgen, deshalb ist
-„fehlende Folge -> nächste vorhandene“ hier: die Folge, die jetzt am Platz
-``Zeiger.index`` steht.
+Die Bibliothek liefert ``Serie.folgen`` nur mit vorhandenen Folgen. Hat die Serie eine Soll-Liste (``Serie.soll``, aus ``serie.json``, W1),
+**rechnen alle Zeigerfunktionen in ihr** (``Zeiger.index`` zählt in ``soll``, 04.12.); ohne ``soll`` wie bisher in ``folgen``. „Fehlende Folge ->
+nächste vorhandene“ ist dann: die erste vorhandene Folge ab dem Platz der fehlenden (in ``soll``). Ob eine fehlende Folge oder ein fehlender Track
+als Lücke gilt, auf die gewartet wird (S4), entscheidet der Aufrufer über ``geholt`` (die Serie wird gerade geholt).
 """
 
 from __future__ import annotations
@@ -50,6 +51,40 @@ class Ort:
     position_s: float
     folge_fehlte: bool = False
     track_fehlte: bool = False
+    #: ``datei`` ist (noch) nicht da; nur, wenn die Serie geholt wird und die nächste Folge in ``soll`` fehlt (S4)
+    noch_nicht_da: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class Naechste:
+    """Ergebnis von ``naechste``: die Folge nach einer Folge; ``fehlt`` heißt „noch nicht da, es wird gewartet“."""
+
+    datei: str
+    index: int
+    fehlt: bool = False
+
+
+def folgen_von(serie: Serie) -> tuple[str, ...]:
+    """Die Folgen, in denen gezählt wird (``Zeiger.index``): ``Serie.soll``, ohne ``serie.json`` die vorhandenen ``folgen``."""
+    return serie.soll or serie.folgen
+
+
+def track_fehlt(serie: Serie, datei: str, track: int) -> bool:
+    """Steht der Track ``track`` der Folge in ``Serie.fehlende_tracks``? (Ein Track außerhalb der Liste fehlt hier nicht.)"""
+    tracks = tracks_von(serie, datei)
+    return 0 <= track < len(tracks) and tracks[track] in serie.fehlende_tracks.get(datei, frozenset())
+
+
+def erste_vorhandene(serie: Serie, ab_index: int) -> tuple[str, int]:
+    """Die erste vorhandene Folge ab dem Platz ``ab_index`` (einschließlich, zyklisch) in ``folgen_von``. ``serie.folgen`` darf nicht leer sein."""
+    liste = folgen_von(serie)
+    da = set(serie.folgen)
+    n = len(liste)
+    for k in range(n):
+        j = (ab_index + k) % n
+        if liste[j] in da:
+            return liste[j], j
+    return liste[ab_index % n], ab_index % n
 
 
 def abrunden(x: float) -> float:
@@ -71,12 +106,36 @@ def tracks_von(serie: Serie, datei: str) -> tuple[str, ...]:
 
 def index_am_zeiger(serie: Serie, zeiger: Zeiger | None) -> int:
     """Index der Folge, auf die der Zeiger zeigt (Fallback: Hinweis ``index``, sonst 0)."""
-    n = len(serie.folgen)
+    liste = folgen_von(serie)
+    n = len(liste)
     if zeiger is None or n == 0:
         return 0
-    if zeiger.datei in serie.folgen:
-        return serie.folgen.index(zeiger.datei)
+    if zeiger.datei in liste:
+        return liste.index(zeiger.datei)
     return zeiger.index if zeiger.index is not None and 0 <= zeiger.index < n else 0
+
+
+def lesezeichen(serie: Serie, art: Art, folge: str | None, zeiger: Zeiger | None) -> tuple[str | None, int]:
+    """Wo der Tobie weiterspielen würde: (Folge, Track) am Zeiger, **ohne** Rücksprung, Ablauf und Restregel. Die Folge kann fehlen.
+
+    ``art="folge"``: die Folge des Ziels. ``art="serie"``: die Folge des Zeigers, ohne Zeiger die erste in ``soll``; steht die Folge des Zeigers nicht
+    in ``soll``, die am Platz ``Zeiger.index``. Ein Track hinter der Liste gilt als Track 0 (wie ``ort_am_zeiger``). ``(None, 0)`` bei leerer Serie."""
+    liste = folgen_von(serie)
+    if art == "folge":
+        datei = folge
+        track = zeiger.track if zeiger is not None and zeiger.datei == folge else 0
+    else:
+        if not liste:
+            return None, 0
+        if zeiger is None:
+            return liste[0], 0
+        if zeiger.datei in liste:
+            datei, track = zeiger.datei, zeiger.track
+        else:
+            datei, track = liste[index_am_zeiger(serie, zeiger)], 0
+    if datei is not None and track >= len(tracks_von(serie, datei)):
+        track = 0
+    return datei, track
 
 
 def _track_und_position(serie: Serie, datei: str, zeiger: Zeiger) -> tuple[int, float, bool]:
@@ -88,23 +147,33 @@ def _track_und_position(serie: Serie, datei: str, zeiger: Zeiger) -> tuple[int, 
 
 def ort_am_zeiger(serie: Serie, zeiger: Zeiger | None) -> Ort | None:
     """Start-Ort für ein Ziel ``serie`` (Serien-Zeiger); ``None`` bei leerer Serie."""
-    folgen = serie.folgen
-    if not folgen:
+    liste = folgen_von(serie)
+    if not serie.folgen:
         return None
     if zeiger is None:
-        return Ort(folgen[0], 0, 0, 0.0)
-    if zeiger.datei in folgen:
+        if liste[0] in serie.folgen:
+            return Ort(liste[0], 0, 0, 0.0)
+        datei, j = erste_vorhandene(serie, 0)  # die erste Folge in ``soll`` fehlt: die erste vorhandene
+        return Ort(datei, j, 0, 0.0, True)
+    if zeiger.datei in serie.folgen:
         track, pos, fehlte = _track_und_position(serie, zeiger.datei, zeiger)
-        return Ort(zeiger.datei, folgen.index(zeiger.datei), track, pos, False, fehlte)
+        i = liste.index(zeiger.datei)
+        if not fehlte and track_fehlt(serie, zeiger.datei, track):
+            # der Track am Lesezeichen fehlt (noch): die erste vorhandene Folge nach ihm (``zeiger_folge_fehlt`` wie bei einer fehlenden Folge)
+            datei, j = erste_vorhandene(serie, i + 1)
+            return Ort(datei, j, 0, 0.0, True)
+        return Ort(zeiger.datei, i, track, pos, False, fehlte)
+    # fehlende Folge: die erste vorhandene ab dem Platz der fehlenden (``Zeiger.index`` zählt in ``soll``)
     i = index_am_zeiger(serie, zeiger)
-    return Ort(folgen[i], i, 0, 0.0, True)
+    datei, j = erste_vorhandene(serie, i)
+    return Ort(datei, j, 0, 0.0, True)
 
 
 def ort_der_folge(serie: Serie, folge: str, zeiger: Zeiger | None) -> Ort | None:
     """Start-Ort für ein Ziel ``folge`` (Folgen-Zeiger); ``None``, wenn die Folge fehlt."""
     if folge not in serie.folgen:
         return None
-    index = serie.folgen.index(folge)
+    index = folgen_von(serie).index(folge)
     if zeiger is None:
         return Ort(folge, index, 0, 0.0)
     track, pos, fehlte = _track_und_position(serie, folge, zeiger)
@@ -113,43 +182,72 @@ def ort_der_folge(serie: Serie, folge: str, zeiger: Zeiger | None) -> Ort | None
 
 def aktueller_index(serie: Serie, datei: str | None, index_hinweis: int) -> int:
     """Platz von ``datei`` in der Serie; fehlt sie, der Hinweis (begrenzt)."""
-    n = len(serie.folgen)
-    if datei is not None and datei in serie.folgen:
-        return serie.folgen.index(datei)
+    liste = folgen_von(serie)
+    n = len(liste)
+    if datei is not None and datei in liste:
+        return liste.index(datei)
     return max(0, min(index_hinweis, n - 1))
 
 
 def springe(serie: Serie, von_index: int, delta: int) -> tuple[str, int]:
-    """Folge ``delta`` Plätze weiter, zyklisch (nach der letzten Folge 1)."""
-    n = len(serie.folgen)
-    ziel = (von_index + delta) % n
-    return serie.folgen[ziel], ziel
+    """Folge ``delta`` Plätze weiter, zyklisch (nach der letzten Folge 1), in ``folgen_von``. Reine Rechnung: Die Folge kann fehlen
+    (für den Weg über Lücken siehe ``naechste``)."""
+    liste = folgen_von(serie)
+    ziel = (von_index + delta) % len(liste)
+    return liste[ziel], ziel
+
+
+def naechste(serie: Serie, datei: str, index_hinweis: int = 0, geholt: bool = False) -> Naechste:
+    """Die **eine** Funktion „nächste Folge“ (04.12., W1) über ``soll`` für Folgenende, Restregel, Lesezeichen-Ablauf, Vor und ``_player_fehler``.
+
+    Fehlt die nächste Folge in ``soll`` und wird die Serie geholt (``geholt``): sie selbst, mit ``fehlt=True`` (S4: es wird gewartet, der Zeiger geht
+    nie zurück auf Folge 1). Sonst die erste vorhandene Folge danach (wie bisher); nach der letzten Folge Folge 1. ``serie.folgen`` darf nicht leer sein."""
+    liste = folgen_von(serie)
+    n = len(liste)
+    i = aktueller_index(serie, datei, index_hinweis)
+    start = (i + 1) % n
+    if geholt and liste[start] not in serie.folgen:
+        return Naechste(liste[start], start, True)
+    name, j = erste_vorhandene(serie, start)
+    return Naechste(name, j, False)
 
 
 def naechste_folge(serie: Serie, datei: str, index_hinweis: int = 0) -> tuple[str, int]:
-    """Nach einem Folgenende: nächste Folge, nach der letzten Folge 1."""
-    return springe(serie, aktueller_index(serie, datei, index_hinweis), 1)
+    """Nach einem Folgenende: nächste vorhandene Folge, nach der letzten Folge 1 (ohne Warten; siehe ``naechste``)."""
+    n = naechste(serie, datei, index_hinweis, False)
+    return n.datei, n.index
 
 
 @dataclass(frozen=True, slots=True)
 class Sprung:
-    """Ziel von Vor / Zurück: Folge, Track (Position ist immer 0) und Speichergrund."""
+    """Ziel von Vor / Zurück: Folge, Track (Position ist immer 0) und Speichergrund. ``fehlt``: Track oder Folge ist noch nicht da (S4)."""
 
     datei: str
     index: int
     track: int
     grund: Literal["trackwechsel", "folgenende"]
+    fehlt: bool = False
 
 
-def weiter(serie: Serie, art: Art, datei: str, index: int, track: int) -> Sprung | None:
+def weiter(serie: Serie, art: Art, datei: str, index: int, track: int, geholt: bool = False) -> Sprung | None:
     """``Weiter``: nächster Track; beim letzten Track Ziel ``serie`` -> nächste Folge,
-    Ziel ``folge`` -> ``None`` (nur Hinweiston)."""
-    if track + 1 < len(tracks_von(serie, datei)):
-        return Sprung(datei, index, track + 1, "trackwechsel")
+    Ziel ``folge`` -> ``None`` (nur Hinweiston).
+
+    Fehlt der nächste Track oder die nächste Folge: wird die Serie geholt (``geholt``), zeigt der Sprung darauf mit ``fehlt=True`` (S4); sonst
+    der nächste vorhandene Track, sonst die nächste vorhandene Folge (wie bisher)."""
+    tracks = tracks_von(serie, datei)
+    if track + 1 < len(tracks):
+        if not track_fehlt(serie, datei, track + 1):
+            return Sprung(datei, index, track + 1, "trackwechsel")
+        if geholt:
+            return Sprung(datei, index, track + 1, "trackwechsel", True)
+        for t in range(track + 2, len(tracks)):
+            if not track_fehlt(serie, datei, t):
+                return Sprung(datei, index, t, "trackwechsel")
     if art == "folge" or not serie.folgen:
         return None
-    nxt, nxt_index = springe(serie, aktueller_index(serie, datei, index), 1)
-    return Sprung(nxt, nxt_index, 0, "folgenende")
+    nxt = naechste(serie, datei, index, geholt)
+    return Sprung(nxt.datei, nxt.index, 0, "folgenende", nxt.fehlt)
 
 
 def zurueck(datei: str, index: int, track: int, position_s: float) -> Sprung:

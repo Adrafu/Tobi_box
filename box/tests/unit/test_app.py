@@ -691,3 +691,32 @@ async def test_abbruch_des_neuladens_laesst_alles_wie_es_war(app):
     assert app.bibliothek is alt and app._bibliothek_laedt is False
     assert app.ereignisse.empty()
     assert not (app.konfig.pfade.zustand / "dauern.json").exists()
+
+
+async def test_bibliothek_liest_teilfolgen_json_aus_dem_zustandsverzeichnis(app):
+    """W1: ``app`` gibt ``var/teilfolgen.json`` an die Bibliothek (Start und Neuladen); ``app`` selbst liest und schreibt sie nicht."""
+    import json
+
+    from fixtures.audio import erzeuge_folge_ordner
+
+    medien = app.konfig.pfade.medien
+    serie_ordner = medien / "baer"
+    erzeuge_folge_ordner(serie_ordner, "cd", ["01.wav"])
+    (serie_ordner / "serie.json").write_text(
+        json.dumps({"schema_version": 1, "id": "8c21d5e9a0b7", "name": "Bär", "typ": "normal", "folgen": ["cd"], "angelegt_am": "2026-11-05T09:00:00Z"}),
+        encoding="utf-8",
+    )
+    (app.konfig.pfade.zustand / "teilfolgen.json").write_text(
+        json.dumps({"schema_version": 1, "folgen": {"baer/cd": ["01.wav", "02.wav"]}}), encoding="utf-8"
+    )
+    assert app.teilfolgen_pfad == app.konfig.pfade.zustand / "teilfolgen.json"
+    await app.starte()
+    try:
+        s = app.bibliothek.serie("8c21d5e9a0b7")
+        assert s.tracks["cd"] == ("cd/01.wav", "cd/02.wav") and s.fehlende_tracks == {"cd": frozenset({"cd/02.wav"})}
+        (serie_ordner / "cd" / "02.wav").write_bytes((serie_ordner / "cd" / "01.wav").read_bytes())  # Track 2 kommt
+        (app.konfig.pfade.zustand / "teilfolgen.json").write_text(json.dumps({"schema_version": 1, "folgen": {}}), encoding="utf-8")
+        await app._bibliothek_neu_laden()
+        assert dict(app.bibliothek.serie("8c21d5e9a0b7").fehlende_tracks) == {}
+    finally:
+        await app.beende()

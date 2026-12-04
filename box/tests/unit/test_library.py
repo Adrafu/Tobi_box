@@ -396,3 +396,124 @@ def test_ohne_folgen_ziel_bleibt_folge_fehlt_eine_warnung(tmp_path, protokoll):
     lade_bibliothek(tmp_path, folgen_ziele={"andere": frozenset({"x"})})
     assert [r.levelno for r in protokoll if r.ereignis == "folge_fehlt"] == [logging.WARNING]
     assert not [r for r in protokoll if r.ereignis == "folge_weggelassen"]
+
+
+# --- W1: Soll und Teilfolgen (``var/teilfolgen.json``, ``data-model.md``) --------------------------------------
+
+
+def schreibe_teilfolgen(pfad, folgen, schema_version=1):
+    pfad.write_text(json.dumps({"schema_version": schema_version, "folgen": folgen}), encoding="utf-8")
+    return pfad
+
+
+def test_soll_ist_die_liste_aus_serie_json_ohne_serie_json_leer(tmp_path):
+    erzeuge_serie(tmp_path, "s", ["a.wav", "b.wav"], serie_id="s1")
+    schreibe_serie_json(tmp_path / "s", "s1", "S", ["a.wav", "fehlt.wav", "b.wav", "a.wav"])
+    s = lade_bibliothek(tmp_path).serie("s1")
+    assert s.soll == ("a.wav", "fehlt.wav", "b.wav") and s.folgen == ("a.wav", "b.wav")  # doppelte zählen einmal
+    assert s.fehlend == ("fehlt.wav",)
+    erzeuge_serie(tmp_path, "t", ["x.wav"], mit_serie_json=False)
+    t = lade_bibliothek(tmp_path).serie("t")
+    assert t.soll == () and t.fehlend == ()
+
+
+def test_soll_ohne_gewollt_weggelassene_folgen(tmp_path):
+    ordner = erzeuge_serie(tmp_path, "s", ["a.wav", "b.wav"], serie_id="s1")
+    schreibe_serie_json(ordner, "s1", "S", ["a.wav", "b.wav", "c.wav"])
+    # Auswahl je Box (B4): ``c.wav`` gehört nicht zu den Folgen-Zielen der Serie, ihr Fehlen ist gewollt
+    s = lade_bibliothek(tmp_path, folgen_ziele={"s1": frozenset({"a.wav", "b.wav"})}).serie("s1")
+    assert s.soll == ("a.wav", "b.wav") and s.fehlend == ()
+
+
+def test_teilfolge_aus_teilfolgen_json_traegt_soll_tracks_und_fehlende(tmp_path):
+    ordner = erzeuge_serie(tmp_path, "s", [], serie_id="s1")
+    schreibe_serie_json(ordner, "s1", "S", ["f1", "f2"])
+    erzeuge_folge_ordner(ordner, "f1", ["01.wav"])  # Track 2 und 3 fehlen noch
+    datei = schreibe_teilfolgen(tmp_path / "teilfolgen.json", {"s/f1": ["01.wav", "02.wav", "03.wav"]})
+    s = lade_bibliothek(tmp_path, teilfolgen=datei).serie("s1")
+    assert s.folgen == ("f1",) and s.soll == ("f1", "f2")
+    assert s.tracks["f1"] == ("f1/01.wav", "f1/02.wav", "f1/03.wav")  # die Soll-Liste
+    assert s.fehlende_tracks == {"f1": frozenset({"f1/02.wav", "f1/03.wav"})}
+    assert s.dauern["f1"][0] is not None and s.dauern["f1"][1:] == (None, None)  # parallel zu ``tracks``, fehlende ohne Dauer
+
+
+def test_folge_ohne_eintrag_in_teilfolgen_json_wie_vor_w1(tmp_path):
+    ordner = erzeuge_serie(tmp_path, "s", [], serie_id="s1")
+    schreibe_serie_json(ordner, "s1", "S", ["f1"])
+    erzeuge_folge_ordner(ordner, "f1", ["01.wav", "02.wav"])
+    datei = schreibe_teilfolgen(tmp_path / "teilfolgen.json", {"s/andere": ["01.wav"]})
+    s = lade_bibliothek(tmp_path, teilfolgen=datei).serie("s1")
+    assert s.tracks["f1"] == ("f1/01.wav", "f1/02.wav") and dict(s.fehlende_tracks) == {}
+
+
+def test_vollstaendig_gewordene_teilfolge_hat_keine_fehlenden_tracks(tmp_path):
+    ordner = erzeuge_serie(tmp_path, "s", [], serie_id="s1")
+    schreibe_serie_json(ordner, "s1", "S", ["f1"])
+    erzeuge_folge_ordner(ordner, "f1", ["01.wav", "02.wav"])
+    datei = schreibe_teilfolgen(tmp_path / "teilfolgen.json", {"s/f1": ["01.wav", "02.wav"]})
+    s = lade_bibliothek(tmp_path, teilfolgen=datei).serie("s1")
+    assert dict(s.fehlende_tracks) == {} and s.tracks["f1"] == ("f1/01.wav", "f1/02.wav")
+
+
+def test_leere_teilfolge_zaehlt_als_fehlend(tmp_path, protokoll):
+    ordner = erzeuge_serie(tmp_path, "s", ["a.wav"], serie_id="s1")
+    schreibe_serie_json(ordner, "s1", "S", ["a.wav", "f1"])
+    (ordner / "f1").mkdir()  # Ordner da, aber noch kein Track
+    datei = schreibe_teilfolgen(tmp_path / "teilfolgen.json", {"s/f1": ["01.wav", "02.wav"]})
+    s = lade_bibliothek(tmp_path, teilfolgen=datei).serie("s1")
+    assert s.folgen == ("a.wav",) and s.fehlend == ("f1",)
+    assert "folge_leer" not in ereignisse(protokoll)  # kein Befund, nur noch nicht da
+
+
+def test_teilfolgen_json_fehlt_ist_normalfall_nur_debug(tmp_path, protokoll):
+    ordner = erzeuge_serie(tmp_path, "s", [], serie_id="s1")
+    schreibe_serie_json(ordner, "s1", "S", ["f1"])
+    erzeuge_folge_ordner(ordner, "f1", ["01.wav", "02.wav"])
+    s = lade_bibliothek(tmp_path, teilfolgen=tmp_path / "gibt-es-nicht.json").serie("s1")
+    assert s.tracks["f1"] == ("f1/01.wav", "f1/02.wav") and dict(s.fehlende_tracks) == {}
+    zeilen = [r for r in protokoll if r.ereignis == "teilfolgen_fehlt"]
+    assert all(r.levelname == "DEBUG" for r in zeilen)
+    assert not [r for r in protokoll if r.levelname == "WARNING" and r.ereignis.startswith("teilfolgen")]
+
+
+@pytest.mark.parametrize(
+    "inhalt",
+    ["{nicht json", "[]", '{"schema_version": 2, "folgen": {}}', '{"schema_version": 1}'],
+)
+def test_kaputte_teilfolgen_json_gilt_als_leer_mit_warning_und_bleibt_unangetastet(tmp_path, protokoll, inhalt):
+    ordner = erzeuge_serie(tmp_path, "s", [], serie_id="s1")
+    schreibe_serie_json(ordner, "s1", "S", ["f1"])
+    erzeuge_folge_ordner(ordner, "f1", ["01.wav"])
+    datei = tmp_path / "teilfolgen.json"
+    datei.write_text(inhalt, encoding="utf-8")
+    s = lade_bibliothek(tmp_path, teilfolgen=datei).serie("s1")
+    assert dict(s.fehlende_tracks) == {} and s.tracks["f1"] == ("f1/01.wav",)
+    assert [r.levelname for r in protokoll if r.ereignis == "teilfolgen_kaputt"] == ["WARNING"]
+    assert datei.read_text(encoding="utf-8") == inhalt  # library liest nur (nicht beiseite gelegt, nicht repariert)
+
+
+def test_ungueltiger_teilfolgen_eintrag_faellt_einzeln_weg_die_uebrigen_gelten(tmp_path, protokoll):
+    ordner = erzeuge_serie(tmp_path, "s", [], serie_id="s1")
+    schreibe_serie_json(ordner, "s1", "S", ["f1", "f2"])
+    erzeuge_folge_ordner(ordner, "f1", ["01.wav"])
+    datei = tmp_path / "teilfolgen.json"
+    datei.write_text(
+        '{"schema_version": 1, "folgen": {"s/f1": ["01.wav", "02.wav"], "s/f2": "01.wav", "ohne-schraegstrich": ["a.wav"], "s/f3": ["../x.wav"]}}',
+        encoding="utf-8",
+    )
+    assert library.lies_teilfolgen(datei) == {"s/f1": ("01.wav", "02.wav")}
+    zeilen = [r for r in protokoll if r.ereignis == "teilfolgen_eintrag"]
+    assert len(zeilen) == 3 and all(r.levelname == "WARNING" for r in zeilen)
+    assert not [r for r in protokoll if r.ereignis == "teilfolgen_kaputt"]
+
+
+def test_ohne_teilfolgen_pfad_wird_nichts_gelesen_und_nichts_protokolliert(tmp_path, protokoll):
+    erzeuge_serie(tmp_path, "s", ["a.wav"], serie_id="s1")
+    lade_bibliothek(tmp_path)
+    assert not [r for r in protokoll if r.ereignis.startswith("teilfolgen_")]
+
+
+def test_gemeinsame_audio_erkennung_und_natuerliche_sortierung():
+    assert library.ist_audio("a.MP3") and library.ist_audio("b.wav") and not library.ist_audio("cover.jpg")
+    assert not library.ist_audio("._01.wav") and not library.ist_audio(".versteckt.wav")
+    assert library.audio_tracks(["10.wav", "2.wav", "cover.jpg", "._1.wav", "1.wav"]) == ["1.wav", "2.wav", "10.wav"]

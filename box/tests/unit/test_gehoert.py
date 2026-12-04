@@ -654,3 +654,42 @@ def test_unveraenderter_zustand_bleibt_nach_kopie_gleich():
     assert g.zu_json(g.Zustand()) == {"schema_version": 1, "verworfen": 0, "offen": None, "zeilen": []}
     z = g.Zustand(zeilen=({"sitzung": uuid_nr(1)},))
     assert copy.deepcopy(g.zu_json(z))["zeilen"] == [{"sitzung": uuid_nr(1)}]
+
+
+# --- W1: ``FolgeZuEnde(teil=True)`` ist kein Ende der Folge (``gehoert.md``, ``spielen-waehrend-sync.md`` 7.2) -------------
+
+
+def test_folge_zu_ende_teil_beendet_die_sitzung_nicht_und_sie_laeuft_nach_dem_warten_weiter(tmp_path):
+    h = Box(tmp_path)
+    h.abspielen()
+    h.spiele(30)
+    h.ein(ev.FolgeZuEnde(SERIE, FOLGE, h.gen, True), ev.Pausieren("folgenende"))  # das vorhandene Stück ist zu Ende, die Box wartet
+    assert h.zeilen() == []  # keine Zeile: die Sitzung ist offen
+    h.vergehen(5 * 60)  # Warten (die Pausenregel gilt wie sonst: 30 Minuten)
+    assert h.zeilen() == []
+    h.abspielen(position_s=h.pos)  # der nächste Track ist da: es geht weiter
+    h.spiele(20)
+    h.folge_zu_ende()
+    (z,) = h.zeilen()
+    assert z["ende"] == "ende_der_folge" and (z["serie"], z["folge"]) == (SERIE, FOLGE)
+    assert z["gehoert_s"] == 29 + 19  # beide Stücke zählen zur selben Sitzung (die Wartezeit nicht; je Abspielen setzt die erste Meldung nur die Basislinie)
+    gueltig([z])
+
+
+def test_folge_zu_ende_ohne_teil_beendet_wie_bisher(tmp_path):
+    h = Box(tmp_path)
+    h.abspielen()
+    h.spiele(30)
+    h.ein(ev.FolgeZuEnde(SERIE, FOLGE, h.gen, False), ev.Pausieren("folgenende"))
+    (z,) = h.zeilen()
+    assert z["ende"] == "ende_der_folge"
+
+
+def test_teil_ende_laesst_die_30_minuten_pausenregel_gelten(tmp_path):
+    h = Box(tmp_path)
+    h.abspielen()
+    h.spiele(30)
+    h.ein(ev.FolgeZuEnde(SERIE, FOLGE, h.gen, True), ev.Pausieren("folgenende"))
+    h.vergehen(31 * 60)
+    (z,) = h.zeilen()
+    assert z["ende"] == "pause" and z["gehoert_s"] == 29

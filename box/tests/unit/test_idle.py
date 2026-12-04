@@ -1060,3 +1060,139 @@ def test_cb4_idle_behaelt_das_ziel_des_bedarfs_fuer_app():
     r.sende(ev.SyncAbgebrochen("rsync_fehler"))
     r.sende(ev.SyncBedarf("konfig_neu"))
     assert r.z.bedarf_ziel is None  # eine neue Konfiguration hat kein einzelnes Ziel
+
+
+# --- W1: Ziel fehlt, Ziel-Regel, Sperre je Ziel, ZielHolen (``spielen-waehrend-sync.md`` 7.1) ------------------------
+
+
+def ziel(serie_id="neu", folge=None) -> ev.Ziel:
+    return ev.Ziel(serie_id, "ordner", folge)
+
+
+def ende(r: Rahmen):
+    """Die ``ZielHolen`` unter den Ausgaben."""
+    return [x for x in r.alles if isinstance(x, ev.ZielHolen)]
+
+
+def test_ziel_fehlt_mit_ziel_startet_sync_und_gibt_das_ziel_weiter():
+    r = bedarf_rahmen("home")
+    (s,) = r.sende(ev.SyncBedarf("ziel_fehlt", ziel=ziel("neu", "f2")))
+    assert s == ev.SyncStarten("ziel_fehlt") and s.ziel == ev.Ziel("neu", None, "f2")
+    assert idle.sync_offen(r.z) and ende(r) == []
+
+
+def test_ziel_fehlt_mit_ziel_wird_bei_laufendem_sync_nicht_ignoriert():
+    r = bedarf_rahmen("home")
+    r.sende(ev.SyncGestartet())  # ein Hauptteil läuft
+    (s,) = r.sende(ev.SyncBedarf("ziel_fehlt", ziel=ziel()))
+    assert s.grund == "ziel_fehlt" and s.ziel == ev.Ziel("neu")
+    assert r.z.sync_laeuft  # ``app`` bricht ihn ab und startet neu (``SyncAbgebrochen("ziel")``)
+
+
+def test_ziel_fehlt_mit_ziel_wird_bei_offenem_sync_nicht_ignoriert():
+    r = bedarf_rahmen("home")
+    r.sende(ev.SyncBedarf("konfig_neu"))
+    assert idle.sync_offen(r.z)
+    (s,) = r.sende(ev.SyncBedarf("ziel_fehlt", ziel=ziel()))
+    assert s.ziel == ev.Ziel("neu")
+
+
+def test_ohne_ziel_bleibt_ziel_fehlt_wie_vor_w1_ignoriert_bei_laufendem_sync():
+    r = bedarf_rahmen("home")
+    r.sende(ev.SyncGestartet())
+    assert r.sende(ev.SyncBedarf("ziel_fehlt")) == []
+
+
+def test_sperre_gilt_je_ziel_nicht_fuer_alle_zusammen():
+    r = bedarf_rahmen("home")
+    assert [x.grund for x in r.sende(ev.SyncBedarf("ziel_fehlt", ziel=ziel("a")))] == ["ziel_fehlt"]
+    r.sende(ev.ZielHolen("a", None, "laeuft"))
+    # dasselbe Ziel noch einmal innerhalb von 60 s: Sperre, die Sitzung bekommt ``ende`` mit Grund
+    assert r.sende(ev.SyncBedarf("ziel_fehlt", ziel=ziel("a"))) == [ev.ZielHolen("a", None, "ende", "zu_frueh")]
+    # ein anderes Ziel (auch dieselbe Serie, andere Folge) wartet nicht auf die Sperre des ersten
+    assert [x.grund for x in r.sende(ev.SyncBedarf("ziel_fehlt", ziel=ziel("b")))] == ["ziel_fehlt"]
+    assert [x.grund for x in r.sende(ev.SyncBedarf("ziel_fehlt", ziel=ziel("a", "f2")))] == ["ziel_fehlt"]
+    r.uhr.vor(ZIEL_FEHLT_SPERRE_S)
+    assert [x.grund for x in r.sende(ev.SyncBedarf("ziel_fehlt", ziel=ziel("a")))] == ["ziel_fehlt"]
+
+
+@pytest.mark.parametrize(
+    "klasse, strom, akku, grund",
+    [("offline", False, 80, "offline"), ("hotspot", False, 10, "regel"), ("hotspot", False, None, "regel")],
+)
+def test_ablehnung_geht_im_selben_durchlauf_als_zielholen_ende_an_die_sitzung(klasse, strom, akku, grund):
+    r = bedarf_rahmen(klasse, strom=strom, akku=akku)
+    assert r.sende(ev.SyncBedarf("ziel_fehlt", ziel=ziel("neu", "f2"))) == [ev.ZielHolen("neu", "f2", "ende", grund)]
+    assert not idle.sync_offen(r.z)
+
+
+def test_ablehnung_beim_herunterfahren_und_beim_update_ist_beschaeftigt():
+    r = bedarf_rahmen("home")
+    r.sende(ev.Hauptknopf("lang"))
+    assert r.sende(ev.SyncBedarf("ziel_fehlt", ziel=ziel())) == [ev.ZielHolen("neu", None, "ende", "beschaeftigt")]
+    r2 = bedarf_rahmen("home")
+    r2.sende(ev.UpdateGestartet("1.2.3"))
+    assert r2.sende(ev.SyncBedarf("ziel_fehlt", ziel=ziel())) == [ev.ZielHolen("neu", None, "ende", "beschaeftigt")]
+
+
+def test_ziel_regel_im_hotspot_nur_ueber_der_warnung_normale_regel_bleibt_bei_50():
+    assert [x.grund for x in bedarf_rahmen("hotspot", strom=False, akku=11).sende(ev.SyncBedarf("ziel_fehlt", ziel=ziel()))] == ["ziel_fehlt"]
+    assert bedarf_rahmen("hotspot", strom=False, akku=10).sende(ev.SyncBedarf("ziel_fehlt", ziel=ziel())) == [ev.ZielHolen("neu", None, "ende", "regel")]
+    assert [x.grund for x in bedarf_rahmen("hotspot", strom=True, akku=3).sende(ev.SyncBedarf("ziel_fehlt", ziel=ziel()))] == ["ziel_fehlt"]
+    assert bedarf_rahmen("hotspot", strom=False, akku=30).sende(ev.SyncBedarf("konfig_neu")) == []  # sonst 50 %
+
+
+def test_warnung_prozent_kommt_ueber_den_zustand():
+    r = bedarf_rahmen("hotspot", strom=False, akku=15)
+    r.z = idle.neuer_zustand(warnung_prozent=20)
+    r.sende(ev.LaderGeaendert(False), ev.NetzKlasse("hotspot"), ev.AkkuStand(15), ev.SitzungGeaendert("leer", False, False, None))
+    assert r.sende(ev.SyncBedarf("ziel_fehlt", ziel=ziel())) == [ev.ZielHolen("neu", None, "ende", "regel")]
+    r.sende(ev.AkkuStand(21))
+    r.uhr.vor(ZIEL_FEHLT_SPERRE_S)
+    assert [x.grund for x in r.sende(ev.SyncBedarf("ziel_fehlt", ziel=ziel()))] == ["ziel_fehlt"]
+
+
+def test_das_alte_paar_serie_folge_als_ziel_wird_weiter_angenommen():
+    r = bedarf_rahmen("home")
+    (s,) = r.sende(ev.SyncBedarf("ziel_fehlt", ziel=("s1", "a.mp3")))
+    assert s.ziel == ev.Ziel("s1", None, "a.mp3") and r.z.bedarf_ziel == ("s1", "a.mp3")
+
+
+def test_abbruch_fuer_ziel_beendet_den_sync_nicht_und_die_box_faehrt_nicht_herunter():
+    r = leer()
+    r.vor(LEERLAUF_S - 10)
+    r.sende(ev.SyncBedarf("konfig_neu"), ev.SyncGestartet())
+    r.vor(20)  # Leerlauf fällig, der Sync läuft
+    assert r.z.faellig and r.z.sync_laeuft
+    assert r.sende(ev.SyncAbgebrochen("ziel")) == []  # kein Herunterfahren in der Lücke bis zum Neustart
+    assert r.z.sync_laeuft and r.modus == "leerlauf"
+    assert r.vor(60) == []
+    assert r.sende(ev.SyncFertig(1, 0)) == FAHREN  # erst das Ende des neuen Laufs gibt die Abschaltung frei
+
+
+def test_anderer_abbruch_beendet_den_sync_wie_bisher():
+    r = leer()
+    r.vor(LEERLAUF_S - 10)
+    r.sende(ev.SyncBedarf("konfig_neu"), ev.SyncGestartet())
+    r.vor(20)
+    assert r.sende(ev.SyncAbgebrochen("rsync_fehler")) == FAHREN
+
+
+def test_warten_auf_medien_zaehlt_als_belegt_und_haelt_die_abschaltung_auf():
+    r = leer()
+    r.vor(LEERLAUF_S - 10)
+    r.sende(ev.SitzungGeaendert("pausiert", True, False, None, True))  # liegt und wartet auf Medien (Holen läuft)
+    assert idle.belegt(r.z) and r.z.wartet_medien
+    assert r.modus == "aktiv"
+    assert r.vor(LEERLAUF_S) == []  # kein Herunterfahren, solange gewartet wird
+    r.sende(ev.SitzungGeaendert("pausiert", True, False, None, False))  # das Warten endet; ein liegender Tobie allein ist kein Grund (Entscheidung O)
+    assert not idle.belegt(r.z) and r.modus == "leerlauf"
+
+
+def test_jedes_zielholen_loescht_sync_offen():
+    for stand in ("laeuft", "vorgemerkt", "ende"):
+        r = bedarf_rahmen("home")
+        r.sende(ev.SyncBedarf("ziel_fehlt", ziel=ziel()))
+        assert idle.sync_offen(r.z)
+        r.sende(ev.ZielHolen("neu", None, stand))
+        assert not idle.sync_offen(r.z), stand
