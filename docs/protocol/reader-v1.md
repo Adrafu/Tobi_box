@@ -7,6 +7,7 @@
     beide Seiten)
 *   **Gilt für:** Firmware `tobibox-reader` (ESP32-S3 mit PN5180) und die
     Module `protocol.py` und `reader.py` des Box-Dienstes.
+*   **Änderung 04.12. (Ohne Überraschung, Ü-0; Grundlage `docs/designs/ohne-ueberraschung.md` Rev. 3.1; von Tobias freigegeben am 04.12.):** Keine Änderung an den Zeilen; `proto` bleibt 1. Nur der Hinweis zum Entsperren (Abschnitt „Kennung liegt“) ist angepasst: Entsperren gilt als neues Auflegen, die Überraschungs-Serie entfällt.
 *   **Änderung 10.11. (Ein/Aus, 10.11., Schritt 1):** Neue Zeile `LADER` (Strom am Eingang der
     Box) und optionales Feld `caps` am Ende von `HELLO`. `proto` bleibt 1. Die Versionsregel
     (Abschnitt 13) ist klargestellt. Alle Änderungen sind mit „(Ein/Aus, 10.11.)“ markiert.
@@ -445,10 +446,13 @@ Zu den Zeilen:
         kommt weder `REMOVED` noch `LOCKED`. Der Dienst sieht weiter denselben
         gesperrten Tonie.
 *   **„gesperrt liegt“ → „Kennung liegt“** (dieselbe Figur, danach als Kennung
-    gelesen): wie jeder andere Wechsel, `Entfernt` + `Platziert`. Der Box-Dienst
-    beendet damit die Überraschungs-Serie und startet die Serie der Figur. Das
-    ist gewollt.
+    gelesen): wie jeder andere Wechsel, `Entfernt` + `Platziert`. Entsperren gilt
+    als neues Auflegen (Ohne Überraschung, 04.12.): Der Box-Dienst behandelt die
+    Figur danach wie jede neu aufgelegte Kennung und startet ihre Zuordnung bzw.
+    Serie. Das ist gewollt.
 *   **„Kennung liegt“ → `gesperrt`:** ebenso `Entfernt` + `Gesperrt`.
+*   **Gesperrter Tonie (Ohne Überraschung, 04.12.; Hinweis, Box-Verhalten, maßgeblich `core-interface.md`):** Die Box sagt „Diesen Tobie
+    kann ich nicht lesen.“, bleibt dann still und meldet nichts an HA.
 *   **Gleiche Kennung, offen oder entsperrt gelesen:** Zeile 12, keine Meldung.
 *   **Zählung von `rejected`:** nur in den fett markierten Zeilen, jeweils
     einmal je Zyklus. Zeile 15 zählt auch die bestätigende Lesung.

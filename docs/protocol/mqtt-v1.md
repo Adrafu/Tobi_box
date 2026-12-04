@@ -6,6 +6,8 @@
 *   **Gilt für:** Modul `ha` des Box-Dienstes und `mqtt.py` der
     HA-Integration `tobibox`. Schemas der Inhalte: `data-model.md`. Ereignisse
     und Befehle im Kern: `core-interface.md`.
+*   **Änderung 04.12. (Ohne Überraschung, Ü-0; Grundlage `docs/designs/ohne-ueberraschung.md` Rev. 3.1, Abschnitte 6 und 7; von Tobias freigegeben am 04.12.; additiv, `v` bleibt 1):**
+    Neu ist das optionale Status-Feld `still` (Tobie liegt still: `ohne_zuordnung`, `gesperrt`, `fehlt`); eine ältere HA ignoriert es (Abschnitt 8, Versionsregel). Ablauf 4.1 (Unbekannter Tobie): Stillsein statt Überraschungs-Serie. Zuordnung auf eine fehlende Serie oder Folge: Die Box holt nach und wartet, geht das nicht, bleibt sie still. Die Stufe `immer` sendet HA nicht mehr, die Box liest sie wie `tobie` (P7). `typ="ueberraschung"` in `serie.json` ist Altbestand und wird wie `normal` gelesen. Alle Stellen sind mit „Ohne Überraschung, 04.12.“ markiert.
 *   **Änderung 02.12. (Ladeschutz, LS0; Grundlage `docs/designs/akku-ladeschutz.md` Rev. 2.2, Abschnitte 4.2, 4.4, 4.6, 5 und 7; Vertragsänderungen von Tobias am 02.12. freigegeben; alles additiv, `v` bleibt 1):**
     Neu sind: das retained Thema `tobibox/<box>/vorgaben` (HA → Box, je Box, QoS 1; Grundsätze 1 und Themenbaum 2) mit neuem Abschnitt 3.10 (Schema, Prüfregeln, keine Revision, Vorgabe `an`); die `status`-Felder `ladeschutz` und `laedt` (3.3);
     der `event`-Fehlercode `akku_faellt_am_strom` (3.4); die Eingabe `tobibox/<box>/ui/ladeschutz` (3.8); das Leserecht des Box-Kontos auf `tobibox/<box>/vorgaben` (Abschnitt 7); die Auswahl-Entität „Ladeschutz“, die die Integration anlegt (6.3); der Abonnier-Schritt beim Verbinden (4.4); die Ausnahme „keine Revision“ (5.3). Eine Box ohne diese Änderung abonniert das neue Thema nicht; eine Integration ohne diese Änderung sendet es nicht (Abschnitt 8).
@@ -205,6 +207,7 @@ und woher jedes Feld stammt (einschließlich der Abbildung von `leser`), steht i
 | `gehoert_verworfen` (optional, seit 16.11.) | int ≥ 0 | Gesamtzahl der gespielten Sitzungen, die die Box beim Überlauf ihres Puffers (500 Zeilen) verworfen hat (`data-model.md`, 1.6); wächst nur, geht mit dem Verlust der Puffer-Datei auf 0 zurück |
 | `ladeschutz` (optional, seit 02.12., Ladeschutz) | object | Echo des gültigen Solls und seiner Auswertung (Design 4.4): `soll` (`an`, `aus` oder `aus_bis`); `bis` (immer vorhanden; ganze Zahl, Unix-Sekunden, nur bei `aus_bis` vor dem Ablauf; sonst `null`, auch nach dem Ablauf und bei `an`/`aus`, damit der Vergleich in HA mit dem Soll `an` passt; PL, 02.12.); `abgelaufen` (bool; `true`, wenn `bis` erreicht ist, dann meldet die Box `soll` `an`); `an` (bool, ausgewertetes Soll nach 3.10 und der Notregel); `ist` (bool oder `null`, Meldung des PiSugar; `null` = unbekannt, am Mac oder bei der Notbremse); `notregel` (bool, `true`, solange die Notregel den Schutz aussetzt, Design 4.6). Alte Boxen senden das Feld nicht |
 | `laedt` (optional, seit 02.12., Ladeschutz) | bool oder `null` | Schätzung, ob der Akku gerade wirklich Strom bekommt (Design 4.5; der PiSugar meldet das nicht). `true` = lädt (Median der letzten 3 min mindestens 3 Punkte über dem von vor 15 min); `false` = lädt nicht (0 oder weniger; an der Grenze: Schutz an und Median mindestens 77 %, oder Schutz aus und Median mindestens 97 %); dazwischen bleibt der vorige Wert. `null` = kein Strom am Eingang oder noch keine 15 min Verlauf am Strom. Alte Boxen senden das Feld nicht |
+| `still` (optional, Ohne Überraschung, 04.12.) | object oder fehlt | Liegt ein Tobie still, ein Objekt `{"grund": …, "serie_id": …, "folge": …}`. `grund` ist `ohne_zuordnung` (Kennung gelesen, keine Zuordnung), `gesperrt` (Kennung nicht lesbar) oder `fehlt` (Zuordnung da, Hörspiel nicht auf der Box, Holen läuft nicht). `serie_id` und `folge` gibt es nur bei `fehlt`; `folge` ist bei einem Ziel `serie` `null`. Fehlt das Feld oder ist es `null`, liegt kein Tobie still. Additiv: Ältere HA ignoriert das Feld. HA sucht den Seriennamen in der eigenen Bibliothek |
 
 **`auswahl` (seit 01.12.).** Der Status ist retained und wird bei jeder Änderung gesendet; das Objekt bleibt deshalb klein (höchstens 64 KiB je Nachricht, Abschnitt 1). Aufbau:
 
@@ -231,7 +234,7 @@ und woher jedes Feld stammt (einschließlich der Abbildung von `leser`), steht i
 | `genommen` | int | Anzahl der Einträge, die passen und geholt bzw. behalten werden |
 | `weggelassen_anzahl` | int | Anzahl der übersprungenen **und** der streng weggelassenen Einträge |
 | `weggelassen_ab` | int oder `null` | Position (0-basiert, Index im Array `eintraege`) des ersten Eintrags ab der Stufe `haekchen`, der nicht passte; ab dieser Position ist alles weggelassen. `null`, wenn kein Eintrag ab `haekchen` wegfiel |
-| `uebersprungen` | Liste von int | **vollständige** Liste der Positionen (0-basiert), die in den Stufen `immer` und `tobie` übersprungen wurden (höchstens so viele wie Tobies plus Überraschungs-Serien). HA leitet aus `uebersprungen` und `weggelassen_ab` ab, welche Einträge weggelassen sind |
+| `uebersprungen` | Liste von int | **vollständige** Liste der Positionen (0-basiert), die in den Stufen `immer` und `tobie` übersprungen wurden (höchstens so viele wie Tobies; Stufe `immer` sendet HA nicht mehr, die Box liest sie wie `tobie`, P7, Ohne Überraschung, 04.12.). HA leitet aus `uebersprungen` und `weggelassen_ab` ab, welche Einträge weggelassen sind |
 | `weggelassen_beispiele` | Liste von string | höchstens **20** Serien-IDs weggelassener Einträge |
 | `nicht_gefunden_anzahl` | int | Anzahl der Einträge, die auf der Quelle fehlen (Grund `nicht_gefunden`; die Box löscht dafür nichts) |
 | `fehlt_mb` | int | Summe der Größen der weggelassenen Einträge in MB (Platz, der zusätzlich nötig wäre, damit alles passt); übersprungene Einträge zählen mit |
@@ -583,7 +586,7 @@ Den Lernmodus selbst startet Tobias über die HA-Aktion „Lernmodus starten“
 zusätzlich `folge`; die Auswahl `lern_serie` füllt das Feld `serie_id` nur vor.
 Typ und Folge wählt Tobias immer in der Aktion. Die Auswahl enthält nur Serien, die die Box schon synchronisiert hat; die
 Aktion darf jede Serie der HA-Medienverwaltung nehmen, auch eine noch nicht
-synchronisierte (dann spielt die Box die Überraschungs-Serie, bis sie da ist,
+synchronisierte (dann holt die Box das Ziel und spielt ab dem ersten Track; geht Holen nicht, bleibt sie still; Ohne Überraschung, 04.12.),
 `data-model.md`, Abschnitt 2).
 
 ### 3.9 `tobibox/auswahl` (retained, seit 01.12.)
@@ -603,7 +606,6 @@ Kompaktes JSON (UTF-8, ohne `ensure_ascii`):
   "auswahl_id": "9c1f0a7e5d3b4c21",
   "gekuerzt": false,
   "eintraege": [
-    { "serie": "e2a8b6d0c397", "ordner": "ueberraschung", "grund": "immer", "bytes": 52428800 },
     { "serie": "5e1a0c7d9b31", "ordner": "test-serie",    "grund": "tobie", "bytes": 734003200 },
     { "serie": "8c21d5e9a0b7", "ordner": "irgendwas",     "grund": "tobie", "bytes": 41943040,
       "folgen": ["folge-03.mp3", "folge-07.mp3"] },
@@ -622,7 +624,7 @@ Kompaktes JSON (UTF-8, ohne `ensure_ascii`):
 | `eintraege` | Liste | **Reihenfolge = Vorrang** (höchster zuerst) |
 | ↳ `serie` | string | Serien-ID |
 | ↳ `ordner` | string | relativer Ordnername auf dem NAS (kann von der ID abweichen, `data-model.md`, Abschnitt 5) |
-| ↳ `grund` | string | `immer` (Überraschungs-Serie), `tobie`, `haekchen`, `alter`, `neu` |
+| ↳ `grund` | string | `tobie`, `haekchen`, `alter`, `neu`. `immer` sendet HA nicht mehr; die Box liest ihn weiter wie `tobie` (Übergang P7, Ohne Überraschung, 04.12.) |
 | ↳ `bytes` | int | Schätzung von HA, nur zur Anzeige; die Box rechnet mit den echten Größen aus ihrem `--list-only`-Lauf |
 | ↳ `folgen` (optional) | Liste von string | nur bei einem Folgen-Ziel: die Dateinamen der Folgen, die die Box holt (plus `serie.json`) |
 
@@ -676,8 +678,8 @@ Beispiel (24 Stunden aus):
 
 ### 4.1 Unbekannter Tobie (CUJ 7a, 12)
 
-1.  Die Box legt die Kennung in `unknown.json` (`art="unbekannt"`) und spielt die
-    Überraschungs-Serie.
+1.  Die Box legt die Kennung in `unknown.json` (`art="unbekannt"`) und sagt „Diesen Tobie kenne ich noch nicht.“ (Ton `unbekannt`; einmal je Auflegen, nicht bei Neustart-Schutz, unter „stumm“ nur der Hinweiston). Danach ist sie still
+    (Ohne Überraschung, 04.12.). Die Überraschungs-Serie entfällt.
 2.  Sobald die Verbindung steht (sofort oder später, auch nach Tagen
     offline), veröffentlicht die Box **jeden** noch offenen Eintrag auf
     `tobibox/<box>/unknown/<uid>` (retained, QoS 1).
@@ -695,9 +697,10 @@ Beispiel (24 Stunden aus):
 5.  Kommt der `ack` nie (HA aus), bleibt der Eintrag stehen; die dauerhafte
     Nachricht wartet im Broker, bis HA sie liest.
 6.  Wählt Tobias in HA den Typ (Serie oder einzelne Folge) und das Ziel, ändert
-    HA die Konfiguration (Revision + 1) (Entscheidung F, 05.11.) und veröffentlicht `tobibox/config`. Die Box übernimmt die Liste, und läuft
-    der Tobie noch, wechselt er auf die Serie (Kern: neues `Aufgelegt` nicht
-    nötig; der Wechsel geschieht durch `KonfigGeladen`, wie im Design).
+    HA die Konfiguration (Revision + 1) (Entscheidung F, 05.11.) und veröffentlicht `tobibox/config`. Die Box übernimmt die Liste. Ist der Selbststart erlaubt (nicht „stumm“, nicht Lernmodus, nicht nach Neustart oder
+    Start durch Strom), wechselt die Box auf die Serie (Kern: neues `Aufgelegt` nicht
+    nötig; der Wechsel geschieht durch `KonfigGeladen`, wie im Design). Sonst setzt sie das Ziel still, und der
+    Hauptknopf spielt.
 
 ### 4.2 Lernmodus (CUJ 7b)
 
@@ -719,8 +722,8 @@ Beispiel (24 Stunden aus):
     `zuletzt`/`art` der Meldung. Die Reihenfolge Konfiguration, dann `ack` (Entscheidung H, 07.11.)
     verhindert, dass der `ack` den Eintrag löscht, bevor die Box das Ziel kennt.
     **Ablauf aus Sicht der Box (Entscheidung H, 07.11.):** Von Schritt 3 bis zur Antwort
-    spielt die Box **nichts**: Beim Auflegen kommt nur der Lernton (`lernen_ende`), keine
-    Überraschung und kein Ton `unbekannt`, auch nicht bei einem schon bekannten Tobie.
+    spielt die Box **nichts**: Beim Auflegen kommt nur der Lernton (`lernen_ende`), kein
+    Ton `unbekannt` (Ansage „Diesen Tobie kenne ich noch nicht.“), auch nicht bei einem schon bekannten Tobie (Ohne Überraschung, 04.12.).
     Die Box wartet bis zu **10 s** (`LERN_ANTWORT_FRIST_S`, gemessen auf der
     Box) auf HA. Es gilt, was zuerst eintrifft:
     *   Eine neue Konfiguration, die diesem Tobie ein **anderes** Ziel gibt als beim
@@ -730,7 +733,7 @@ Beispiel (24 Stunden aus):
         beendet das Warten auch nicht; HA schickt deshalb die Konfiguration **vor** dem `ack`.
     *   Der `ack` mit `grund="abgelehnt"` (Schritt 6): das Warten endet sofort. Die Box
         verhält sich wie bei einem normalen Auflegen, ein bekannter Tobie spielt sein
-        Ziel, ein unbekannter die Überraschung mit dem Ton `unbekannt`. Der `ack` hat den
+        Ziel, ein unbekannter den Ton `unbekannt` (Ansage „Diesen Tobie kenne ich noch nicht.“) und bleibt dann still (Ohne Überraschung, 04.12.). Der `ack` hat den
         Eintrag gelöscht; für einen unbekannten Tobie meldet die Box ihn danach **erneut** als
         `art="unbekannt"` (neuer Eintrag in `unknown.json`), HA sieht ihn wieder als „neuer
         Tobie“. Der `ack` zählt nur, wenn er einen offenen Eintrag mit passendem

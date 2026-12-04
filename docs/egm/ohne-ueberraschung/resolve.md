@@ -67,3 +67,14 @@ Festlegungen der Projektleitung (PL, 04.12.). R2-7 hat Tobias entschieden (Ü7, 
 
 - **Ü7 Selbststart unter Gute Nacht** (R2-7): „Ja, wie bei „leiser““. Kommt das Hörspiel, während Gute Nacht läuft, startet es leise von selbst
   (wie heute der Hauptknopf unter Gute Nacht).
+
+## 5. Ü-0 Verträge (04.12., PL)
+
+Freigabe Tobias 04.12. („Ja, freigeben“). Sieben Agents (Sonnet: `core-interface.md`, Designs W1 und Box-Software; Haiku: `data-model.md` mit
+`reader-v1.md`, `mqtt-v1.md`, `ha-websocket-v1.md`, Designs Auswahl und HA-Oberfläche, Fundstellen-Liste `fundstellen.md`). Offene Punkte der Agents
+von der PL entschieden: Verbot „Überraschung als Ziel“ fällt überall; `serie/create` mit `typ` ungleich `normal` → `invalid_format`; Prüfpunkt
+`medien` nur „lesbar“; Ablehnung im Lernwarten meldet neu (Vertrag), Frist-Ende nicht; Zeilen des Designs in anderen Dokumenten mit Präfix „OÜ-“;
+Warten nach der Restregel hat die Art `nur_lesezeichen` (Frist gilt); Playlist fehlt (Stufe C) wie fehlende Serie; `still`-Sätze ersetzen in HA den
+Satz zur Wiedergabe; alte Überraschungs-Serie bis Ü3 wie jede Serie (Häkchen erlaubt, Zusammenführen möglich). Prüfung durch einen frischen Agent:
+`review_vertraege_ue0.md` (0 blockierend, 4 wichtig, 9 klein), alle eingearbeitet; Regel 25 im Datenmodell nur für die fehlende Folge bestätigt.
+Design dadurch Rev. 3.1 (Klarstellungen, kein neues Verhalten).

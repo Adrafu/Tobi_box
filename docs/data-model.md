@@ -7,6 +7,7 @@
     `guard.py`, seit 16.11. der Beobachter `gehoert`) und die HA-Integration (`media.py`, `store.py`, `mqtt.py`, seit 16.11. der Speicher für „Gehört“, seit 18.11. der Speicher der Online-Suche).
 *   Ein AP, das ein Schema einführt oder ändert, ergänzt dieses Dokument
     (siehe Umsetzungsplan).
+*   **Änderung 04.12. (Ohne Überraschung, Ü-0; Grundlage `docs/designs/ohne-ueberraschung.md` Rev. 3.1, Abschnitte 6 und 7; von Tobias freigegeben am 04.12.; additiv, `schema_version` bleibt):** Die Überraschungs-Serie entfällt. `typ="ueberraschung"` in `serie.json` ist Altbestand bis zum Löschen (Ü3) und wird von Box und HA wie `normal` gelesen (P7). Die Box prüft keine Anzahl von Überraschungs-Serien mehr. Regel 14 und 25 (fehlende Serie, Folge): Warten, dann Stillsein. Die Stufe `immer` sendet HA nicht mehr, die Box liest sie wie `tobie`. Das Häkchen „Auf die Boxen“ ist auch für die alte Überraschungs-Serie erlaubt. Alle Stellen sind mit „Ohne Überraschung, 04.12.“ markiert.
 *   **Änderung 04.12. (W1 Spielen während des Syncs, Tobias freigegeben, `docs/designs/spielen-waehrend-sync.md`; additiv, `schema_version` der anderen Dateien bleibt):** Abschnitt 10 des Designs.
     **Box:** neue Zustandsdateien `var/teilfolgen.json` (Soll-Tracks der Teilfolgen; 1.6 und 1.7) und `var/ziel.filter` (rsync-Filter des Ziels), Schreibbudget (1.7). Keine Änderung an HA, an `serie.json` oder an anderen Dateien.
 *   **Änderung 04.12. (Befund B14 der Abnahme AW5, Dauer-Zwischenspeicher; von Tobias freigegeben am 04.12.: „Ja, mit Speicher“; additiv, `schema_version` der anderen Dateien bleibt):** Grundlage `docs/egm/auswahl-je-box/analyse_b14.md` (Weg A).
@@ -399,7 +400,7 @@ Datei bedeutet Einschalten (CUJ 20). Kein `schema_version`, nicht im Sync, nicht
     mit Platzprüfung und 20-%-Schutz); hat sie einmal eine umgesetzt, behält sie deren Stand, auch wenn das Thema fehlt oder leer ist.
 *   **`var/auswahl.filter` (Box):** **Alle** Filterregeln des rsync in fester Reihenfolge: (1) Ausnahme für die spielende Datei, (2) `AUSSCHLUESSE`, (3) `NIE_AUF_DIE_BOX`, (4) die Includes der Auswahl,
     (5) als letzte Regel `- *`. Rechte 600, atomar geschrieben. Die Box schreibt sie vor **jedem** rsync neu (Trockenlauf und echter Lauf; Zeile (1) kann sich dazwischen ändern); im Auswahl-Modus hängt sie keine eigenen
-    `--exclude` mehr an. Beim Warten auf Bestätigung enthält sie nur die Includes der Ziele aus den Stufen `immer` und `tobie`, die ohne Löschen passen. Namen darin stehen unverändert und sind maskiert (`*`, `?`, `[`, `\`).
+    `--exclude` mehr an. Beim Warten auf Bestätigung enthält sie nur die Includes der Ziele aus der Stufe `tobie` (die Stufe `immer` sendet HA nicht mehr; die Box liest sie wie `tobie`, P7; Ohne Überraschung, 04.12.), die ohne Löschen passen. Namen darin stehen unverändert und sind maskiert (`*`, `?`, `[`, `\`).
 *   **`auswahl.json` (HA):** Eigene Datei der Integration, **nicht** in `config.json`, nicht im Export und nicht in früheren Ständen. Inhalt: `auswahl_alter` (0 bis 18 oder `null` = aus), die letzte veröffentlichte Revision (Untergrenze für
     `max(jetzt_s, letzte + 1)`), der Bezug zur `liste_id`, die zuletzt veröffentlichte Auswahl (für den 1-%-Vergleich der Größe), der Stichtag `neu_ab` (ISO-Zeit, einmal bei der ersten Berechnung gesetzt, danach nie geändert; was davor
     angelegt oder eingegangen ist, gilt nie als „neu“) und die Zähler „fehlt in Prüfung n“. Die nächste Revision bleibt wegen der Uhr höher als die der Box.
@@ -454,7 +455,7 @@ Struktur ist die Nachricht auf dem Thema `tobibox/config` (`mqtt-v1.md`).
 | `zuordnungen.<uid>.ziel` | object | ja | Worauf der Tobie zeigt (Entscheidung F, 05.11.) |
 | `zuordnungen.<uid>.name` | string, 1–60 Zeichen | nein | **Tobie-Name** für die HA-Seite (Vorgabe der Projektleitung, 09.11.), z. B. „Rabe aus Holz“. Ohne Steuerzeichen, Leerraum gekürzt. Die Box **ignoriert** das Feld (1.4): Die Prüfung der Liste (`validiere_konfig`) schaut nur auf `ziel`, ein vorhandenes `name` macht eine Liste nie ungültig. Alte Listen ohne `name` bleiben gültig. Ändert HA nur einen Namen, gilt das wie jede Änderung (Revision + 1). Ein Name erhöht die Größe der Liste um höchstens 70 Bytes je Zuordnung (Grenze 256 KiB, `mqtt-v1.md`, Abschnitt 1). |
 | `ziel.typ` | `"serie"`, `"folge"` oder `"aktion"` | ja | `serie`: jedes Auflegen setzt die Serie an ihrem Zeiger fort. `folge`: genau eine Folge einer Serie. `aktion`: Aktionskarte. |
-| `ziel.serie` | string | wenn `typ="serie"` oder `typ="folge"` | Serien-ID. Verweist die ID auf keine Serie auf der Box (noch nicht synchronisiert), spielt die Box die **Überraschungs-Serie** und protokolliert den Grund (`serie_fehlt`); kommt die Serie später, gilt die Zuordnung beim nächsten Auflegen (`core-interface.md`, Abschnitt 6.3). |
+| `ziel.serie` | string | wenn `typ="serie"` oder `typ="folge"` | Serien-ID. Verweist die ID auf keine Serie auf der Box (noch nicht synchronisiert), wartet die Box, holt die Serie nach und spielt ab dem ersten Track, sobald sie da ist; geht das Holen nicht, sagt sie „Dieses Hörspiel ist noch nicht auf der Box.“ und bleibt still. Protokolliert wird der Grund (`serie_fehlt`) (Ohne Überraschung, 04.12., Ü2; `core-interface.md`, Abschnitt 6.3). |
 | `ziel.folge` | string | wenn `typ="folge"` | Name der Folge in der Serie (Dateiname oder Ordnername, reiner Name nach 1.1). Gibt es die Folge in der Serie auf der Box nicht, gilt dasselbe wie bei fehlender Serie (`folge_fehlt`). |
 | `ziel.aktion` | `"status"` oder `"gute_nacht"` | wenn `typ="aktion"` | |
 | `leise_zeiten` | object | ja | |
@@ -510,8 +511,9 @@ Regeln:
     „leiser“-Fenster, gilt die normale Grenze. Außerdem lehnt die Box Lernmodus,
     Sync und Update ab und meldet es an HA (`event` `befehl_abgelehnt`,
     `grund="zeit_unsicher"`); HA zeigt den Grund an (`mqtt-v1.md`).
-*   Überraschungs-Serie und gesperrte Tobies stehen nicht in `zuordnungen`. Die
-    Überraschungs-Serie verhält sich wie ein Ziel `serie` (Entscheidung F, 05.11.).
+*   Gesperrte Tobies stehen nicht in `zuordnungen`. (Ohne Überraschung, 04.12.) Die
+    Altbestand-Überraschungs-Serie (bis Ü3) ist ein Ziel `serie` wie jedes andere; die Box
+    spielt sie nicht mehr als Überraschung. (Entscheidung F, 05.11.)
 *   **Migration Version 1 → 2 (Entscheidung F, 05.11.):** Jeder Eintrag `{ "typ": …, … }` in
     `zuordnungen` wird im Speicher zu `{ "ziel": { "typ": …, … } }` (die Felder
     `typ`, `serie`, `aktion` ziehen unverändert in `ziel`). Ein Eintrag mit
@@ -563,7 +565,7 @@ Beispiel:
 
 Die Zeiger. Nur die Box schreibt und liest sie; sie wird nie synchronisiert.
 Ein Zeiger ist (Folge, Track, Position) (Entscheidung F, 05.11.). Es gibt zwei Arten: den **Serien-Zeiger**
-(ein Zeiger je Serie, für Serien-Tobies und die Überraschungs-Serie) und den
+(ein Zeiger je Serie, für Serien-Tobies; Ohne Überraschung, 04.12.: die Altbestand-Überraschungs-Serie bis Ü3 ist eine Serie wie jede andere) und den
 **Folgen-Zeiger** (ein Zeiger je Serie und Folge, für Folgen-Tobies).
 
 | Feld | Typ | Pflicht | Bedeutung |
@@ -701,7 +703,7 @@ HA-Integration legt sie an und pflegt sie; die Boxen lesen sie nur.
 | `schema_version` | int | ja | `1` |
 | `id` | string | ja | Serien-ID, **unveränderlich**: zufällig erzeugt (12 Zeichen `[0-9a-f]`), oder der Ordnername, wenn HA die Datei für einen Ordner anlegt, der vorher keine hatte (siehe Regeln) |
 | `name` | string, 1–100 Zeichen | ja | Anzeigename |
-| `typ` | `"normal"` oder `"ueberraschung"` | ja | Die Überraschungs-Serie ist **nur** daran erkennbar; es gibt keine feste ID. |
+| `typ` | `"normal"` oder `"ueberraschung"` | ja | (Ohne Überraschung, 04.12.) HA schreibt nur `"normal"`. `"ueberraschung"` ist Altbestand bis zum Löschen (Ü3) und wird von Box und HA wie `"normal"` gelesen (P7). Es gibt keinen Sonderstatus mehr. |
 | `folgen` | array von string | ja (darf leer sein) | Namen der Folgen in der maßgeblichen Reihenfolge: Dateiname (Folge aus einer Datei) oder Ordnername (Folge aus mehreren Tracks) (Entscheidung F, 05.11.). Die Tracks eines Folgen-Ordners stehen nicht in `serie.json`; die Box liest sie aus dem Ordner. |
 | `angelegt_am` | string (Zeitstempel) | ja | Anlegezeit. Bei doppelter `id` entscheidet das spätere `angelegt_am` (jüngere Kopie bekommt eine neue ID). |
 | `pruefen` | bool | nein | **(09.11., Entscheidung M)** Die Serie wurde beim Einsortieren aus schwachen Angaben (Interpret, Ordnername) angelegt: „bitte prüfen“. Fehlt = `false`. |
@@ -710,7 +712,7 @@ HA-Integration legt sie an und pflegt sie; die Boxen lesen sie nur.
 | `art_quelle` | `"tags"`, `"geraten"`, `"manuell"`, `"online"` | nein | **(12.11.)** woher `art` kommt; `"manuell"` wird nie überschrieben; fehlt = `"geraten"`, wenn `art` fehlt. **(18.11.)** `"online"` = von der Online-Suche übernommen (nur HA setzt es, Vertrag W, 3.15). **Rückfall:** Eine ältere Integration kennt `"online"` nicht und liest es als `"manuell"` (`serie_aus_json`); die Art bleibt, gilt dann aber als von Hand gesetzt. Die Box ignoriert `art_quelle` |
 | `einzeln` | bool | nein | **(12.11.)** Einzeltitel: genau eine Folge, steht für sich, keine neuen Folgen; fehlt = `false`. Ein Tobie auf einen Einzeltitel zeigt auf die **Folge** (`ziel.typ="folge"`). |
 | `alter_hand` | int 0 bis 18 | nein | **(23.11., Altersfilter)** Alter des Eintrags von Hand („ab X Jahren“); fehlt = keins gesetzt. Nur von Menschen gesetzt (Vertrag W, Nr. 66) und beim Zusammenführen vom Ziel übernommen, wenn es selbst keins hat; **nicht** im `stand`. Ungültig (kein int, bool, außerhalb 0 bis 18) = fehlt und verschwindet beim nächsten Schreiben der Datei. Die Box ignoriert das Feld. Das Shop-Alter je Folge steht nicht hier, sondern im Store `tobibox.online` (5b) |
-| `auf_boxen` | bool | nein | **(01.12., Auswahl je Box)** Häkchen „Auf die Boxen“: Der Eintrag gehört in die Auswahl (Grund `haekchen`). Fehlt = `false`. Nur von Menschen gesetzt (Befehl 67, `ha-websocket-v1.md`). Ungültig (kein bool) = fehlt (wie `alter_hand`). Beim Zusammenführen: Hat Quelle oder Ziel ein Häkchen, hat es das Ziel (mit dem älteren `auf_boxen_am`); im Papierkorb geht das Häkchen mit und kommt zurück. Bei der Überraschungs-Serie sinnlos (sie ist immer dabei). Die Box ignoriert das Feld |
+| `auf_boxen` | bool | nein | **(01.12., Auswahl je Box)** Häkchen „Auf die Boxen“: Der Eintrag gehört in die Auswahl (Grund `haekchen`). Fehlt = `false`. Nur von Menschen gesetzt (Befehl 67, `ha-websocket-v1.md`). Ungültig (kein bool) = fehlt (wie `alter_hand`). Beim Zusammenführen: Hat Quelle oder Ziel ein Häkchen, hat es das Ziel (mit dem älteren `auf_boxen_am`); im Papierkorb geht das Häkchen mit und kommt zurück. Die alte Überraschungs-Serie ist bis zum Löschen (Ü3) eine Serie wie jede andere; das Häkchen ist erlaubt (Ohne Überraschung, 04.12.). Die Box ignoriert das Feld |
 | `auf_boxen_am` | string (Zeitstempel) | nein | **(01.12.)** wann das Häkchen gesetzt wurde (ISO); Sortierschlüssel der Stufe `haekchen` (ältere zuerst). Die Box ignoriert das Feld |
 | `folgen_info` | object | nein | **(09.11.)** Schlüssel = Name einer Folge aus `folgen`; Wert = Objekt mit den optionalen Feldern `anzeige` (string, 1–200 Zeichen: Anzeigename), `nummer` (int ≥ 0: Folgen-Nummer aus den Tags oder dem Albumnamen), `datum` (string `YYYY-MM-DD`: Erscheinungsdatum), `eingang_am` (string, ISO-Zeit; **01.12.**: wann die Folge in die Bibliothek eingegangen ist, gesetzt beim Einsortieren aus dem Eingang und beim Aufnehmen einer von Hand abgelegten Datei als neue Folge; bestehende Folgen haben keins und gelten als alt; ein Wert, der keine gültige ISO-Zeit ist, gilt als fehlend; wandert beim Verschieben, Zusammenführen und im Papierkorb mit), `pruefen` (bool) und `pruefen_gruende` (array von string). Nur die HA-Integration schreibt es. Einträge für Namen, die nicht in `folgen` stehen, sind bedeutungslos und werden beim nächsten Schreiben entfernt. |
 
@@ -791,8 +793,9 @@ Regeln (aus dem Design, hier zusammengefasst):
     (Name des Serien-Ordners bzw. der Folge nach 1.1, nicht die ID). Die Box vergleicht sie unverändert mit den Namen auf dem NAS und der SD-Karte.
 *   **Ungültige `serie.json`:** behandelt die Box wie eine fehlende; die Datei
     wird nicht repariert, aber protokolliert. (Die Integration repariert sie.)
-*   **Überraschungs-Serie:** genau eine Serie mit `typ="ueberraschung"`. Keine,
-    mehr als eine oder eine leere: Fehlerton und Protokoll.
+*   **Überraschungs-Serie** (Ohne Überraschung, 04.12.): Die Box prüft keine Anzahl
+    mehr. Eine Serie mit `typ="ueberraschung"` ist Altbestand bis Ü3 und wird wie
+    eine normale Serie gelesen (P7). Die frühere Regel „genau eine, sonst Fehlerton“ entfällt.
 *   Die Integration schreibt `serie.json` atomar (Verfahren 1.2 ohne `.bak`:
     auf dem NAS genügen `.tmp`, `fsync`, umbenennen) und behält unbekannte
     Felder (1.4).
@@ -844,19 +847,6 @@ Beispiel (Serie, die HA aus dem Eingang einsortiert hat, mit `folgen_info` (09.1
       "pruefen_gruende": ["track_teils_leer"]
     }
   }
-}
-```
-
-Beispiel (Überraschungs-Serie):
-
-```json
-{
-  "schema_version": 1,
-  "id": "c07d2e91a45b",
-  "name": "Überraschung",
-  "typ": "ueberraschung",
-  "folgen": ["ton-01.mp3", "ton-02.mp3"],
-  "angelegt_am": "2026-11-05T09:05:00Z"
 }
 ```
 
@@ -1271,9 +1261,13 @@ Projektleitung (P) entschieden oder aus dem Goldfisch-Review übernommen
     `exportiert_am` (das Design verlangt eine Exportdatei, nennt aber das Format
     nicht).
 14. **Bestätigt (05.11., T): Verweist eine Zuordnung auf eine Serie, die auf der
-    Box fehlt,** spielt die Box die Überraschungs-Serie (kein Fehlerton, keine
-    Stille), protokolliert den Grund, und die Zuordnung gilt beim nächsten Auflegen,
-    sobald die Serie da ist.
+    Box fehlt,** protokolliert die Box den Grund und wartet, bis die Serie da ist
+    (Ohne Überraschung, 04.12., Ü2: Die Box holt sie nach und spielt ab dem ersten
+    Track; geht das Holen nicht, sagt sie „Dieses Hörspiel ist noch nicht auf der
+    Box.“ und bleibt still). Eine Überraschungs-Serie spielt die Box dafür nicht mehr. Kommt
+    die Serie, während der Tobie liegt, startet die Wiedergabe von selbst, wenn der Selbststart
+    erlaubt ist (nicht „stumm“, nicht Lernmodus, nicht nach Neustart oder Start durch Strom);
+    sonst wartet die Box auf den Hauptknopf.
 15. **Bestätigt (05.11., P, Review-Befund 9): Natürliche Sortierung** der
     Dateinamen ist festgelegt (Ziffernblöcke numerisch, Groß-/Kleinschreibung
     ignoriert, Gleichstand nach rohem Byte-String) und wird von Box und
@@ -1304,7 +1298,8 @@ Projektleitung (P) entschieden oder aus dem Goldfisch-Review übernommen
     Zuordnung hat ein Feld `ziel` mit `typ` `serie`, `folge` oder `aktion`
     (`config.json`, Abschnitt 2). Das ist eine inkompatible Änderung (Feld
     verschoben, Pflichtfeld neu), deshalb `schema_version` 2 mit Migration
-    (1.5). Die Überraschungs-Serie verhält sich wie ein Ziel `serie`.
+    (1.5). (Ohne Überraschung, 04.12.) Eine Altbestand-Überraschungs-Serie (bis Ü3) verhält sich
+    wie ein Ziel `serie`; das Sonderverhalten entfällt.
 23. **Bestätigt (05.11., Entscheidung F, T): Zeiger mit Track.** `resume.json`
     Version 2 trägt je Serie den Track und je (Serie, Folge) einen eigenen
     Folgen-Zeiger. Ist eine Folge zu Ende, springt ihr Folgen-Zeiger auf Track
@@ -1314,12 +1309,12 @@ Projektleitung (P) entschieden oder aus dem Goldfisch-Review übernommen
     ist eine Datei oder ein Unterordner mit mehreren Tracks; die Tracks ordnet
     die natürliche Sortierung, Dotfiles werden ignoriert, es gilt dieselbe
     Endungsliste. `serie.json.folgen` nennt Folgen mit Namen (Abschnitt 5).
-25. **Offen (05.11., Entscheidung F, P): Fehlende Folge oder fehlender Track.**
-    Ein Folgen-Tobie auf eine Folge, die es auf der Box nicht gibt, spielt wie
-    bei fehlender Serie die Überraschungs-Serie (`folge_fehlt`); hat eine Folge
+25. **Teilweise bestätigt (fehlende Folge: 04.12., Ü2; fehlender Track: offen seit 05.11., Entscheidung F, P): Fehlende Folge oder fehlender Track.**
+    Ein Folgen-Tobie auf eine Folge, die es auf der Box nicht gibt, wartet wie
+    bei fehlender Serie (Ohne Überraschung, 04.12., Ü2; `folge_fehlt`); hat eine Folge
     jetzt weniger Tracks als der Zeiger meint, gilt Track 0 / Position 0
-    (`zeiger_track_fehlt`). Beides folgt Punkt 14 und ist von Tobias noch nicht
-    bestätigt.
+    (`zeiger_track_fehlt`). Beides folgt Punkt 14; der Teil zum fehlenden Track ist von Tobias
+    noch nicht bestätigt.
 26. **Bestätigt (09.11., P, Vorgabe 10 des Vertrags W): Tobie-Name.** Optionales Feld
     `name` je Zuordnung in `config.json` und `tobibox/config` (Abschnitt 2); die Box
     ignoriert es. Additiv, `schema_version` bleibt 2.

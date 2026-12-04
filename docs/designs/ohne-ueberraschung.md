@@ -2,6 +2,10 @@
 
 Rev. 3 · 04.12. · **Angenommen (Tobias, 04.12.: „Ja, freigeben“, mit den Vertragsänderungen aus Abschnitt 7)** · Entstehung: `docs/egm/ohne-ueberraschung/`
 (Fakten, Concepts Brief, Entwurf Rev. 1 bis 3, drei Goldfisch-Reviews, `resolve.md`).
+
+**Rev. 3.1 (04.12., PL, Klarstellungen aus Ü-0, kein neues Verhalten):** Absatz „Namen“ in 5.2 (Präfix „OÜ-“ in anderen Dokumenten); A11 bei Ablehnung im
+Lernwarten: neue Meldung wie im Vertrag `mqtt-v1.md` 4.2 (die Ablehnung löscht den Eintrag); Prüfpunkt `medien` nur „lesbar“; Ziel `serie` ohne Folge: `folge` ist `null`;
+alte Überraschungs-Serie bis Ü3: Häkchen „Auf die Boxen“ erlaubt wie bei jeder Serie. Prüfung der Verträge: `docs/egm/ohne-ueberraschung/review_vertraege_ue0.md`.
 Grundlage: `concepts_brief.md` (Ü1 bis Ü3), `resolve.md` (Ü4 bis Ü7 von Tobias, PL-Festlegungen zu OB1 bis OB16, OH1 bis OH15, R2-1 bis R2-16), `fakten.md`.
 Bezüge: `docs/designs/box-software.md`, `docs/designs/spielen-waehrend-sync.md` (W1, Rev. 3), `docs/designs/auswahl-je-box.md`,
 `docs/designs/ha-oberflaeche.md`, `docs/protocol/core-interface.md`, `docs/protocol/mqtt-v1.md`, `docs/protocol/ha-websocket-v1.md`,
@@ -109,6 +113,8 @@ Hauptknopf spielt (R2-12).
 
 ### 5.2 Zeilen der Tabelle „Wiedergabe-Sitzung“
 
+**Namen:** Die Zeilen A, D, W, S gelten in diesem Design. Andere Dokumente schreiben sie mit Präfix („OÜ-W4“, „OÜ-S12“), damit sie nicht mit W1 S1–S8 oder W1-S4 (Warten am Ende) verwechselt werden.
+
 **Vorrang:** Je Block gilt die erste passende Zeile. A1 und A2 gehen allen anderen Auflege-Zeilen vor. Ausgangszustände der Auflege-Zeilen:
 `leer`, `pausiert`, `beendet`, `gehalten` (nicht `spielt`; dort wie heute).
 
@@ -130,7 +136,7 @@ Vor A3 bis A10 gilt immer zuerst, wie heute: Warten auf die Strom-Messung (HW8),
 | A9 | Ziel fehlt (Art `serie_fehlt` oder `folge_fehlt`), „stumm“ | `TonSpielen("hinweis")`, `SyncBedarf` ohne Ziel (E8) | `gehalten`, Stillsein `fehlt` |
 | A10 | Ziel fehlt (Art `serie_fehlt` oder `folge_fehlt`), `kein_selbststart` | kein Ton, `SyncBedarf("ziel_fehlt", ziel)` (P10) | Stillsein `fehlt` |
 | A10a | nur Lesezeichen fehlt (`nur_lesezeichen`), „stumm“ oder `kein_selbststart` | wie heute: nächste vorhandene Folge still setzen (`_ziel_still_vorbereiten`), nie Stillsein (P2) | `pausiert` mit Ziel (unter „stumm“ `gehalten`) |
-| A11 | Ende des Lernwartens, Tobie nicht gelernt | wie A4 bis A10, ohne zweite Meldung (der Tobie ist schon gemeldet) | je nach Fall |
+| A11 | Ende des Lernwartens, Tobie nicht gelernt | wie A4 bis A10; endet es durch die Frist, ohne zweite Meldung (der Tobie ist schon gemeldet); bei Ablehnung durch HA meldet die Box ihn neu (`mqtt-v1.md` 4.2) | je nach Fall |
 
 Leere Serie ohne `soll`: wie heute Fehlerton `serie_leer`.
 
@@ -165,7 +171,7 @@ sofort starten).
 | W10 | `StummBeginnt`, `LernenGeaendert(True)`, `HerunterfahrenAngefordert`, `DienstEndet` | Warten beenden ohne Ton; bei `nur_lesezeichen` nächste vorhandene Folge still setzen (wie A10a) | Stillsein `fehlt` bzw. `pausiert` mit Ziel (unter „stumm“ `gehalten`) |
 | W11 | `KonfigGeladen`, Zuordnung entfernt | `Melden("unbekannt")`; `TonSpielen("unbekannt")`, wenn nicht `still_angesagt` | Stillsein `ohne_zuordnung` |
 | W12 | `KonfigGeladen`, Zuordnung zeigt anders / gleich | wie W1 Rev. 3 | wie W1 |
-| W13 | `REMOVED`, Hauptknopf, Vor, Zurück | wie W1 Rev. 3 | wie W1 |
+| W13 | `REMOVED`, Hauptknopf, Vor, Zurück, `ZielHolen(vorgemerkt)` (Antwortfrist 30 s) | wie W1 Rev. 3 | wie W1 |
 
 Die 2-Minuten-Frist gibt es nur noch bei `nur_lesezeichen` (P2). Die Frist nach der Restregel (W1 R2-5) gilt nur für diese Art.
 
@@ -215,7 +221,7 @@ Protokoll: neues Ereignis `session still` mit `grund` und, bei `fehlt`, dem Ende
 ### 5.4 Bibliothek, Prüfung, Status
 
 - `library`: `typ = "ueberraschung"` wird gelesen wie `normal` (P7). Status der Überraschung und `ueberraschung_ungueltig` entfallen.
-- `selftest`: Prüfpunkt „Überraschungs-Serie“ entfällt; `medien` prüft „Medienordner lesbar“.
+- `selftest`: Prüfpunkt „Überraschungs-Serie“ entfällt; `medien` prüft nur „Medienordner lesbar“ (eine leere Box ist mit „Auswahl je Box“ möglich und kein Fehler).
 - `cli status`: Zeile zur Überraschung entfällt.
 - `auswahl` (Box): Grund `immer` gelesen wie `tobie` (P7); `immer_passt_nicht` entfällt, `kein_platz` nur aus der Platzrechnung.
 - Status an HA: neues optionales Feld `still` als Objekt `{grund, serie_id, folge}` (`grund`: `ohne_zuordnung` | `gesperrt` | `fehlt`; `serie_id` und

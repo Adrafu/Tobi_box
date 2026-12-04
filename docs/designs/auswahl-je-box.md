@@ -36,12 +36,12 @@ Dateien, Streaming vom NAS, eine Auswahl an der Box selbst.
 |---|---|
 | **Eintrag** | eine Serie im Sinne von `serie.json` (auch ein Einzeltitel ist eine Serie mit einer Folge, `data-model.md` 5); bei einem Folgen-Ziel eine Serie mit einer Liste einzelner Folgen |
 | **Auswahl** | die von HA berechnete, geordnete Liste der Einträge, die auf die Boxen sollen; eigenes retained Thema `tobibox/auswahl` (4.5) |
-| **Grund** | warum ein Eintrag in der Auswahl ist: `tobie`, `haekchen`, `alter`, `neu`; dazu `immer` für die Überraschungs-Serie |
+| **Grund** | warum ein Eintrag in der Auswahl ist: `tobie`, `haekchen`, `alter`, `neu`; `immer` wird nicht mehr geschickt (Ohne Überraschung, 04.12.; die Box liest ihn wie `tobie`, P7) |
 | **Häkchen** | neues Feld `auf_boxen: true` in `serie.json`, gesetzt in HA (S8), mit Zeitpunkt `auf_boxen_am` (4.6) |
 | **Altersgrenze** | eine Zahl 0 bis 18 oder „aus“, gemeinsam für beide Boxen (S2), Einstellung `auswahl_alter` in HA (4.6) |
 | **Eintrags-Alter** | wie im Altersfilter: `alter_hand`, sonst kleinster Shop-Wert, sonst keins (`media.py:202-209`) |
 | **Neu** | in den letzten **30 Tagen** eingegangen (S4, F1); Messgröße siehe 4.4 |
-| **genommen / weggelassen / übersprungen** | von der Box in einem Lauf berechnet: genommen = passt und wird geholt bzw. behalten, weggelassen = passt wegen des Vorrangs nicht. **Übersprungen** = in den Stufen `immer` und `tobie` weggelassen, obwohl spätere Einträge genommen wurden (O1, 5.2 Punkt 4); alles ab `weggelassen_ab` ist streng weggelassen (F3) |
+| **genommen / weggelassen / übersprungen** | von der Box in einem Lauf berechnet: genommen = passt und wird geholt bzw. behalten, weggelassen = passt wegen des Vorrangs nicht. **Übersprungen** = in der Stufe `tobie` weggelassen (Ohne Überraschung, 04.12.: `immer` entfällt), obwohl spätere Einträge genommen wurden (O1, 5.2 Punkt 4); alles ab `weggelassen_ab` ist streng weggelassen (F3) |
 | **Verdrängen** | die Box löscht Vorhandenes mit niedrigerem Vorrang (oder Abgewähltes), damit höherer Vorrang Platz hat (R4) |
 | **Platz** | `f_bavail × f_frsize` des Medien-Dateisystems (`os.statvfs`), nicht `shutil.disk_usage(...).free` (GB-8) |
 | **löschbar** | ein lokaler Ordner, den die Box wirklich löschen darf: nicht die spielende Serie, kein Ordner der Warteschlange (`playlistinfo`), kein `nicht_gefunden`-Ordner (5.2 Punkt 2), kein Ordner einer übersprungenen ungültigen Eintragung (5.1), kein Punkt, `@`, `#`, `$` am Anfang (G2-3) |
@@ -79,7 +79,7 @@ beim Warten). Die 14 Entscheidungen G2-1 bis G2-14 (Runde 3, überwiegend PL, nu
 | P1 | **HA berechnet die Auswahl, die Box setzt sie um.** | Nur HA kennt Häkchen, Alter, Eingang und Größen; die Box kennt nur ID, Name, Typ, Folgen (`events.py:34-48`). |
 | P2 | **Transport über das eigene Thema `tobibox/auswahl`** (R1), nicht über `config.json` und nicht über eine NAS-Datei. | Die Revision der Konfiguration behält ihre Bedeutung „ein Mensch hat etwas geändert“; Stände-Rotation, Export, Konfliktschutz und die 256-KiB-Grenze der Zuordnungen bleiben unberührt (GB-5, GH-1, GH-2, GH-4, GH-6). |
 | P3 | **HA ordnet, die Box rechnet den Platz** mit den echten Größen aus ihrem `--list-only`-Lauf (5.2). Die `bytes` von HA dienen der Anzeige. | Den Platz und die echten Größen kennt nur die Box; verschieden große Karten brauchen keine Rechnung je Box in HA (GB-8). |
-| P4 | **Die Überraschungs-Serie ist immer dabei** (Grund `immer`, vor allem anderen). Gibt es mehrere, schickt HA alle; das Problem bleibt sichtbar (`ueberraschung_ungueltig`) und HA warnt (GH-19). | Sie ist der Rückfall bei fehlendem Ziel (`session.py:405-436`). |
+| P4 | **Entfällt (Ohne Überraschung, 04.12.).** Die Überraschungs-Serie kommt nicht mehr auf die Auswahl; HA schickt keinen Grund `immer` mehr. Der Fehler `ueberraschung_ungueltig` entfällt. | Früher der Rückfall bei fehlendem Ziel (`session.py:405-436`); ersetzt durch Ü1 und Ü2 (`docs/designs/ohne-ueberraschung.md`). |
 | P5 | **Körnung Eintrag**; ein Folgen-Ziel holt nur die Folge plus `serie.json` (F2). Mehrere Folgen derselben Serie stehen als **eine** Liste `folgen` in einem Eintrag. | Spart Platz, vermeidet doppelte `serie.json` (GH-12). |
 | P6 | **Abwählen löscht die Box selbst**, nach den Regeln in 5.3 und 5.4: nur ganze Ordner bzw. Folgen, nie die spielende Serie, ohne rsync-`--delete-excluded`. | Eigener, getesteter Code ist klarer; die spielende Datei bleibt geschützt (`sync.py:453-464`). |
 | P7 | **Ohne je eine Auswahl gesehen zu haben, verhält sich die Box wie bisher** (spiegelt alles, mit Platzprüfung und 20-%-Schutz). **Hat sie einmal eine Auswahl umgesetzt, behält sie deren Stand**, auch wenn das Thema fehlt oder leer ist (GB-20, GH-5). | Eine ältere HA-Integration oder ein Rückschritt darf die Box nicht in den Spiegelmodus kippen. |
@@ -92,7 +92,7 @@ beim Warten). Die 14 Entscheidungen G2-1 bis G2-14 (Runde 3, überwiegend PL, nu
 
 HA bildet die Auswahl so, in dieser Reihenfolge (S5, P4):
 
-1. `immer`: die Überraschungs-Serie (`typ = "ueberraschung"`; bei `mehrere` alle).
+1. (entfällt, Ohne Überraschung, 04.12.) Stufe `immer`: die Überraschungs-Serie kommt nicht mehr auf die Auswahl. Die Nummern bleiben, damit die Verweise auf „Punkt 4“ stimmen.
 2. `tobie`: jedes Ziel einer Zuordnung in `config.json` (`ziel.typ` `serie` → der ganze Eintrag; `folge` → nur diese Folge,
    P5). Aktionen haben kein `serie` und fallen weg; gesperrte Tobies stehen nicht in `zuordnungen` (GH-19).
 3. `haekchen`: jeder Eintrag mit `auf_boxen: true`.
@@ -179,7 +179,6 @@ Retained, QoS 1, HA schreibt, Boxen lesen. Kompaktes JSON (UTF-8, ohne `ensure_a
   "auswahl_id": "9c1f…",
   "gekuerzt": false,
   "eintraege": [
-    { "serie": "e2a8b6d0c397", "ordner": "ueberraschung", "grund": "immer", "bytes": 52428800 },
     { "serie": "5e1a0c7d9b31", "ordner": "test-serie",    "grund": "tobie", "bytes": 734003200 },
     { "serie": "8c21d5e9a0b7", "ordner": "irgendwas",     "grund": "tobie", "bytes": 41943040,
       "folgen": ["folge-03.mp3", "folge-07.mp3"] },
@@ -215,8 +214,8 @@ Retained, QoS 1, HA schreibt, Boxen lesen. Kompaktes JSON (UTF-8, ohne `ensure_a
 
 **`auf_boxen` (GH-14):** Felder `auf_boxen` (bool) und `auf_boxen_am` (ISO) in `Serie` (`media.py:106-130`), in `bekannt` (`media.py:248-250`) und `to_json`;
 ungültiger Wert gilt als fehlend (wie `alter_hand`). **Zusammenführen:** hat Quelle oder Ziel ein Häkchen, hat es das Ziel (mit dem älteren `auf_boxen_am`). **Papierkorb:** das Häkchen
-geht mit (`media.py:1584`) und kommt zurück. **Überraschungs-Serie:** ein Häkchen ist sinnlos, Befehl 67 meldet `ueberraschung_immer`.
-Befehl 67 `tobibox/serie/auf_boxen_setzen` (Recht `alltag`, R3): Eingaben `serie_id`, `auf_boxen` (bool); Fehler `serie_nicht_gefunden`, `ueberraschung_immer`; idempotent; Antwort
+geht mit (`media.py:1584`) und kommt zurück. **Überraschungs-Serie:** Der Fehler `ueberraschung_immer` entfällt (Ohne Überraschung, 04.12.). Die alte Überraschungs-Serie ist bis zu ihrer Löschung (Ü3) eine Serie wie jede andere; das Häkchen ist erlaubt.
+Befehl 67 `tobibox/serie/auf_boxen_setzen` (Recht `alltag`, R3): Eingaben `serie_id`, `auf_boxen` (bool); Fehler `serie_nicht_gefunden` (`ueberraschung_immer` entfällt, Ohne Überraschung, 04.12.); idempotent; Antwort
 Kurzform der Serie (wie Befehl 66, `media.py:1101-1120`); Mengenschutz für `alltag` über `schutz.py` wie bei anderen Massenbefehlen. Er ändert die Auswahl, nicht die Konfiguration.
 
 **`auswahl_alter` (GH-8, R3):** Wert 0 bis 18 (Eintrags-Alter, `media.py:200`) oder `null` = aus (F6); Recht **`admin`** (wie `lesezeichen_tage`, `hub.py:1039-1040`). Speicherort: **nicht**
@@ -257,8 +256,8 @@ bietet 0 bis 12 an (`serie.js:565`); die Altersgrenze erlaubt 0 bis 18.
 4. **Verdrängen (R4, O1, F3):** Die Box geht die Liste **der Reihe nach** durch und nimmt Eintrag i, solange `Summe(soll der genommenen Einträge) + reserve ≤ Kapazität`.
    **Kapazität** = `frei` + die lokale Größe aller **löschbaren** Ordner (G2-3). Das heißt: Was einen höheren Vorrang hat, verdrängt
    Niedrigeres, auch Abgewähltes und früher Weggelassenes.
-   - **Stufen `immer` und `tobie` (O1):** Passt ein Eintrag nicht, wird er **übersprungen** (Position merken) und die Box prüft den nächsten; kleinere spätere Tobie-Ziele (und die Überraschungs-Serie) werden also trotzdem genommen.
-     Passt schon die Überraschungs-Serie nicht, endet der Lauf mit `kein_platz` (5.6).
+   - **Stufe `tobie` (O1; `immer` entfällt, Ohne Überraschung, 04.12.):** Passt ein Eintrag nicht, wird er **übersprungen** (Position merken) und die Box prüft den nächsten; kleinere spätere Tobie-Ziele werden also trotzdem genommen.
+     `kein_platz` kommt nur aus der Platzrechnung (5.6).
    - **Ab Stufe `haekchen` streng (F3):** Der erste Eintrag, der nicht passt, und **alle danach** werden weggelassen; keine Lücken mit kleineren späteren Einträgen. Seine Position ist `weggelassen_ab`.
    Ein Eintrag, der Dateien enthält, die ein früherer Eintrag schon zählt (gemischter Fall, P5), zählt nur den Rest.
 5. **Löschliste (nur löschbare Ordner):** (a) **Abgewähltes** (lokale Ordner und Folgen, die nicht in den genommenen Einträgen stehen und nicht `nicht_gefunden`-Einträge oder geschützte ungültige Einträge sind, 5.1) wird immer gelöscht,
@@ -291,7 +290,7 @@ bietet 0 bis 12 an (`serie.js:565`); die Altersgrenze erlaubt 0 bis 18.
    `+ /<ordner>/`, `+ /<ordner>/serie.json`, `+ /<ordner>/<folge>` (bei Folgen-Ordnern zusätzlich `+ /<ordner>/<folge>/***`).
    `--delete` bleibt und wirkt nur innerhalb der eingeschlossenen Ordner (nicht Ausgeschlossenes ist vor `--delete` geschützt, ohne `--delete-excluded`). **rsync-Schutz** (die zweite der zwei Schutzgrenzen, 5.4): der 20-%-Schutz zählt **Dateien in den eingeschlossenen Ordnern**
    (Nenner, GB-18); greift er (`zu_viele_loeschungen`), meldet die Box „wartet auf Bestätigung“ mit Grund `rsync` (5.4), statt für immer zu blockieren.
-   **Beim Warten (O5 neu)** enthält die Datei nur die Includes der Ziele aus den Stufen `immer` und `tobie`, die **ohne Löschen** passen (5.4).
+   **Beim Warten (O5 neu)** enthält die Datei nur die Includes der Ziele aus der Stufe `tobie`, die **ohne Löschen** passen (5.4); `immer` entfällt (Ohne Überraschung, 04.12.).
 4. **Aufräumen:** Rest der Löschliste (a) löschen. **Ein Ordner wird gelöscht, indem er zuerst in `.loeschen-<n>` umbenannt** (ein Dot-Ordner, den MPD und die Bibliothek nicht sehen) **und dann rekursiv entfernt wird** (GB-15). Direkt vor jedem Ordner
    fragt die Box `currentsong` **und** `playlistinfo` neu: Liegt die spielende Datei oder irgendein Eintrag der Warteschlange im Ordner, bleibt er bis zum nächsten Sync. Zwischen den Ordnern wird auf `akku_tiefstand` und `dienst_beendet` geprüft, **nicht**
    auf `netz_weg` (Aufräumen braucht kein Netz). In einem Folgen-Ziel-Ordner löscht die Box nur Audiodateien und Unterordner mit Audio (Regel `library.py:177-206`), die nicht in der Vereinigung stehen; `serie.json`, Cover und
@@ -311,8 +310,7 @@ bietet 0 bis 12 an (`serie.js:565`); die Altersgrenze erlaubt 0 bis 18.
 | **rsync-Schutz** (vorhanden, 5.3 Schritt 3) | Dateien, die rsync `--delete` löschen würde | Dateien in den eingeschlossenen Ordnern | mehr als 20 % (`zu_viele_loeschungen`) |
 
 - **Keine Grenze bei fast leerer Karte (G2-10):** Liegen weniger als **1 GB** Medien-Bytes auf der Box (erster Sync, leere oder fast leere Karte), gibt es keine Auswahl-Löschgrenze; ein solcher Lauf wartet nie.
-- **Warten:** Würde ein Lauf die Auswahl-Löschgrenze überschreiten, **löscht er nichts** und setzt den Status „wartet auf Bestätigung“ (5.6). **Er holt aber weiter (O5 neu, G2-6):** Während die Box wartet, holt sie Ziele der Stufen `immer`
-  und `tobie`, die **ohne Löschen** passen (Kapazität = nur `frei`, dieselbe Reihenfolge und Überspringen wie 5.2 Punkt 4). Alle anderen Stufen werden in diesem Lauf nicht geholt. Gelöscht wird erst nach der Bestätigung. Im Zustand `wartet` zeigt der Status den **vollen berechneten Plan** (als wäre bestätigt) plus `wartet` (5.6).
+- **Warten:** Würde ein Lauf die Auswahl-Löschgrenze überschreiten, **löscht er nichts** und setzt den Status „wartet auf Bestätigung“ (5.6). **Er holt aber weiter (O5 neu, G2-6):** Während die Box wartet, holt sie Ziele der Stufe `tobie`, die **ohne Löschen** passen (Kapazität = nur `frei`, dieselbe Reihenfolge und Überspringen wie 5.2 Punkt 4). Alle anderen Stufen werden in diesem Lauf nicht geholt. Gelöscht wird erst nach der Bestätigung. Im Zustand `wartet` zeigt der Status den **vollen berechneten Plan** (als wäre bestätigt) plus `wartet` (5.6).
 - **Bestätigung:** Neuer Box-Befehl `loeschen_bestaetigen` über `tobibox/<box>/cmd` (`mqtt-v1.md` 3.7, mit Quittung und Fehlercode): Felder `revision` (der Auswahl), `bytes`, `anzahl`; **`anzahl`** = Zahl der Ordner bzw. Folgen-Ziele der Löschliste.
   `ttl_s` ist **120**. Die Box nimmt ihn **nur an, wenn gerade ein `wartet` besteht** (sonst Fehler `nichts_wartet`) und Revision, Bytes und Anzahl genau dem **wartenden** Plan entsprechen (sonst `stand_veraltet`). Eine alte Zustellung nach dem Wiederverbinden trifft so keinen später gleich aussehenden
   Plan. Bei unsicherer Uhr gilt `zeit_unsicher` (`mqtt-v1.md` 3.7); HA zeigt dann bei `wartet` zusätzlich „Uhr der Box unsicher“ (G2-13).
@@ -354,14 +352,14 @@ Neue Felder im Status (`mqtt-v1.md` 3.3; klein halten, der Status ist retained u
 - `speicher_gesamt_mb` (Größe des Medien-Dateisystems).
 - `auswahl`: `{ "revision": 1764547200, "auswahl_id": "…", "genommen": 120, "weggelassen_anzahl": 4, "weggelassen_ab": 118, "uebersprungen": [3], "weggelassen_beispiele": ["…"], "nicht_gefunden_anzahl": 0, "fehlt_mb": 3100, "wartet": null, "abgelehnt": null }`.
   - **`weggelassen_ab` (O1, G2-8):** Position (0-basiert, Index im Array `eintraege`) des ersten Eintrags ab Stufe `haekchen`, der nicht passte; **ab dieser Position ist alles weggelassen** (streng nach F3). `null`, wenn kein Eintrag ab `haekchen` wegfiel.
-  - **`uebersprungen` (O1, G2-8):** **vollständige** Liste der Positionen (0-basiert; sie betrifft nur `immer`/`tobie`, also höchstens so viele Einträge wie Tobies plus Überraschungs-Serien), die in den Stufen `immer` und `tobie` übersprungen wurden (5.2 Punkt 4). HA leitet daraus und aus `weggelassen_ab` ab, welche Einträge weggelassen sind (Filter „Weggelassen“); die Positionsregel „alles ab `genommen`“
+  - **`uebersprungen` (O1, G2-8):** **vollständige** Liste der Positionen (0-basiert; sie betrifft nur `tobie`, also höchstens so viele Einträge wie Tobies), die in der Stufe `tobie` übersprungen wurden (5.2 Punkt 4). HA leitet daraus und aus `weggelassen_ab` ab, welche Einträge weggelassen sind (Filter „Weggelassen“); die Positionsregel „alles ab `genommen`“
     entfällt.
   - `weggelassen_beispiele` hat **höchstens 20** Serien-IDs. `weggelassen_anzahl` zählt übersprungene und streng weggelassene Einträge.
   - `wartet`: `null` oder `{ "revision": 1764547200, "bytes": 13200000000, "anzahl": 31, "grund": "auswahl" | "rsync" }`. Im Zustand `wartet` stehen die übrigen Felder weiter mit dem **vollen berechneten Plan** (als wäre bestätigt); HA braucht ihn für die Anzeige (G2-14).
   - `abgelehnt`: `null` oder `{ "revision": …, "grund": "revision_zu_niedrig" | "liste_id_fremd" }` (G2-1); bei `liste_id_fremd` zeigt HA „Auswahl wartet auf passende Konfiguration“.
 - Der Stand liegt in `var/auswahl.json` (5.1) und bleibt über Neustarts erhalten; vor dem ersten Lauf nach einem Neustart meldet die Box den gespeicherten Stand, nicht `null`. `null` nur, wenn nie eine Auswahl umgesetzt wurde.
 
-Neuer Abbruchgrund (`core-interface.md`): `auswahl_ungueltig` (P8); `kein_platz` bleibt für den Fall, dass schon die Überraschungs-Serie nicht passt, der Trockenlauf mehr braucht als `frei + geplantes Löschen − Reserve + Toleranz` oder nach dem Vorab-Löschen
+Neuer Abbruchgrund (`core-interface.md`): `auswahl_ungueltig` (P8); `kein_platz` kommt nur aus der Platzrechnung (Ohne Überraschung, 04.12.): der Trockenlauf braucht mehr als `frei + geplantes Löschen − Reserve + Toleranz` oder nach dem Vorab-Löschen
 der Platz nicht reicht (5.3 Schritt 2); `wartet_bestaetigung` ist **kein** Abbruchgrund, sondern der Wert `sync.ergebnis` eines Laufs, der wartet: Er holt, was ohne Löschen passt (O5), endet mit `SyncFertig` und der Status trägt `auswahl.wartet` (AW1, PL 01.12.); `auswahl_ungueltig` bricht nur ab, wenn kein gespeicherter Stand da ist, sonst läuft der Lauf mit dem alten Stand und es gibt nur die Meldung (AW1, PL 01.12.). Neues Ereignis `auswahl_abgelehnt` (4.5). Log: Für Folgen-Ziel-Ordner schreibt die Box eine zusammenfassende Zeile statt je fehlender Folge `folge_fehlt` (`library.py:261-263`, GB-19).
 Kleinere Abweichungen zwischen Trockenlauf und Rechnung (5.3 Schritt 2) stehen nur im Log.
 
@@ -375,7 +373,7 @@ zurück, gilt der Zeiger wieder, mit dem Ablauf `lesezeichen_tage`. „Gehört�
 
 - **Häkchen** „Auf die Boxen“ auf der Serien-Seite (`serie.js`, neben „Alter festlegen“), Befehl 67.
 - **Bibliothek:** neue Filter „Auf den Boxen“ (alle Einträge der Auswahl, mit Grund als Plakette: Tobie, Häkchen, Alter, „Auf Box: neu“) und „Weggelassen“. **Weggelassen = auf mindestens einer Box weggelassen**
-  (Vereinigung; GH-16). Bei einem Folgen-Ziel steht `auswahl_umfang: "folge"`; die Plakette sagt dann „nur Folge“.
+  (Vereinigung; GH-16). Bei einem Folgen-Ziel steht `auswahl_umfang: "folge"`; die Plakette sagt dann „nur Folge“. Ergibt die Rechnung keine Einträge, zeigt der Filter „Auf den Boxen“ den Satz „Keine Einträge in der Auswahl“; veröffentlicht wird nichts (Ohne Überraschung, 04.12.).
 - **Einstellungen** (`geraete.js`): Feld Altersgrenze (nur `admin`). `einstellungen/set` kennt dazu `nur_pruefen: true`: Antwort `entfaellt: { anzahl, bytes }` ohne zu speichern; die Seite zeigt bei einem Verlust ab 10 % der
   Auswahl „Das nimmt N Einträge (X GB) von den Boxen“ und fragt nach (GH-10). Darunter eine Zeile „Auswahl: 312 Einträge, 41,2 GB“ und je Box „passt“ oder „es fehlen 3,1 GB, 4 Einträge weggelassen“.
 - **Warnung (S5):** Meldet eine Box `weggelassen_anzahl > 0`, zeigt „Geräte“ (Box-Karte, `geraete.js`; nicht die Startseite, AW1, PL 01.12.) einen Hinweis mit Link auf den Filter „Weggelassen“. Ebenso „Auswahl gekürzt“, „Auswahl wartet auf passende Konfiguration“ (`abgelehnt.grund = liste_id_fremd`) und „Box wartet auf Bestätigung“ (Knopf „Bestätigen“, Befehl 68; fehlt `zeit_ok`, zusätzlich „Uhr der Box unsicher“, G2-13).
@@ -414,7 +412,7 @@ zurück, gilt der Zeiger wieder, mit dem Ablauf `lesezeichen_tage`. „Gehört�
 ## 8. Tests (Auszug)
 
 - **HA, rein:** Auswahl aus Zuordnungen, Häkchen, Alter, Neu; Vorrang und Reihenfolge je Stufe (jüngste Zuordnung zuerst; Zuordnung ohne `angelegt_am`); Doppelte; Folgen-Ziele, mehrere Folgen einer Serie, gemischter Fall;
-  Überraschung immer, bei `mehrere` alle; **zweimal rechnen = eine Revision**; 1-%-Regel gegen den zuletzt veröffentlichten Wert; Ablauf nach 30 Tagen (Uhr als Parameter); **kein Rechnen ohne `geprueft_am`/Zustand ok**; Prüfung mit
+  **zweimal rechnen = eine Revision**; 1-%-Regel gegen den zuletzt veröffentlichten Wert; Ablauf nach 30 Tagen (Uhr als Parameter); **kein Rechnen ohne `geprueft_am`/Zustand ok**; Prüfung mit
   unlesbarem Ordner ändert nichts; Entfernen erst nach zwei Prüfungen, sofort bei Papierkorb/Zusammenführen; **Kürzen bei 256 KiB** mit 2 000 Einträgen und langen Umlaut-Namen, `gekuerzt` und Warnung;
   `aus_export` und `neu_ausrollen` rechnen neu und übernehmen nie eine Auswahl aus einer Datei; Zusammenführen mit Häkchen; `eingang_am` ungültig = fehlt; `einstellungen/set` mit `nur_pruefen`; Rechte von 67, 68 und `auswahl_alter`;
   **Revision = Unix-Zeit, mindestens letzte + 1** (Uhr als Parameter; nach Verlust von `auswahl.json` bleibt die Revision über der der Box); **`neu_ab`** wird bei der ersten Berechnung gesetzt und danach nie geändert, Einträge vor `neu_ab` sind nie `neu` (Uhr als Parameter); `gekuerzt` auch bei weggelassenen Namen (ungültiges UTF-8).
@@ -423,8 +421,8 @@ zurück, gilt der Zeiger wieder, mit dem Ablauf `lesezeichen_tage`. „Gehört�
   falscher Revision; Aufräum-Liste (nie Dotfiles, nie die spielende Serie, nie bei ungültiger Auswahl); nur Audio im Folgen-Ziel-Ordner; Statusgröße; `weggelassen_beispiele` begrenzt.
   **Neu aus Runde 3:** Auswahl abgelehnt (`revision_zu_niedrig`, `liste_id_fremd`: alter Stand bleibt, Status „wartet auf passende Konfiguration“); ungültige Nachricht überschreibt den gespeicherten Stand nie; übersprungene ungültige Einträge schützen ihren lokalen Ordner;
   mehr als 1 % und mindestens 3 ungültige Einträge = ganze Nachricht ungültig; `gekuerzt: true` löscht ohne Platzbedarf nichts; **Platzprüfung** `frei + geplantes Löschen ≥ Trockenlauf-Bytes + Reserve`, Abbruch ohne Löschen bei `Trockenlauf-Bytes > frei + geplantes Löschen − Reserve + max(2 %, 200 MB)`, kleinere Abweichung nur Log, `frei` nach dem Vorab-Löschen neu gelesen und streng geprüft, `kein_platz` vor dem Holen;
-  Kapazität ohne spielende Serie, Warteschlangen-Ordner und `nicht_gefunden` (**mit und ohne spielende Serie derselbe Plan**); Vorab-Löschen mit `currentsong`/`playlistinfo`-Schutz; **Überspringen in `immer`/`tobie`** (O1) mit `uebersprungen` und `weggelassen_ab`, ab `haekchen` streng;
-  Bestätigung als Obergrenze (+ 2 %) mit Namensmenge, größerer Plan wartet erneut, Befehl ohne `wartet` abgelehnt (`nichts_wartet`), `ttl_s` 120; **beim Warten werden `immer`/`tobie`-Ziele geholt, die ohne Löschen passen, und nichts gelöscht** (O5 neu); Filterdatei mit allen Regeln (1) bis (5), je rsync neu geschrieben, Quellen-Lauf ohne Auswahlregeln;
+  Kapazität ohne spielende Serie, Warteschlangen-Ordner und `nicht_gefunden` (**mit und ohne spielende Serie derselbe Plan**); Vorab-Löschen mit `currentsong`/`playlistinfo`-Schutz; **Überspringen in `tobie`** (O1) mit `uebersprungen` und `weggelassen_ab`, ab `haekchen` streng;
+  Bestätigung als Obergrenze (+ 2 %) mit Namensmenge, größerer Plan wartet erneut, Befehl ohne `wartet` abgelehnt (`nichts_wartet`), `ttl_s` 120; **beim Warten werden `tobie`-Ziele geholt, die ohne Löschen passen, und nichts gelöscht** (O5 neu); Filterdatei mit allen Regeln (1) bis (5), je rsync neu geschrieben, Quellen-Lauf ohne Auswahlregeln;
   Auswahl-Löschgrenze 25 % je Lauf und je 24 h (nur bei `zeit_ok`), keine Grenze unter 1 GB Medien-Bytes, rsync-Schutz getrennt (Dateien); **falsche Box-Uhr** (`zeit_ok` falsch: keine Teildateien nach Alter gelöscht, 24-h-Grenze nicht angewandt, HA zeigt „Uhr der Box unsicher“);
   Teildateien nach Dateiname gegen die Vereinigung; Neu einlesen nach Abbruch nach Löschen (`SyncAbgebrochen.geloescht`); Parser für `--list-only` am Probebaum (Tausendertrennzeichen, Leerzeichen, Escapes, Unterordner); im Zustand `wartet` zeigt der Status den vollen berechneten Plan, Sperre je Revision, Rücksetzen durch Bestätigung oder neue Revision;
   `loeschen_bestaetigt` umgeht `sync_erlaubt` nicht; neue Revision während eines Laufs (Lauf endet normal, danach neu rechnen); Tap auf einen Ordner während des Umbenennens läuft den `ziel_fehlt`-Weg.
@@ -451,7 +449,7 @@ zurück, gilt der Zeiger wieder, mit dem Ablauf `lesezeichen_tage`. „Gehört�
 |---|---|---|---|
 | F1 | Neue Folge in alter Serie: ganze Serie als „neu“? | ja, die **ganze Serie** gilt 30 Tage als neu | 4.4 |
 | F2 | Tobie auf eine Folge: nur diese oder ganze Serie? | **nur die Folge** (plus `serie.json`) | P5, 4.1, 5.3 |
-| F3 | Platzmangel: kleinere spätere Einträge noch nehmen? | **nein**, streng nach Vorrang | 5.2 Punkt 4 (ab `haekchen` streng; in `immer`/`tobie` überspringen, O1) |
+| F3 | Platzmangel: kleinere spätere Einträge noch nehmen? | **nein**, streng nach Vorrang | 5.2 Punkt 4 (ab `haekchen` streng; in `tobie` überspringen, O1; `immer` entfällt, Ohne Überraschung, 04.12.) |
 | F4 | Filter „neu“ (14 Tage) und Auswahl-Neu (30 Tage) angleichen? | **getrennt lassen** | 4.4, 6 |
 | F5 | Reicht der Platz erst nach dem Löschen: zuerst löschen? | **ja, zuerst Abgewähltes löschen**, dann holen (nur wenn nötig) | 5.3 Schritt 2 |
 | F6 | Vorgabe der Altersgrenze | am Anfang **aus** | 4.6 |
@@ -460,11 +458,11 @@ zurück, gilt der Zeiger wieder, mit dem Ablauf `lesezeichen_tage`. „Gehört�
 
 | Nr. | Entscheidung | Befund |
 |---|---|---|
-| O1 | Innerhalb der Stufen `immer` und `tobie` **überspringen**: Passt ein großes Tobie-Ziel nicht, werden kleinere spätere Tobie-Ziele (und die Überraschungs-Serie) trotzdem genommen. Ab `haekchen` bleibt es streng (F3). Eingearbeitet in 5.2 Punkt 4, 5.6 (`weggelassen_ab`, `uebersprungen`) | GB-12, G2-8 |
+| O1 | Innerhalb der Stufe `tobie` **überspringen** (Ohne Überraschung, 04.12.: `immer` entfällt): Passt ein großes Tobie-Ziel nicht, werden kleinere spätere Tobie-Ziele trotzdem genommen. Ab `haekchen` bleibt es streng (F3). Eingearbeitet in 5.2 Punkt 4, 5.6 (`weggelassen_ab`, `uebersprungen`) | GB-12, G2-8 |
 | O2 | In `haekchen` und `alter` kommen **ältere Einträge zuerst** (`auf_boxen_am` bzw. `angelegt_am`), Neues verdrängt nichts; bei `tobie` jüngste zuerst (R4) | GH-11 |
 | O3 | „Neu“ zählt erst **ab einem Stichtag = Tag der Freigabe** der Auswahl; vorher Eingegangenes gilt als alt. Vor dem ersten Sync die Verteilung von `angelegt_am` am NAS prüfen. Eingearbeitet in 4.4, 4.6 (Feld `neu_ab` in `auswahl.json`), 8, AW5 | GH-13, G2-8 |
 | O4 | Löschen bestätigen (Befehl 68): **nur `admin`** | R2 |
-| O5 | Wartet die Box auf Bestätigung, **löscht sie nichts**, holt aber Ziele der Stufen `immer` und `tobie`, die **ohne Löschen** passen (geändert in Runde 3, Tobias 01.12.; vorher: „tut sie in diesem Lauf nichts“). Bestätigung als Obergrenze plus Ordnermenge, `ttl_s` 120, nur bei bestehendem `wartet` (5.4) | R2, G2-6 |
+| O5 | Wartet die Box auf Bestätigung, **löscht sie nichts**, holt aber Ziele der Stufe `tobie` (Ohne Überraschung, 04.12.: `immer` entfällt), die **ohne Löschen** passen (geändert in Runde 3, Tobias 01.12.; vorher: „tut sie in diesem Lauf nichts“). Bestätigung als Obergrenze plus Ordnermenge, `ttl_s` 120, nur bei bestehendem `wartet` (5.4) | R2, G2-6 |
 | O6 | **Kein** Schalter „Alles spiegeln“ in diesem Stand | GH-5 |
 | O7 | Altersgrenze in **eigener HA-Datei `auswahl.json`** (nicht im Export, nicht in früheren Ständen) | GH-8 |
 

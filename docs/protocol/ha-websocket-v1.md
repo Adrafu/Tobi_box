@@ -6,13 +6,14 @@
     und den Vorgaben der Projektleitung vom 09.11. (Abschnitt „Vorgaben der
     Projektleitung“ am Ende). Wartet auf die Freigabe durch Tobias. **Stand der Rechte, des Uploads und der
     neuen Befehle: Änderungen 12.11., 13.11., 16.11. und 18.11. unten.**
+*   **Änderung 04.12. (Ohne Überraschung, Paket Ü-0; von Tobias freigegeben am 04.12.):** Grundlage `docs/designs/ohne-ueberraschung.md` (Rev. 3, Abschnitte 6 und 7). **Nicht rückwärts verträglich** (Ausnahme zu Abschnitt 9; die Version bleibt 1). Einzige Nutzerin ist die eigene Seite, die gleich mit eingespielt wird. Das Feld `ueberraschung` entfällt in den Antworten von `serien/list` (Nr. 3), und `serie/delete` (Nr. 24). Bei `serie/create` (Nr. 5) ist `typ` nur noch `normal` gültig. Die Fehlercodes `ueberraschung_existiert` und `ueberraschung_immer` entfallen. Bei `serie/auf_boxen_setzen` (Nr. 67) entfällt der Fall `ueberraschung_immer`. Bei `folge/verschieben` (Nr. 26) entfällt die Ausnahme „Überraschungs-Serie nur für Administratoren“. `typ` bleibt in den Antworten. Eine noch vorhandene Serie mit `typ = "ueberraschung"` wird wie `normal` behandelt, bis sie gelöscht ist (Übergang P7).
 *   **Änderung 02.12. (Ladeschutz, Paket LS0; von Tobias freigegeben am 02.12.):** Grundlage `docs/designs/akku-ladeschutz.md` (Rev. 2.2, Abschnitte 4.4, 5 und 6). Die Version bleibt 1; alles ist additiv.
     **Neu:** der Befehl Nr. 69 `tobibox/box/ladeschutz_setzen` (Recht alltag; stellt den Ladeschutz einer Box auf `an`, `aus` oder `aus_24h`), in 3.16; im Box-Objekt (3.7) das Feld `ladeschutz_soll`; das Ereignis `boxen`/`geaendert` (4.1) auch bei einer Änderung des Solls, auch beim Rückfall nach 24 Stunden; die Fähigkeit `ladeschutz` (14.1), die nur die Ladeschutz-Zeile der Seite freischaltet; im Vertrag der Box (`mqtt-v1.md`, 3.10) das neue Thema `tobibox/<box>/vorgaben`, das die Integration veröffentlicht (2.3). Die Statusfelder `ladeschutz` und `laedt` der Box reichen über das Feld `status` des Box-Objekts unverändert durch.
 *   **Änderung 01.12. (Auswahl je Box, Paket AW1; von Tobias freigegeben am 01.12.):** Grundlage `docs/designs/auswahl-je-box.md` (Rev. 3, Abschnitte 4.5, 4.6, 5.4, 6 und 7). Die Version bleibt 1; alles ist additiv (Abschnitt 9).
     **Neu:** die Fähigkeit `auswahl` (14.1) für die neuen **Eingaben**; die Befehle Nr. 67 `serie/auf_boxen_setzen` (Recht alltag; setzt oder nimmt das Häkchen „Auf die Boxen“) und Nr. 68 `auswahl/loeschen_bestaetigen`
     (Recht admin; bestätigt, dass eine Box viel löschen darf), beide in 3.16; bei `einstellungen/get` (Nr. 35) die Ausgabefelder `auswahl_alter` und `auswahl`, bei `einstellungen/set` (Nr. 36) die Eingaben
     `auswahl_alter` und `nur_pruefen` und die Ausgabe `entfaellt` (3.11); bei `boxen/list` (Nr. 21) das Feld `auswahl` im Box-Objekt (3.7); bei `serien/list` (Nr. 3) die Filterwerte `auf_boxen` und `weggelassen` und
-    die Kurzform-Felder `auf_boxen`, `auswahl_grund`, `auswahl_umfang` (14.2); das Ereignisthema `auswahl` mit `geaendert` (4.12); die Fehlercodes `ueberraschung_immer` und `nichts_wartet` (7). Die Altersgrenze der Auswahl steht
+    die Kurzform-Felder `auf_boxen`, `auswahl_grund`, `auswahl_umfang` (14.2); das Ereignisthema `auswahl` mit `geaendert` (4.12); die Fehlercodes `ueberraschung_immer` (entfallen seit 04.12.) und `nichts_wartet` (7). Die Altersgrenze der Auswahl steht
     **nicht** in der Konfiguration (keine neue Revision, kein `tobibox/config`); sie liegt in der HA-Datei `auswahl.json` (`data-model.md`, 1.6). **Rückfall:** Eine ältere Seite sendet die neuen Eingaben nicht; eine neue Seite an einer
     älteren Integration sieht keine Fähigkeit `auswahl` und blendet Häkchen, Altersgrenze, Filter und Warnungen aus.
 *   **Änderung 23.11. (Altersfilter, Paket AF0; von Tobias freigegeben am 23.11.):** Grundlage `docs/designs/altersfilter.md` (Rev. 2, Abschnitte 2, 3 und 4; Entscheidungen A1 bis A8 von Tobias,
@@ -251,7 +252,7 @@ HA prüft bei einem WebSocket-Befehl nur, dass der Nutzer **angemeldet** ist. We
 | Stufe | Befehle |
 |---|---|
 | **lesen** | 1 `hello`, 2 `subscribe`, 3 `serien/list`, 4 `serie/get`, 10 `papierkorb/list`, 13 `neue_tobies/list`, 15 `zuordnung/list`, 21 `boxen/list` (ohne das Feld `ereignisse`), 29 `eingang/list`, 34 `konfig/get`, 35 `einstellungen/get`, 37 `folgen/list`, 40 `hoerstelle/get`, 42 `hoerstelle/liste`, 50 `gehoert/zusammenfassung`, 51 `gehoert/zuletzt`, 56 `favoriten/list`, 64 `online/beschreibung`; HTTP: Cover (GET), Audio (GET, Anmeldung oder gültige Signatur) |
-| **alltag** | 6 `serie/rename`, 8 `folge/delete`, 9 `medien/pruefen`, 14 `neue_tobies/verwerfen`, 16 `zuordnung/set` (mit Name), 17 `zuordnung/remove`, 24 `serie/delete`, 25 `folge/rename`, 26 `folge/verschieben` (Ziel „Überraschungs-Serie“ nur Administratoren), 28 `einsortierung/bestaetigen`, 30 `eingang/sortieren` (ohne `sofort`), 36 `einstellungen/set` (ohne `lesezeichen_tage` und `auswahl_alter`; `leise_zeiten.zeitzone` wird ignoriert), 38 `serie/art_setzen`, 39 `audio/bereit`, 41 `hoerstelle/set` (nur die eigene Hörstelle), 43 `einsortierung/neu`, 47 `warteschlange/set`, 48 `warteschlange/list`, 49 `warteschlange/abbrechen`, 55 `favorit/set`, 66 `serie/alter_setzen`, 67 `serie/auf_boxen_setzen`, **69 `box/ladeschutz_setzen` (Ladeschutz, 02.12.)**; HTTP: Upload, Cover (POST, DELETE `quelle=eigen`) |
+| **alltag** | 6 `serie/rename`, 8 `folge/delete`, 9 `medien/pruefen`, 14 `neue_tobies/verwerfen`, 16 `zuordnung/set` (mit Name), 17 `zuordnung/remove`, 24 `serie/delete`, 25 `folge/rename`, 26 `folge/verschieben` (*Ohne Überraschung, 04.12.:* ohne Sonderregel), 28 `einsortierung/bestaetigen`, 30 `eingang/sortieren` (ohne `sofort`), 36 `einstellungen/set` (ohne `lesezeichen_tage` und `auswahl_alter`; `leise_zeiten.zeitzone` wird ignoriert), 38 `serie/art_setzen`, 39 `audio/bereit`, 41 `hoerstelle/set` (nur die eigene Hörstelle), 43 `einsortierung/neu`, 47 `warteschlange/set`, 48 `warteschlange/list`, 49 `warteschlange/abbrechen`, 55 `favorit/set`, 66 `serie/alter_setzen`, 67 `serie/auf_boxen_setzen`, **69 `box/ladeschutz_setzen` (Ladeschutz, 02.12.)**; HTTP: Upload, Cover (POST, DELETE `quelle=eigen`) |
 | **admin** | 5 `serie/create`, 7 `folgen/order`, 18 `lernmodus/start`, 19 `lernmodus/antwort`, 20 `lernmodus/abbrechen` (seit 13.11. wieder admin, X13a), 11 `papierkorb/restore`, 12 `papierkorb/empty`, 22 `box/sync`, 23 `liste/neu_ausrollen`, 27 `serien/zusammenfuehren`, 31 `konfig/export_lesen`, 32 `konfig/aus_export`, 33 `eingang/entfernen`, 44 `cover/neu_suchen`, 45 `hoerkopie/neu_erzeugen`, 46 `papierkorb/restore_letzte_stunde`, 52 `technik/verlauf`, 53 `gehoert/exportieren`, 54 `gehoert/loeschen`, 57 `online/suchen`, 58 `online/treffer`, 59 `online/uebernehmen`, 60 `online/zuruecknehmen`, 61 `online/vorschlag_verwerfen`, 62 `online/lauf`, 63 `online/status`, 65 `online/lauf_aenderungen`, 68 `auswahl/loeschen_bestaetigen`; HTTP: Online-Vorschau (GET), Cover (DELETE mit `quelle=online`); das Feld `ereignisse` von `boxen/list`; `eingang/sortieren` mit `sofort`; `einstellungen/set` mit `lesezeichen_tage` oder `auswahl_alter` |
 
 **Lernmodus (seit 13.11.):** `lernmodus/start`, `lernmodus/antwort` und `lernmodus/abbrechen` sind ein Vorgang und wieder nur für Administratoren (X13a). Der Alltag legt neue Tobies über die Warteschlange an (3.13, Recht alltag). Das Ereignisthema `lernmodus` und das Feld `lernmodus` von `boxen/list` bleiben für jeden lesbar (nur Anzeige). *(Lücke im Design: Es sagt nichts zum Lesen des Zustands; unverändert gelassen, weil es nichts auslöst.)*
@@ -315,7 +316,6 @@ Weil „alltag“ alle HA-Benutzer meint, gilt für **Nicht-Administratoren** zu
 *   **`eingang/sortieren` ohne `sofort`:** `sofort=true` von einem Nicht-Administrator: `unauthorized`. Die Ruhezeit schützt halb kopierte Dateien.
 *   **`einstellungen/set`:** Das Backend **ignoriert** `leise_zeiten.zeitzone` im Objekt und behält den gespeicherten Wert (kein `unauthorized`); `lesezeichen_tage` von einem Nicht-Administrator: `unauthorized`; ebenso (seit 01.12.) `auswahl_alter` und `nur_pruefen`. Neue optionale Eingabe `erwartet_revision` (3.11): stimmt sie nicht mit `konfig.revision` überein, Fehler `stand_veraltet`.
 *   **`serie/auf_boxen_setzen` (Nr. 67, seit 01.12.):** Mengenschutz für Nicht-Administratoren über `schutz.py` wie bei anderen Massenbefehlen (darüber `zu_viele_aenderungen`); er zählt zu den Änderungen der Liste (`AENDERUNGEN_JE_MINUTE`, derselbe Zähler); ein Aufruf betrifft genau eine Serie.
-*   **`folge/verschieben` mit der Überraschungs-Serie als Ziel:** Nicht-Administratoren bekommen `ziel_ungueltig` (die Serie bestimmt, was die Box beim unbekannten Tobie spielt).
 *   **Mengen** (je Benutzer, darüber `zu_viele_aenderungen`, HTTP 429; Zähler getrennt je Art): höchstens `AENDERUNGEN_JE_MINUTE` Änderungen der Liste (`zuordnung/set`, `zuordnung/remove`, `einstellungen/set`), höchstens `PAPIERKORB_AKTIONEN_JE_10_MIN` Papierkorb-Aktionen (`folge/delete`, `serie/delete`, `einsortierung/neu`), höchstens `UPLOAD_BYTES_JE_STUNDE` Upload, höchstens `COVER_JE_STUNDE` Cover-Uploads, höchstens `HOERSTELLE_SCHREIBEN_JE_MINUTE` Aufrufe von `hoerstelle/set` (seit 16.11. 60 statt 30, weil `spielt` die Seite öfter rufen lässt; 15.3), höchstens `FAVORITEN_JE_MINUTE` Aufrufe von `favorit/set` (seit 16.11., eigener Zähler), höchstens `AUDIO_BEREIT_JE_MINUTE` Aufrufe von `audio/bereit`, höchstens `WARTESCHLANGE_AENDERUNGEN_JE_MINUTE` Aufrufe von `warteschlange/set` und `warteschlange/abbrechen` zusammen (seit 13.11.; ein Treffer beim Auflegen zählt nicht, er ist keine Handlung eines Benutzers). Die Liste bleibt unter `KONFIG_MAX_BYTES`, weil Kennungen nur bekannt oder gemeldet sein dürfen.
 *   **Frühere Stände der Liste:** Die Integration behält die letzten `KONFIG_STAENDE_ANZAHL` Stände als `export/config.<n>.json` (`<n>` = 1 der jüngste frühere Stand) zusätzlich zu `export/config.json`. Lesen und Zurückspielen (beides admin): `konfig/export_lesen` und `konfig/aus_export` bekommen die optionale Eingabe `stand` (ganze Zahl 1 bis `KONFIG_STAENDE_ANZAHL`; fehlt sie, gilt der aktuelle Export wie bisher); `konfig/export_lesen` gibt zusätzlich `staende` aus (Liste aus `stand`, `exportiert_am`, `anzahl_zuordnungen`). Fähigkeit `konfig_staende`. Fehler wie bisher, dazu `export_nicht_gefunden` für einen Stand, den es nicht gibt. *(Ergänzung zum Design: Das Design nennt „Frühere Stände ansehen“ und „Aus Stand wiederherstellen“, legt die Schnittstelle aber nicht fest.)*
 *   **Papierkorb für Alltag:** Löschen mit Tobies verlangt wie bisher `tobies_bestaetigt`. (a) **Keine HA-Mitteilung** (Änderung 14.11., AC3, Tobias: HA-Mitteilungen sehen alle Benutzer): Die Seite zeigt Administratoren einen Punkt am Technik-Symbol, wenn andere Benutzer seit dem letzten Besuch etwas in den Papierkorb gelegt haben (aus `papierkorb/list`, `geloescht_von`, `geloescht_am`). (b) Jede Papierkorb-Aktion schreibt eine Protokollzeile (Benutzer, Zeit, Eintrag) und merkt `geloescht_von` im Papierkorb-Eintrag (3.3). (c) `papierkorb/restore_letzte_stunde` (Nr. 46) holt zurück, was in der letzten Stunde hineinkam. Es gibt **kein Tageslimit**.
@@ -447,7 +447,7 @@ Zuordnung, `data-model.md`, Abschnitt 2).
 |---|---|---|
 | `id` | string | Serien-ID (`serie.json`) |
 | `name` | string | Anzeigename |
-| `typ` | `normal` oder `ueberraschung` | wie in `serie.json` |
+| `typ` | `normal` oder `ueberraschung` | wie in `serie.json`; `ueberraschung` nur noch als Altwert, wird wie `normal` behandelt (Übergang P7, *Ohne Überraschung, 04.12.*) |
 | `ordner` | string | Ordnername auf der Freigabe (nur zur Anzeige) |
 | `anzahl_folgen` | int | Länge von `folgen` |
 | `anzahl_tobies` | int | Tobies, deren `ziel` auf diese Serie zeigt (`serie` und `folge`) |
@@ -524,7 +524,6 @@ Keine Eingabe. Ausgabe:
 | Feld | Typ | Bedeutung |
 |---|---|---|
 | `serien` | array von Serie-Kurzform | sortiert nach Name (natürliche Sortierung, `data-model.md`, Abschnitt 5) |
-| `ueberraschung` | `"ok"`, `"fehlt"`, `"mehrere"` oder `"leer"` | Zustand der Überraschungs-Serie (Box spielt sonst Fehlerton, `data-model.md`, Abschnitt 5). Bei `fehlt` bietet die Seite „Überraschungs-Serie anlegen“ (`serie/create` mit `typ="ueberraschung"`). |
 | `geprueft_am` | string oder `null` | wann die Integration die Freigabe zuletzt geprüft hat |
 | `pruefung_laeuft` | bool | eine Prüfung läuft gerade |
 | `hinweise` | array | **(09.11., Befund AP 3.1, additiv)** Hinweise, die zu keiner Serie gehören: je reserviertem Ordner in `medien/` (Abschnitt 12) ein Objekt `{"code": "reservierter_ordner", "folge": <Ordnername>, "text": <Text>}` (`folge` trägt hier den Ordnernamen). Leer, wenn es keinen gibt. Die Systemordner `_upload` und `_papierkorb` stehen nicht darin. |
@@ -580,7 +579,7 @@ jetzt, `folgen` leer; D2, D4).
 | Eingabe | Typ | Pflicht | Bedeutung |
 |---|---|---|---|
 | `name` | string, 1–100 Zeichen | **ja** | Anzeigename; nach dem Abschneiden von Leerraum nicht leer |
-| `typ` | `normal` oder `ueberraschung` | nein | Vorgabe `normal`. `ueberraschung` nur, wenn es noch keine gibt (`ueberraschung_existiert`). Die Seite bietet es an, wenn `serien/list` `ueberraschung="fehlt"` meldet. |
+| `typ` | `normal` | nein | Vorgabe `normal`; gültig ist nur `normal`. Jeder andere Wert, auch `ueberraschung`, gibt `invalid_format` (*Ohne Überraschung, 04.12.*). |
 | `anfrage_id` | string | nein | siehe 2.2 |
 
 Der **Ordnername** entsteht aus dem Namen nach den Namensregeln (Abschnitt 12); gibt
@@ -589,7 +588,7 @@ es den Ordner schon (ohne Rücksicht auf Groß-/Kleinschreibung), hängt das Bac
 ändert sich später nie, auch nicht beim Umbenennen.
 
 Ausgabe: `{"serie": <Serie-Kurzform>}`. Fehler: `name_ungueltig`,
-`ueberraschung_existiert`, `medien_nicht_erreichbar`, `medien_schreibfehler`,
+`medien_nicht_erreichbar`, `medien_schreibfehler`,
 `anfrage_id_konflikt`. Recht: admin. Idempotent: **nicht** ohne `anfrage_id` (zweimal
 gesendet gibt zwei Serien); mit gleicher `anfrage_id` nur einmal. MQTT: –. Die Boxen
 sehen die Serie nach dem nächsten Sync.
@@ -648,7 +647,7 @@ Ausgabe:
 | Feld | Typ | Bedeutung |
 |---|---|---|
 | `eintrag` | object | Papierkorb-Eintrag (siehe 3.3) |
-| `betroffene_tobies` | array von Tobie-Kurzform | Tobies mit `ziel.typ="folge"` auf diese Folge. Ihre Zuordnung **bleibt unverändert** (Revision wird nicht erhöht); die Box spielt für sie die Überraschungs-Serie (`folge_fehlt`), bis die Folge zurück ist (`data-model.md`, Abschnitt 2). Die Seite zeigt den Hinweis. |
+| `betroffene_tobies` | array von Tobie-Kurzform | Tobies mit `ziel.typ="folge"` auf diese Folge. Ihre Zuordnung **bleibt unverändert** (Revision wird nicht erhöht); die Box sagt für sie „Dieses Hörspiel ist noch nicht auf der Box.“ (Ton `fehlt`) und bleibt still (`folge_fehlt`), bis die Folge zurück ist (`data-model.md`, Abschnitt 2). Die Seite zeigt den Hinweis. |
 
 Fehler: `serie_nicht_gefunden`, `folge_nicht_gefunden`, `tobies_betroffen`,
 `stand_veraltet`, `medien_schreibfehler`. Recht: alltag. Idempotent: Endzustand ja;
@@ -690,11 +689,8 @@ in den Papierkorb (Vorgabe der Projektleitung 09.11.). Nicht sofort endgültig: 
 | `tobies_bestaetigt` | bool | nein | Vorgabe `false`. Zeigen Tobies auf die Serie oder auf eine ihrer Folgen, lehnt das Backend ohne `true` ab (`tobies_betroffen`). Die Seite fragt mit Anzahl und Namen (`serie/get`: `zuordnungen` und `tobies` der Folgen). |
 | `stand` | string | nein im Schema, **die Seite muss ihn senden** | wie bei `folgen/order` |
 
-Ausgabe: `{"eintrag": <Papierkorb-Eintrag, typ "serie">, "betroffene_tobies": [<Tobie-Kurzform>…],
-"ueberraschung": <wie bei serien/list, nach dem Löschen>}`. Die Zuordnungen **bleiben**
-(keine neue Revision); die Box spielt bis zur Wiederherstellung die Überraschung
-(`serie_fehlt`, `folge_fehlt`). Wird die Überraschungs-Serie gelöscht, meldet
-`ueberraschung="fehlt"` das.
+Ausgabe: `{"eintrag": <Papierkorb-Eintrag, typ "serie">, "betroffene_tobies": [<Tobie-Kurzform>…]}` (*Ohne Überraschung, 04.12.:* ohne das Feld `ueberraschung`). Die Zuordnungen **bleiben**
+(keine neue Revision); die Box sagt bis zur Wiederherstellung „Dieses Hörspiel ist noch nicht auf der Box.“ (Ton `fehlt`) und bleibt still, bis es wieder da ist (`serie_fehlt`, `folge_fehlt`) (*Ohne Überraschung, 04.12.*).
 
 Fehler: `serie_nicht_gefunden`, `tobies_betroffen`, `stand_veraltet`,
 `medien_nicht_erreichbar`, `medien_schreibfehler`. Recht: alltag. Idempotent:
@@ -732,7 +728,7 @@ wird nach der Regel aus 11.6 in die Zielserie eingefügt.
 |---|---|---|---|
 | `serie_id` | string | **ja** | bisherige Serie |
 | `folge` | string | **ja** | Name der Folge |
-| `ziel_serie_id` | string | **ja** | neue Serie (darf für Administratoren die Überraschungs-Serie sein, für Nicht-Administratoren seit 12.11. nicht: `ziel_ungueltig`; nicht dieselbe wie `serie_id`: `ziel_ungueltig`; kein Einzeltitel, 14.2) |
+| `ziel_serie_id` | string | **ja** | neue Serie (nicht dieselbe wie `serie_id`: `ziel_ungueltig`; kein Einzeltitel, 14.2; *Ohne Überraschung, 04.12.:* keine Sonderregel mehr für die Überraschungs-Serie) |
 | `tobies_bestaetigt` | bool | nein | Vorgabe `false`. Zeigen Tobies auf diese Folge (`ziel.typ="folge"`), lehnt das Backend ohne `true` ab (`tobies_betroffen`). |
 | `stand` | string | nein im Schema, **die Seite muss ihn senden** | `stand` der bisherigen Serie |
 
@@ -766,7 +762,7 @@ nichts verloren.
 Fehler: `serie_nicht_gefunden`, `folge_nicht_gefunden`, `ziel_ungueltig`,
 `tobies_betroffen`, `stand_veraltet`, `konfig_nicht_bereit` (Tobies betroffen, aber
 `konfig.zustand` nicht `ok`; dann wird nichts verschoben), `medien_schreibfehler`.
-Recht: alltag (Ziel „Überraschungs-Serie“ nur für Administratoren, 2.4). Idempotent: Endzustand ja; der zweite Aufruf liefert
+Recht: alltag. Idempotent: Endzustand ja; der zweite Aufruf liefert
 `folge_nicht_gefunden`. MQTT: `tobibox/config` (Revision + 1) nur bei betroffenen
 Tobies.
 
@@ -952,8 +948,8 @@ Nimmt eine Kennung aus der Liste, ohne sie zuzuordnen.
 
 Ausgabe: `{"entfernt": <bool>}` (`false`: war nicht in der Liste). Fehler:
 `kennung_ungueltig`. Recht: alltag. Idempotent: ja (zweimal: `entfernt=false`, kein
-Fehler). MQTT: **keine** (die Bestätigung ging schon beim Eintreffen raus). Die Box
-spielt für diesen Tobie weiter die Überraschungs-Serie.
+Fehler). MQTT: **keine** (die Bestätigung ging schon beim Eintreffen raus). Beim nächsten Auflegen
+sagt die Box für diesen Tobie „Diesen Tobie kenne ich noch nicht.“ und bleibt still (Ü1) (*Ohne Überraschung, 04.12.*); ein spielender Tobie spielt weiter (P6).
 
 ### 3.5 Zuordnungen
 
@@ -1004,9 +1000,7 @@ Aktionskarten (Status, Gute Nacht) und für Kennungen, die Tobias von Hand eingi
 
 Prüfung: `ziel.typ` ∈ `serie`, `folge`, `aktion`; bei `serie`/`folge` muss die Serie in
 der Medienverwaltung existieren (`serie_nicht_gefunden`; sie muss **nicht** schon auf
-einer Box sein, das Design erlaubt das, die Box spielt bis dahin die
-Überraschungs-Serie); **die Überraschungs-Serie ist als Ziel verboten**
-(`ziel_ungueltig`, Vorgabe der Projektleitung 09.11.); bei `folge` muss die Folge in
+einer Box sein, das Design erlaubt das; bis dahin sagt die Box „Dieses Hörspiel ist noch nicht auf der Box.“ (Ton `fehlt`, Ü2) (*Ohne Überraschung, 04.12.*)); bei `folge` muss die Folge in
 `folgen` stehen (`folge_nicht_gefunden`); bei `aktion` ist nur `status` oder
 `gute_nacht` erlaubt (`ziel_ungueltig`).
 
@@ -1045,9 +1039,9 @@ Löst eine Zuordnung („lösen“, Design: Aktionen). Der Tobie-Name geht mit.
 Ausgabe: wie `zuordnung/set` (`geaendert=false` und `veroeffentlicht=null`, wenn es
 keine Zuordnung gab). Fehler: `kennung_ungueltig`, `zuordnung_geaendert`,
 `konfig_nicht_bereit`, `box_unbekannt` (nur mit `als_neu`, 13.11.). Recht: alltag. Idempotent: ja. MQTT: veröffentlicht
-`tobibox/config` (Revision + 1), wenn etwas entfernt wurde. Danach spielt die Box
-für den Tobie die Überraschungs-Serie und meldet ihn beim nächsten Auflegen als
-unbekannt; er erscheint wieder in „Neue Tobies“.
+`tobibox/config` (Revision + 1), wenn etwas entfernt wurde. Beim nächsten Auflegen sagt die Box
+für den Tobie „Diesen Tobie kenne ich noch nicht.“ (Ü1) (*Ohne Überraschung, 04.12.*) und meldet ihn als
+unbekannt; ein spielender Tobie spielt weiter (P6); er erscheint wieder in „Neue Tobies“.
 
 **„Rückgängig“ nach dem Zuordnen (X20d, 13.11.).** Die Seite braucht dafür keinen eigenen Befehl, aber für einen Fall ein zusätzliches Feld:
 *   **Der Tobie hatte schon ein Ziel** (Umstellen): `zuordnung/set` mit dem **alten** Ziel (und dem alten `name`, oder `null`, wenn er keinen hatte) und `erwartet_ziel` = dem Ziel, das die Seite gerade gesetzt hat. Das schützt vor dem Überschreiben, wenn inzwischen jemand anderes etwas geändert hat (`zuordnung_geaendert`). Nichts Neues nötig.
@@ -1065,7 +1059,7 @@ den Befehl `lernen` an die Box (`mqtt-v1.md`, 3.7 und 4.2).
 | Eingabe | Typ | Pflicht | Bedeutung |
 |---|---|---|---|
 | `box` | string | **ja** | Box-Name |
-| `ziel` | object | **ja** | nur `typ` `serie` oder `folge` (Aktionskarten gehen nicht über den Lernmodus, `mqtt-v1.md`, 3.8); die Überraschungs-Serie ist verboten (`ziel_ungueltig`) |
+| `ziel` | object | **ja** | nur `typ` `serie` oder `folge` (Aktionskarten gehen nicht über den Lernmodus, `mqtt-v1.md`, 3.8). |
 | `name` | string, 1–60 Zeichen | nein | Tobie-Name, der bei der Zuordnung gesetzt wird (wie bei `zuordnung/set`) |
 | `anfrage_id` | string | nein | siehe 2.2 |
 
@@ -1555,7 +1549,7 @@ Holt alles zurück, was in der **letzten Stunde** in den Papierkorb kam (Sicheru
 |---|---|---|
 | `id` | string, 12 Zeichen `[0-9a-f]` | vom Backend vergeben, bleibt gleich |
 | `box` | string oder `null` | Box-Name; `null` = **irgendeine Box** *(Lücke: die Skizze im Design nannte `alle`; ein Box-Name `alle` wäre zulässig und würde kollidieren)* |
-| `ziel` | object | Ziel (Gemeinsame Objekte): `serie`, `folge` oder `aktion` (`status`, `gute_nacht`); nie die Überraschungs-Serie. `playlist` kommt additiv mit Stufe C |
+| `ziel` | object | Ziel (Gemeinsame Objekte): `serie`, `folge` oder `aktion` (`status`, `gute_nacht`). `playlist` kommt additiv mit Stufe C |
 | `serie_name` | string oder `null` | wie bei `zuordnung/list`; `null`, wenn die Serie fehlt |
 | `folge_anzeige` | string oder `null` | nur bei `typ="folge"` |
 | `folge_vorhanden` | bool oder `null` | nur bei `typ="folge"` |
@@ -1578,7 +1572,7 @@ Das Backend merkt sich zusätzlich eine laufende Nummer: Die Reihenfolge der Anl
     *   **a.** Das Ziel wird wie bei `zuordnung/set` geprüft. Fehlt es (Serie im Papierkorb oder gelöscht, Folge weg): Der Eintrag wird verworfen (Ereignis `abgebrochen`, `grund="ziel_fehlt"`) und der **nächste passende** Eintrag geprüft. Gibt es keinen, gilt der normale Weg A mit der Karte „Neuer Tobie“. *(Lücke: Das Design verwirft den Eintrag und zeigt die Karte; mit zwei Einträgen bliebe der zweite sonst ungenutzt.)*
     *   **b.** Das Backend schreibt die Zuordnung (Revision + 1, `tobibox/config`) wie `zuordnung/set` ohne `ueberschreiben`, als System (kein Benutzer, keine Mengen, 2.4). **K7 (13.11.):** Hat die Vormerkung einen `name`, wird er der Name des Tobies (wie `name` bei `zuordnung/set`); sonst bleibt die Zuordnung ohne Namen. Die Kennung hatte kein Ziel (Regel 1), also ist `vorher` (3.5, K6) `null`. **Zuordnung und Austragen des Eintrags gehen in einem Schreibvorgang des Speichers:** Nach einem Absturz gilt beides oder nichts. *(Lücke: sonst könnte ein Eintrag zweimal verbraucht werden.)*
     *   **c.** Die Kennung wird **nicht** in „Neue Tobies“ aufgenommen (kein `neu`, auch kein Flackern der Karte). Stand sie schon dort, wird sie entfernt (`neue_tobies` `entfernt`, `grund="zugeordnet"`).
-    *   **d.** `ack` an die meldende Box mit `grund="bekannt"` (die Kennung steht jetzt in den Zuordnungen, W-11; `mqtt-v1.md`, 3.6 kennt den Grund), **nachdem** die Konfiguration gespeichert und veröffentlicht ist. Ohne PUBACK (Broker weg) wird trotzdem bestätigt; die Veröffentlichung holt das Backend wie immer nach. Liegt der Tobie noch auf, wechselt die Box mit der neuen Liste auf das Ziel (`mqtt-v1.md`, 4.1, Schritt 6); bis dahin spielt sie kurz die Überraschungs-Serie. *(Lücke: Das Design nennt den `ack` nicht.)*
+    *   **d.** `ack` an die meldende Box mit `grund="bekannt"` (die Kennung steht jetzt in den Zuordnungen, W-11; `mqtt-v1.md`, 3.6 kennt den Grund), **nachdem** die Konfiguration gespeichert und veröffentlicht ist. Ohne PUBACK (Broker weg) wird trotzdem bestätigt; die Veröffentlichung holt das Backend wie immer nach. Liegt der Tobie noch auf, wechselt die Box mit der neuen Liste auf das Ziel (`mqtt-v1.md`, 4.1, Schritt 6); bis dahin gilt das Verhalten für ein Hörspiel, das noch nicht auf der Box ist (Ü2, Design 4) (*Ohne Überraschung, 04.12.*). *(Lücke: Das Design nennt den `ack` nicht.)*
     *   **e.** Ereignis `warteschlange` `abgearbeitet` (4.8). Es ist der **einzige** Hinweis für die Meldung „Box 1: Der neue Tobie spielt jetzt …“ mit „Name geben“; ein Feld `automatisch_zugeordnet` braucht es nicht. *(Abweichung von der Skizze im Design, die `automatisch_zugeordnet` und `ziel` an `neue_tobies/list` nennt: Ein zugeordneter Tobie steht nie in dieser Liste, darum sind `uid` und `ziel` im Ereignis.)*
     *   **f.** Scheitert **b** (`konfig_nicht_bereit`, `konfig_zu_gross`, Speicherfehler): Nichts ist geändert, der Eintrag bleibt, die Meldung läuft den normalen Weg A. Das Backend schreibt eine Protokollzeile (Warnung); ein Ereignis gibt es nicht. *(Lücke.)*
 8.  **Doppelte Meldung** derselben Kennung (Prellen, beide Boxen, erneute Zustellung nach einem Absturz): Die zweite Meldung findet die Kennung in den Zuordnungen (Regel 1) und bekommt `bekannt`. Es entsteht **eine** Zuordnung, **ein** Eintrag wird verbraucht.
@@ -1596,7 +1590,7 @@ Legt eine Vormerkung an: „Der nächste neue Tobie auf <Box> oder irgendeiner B
 | Eingabe | Typ | Pflicht | Bedeutung |
 |---|---|---|---|
 | `box` | string oder `null` | **ja** | Box-Name oder `null` für „irgendeine Box“. Die Box muss eingerichtet sein, aber **nicht** online: Die Warteschlange liegt in HA, auch eine ausgeschaltete Box geht. |
-| `ziel` | object | **ja** | `typ` `serie`, `folge` oder `aktion` (`status`, `gute_nacht`), geprüft wie bei `zuordnung/set` (3.5); die Überraschungs-Serie ist verboten (`ziel_ungueltig`) |
+| `ziel` | object | **ja** | `typ` `serie`, `folge` oder `aktion` (`status`, `gute_nacht`), geprüft wie bei `zuordnung/set` (3.5) |
 | `name` | string, 1–60 Zeichen, oder `null` | nein | **(13.11., K7)** Name für den Tobie, der die Vormerkung nimmt; gleiche Regeln wie bei `zuordnung/set` (3.5): Steuerzeichen entfernt, Leerraum gekürzt, danach leer oder zu lang: `name_ungueltig`. Fehlt das Feld oder ist es `null`, bekommt die Vormerkung keinen Namen. Der Name gehört **nicht** zu „derselbe Eintrag“ (Regel 3). |
 | `anfrage_id` | string | nein | siehe 2.2 |
 
@@ -1730,7 +1724,7 @@ Befehle 57 bis 64. Grundlage: `docs/designs/online-suche.md` (Rev. 2.4): Abläuf
 
 #### 57. `tobibox/online/suchen` (Fähigkeit `online_suche`)
 
-Suche von Hand (Design 5.2): sucht bei Apple und in der Tonie-Liste und liefert höchstens 10 Treffer. Nur bei `typ = normal` (nicht bei der Überraschungs-Serie), auch bei Einzeltiteln.
+Suche von Hand (Design 5.2): sucht bei Apple und in der Tonie-Liste und liefert höchstens 10 Treffer. Nur bei `typ = normal`, auch bei Einzeltiteln (eine alte Serie mit `typ = "ueberraschung"` gilt als `normal`, P7 (*Ohne Überraschung, 04.12.*)).
 
 | Eingabe | Typ | Pflicht | Bedeutung |
 |---|---|---|---|
@@ -1745,7 +1739,7 @@ Ausgabe:
 | `treffer` | array, höchstens 10 | beste zuerst; je Treffer: `treffer_id` (string), `quelle` (`itunes` oder `tonies`), `titel` (string), `reihe` (string oder `null`), `nummer` (int, fehlt wenn unbekannt), `tracks` (int, fehlt wenn unbekannt), `art` (`hoerspiel`, `hoerbuch`, `musik`, fehlt wenn unbekannt), `hat_cover` (bool), `frueher_abgelehnt` (bool: dieser Wert wurde früher mit „Nein“ verworfen, Design 5.4), `felder` (array von Feldnamen, die dieser Treffer liefern kann, mit `@<folge>`) |
 | `quellen` | object | je Quelle `itunes` und `tonies`: `ok`, `pause` (gedrosselt, 429/5xx, Design 8.2) oder `fehler`. Antwortet nur eine Quelle, liefert der Befehl deren Treffer und die Seite zeigt den Hinweis über der Liste |
 
-Die Bilder der obersten 5 Treffer lädt HA schon beim Suchen (Vorschau, HTTP unten); bei den übrigen holt Nr. 58 das Bild nach. Die Suche von Hand wartet höchstens 5 s auf die Drossel, danach kommt ein Teilergebnis (`quellen`: `pause`). Fehler: `serie_nicht_gefunden`, `folge_nicht_gefunden`, `online_nicht_erreichbar` (nur wenn **keine** Quelle antwortet), `invalid_format` (auch: Überraschungs-Serie), `unauthorized`. Recht: admin. Idempotent: ja (jeder Aufruf liefert neue Treffer-IDs). MQTT: –. Netz: ja (Apple, Tonie-Liste und, **seit 19.11. (T9)**, für Beschreibung und Alter bis zu **eine** Tonie-Shopseite, nur wenn eine Folge im Blick ist, über die Drossel der Suche von Hand; kein Aufruf von Claude).
+Die Bilder der obersten 5 Treffer lädt HA schon beim Suchen (Vorschau, HTTP unten); bei den übrigen holt Nr. 58 das Bild nach. Die Suche von Hand wartet höchstens 5 s auf die Drossel, danach kommt ein Teilergebnis (`quellen`: `pause`). Fehler: `serie_nicht_gefunden`, `folge_nicht_gefunden`, `online_nicht_erreichbar` (nur wenn **keine** Quelle antwortet), `invalid_format`, `unauthorized`. Recht: admin. Idempotent: ja (jeder Aufruf liefert neue Treffer-IDs). MQTT: –. Netz: ja (Apple, Tonie-Liste und, **seit 19.11. (T9)**, für Beschreibung und Alter bis zu **eine** Tonie-Shopseite, nur wenn eine Folge im Blick ist, über die Drossel der Suche von Hand; kein Aufruf von Claude).
 
 #### 58. `tobibox/online/treffer` (Fähigkeit `online_suche`)
 
@@ -1857,7 +1851,7 @@ Setzt das Alter eines Eintrags von Hand oder löscht es (Design `altersfilter.md
 | `serie_id` | string | **ja** | |
 | `alter_hand` | int 0 bis 18 oder `null` | **ja** | `null` löscht das Alter von Hand; danach gilt wieder der kleinste gültige Shop-Wert oder keins (Eintrags-Alter, 14.2) |
 
-Liest `serie.json` frisch und schreibt `alter_hand` (bzw. entfernt es) wie Befehl 38 (atomar, unbekannte Felder bleiben). Berührt `stand` **nicht** (`alter_hand` zählt nicht zu den Feldern, über die `stand` rechnet). Ausgabe: `{"serie": <Serie-Kurzform>}` (mit `alter_ab` und `alter_hand`). Ereignis `serien_geaendert` wie bei Nr. 38. Strenges Schema: bool, Text wie `"4"`, -1 und 19 geben `invalid_format`. Fehler: `serie_nicht_gefunden`, `medien_nicht_erreichbar`, `medien_schreibfehler`, `invalid_format`, `unauthorized`. Recht: alltag, auch für die Überraschungs-Serie; Setzen und Löschen mit demselben Recht, der letzte Schreiber gewinnt. Idempotent: ja. MQTT: –.
+Liest `serie.json` frisch und schreibt `alter_hand` (bzw. entfernt es) wie Befehl 38 (atomar, unbekannte Felder bleiben). Berührt `stand` **nicht** (`alter_hand` zählt nicht zu den Feldern, über die `stand` rechnet). Ausgabe: `{"serie": <Serie-Kurzform>}` (mit `alter_ab` und `alter_hand`). Ereignis `serien_geaendert` wie bei Nr. 38. Strenges Schema: bool, Text wie `"4"`, -1 und 19 geben `invalid_format`. Fehler: `serie_nicht_gefunden`, `medien_nicht_erreichbar`, `medien_schreibfehler`, `invalid_format`, `unauthorized`. Recht: alltag; Setzen und Löschen mit demselben Recht, der letzte Schreiber gewinnt. Idempotent: ja. MQTT: –.
 
 **HTTP (Fähigkeit `online_suche`)**
 
@@ -1895,7 +1889,7 @@ Setzt oder nimmt das Häkchen „Auf die Boxen“ (`auf_boxen`, `auf_boxen_am` i
 
 Liest `serie.json` frisch und schreibt `auf_boxen` und `auf_boxen_am` atomar, unbekannte Felder bleiben (`data-model.md`, 1.4). Ausgabe:
 `{"serie": <Serie-Kurzform>}` (mit `auf_boxen`, `auswahl_grund`, `auswahl_umfang`, 14.2), wie bei Nr. 66. Ereignis `serien_geaendert` wie bei Nr. 38; zusätzlich ändert sich die Auswahl (Ereignis `auswahl`/`geaendert`, 4.12). Der Befehl ändert die **Auswahl**,
-nicht die Konfiguration. Strenges Schema (bool, kein Text wie `"true"`: `invalid_format`). Fehler: `serie_nicht_gefunden`, `ueberraschung_immer` (die Überraschungs-Serie ist immer dabei, ein Häkchen ist sinnlos), `medien_nicht_erreichbar`,
+nicht die Konfiguration. Strenges Schema (bool, kein Text wie `"true"`: `invalid_format`). Fehler: `serie_nicht_gefunden`, `medien_nicht_erreichbar`,
 `medien_schreibfehler`, `invalid_format`, `unauthorized`, `zu_viele_aenderungen` (Mengenschutz, 2.4). Recht: alltag. Idempotent: ja. MQTT: `tobibox/auswahl` (nur bei einer Änderung der Auswahl).
 
 #### 68. `tobibox/auswahl/loeschen_bestaetigen` (Fähigkeit `auswahl`)
@@ -2195,7 +2189,7 @@ zweite Datei an der **Prüfsumme** und verwirft sie (11.10).
 
 | Feld/Teil | Regel |
 |---|---|
-| `serie_id` (Feld) | wenn gesetzt, muss eine vorhandene Serie sein (`serie_nicht_gefunden`, 404). Die Überraschungs-Serie ist als Vorgabe erlaubt (Befüllen, D4). |
+| `serie_id` (Feld) | wenn gesetzt, muss eine vorhandene Serie sein (`serie_nicht_gefunden`, 404). |
 | `datei` | `filename` wird nach den **Namensregeln (Abschnitt 12)** bereinigt: verbotene Zeichen werden ersetzt (aus `Folge 1: Der Rabe.mp3` wird `Folge 1 - Der Rabe.mp3`), nichts wird abgelehnt, solange ein Name übrig bleibt. Bleibt keiner übrig: `name_ungueltig` (400). Der tatsächliche Name steht in der Antwort (`eingang_name`). |
 | Endung | siehe 5.4 |
 | Name vergeben | Gibt es im Eingang schon eine Datei oder einen Ordner mit dem Namen (ohne Rücksicht auf Groß-/Kleinschreibung), hängt das Backend ` (2)`, ` (3)` … an. Es gibt keinen Fehler `datei_existiert` mehr (Vorgabe der Projektleitung 09.11.). Dieselbe Datei zweimal wird später an der Prüfsumme erkannt (11.10). |
@@ -2408,8 +2402,7 @@ Ziel umschreibt (Nr. 26, 27). Die Seite bietet nach einer Änderung „Sync jetz
 Löschen einer Folge oder Serie `serie/get` und zeigt, wenn Tobies darauf zeigen,
 Anzahl und **Namen** (bzw. gekürzte Kennungen) mit der Rückfrage „N Tobies zeigen
 darauf: … Trotzdem in den Papierkorb?“. Erst die Bestätigung sendet den Befehl mit
-`tobies_bestaetigt=true`. Die Zuordnung bleibt; die Box spielt bis zur
-Wiederherstellung die Überraschung.
+`tobies_bestaetigt=true`. Die Zuordnung bleibt; bis zur Wiederherstellung sagt die Box „Dieses Hörspiel ist noch nicht auf der Box.“ (Ton `fehlt`) und bleibt still (*Ohne Überraschung, 04.12.*).
 
 ### 6.4 Hochladen vom Handy (CUJ 9)
 
@@ -2468,7 +2461,7 @@ Die Seite liest bei Bedarf den Zustand neu (z. B. `zuordnung/list` nach
 | `box_unbekannt` | 404 | Box-Name ist nicht eingerichtet | Boxen, Lernmodus, Warteschlange, `zuordnung/remove` (mit `als_neu`), `technik/verlauf`, `auswahl/loeschen_bestaetigen`, `box/ladeschutz_setzen` (Ladeschutz, 02.12.) |
 | `box_offline` | 409 | Die Box ist nach `…/online` nicht erreichbar oder HA kennt noch keine Nachricht (`online=null`, W-25) | `lernmodus/start`, `box/sync`, `auswahl/loeschen_bestaetigen` |
 | `kennung_ungueltig` | 400 | `uid` ist nicht kanonisch (`reader-v1.md`, Abschnitt 4) | Zuordnung, Neue Tobies |
-| `ziel_ungueltig` | 400 | `ziel` ist unvollständig oder widersprüchlich (z. B. `folge` ohne `serie`, unbekannte `aktion`, `aktion` im Lernmodus), **zeigt auf die Überraschungs-Serie**, oder Quelle und Ziel sind dieselbe Serie / eine Überraschungs-Serie beim Zusammenführen | Zuordnung, Lernmodus, Warteschlange, `folge/verschieben`, `serien/zusammenfuehren` |
+| `ziel_ungueltig` | 400 | `ziel` ist unvollständig oder widersprüchlich (z. B. `folge` ohne `serie`, unbekannte `aktion`, `aktion` im Lernmodus), oder Quelle und Ziel sind dieselbe Serie beim Zusammenführen | Zuordnung, Lernmodus, Warteschlange, `folge/verschieben`, `serien/zusammenfuehren` |
 | `zuordnung_existiert` | 409 | Die Kennung hat schon ein anderes Ziel, `ueberschreiben` fehlt | `zuordnung/set` |
 | `zuordnung_geaendert` | 409 | `erwartet_ziel` stimmt nicht mehr (ein anderes Fenster hat die Zuordnung geändert); die Seite lädt neu | `zuordnung/set`, `zuordnung/remove` |
 | `konfig_zu_gross` | 413 | Die Konfiguration würde 256 KiB überschreiten (`mqtt-v1.md`, Abschnitt 1) | `zuordnung/set`, `lernmodus/antwort` |
@@ -2477,7 +2470,6 @@ Die Seite liest bei Bedarf den Zustand neu (z. B. `zuordnung/list` nach
 | `reihenfolge_ungueltig` | 400 | Die Liste ist keine Umstellung der vorhandenen Folgen | `folgen/order` |
 | `stand_veraltet` | 409 | `stand` passt nicht mehr; die Seite lädt neu. **(01.12.)** Bei `auswahl/loeschen_bestaetigen`: `revision`, `bytes` oder `anzahl` passen nicht mehr zum wartenden Plan der Box (gleicher Code wie bei der Box, `mqtt-v1.md`, 3.7) | alle mit `stand`, `einstellungen/set` (`erwartet_revision`), `auswahl/loeschen_bestaetigen` |
 | `tobies_betroffen` | 409 | Tobies zeigen auf das, was gelöscht oder verschoben wird, und `tobies_bestaetigt` fehlt; die Seite fragt Tobias und liest `serie/get` | `folge/delete`, `serie/delete`, `folge/verschieben`, `serien/zusammenfuehren` |
-| `ueberraschung_existiert` | 409 | Es gibt schon eine Überraschungs-Serie | `serie/create` |
 | `lernmodus_laeuft` | 409 | Für die Box läuft ein lebender Lernmodus mit anderem Ziel; erst abbrechen | `lernmodus/start` |
 | `kein_lernmodus` | 404 | Kein offener Vorgang mit dieser `befehl_id` | `lernmodus/antwort` |
 | `rueckfrage_abgelaufen` | 409 | `rueckfrage_bis` ist vorbei; das Backend hat die Meldung abgelehnt | `lernmodus/antwort` |
@@ -2506,7 +2498,6 @@ Die Seite liest bei Bedarf den Zustand neu (z. B. `zuordnung/list` nach
 | `lauf_nicht_gefunden` | 404 | **(18.11.)** Es gibt keinen Lauf mit dieser `lauf_id` unter den letzten 5 | `online/zuruecknehmen`, (19.11.) `online/lauf_aenderungen` |
 | `lauf_laeuft_schon` | 409 | **(18.11.)** Ein Lauf über die Bibliothek ist schon gestartet (ein Lauf zugleich) | `online/lauf` |
 | `online_nicht_erreichbar` | 503 | **(18.11.)** **Keine** Quelle hat geantwortet (sonst kommt ein Teilergebnis mit `quellen`); die Seite sagt: „Online-Suche gerade nicht erreichbar, später noch einmal.“ | `online/suchen` |
-| `ueberraschung_immer` | 409 | **(01.12.)** Die Überraschungs-Serie ist immer in der Auswahl; ein Häkchen „Auf die Boxen“ ist sinnlos | `serie/auf_boxen_setzen` |
 | `nichts_wartet` | 409 | **(01.12.)** Die Box meldet kein Warten auf Bestätigung (`status.auswahl.wartet` ist `null`); gleicher Code wie bei der Box (`mqtt-v1.md`, 3.7) | `auswahl/loeschen_bestaetigen` |
 | `hoerkopie_wartet` | 503 | **(12.11.)** Die Hörkopie wird noch erzeugt (nur HTTP, mit `Retry-After: 60`; Rückfall für Aufrufer ohne `audio/bereit`) | Audio (HTTP) |
 
@@ -2743,8 +2734,7 @@ besteht sie aus mehreren, ist die Folge ein **Folgen-Ordner mit Tracks** (Entsch
 
 Je Gruppe, in dieser Vorrangfolge (der erste Treffer gilt):
 
-1.  **Vorgabe der Seite:** Kam die Datei per Upload mit `serie_id`, gilt diese Serie (auch
-    die Überraschungs-Serie). Gibt es die Serie nicht mehr: weiter mit 2 und Kennzeichen
+1.  **Vorgabe der Seite:** Kam die Datei per Upload mit `serie_id`, gilt diese Serie. Gibt es die Serie nicht mehr: weiter mit 2 und Kennzeichen
     `vorgabe_serie_fehlt`.
 2.  **`serien_tag`** (Mehrheit in der Gruppe, 11.8).
 3.  **`album_interpret`** (Mehrheit; Platzhalter zählen als leer).
@@ -2765,8 +2755,7 @@ Gruppen eines Durchlaufs mit gleichem Schlüssel und alle vorhandenen Serien mit
 vorhandene Serien, gilt die mit dem frühesten `angelegt_am` (Kennzeichen
 `serie_mehrdeutig`). Gibt es keine, wird eine **neue** Serie angelegt (zufällige ID,
 Ordnername nach Abschnitt 12, Anzeigename wie oben; ist die Quelle `interpret` oder der
-Ordner, trägt die neue Serie selbst das Kennzeichen `pruefen`). Die Überraschungs-Serie
-nimmt nie automatisch etwas auf (nur über die Vorgabe der Seite).
+Ordner, trägt die neue Serie selbst das Kennzeichen `pruefen`). Eine alte Serie mit `typ = "ueberraschung"` gilt dabei als `normal` (P7) (*Ohne Überraschung, 04.12.*).
 
 ### 11.6 Reihenfolge der Folgen in der Serie
 
@@ -3124,7 +3113,7 @@ Eine Fähigkeit gibt es **nur** (1) für etwas, das von der Umgebung abhängt (`
 | `alter_ab` | int 0 bis 18 oder fehlt | **(23.11., Altersfilter)** **Eintrags-Alter:** 1. `alter_hand`, wenn gesetzt; 2. sonst der **kleinste gültige Shop-Wert** der Folgen des Eintrags (Shop-Wert = `alter_ab` der Folge im Store `tobibox.online`, `data-model.md` 5b); 3. sonst fehlt das Feld. **Gültiger Shop-Wert:** nur Folgen, die in `serie.folgen` stehen (Store-Einträge zu verschwundenen Folgen zählen nicht), nur int von 0 bis 18, kein bool; alles andere gilt als „diese Folge hat kein Alter“. Es wird bei jeder Antwort neu gebildet (keine Speicherung); die Quelle (Hand oder Shop) steht nicht dabei, das Feld `alter_hand` verrät, ob ein Wert von Hand gesetzt ist |
 | `alter_hand` | int 0 bis 18 oder fehlt | **(23.11., Altersfilter)** das Alter von Hand aus `serie.json` (`data-model.md` 5), gesetzt über Nr. 66; fehlt, wenn keins gesetzt ist |
 | `auf_boxen` | bool | **(01.12., Auswahl je Box)** das Häkchen „Auf die Boxen“ aus `serie.json` (`data-model.md`, Abschnitt 5); fehlt = `false`. Gesetzt über Nr. 67 |
-| `auswahl_grund` | `tobie`, `haekchen`, `alter`, `neu`, `immer` oder fehlt | **(01.12.)** der Grund, warum der Eintrag in der Auswahl ist (der stärkste, `mqtt-v1.md`, 3.9); fehlt, wenn er nicht in der Auswahl steht |
+| `auswahl_grund` | `tobie`, `haekchen`, `alter`, `neu` oder fehlt (`immer` sendet HA nicht mehr; die Box liest es wie `tobie`, P7; *Ohne Überraschung, 04.12.*) | **(01.12.)** der Grund, warum der Eintrag in der Auswahl ist (der stärkste, `mqtt-v1.md`, 3.9); fehlt, wenn er nicht in der Auswahl steht |
 | `auswahl_umfang` | `ganz` oder `folge` oder fehlt | **(01.12.)** `folge`, wenn nur einzelne Folgen eines Folgen-Ziels in der Auswahl stehen (die Seite sagt „nur Folge“), sonst `ganz`; fehlt, wenn der Eintrag nicht in der Auswahl steht |
 | `online_vorschlaege` | int | **(18.11., nur für Administratoren)** Zahl der offenen, gültigen Vorschläge der Online-Suche. Steht **nur** in den Antworten von `serien/list`, `serie/get` und Nr. 51 `gehoert/zuletzt` (dort, wo die Verbindung zum Store bekannt ist); in allen anderen Antworten mit Serie-Kurzform (zum Beispiel auf `serie/create`, `serie/rename`, `serie/art_setzen`) fehlt es, und die Seite behält ihren Wert. Neue oder verworfene Vorschläge lösen `medien`/`serien_geaendert` aus |
 
@@ -3428,7 +3417,7 @@ früheren Liste.
 | 2 | „Bestätigen“ bei Neue Tobies | heißt zuordnen; das `ack` geht automatisch an die Box | 3.4 |
 | 3 | „Umbenennen“ | nur **Anzeigenamen** von Serie und Folge (aus den Tags vorbelegt); Dateinamen bleiben, Zeiger gehen nie verloren | Nr. 6, 25 |
 | 4 | Serie löschen | über den Papierkorb, mit Rückfrage; neuer Befehl `serie/delete` | Nr. 24 |
-| 5 | Löschen mit Zuordnung | Rückfrage mit Anzahl und Namen der Tobies, danach Papierkorb; die Zuordnung bleibt, die Box spielt bis dahin die Überraschung | Nr. 8, 24, 6.3 |
+| 5 | Löschen mit Zuordnung | Rückfrage mit Anzahl und Namen der Tobies, danach Papierkorb; die Zuordnung bleibt, die Box sagt bis dahin „Dieses Hörspiel ist noch nicht auf der Box.“ | Nr. 8, 24, 6.3 |
 | 6 | Größte Datei beim Upload | zunächst 500 MiB, einstellbar; die Abnahme misst am Handy über Nabu Casa. **Seit 12.11.: 2 GiB** (Entscheidung Tobias, Runde 10) | 5.1, 8 |
 | 7 | Gleicher Dateiname | gleicher Inhalt (Prüfsumme): erkannt und verworfen mit Hinweis; gleicher Name, anderer Inhalt: automatisches Suffix | 11.10, 5.3 |
 | 8 | Kopierschutz, defekt | bleibt im Eingang mit Warnung, nicht in den Medien | 5.4, 11.10 |
@@ -3436,7 +3425,7 @@ früheren Liste.
 | 10 | Namen für Tobies | optionales Feld `name` je Zuordnung; die Box ignoriert es | Nr. 16, `data-model.md` |
 | 11 | Rückfrage-Frist | 180 s; ohne offene Seite eine HA-Benachrichtigung (`persistent_notification`) | 6.2 |
 | 12 | Zweiter Lernmodus | `lernmodus_laeuft`, erst abbrechen | Nr. 18 |
-| 13 | Überraschungs-Serie | von der Seite anlegbar, wenn keine existiert; als Ziel einer Zuordnung verboten (`ziel_ungueltig`) | Nr. 3, 5, 16 |
+| 13 | (entfallen, Ohne Überraschung, 04.12.) | Die Zeile zur Überraschungs-Serie ist gestrichen; die Nummern bleiben, weil Verweise auf sie zeigen | – |
 | 14 | `_upload/`, `_papierkorb/` aus dem Sync | ausgenommen, dazu `eingang/`; vermerkt bei AP 3.4/3.5 im Design | 11.1, 12 |
 | 15 | Papierkorb-Metadaten | Ordner `_papierkorb/<id>/` mit `meta.json`, in `data-model.md` | 3.3 |
 | 16 | `limit`/`offset` | schon in Version 1 | Nr. 15 |
