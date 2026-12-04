@@ -512,6 +512,98 @@ async def test_fertig_ohne_neu_laedt_nicht_nur_wegen_des_hauptteils(d, monkeypat
     assert not d.app._haupt_begonnen
 
 
+def merke_veroeffentlichung(d, protokoll):
+    """Schreibt jedes ``BibliothekGeladen`` ins Protokoll, mit der Antwort, ob es die neue Serie ``dddddddddddd`` zeigt."""
+    orig = d.app.ereignisse.put_nowait
+
+    def put(e):
+        if isinstance(e, ev.BibliothekGeladen):
+            protokoll.append(("geladen", any(s.id == "dddddddddddd" for s in e.serien)))
+        return orig(e)
+
+    d.app.ereignisse.put_nowait = put
+
+
+async def test_abbruch_mit_geholtem_liest_mpd_ein_bevor_die_bibliothek_es_zeigt(d):
+    """Fehler W1-4 B2: Abbruch ``ziel`` nach dem Holen, kein Einlesen mehr: ``BibliothekGeladen`` darf die Dateien erst zeigen, wenn MPD den Ordner gelesen hat."""
+    protokoll = []
+
+    async def einlesen_ordner(ordner):
+        protokoll.append(("mpd", ordner))
+        await asyncio.sleep(0.2)  # MPD liest noch: die Veröffentlichung muss warten
+        protokoll.append(("mpd_fertig", ordner))
+
+    d.app.player.einlesen_ordner = einlesen_ordner
+    merke_veroeffentlichung(d, protokoll)
+    neue_serie(d)
+    d.app._bei_phase("haupt", None)
+    d.app._mpd_offen_merken(("neu1",))  # der Sync meldet es vor seinem Ereignis (``bei_mpd_offen``)
+    await lauf_ende(d, ev.SyncAbgebrochen("ziel"))
+    await d.warte(lambda: d.app.bibliothek.serie("dddddddddddd") is not None, 3.0, "Bibliothek mit der neuen Serie")
+    assert protokoll == [("mpd", "neu1"), ("mpd_fertig", "neu1"), ("geladen", True)]
+    assert not d.app._mpd_offen
+
+
+async def test_mehrere_offene_ordner_ein_update_fuer_alles_und_das_laufende_ziel_zaehlt_mit(d):
+    gerufen = []
+
+    async def einlesen_ordner(ordner):
+        gerufen.append(ordner)
+
+    d.app.player.einlesen_ordner = einlesen_ordner
+    await d.app._sync_starten(anfrage(Z("y")))  # das laufende Ziel (Ordner ``y``) holt schon wieder
+    d.app._mpd_offen_merken(("x",))
+    await d.app._bibliothek_neu_laden()
+    assert gerufen == [""]  # zwei Ordner: ein ``update`` für alles
+    d.fs.ende()
+    gerufen.clear()
+    d.app._mpd_offen_merken(("x",))
+    await d.app._bibliothek_neu_laden()
+    assert gerufen == ["x"]
+    gerufen.clear()
+    await d.app._bibliothek_neu_laden()  # nichts offen: kein ``update``
+    assert gerufen == []
+
+
+async def test_neustart_nach_abbruch_ziel_wartet_nicht_auf_das_einlesen(d):
+    """Das Einlesen und Neuladen laufen in einer eigenen Aufgabe: der Neustart des Syncs nach ``SyncAbgebrochen("ziel")`` wird nicht aufgehalten."""
+    frei = asyncio.Event()
+
+    async def einlesen_ordner(ordner):
+        await frei.wait()
+
+    d.app.player.einlesen_ordner = einlesen_ordner
+    await d.app._sync_starten(anfrage(Z("x")))
+    alt = d.fs.ziel
+    d.app.ziele.bei_phase("ziel", alt)
+    await d.app._sync_starten(anfrage(Z("y")))  # anderes Ziel: Abbruch für das neue Ziel, dann Neustart
+    await asyncio.sleep(0.4)
+    await d.app.ziele.bei_ziel_ende(alt, "ziel")
+    d.app._bei_phase("haupt", None)
+    d.app._mpd_offen_merken(("x",))
+    await lauf_ende(d, ev.SyncAbgebrochen("ziel"))
+    await d.warte(lambda: len(d.fs.starts) == 2, 1.0, "Neustart, obwohl MPD noch liest")
+    assert d.app._bibliothek_laedt  # das Laden wartet noch auf MPD, der Neustart nicht
+    frei.set()
+    await d.warte(lambda: not d.app._bibliothek_laedt, 3.0, "Laden fertig")
+
+
+async def test_teilladen_liest_dann_wartet_auf_mpd_dann_veroeffentlicht(d):
+    protokoll = []
+
+    async def einlesen_ordner(ordner):
+        protokoll.append(("mpd", ordner))
+        await asyncio.sleep(0.15)
+        protokoll.append(("mpd_fertig", ordner))
+
+    d.app.player.einlesen_ordner = einlesen_ordner
+    merke_veroeffentlichung(d, protokoll)
+    neue_serie(d)
+    d.app._datei_da(ev.Ziel("s-neu1", ordner="neu1"), ("neu1/01.wav",))
+    await d.warte(lambda: d.app.bibliothek.serie("dddddddddddd") is not None, 3.0, "Teilladen")
+    assert protokoll == [("mpd", "neu1"), ("mpd_fertig", "neu1"), ("geladen", True)]
+
+
 async def test_takt_lauf_mit_offenem_ziel_meldet_laeuft(d):
     d.app.ziele.offen = Z("x")
     d.app.ziele.bei_phase("ziel", Z("x"))  # ein Takt-Lauf beginnt mit der Ziel-Phase

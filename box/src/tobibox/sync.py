@@ -344,6 +344,7 @@ class Sync:
         bei_phase: PhasenHaken | None = None,
         bei_datei_da: DateiDaHaken | None = None,
         bei_ziel_ende: ZielEndeHaken | None = None,
+        bei_mpd_offen: Callable[[tuple[str, ...]], Any] | None = None,
     ) -> None:
         self.konfig = konfig
         self.medien = Path(medien).absolute()
@@ -378,6 +379,10 @@ class Sync:
         #: Rückrufe an ``app`` (W1-3); jeder darf eine Funktion oder eine Coroutine sein, Fehler darin kippen den Sync nie. Auch nachträglich setzbar.
         self.bei_phase = bei_phase
         self.bei_datei_da = bei_datei_da
+        #: Ordner (erste Ebene im Medienordner), in die der Lauf Dateien geholt hat, ohne dass MPD sie danach **ganz** eingelesen hat. Der Lauf meldet sie vor seinem
+        #: letzten Ereignis (``bei_mpd_offen``); ``app`` liest sie in MPD ein, **bevor** eine Bibliothek sie zeigt (``BibliothekGeladen`` zeigt nie Dateien, die MPD nicht kennt).
+        self.bei_mpd_offen = bei_mpd_offen
+        self._geholt_ordner: set[str] = set()
         self.bei_ziel_ende = bei_ziel_ende
         self._phase = "aus"  # ``aus`` | ``ziel`` | ``haupt``
         self._phase_gemeldet = "aus"
@@ -589,10 +594,28 @@ class Sync:
         logge("sync", "INFO", "ziel", "ende", daten={"serie": ascii(ziel.serie_id), "folge": ascii(ziel.folge) if ziel.folge else None, "grund": grund, "neu": self._ziel_neu})
         await self._rufe(self.bei_ziel_ende, ziel, grund)
 
+    async def _melde_mpd_offen(self) -> None:
+        """Vor dem letzten Ereignis des Laufs: die Ordner, die MPD nach dem Holen noch nicht ganz eingelesen hat (nach einem Abbruch mit Geholtem, nach einem Lauf nur mit
+        Ziel-Phase). Der Rückruf kommt **vor** ``SyncFertig`` / ``SyncAbgebrochen``, damit ``app`` die Ordner kennt, wenn es die Bibliothek neu lädt."""
+        if self._geholt_ordner:
+            await self._rufe(self.bei_mpd_offen, tuple(sorted(self._geholt_ordner)))
+
+    def _merke_geholt(self, zeile: str, m: re.Match[str]) -> None:
+        """Eine übertragene Datei (``>f``) aus der rsync-Zeile: ihr Ordner auf der ersten Ebene gilt als „MPD kennt ihn noch nicht ganz“ (``""``: Datei im Medienordner selbst)."""
+        name = entschluessele_name(zeile[m.end():].rstrip("\r\n"))
+        self._geholt_ordner.add(name.split("/", 1)[0] if "/" in name else "")
+
+    async def _einlesen_gelaufen(self) -> None:
+        """MPD ganz neu einlesen lassen (``einlesen``); gelingt es, kennt MPD alles Geholte (die Ordner sind nicht mehr offen)."""
+        assert self._einlesen is not None
+        await self._einlesen()
+        self._geholt_ordner.clear()
+
     async def _lauf_ende_pflege(self, grund: str | None) -> None:
         """Vor dem letzten Ereignis des Laufs (fertig oder abgebrochen): das ``ende`` der Ziel-Phase melden, falls noch offen, und ``teilfolgen.json`` pflegen
         (Einträge vollständiger Folgen und verschwundener Serien fallen weg, auch nach einem Abbruch)."""
         await self._melde_ziel_ende(grund or "abgebrochen")
+        await self._melde_mpd_offen()
         try:
             await asyncio.to_thread(self._teilfolgen_pflegen, None)
         except Exception as fehler:  # noqa: BLE001
@@ -601,6 +624,7 @@ class Sync:
     async def _lauf(self, grund: str, ziel: ev.Ziel | None = None) -> None:
         self._geloescht = 0
         self._ziel_neu = 0
+        self._geholt_ordner = set()
         await self._sende(ev.SyncGestartet())
         logge("sync", "INFO", "sync", "gestartet", daten={"grund": grund, "ziel": ziel is not None})
         try:
@@ -616,6 +640,7 @@ class Sync:
             await self._sende(ev.SyncAbgebrochen(g, self._geloescht))
         except asyncio.CancelledError:
             await self._melde_ziel_ende(self._abbruch_grund or "abgebrochen")
+            await self._melde_mpd_offen()
             await self._sende(ev.SyncAbgebrochen(self._abbruch_grund or "abgebrochen", self._geloescht))
             raise
         except Exception as fehler:
@@ -650,7 +675,7 @@ class Sync:
         if self._geloescht > 0 and self._einlesen is not None:
             try:
                 if grund in ("akku_tiefstand", "dienst_beendet"):
-                    aufgabe = asyncio.ensure_future(self._einlesen())
+                    aufgabe = asyncio.ensure_future(self._einlesen_gelaufen())
                     fertig, _ = await asyncio.wait({aufgabe}, timeout=EINLESEN_BEENDEN_WARTEN_S)
                     if not fertig:
                         aufgabe.cancel()
@@ -662,7 +687,7 @@ class Sync:
                     else:
                         aufgabe.result()  # ein Fehler aus ``einlesen`` selbst (auch ein ``TimeoutError``) bleibt eine Warnung
                 else:
-                    await self._einlesen()
+                    await self._einlesen_gelaufen()
             except (Exception, asyncio.TimeoutError) as fehler:  # noqa: BLE001
                 logge("sync", "WARNING", "mpd_einlesen", "fehler", daten={"detail": repr(fehler), "grund": grund})
 
@@ -791,7 +816,7 @@ class Sync:
         # 4. MPD neu einlesen lassen (erst jetzt, nicht beim Start)
         if self._einlesen is not None:
             try:
-                await self._einlesen()
+                await self._einlesen_gelaufen()
             except Exception as fehler:  # Sync war erfolgreich; MPD liest beim nächsten Mal ein
                 logge("sync", "WARNING", "mpd_einlesen", "fehler", daten={"detail": repr(fehler)})
         return neu, self._geloescht
@@ -815,6 +840,7 @@ class Sync:
             m = _ITEM.match(z)
             if m and m.group(1) == ">" and m.group(2) == "f":
                 neu += 1
+                self._merke_geholt(z, m)
                 return
             p = _PROZENT.search(z)
             if p:
@@ -1163,7 +1189,7 @@ class Sync:
         # 9. Neu einlesen, Stand schreiben (bei einer neueren Revision: Stand und Sperre gehören ihr, ``app`` rechnet danach neu)
         if self._einlesen is not None and (not veraltet or self._geloescht or neu):
             try:
-                await self._einlesen()
+                await self._einlesen_gelaufen()
             except Exception as fehler:  # noqa: BLE001
                 logge("sync", "WARNING", "mpd_einlesen", "fehler", daten={"detail": repr(fehler)})
         if not veraltet:
@@ -1200,7 +1226,7 @@ class Sync:
         self._schliesse_ziel_abbruch()  # das Einlesen wird nie unterbrochen
         if self._einlesen is not None and neu:
             try:
-                await self._einlesen()
+                await self._einlesen_gelaufen()
             except Exception as fehler:  # noqa: BLE001
                 logge("sync", "WARNING", "mpd_einlesen", "fehler", daten={"detail": repr(fehler)})
         return neu, self._geloescht, plan.weggelassen_anzahl
@@ -1403,6 +1429,7 @@ class Sync:
             m = _ITEM.match(z)
             if m and m.group(1) == ">" and m.group(2) == "f":
                 neu += 1
+                self._merke_geholt(z, m)
 
         code, _, fehl = await self._rsync_lauf(cmd, je_zeile=zeile)
         self._pruefe_abbruch()

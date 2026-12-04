@@ -13,6 +13,8 @@ import json
 import shutil
 
 import pytest
+from mpd import CommandError
+from mpd.asyncio import MPDClient
 from fixtures import audio
 from fixtures.dienst import mpd_abschnitt
 from integration.test_app_e2e import mpd_status, warte
@@ -138,3 +140,52 @@ async def test_zweiter_tobie_waehrend_der_ziel_phase_ersetzt_das_ziel_und_idle_s
     assert [z for z in zh if z[0] == "reihe" and z[1] == "ende"] == [("reihe", "ende", "ersetzt")]  # genau ein ``ende``, kein falsches
     assert [z for z in zh if z[0] == "zweit" and z[1] == "ende"] == [("zweit", "ende", None)]
     assert a.kern.teil["idle"].sync_laeuft is False
+
+
+async def test_abbruch_fuer_das_ziel_nach_geholtem_liest_mpd_ein_bevor_die_bibliothek_es_zeigt(welt):
+    """W1-4 B2: Der Hauptteil holt gerade (Revision nicht fertig), ein Tobie mit demselben Hörspiel liegt auf: Abbruch ``ziel``, Neustart mit Ziel-Phase.
+    Das volle Neuladen nach dem Abbruch zeigt Track 1; MPD muss ihn dann schon kennen (sonst ``datei_fehlt`` und Pause mit Fehlerton)."""
+    a, box, port = welt["app"], welt["box"], welt["mpd"].port
+    # Revision 1001 ist nicht fertig: der Hauptteil ist dran und holt ``reihe`` langsam
+    a.auswahl.annehmen(auswahl_modul.parse_auswahl({
+        "v": 1, "revision": 1001, "liste_id": LISTE, "auswahl_id": "j", "gekuerzt": False,
+        "eintraege": [{"serie": o, "ordner": o, "grund": "tobie", "bytes": 0} for o in [*scanne_lokal(box), "reihe"]],
+    }).auswahl)
+    fehler: list[str] = []
+    orig_verarbeite = a.verarbeite
+
+    def verarbeite(e):
+        if isinstance(e, ev.PlayerFehler):
+            fehler.append(e.art)
+        return orig_verarbeite(e)
+
+    a.verarbeite = verarbeite
+    verletzt: list[tuple] = []
+    echt = a._lade_voll
+
+    async def lade_voll():
+        auf_platte = {str(p.relative_to(box)) for p in (box / "reihe").rglob("*.wav")}
+        await echt()
+        c = MPDClient()
+        await c.connect("127.0.0.1", port)
+        try:
+            mpd = {e["file"] for e in await c.listall("reihe") if "file" in e}
+        except CommandError:  # MPD kennt den Ordner noch gar nicht
+            mpd = set()
+        finally:
+            c.disconnect()
+        if auf_platte - mpd:
+            verletzt.append(tuple(sorted(auf_platte - mpd)))
+
+    a._lade_voll = lade_voll
+    a.sync.setze_netz("home")
+    a.sync.letzter_start = a.sync._mono()
+    await a.sim.verarbeite(json.dumps({"befehl": "netz", "klasse": "home"}))
+    await a._sync_starten(ev.SyncStarten("auswahl_neu"))
+    await warte(lambda: a.sync.laeuft and a.sync.phase == "haupt", 10.0, "(Hauptteil läuft)")
+    await warte(lambda: (box / "reihe" / "f1" / "01.wav").exists(), 20.0, "(Track 1 geholt)")
+    assert not (box / "reihe" / "f1" / "03.wav").exists()
+    a.ereignisse.put_nowait(ev.Aufgelegt(UID, "ntag", False, 0, "v1"))
+    await warte(lambda: spielt_aus(port, "reihe/f1", "01.wav"), 30.0, "(Track 1 spielt)")
+    assert fehler == [] and verletzt == []
+    await warte(lambda: not a.sync.laeuft, 90.0, "(Lauf fertig)")

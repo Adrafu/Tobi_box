@@ -708,3 +708,83 @@ async def test_sonderzeichen_in_namen_filter_und_soll_liste(rsync_daemon):
     assert erster == {f"{ordner}/{folge}": sorted(namen)}
     assert not (d.box / "anderer").exists()
     assert [sorted(x["neu"])[0].rsplit("/", 1)[-1] for x in aufrufe if not x["liste"]][1] == namen[1]
+
+
+# --- MPD vor der Bibliothek (W1-4 B2) -------------------------------------------------------------------------
+
+
+def mit_offen(w):
+    """Hängt ``bei_mpd_offen`` ein und schreibt es in dasselbe Protokoll wie die Ereignisse."""
+    w.offen = []
+
+    def offen(ordner):
+        w.log.append(("offen", ordner))
+        w.offen.append(ordner)
+
+    w.sy.bei_mpd_offen = offen
+    return w
+
+
+async def test_abbruch_ziel_nach_geholtem_meldet_die_offenen_ordner_vor_dem_ereignis(rsync_daemon):
+    d = rsync_daemon
+    reihe(d, folgen=("f1",), tracks=4, groesse=60_000)
+    eingelesen = []
+
+    async def einlesen():
+        eingelesen.append(1)
+
+    w = mit_offen(baue(d, [E("reihe")], zusatz=("--bwlimit=60",), einlesen=einlesen))  # Revision nicht fertig: der Hauptteil holt
+    assert await w.sy.start("auswahl_neu")
+    while len([p for p in dateien(d.box) if p.endswith(".mp3")]) < 1:
+        await asyncio.sleep(0.05)
+    await asyncio.sleep(0.3)
+    assert w.sy.ziel_abbrechen()  # wie ``app`` nach ``ziel_fehlt``
+    await w.sy.warte_ende()
+    assert w.aus.abbruch() == "ziel"
+    assert dateien(d.box)  # Dateien liegen auf der Platte
+    assert w.offen == [("reihe",)] and eingelesen == []  # kein Einlesen im Abbruch, aber ``app`` erfährt, wo MPD noch lesen muss
+    assert w.log.index(("offen", ("reihe",))) < w.log.index(("ev", "SyncAbgebrochen", "ziel"))
+
+
+async def test_fertig_nach_vollem_einlesen_meldet_nichts_offen(rsync_daemon):
+    d = rsync_daemon
+    reihe(d, folgen=("f1",), tracks=2)
+    eingelesen = []
+
+    async def einlesen():
+        eingelesen.append(1)
+
+    w = mit_offen(baue(d, [E("reihe")], einlesen=einlesen))
+    await lauf(w, "auswahl_neu")
+    assert w.aus.fertig() is not None and eingelesen and w.offen == []
+
+
+async def test_nur_ziel_phase_meldet_die_geholten_ordner_offen(rsync_daemon):
+    """Die Ziel-Phase allein liest nie ganz ein (das Teilladen macht ``update`` je Ordner): ``SyncFertig`` bringt die Ordner trotzdem an ``app``."""
+    d = rsync_daemon
+    reihe(d, folgen=("f1",), tracks=2)
+    eingelesen = []
+
+    async def einlesen():
+        eingelesen.append(1)
+
+    w = mit_offen(baue(d, [E("reihe")], fertig=True, einlesen=einlesen))
+    await lauf(w, ziel=ziel_von(lz_folge="f1"))
+    assert w.aus.fertig() is not None and eingelesen == [] and w.offen == [("reihe",)]
+    assert w.log.index(("offen", ("reihe",))) < w.log.index(("ev", "SyncFertig", None))
+
+
+async def test_abbruch_mit_loeschen_liest_ganz_ein_und_meldet_nichts_offen(rsync_daemon):
+    d = rsync_daemon
+    reihe(d, folgen=("f1",), tracks=1)
+    w = mit_offen(baue(d, [E("reihe")]))
+    w.sy._geloescht = 1
+    w.sy._geholt_ordner = {"reihe"}
+    eingelesen = []
+
+    async def einlesen():
+        eingelesen.append(1)
+
+    w.sy._einlesen = einlesen
+    await w.sy._nach_abbruch("ziel")
+    assert eingelesen == [1] and w.sy._geholt_ordner == set()

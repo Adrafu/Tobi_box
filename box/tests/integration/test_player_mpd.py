@@ -590,3 +590,18 @@ async def test_aktualisiere_ordner_laesst_mpd_einen_neuen_ordner_einlesen(probe,
     assert not probe.alle(ev.PlayerFehler)
     await probe.player.aktualisiere_ordner("gibt-es-nicht")  # MPD lehnt ab: kein ``PlayerFehler``, keine Ausnahme
     assert not probe.alle(ev.PlayerFehler)
+
+
+async def test_einlesen_ordner_wartet_bis_mpd_den_ordner_kennt(probe, mpd):
+    """W1-4 B2: ``einlesen_ordner`` kehrt erst zurück, wenn MPD fertig ist: dann kennt MPD die neue Datei (``BibliothekGeladen`` darf sie zeigen)."""
+    from fixtures import audio
+
+    serie = mpd.medien / "frisch2"
+    serie.mkdir()
+    audio.schreibe_serie_json(serie, "frisch2", "Frisch", ["f1"])
+    audio.erzeuge_folge_ordner(serie, "f1", ["01.wav", "02.wav"], dauer_s=1.0)  # Ordner-Folge: ein Unterordner im Serien-Ordner
+    assert "frisch2/f1/01.wav" not in mpd.frage("listall")
+    assert await probe.player.einlesen_ordner("frisch2") is True
+    antwort = mpd.frage("listall")
+    assert "frisch2/f1/01.wav" in antwort and "frisch2/f1/02.wav" in antwort  # sofort, ohne Warten
+    assert not probe.alle(ev.PlayerFehler)

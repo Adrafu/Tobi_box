@@ -264,6 +264,7 @@ class App:
         self._teil_aufgabe: asyncio.Task | None = None
         self._teil_zuletzt = float("-inf")
         self._haupt_begonnen = False  # der Lauf hat den Hauptteil begonnen (das Holen kann Dateien gebracht haben)
+        self._mpd_offen: set[str] = set()  # Ordner mit geholten Dateien, die MPD noch nicht (ganz) eingelesen hat: erst einlesen, dann ``_lade_voll``
         self._geholt = False  # der Lauf hat Dateien geholt (``bei_datei_da``): nach seinem Ende lädt ``app`` die Bibliothek neu
         self._feste_ziele_stand: tuple[str, ...] | None = None
         #: Auswahl je Box (5.5): ein Lauf war gerade im Gange, als eine neue Revision oder eine Bestätigung kam; danach wird nachgeholt
@@ -349,6 +350,7 @@ class App:
             self.sync.bei_phase = self._bei_phase
             self.sync.bei_ziel_ende = self.ziele.bei_ziel_ende
             self.sync.bei_datei_da = self._datei_da
+            self.sync.bei_mpd_offen = self._mpd_offen_merken
 
     def _systemuhr_pruefen_noetig(self) -> bool:
         """Echte Systemuhr auf Linux (Pi): ohne NTP ist die Zeit unsicher. Am Mac (und mit Test-Uhr) gilt sie als sicher.
@@ -833,12 +835,45 @@ class App:
         finally:
             self._bibliothek_laedt = False
 
+    def _mpd_offen_merken(self, ordner: tuple[str, ...]) -> None:
+        """``bei_mpd_offen`` von ``sync`` (vor dem letzten Ereignis des Laufs): diese Ordner hat MPD nach dem Holen noch nicht ganz eingelesen."""
+        self._mpd_offen.update(ordner)
+
+    async def _mpd_ordner_einlesen(self, ordner: str) -> None:
+        """MPD liest einen Ordner ein und **die Box wartet darauf** (begrenzt). Ein Fehler oder eine Zeitüberschreitung hält nichts auf: ``abspielen`` aktualisiert bei Bedarf selbst."""
+        einlesen = getattr(self.player, "einlesen_ordner", None) or getattr(self.player, "aktualisiere_ordner", None)
+        if einlesen is None:
+            return
+        try:
+            await einlesen(ordner)
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:  # noqa: BLE001
+            eventlog.logge("app", "WARNING", "bibliothek", "mpd_update_fehler", daten={"detail": repr(e)})
+
+    async def _mpd_offen_einlesen(self) -> None:
+        """Nach dem Lesen des Datenträgers und **vor** dem Veröffentlichen (``BibliothekGeladen``): MPD liest die Ordner ein, die ein Lauf geholt hat (``bei_mpd_offen``, vor
+        allem nach einem Abbruch ohne Einlesen) und den des laufenden Ziels (der neu gestartete Lauf holt schon wieder). Erst Lesen, dann ``update``: MPD hat damit mindestens
+        alles gesehen, was die Bibliothek zeigt (eine Datei, die dazwischen ankommt, steht nicht in ihr; sie kommt mit ihrem Teilladen).
+
+        Ein Ordner: ``update`` dafür; mehrere: **ein** ``update`` für alles (``""``), damit die Wartezeit (je höchstens ``UPDATE_WARTEN_S``) unter der Sperre klein bleibt.
+        Läuft MPD nicht oder dauert es zu lange, lädt die Bibliothek trotzdem (``abspielen`` aktualisiert bei Bedarf selbst)."""
+        ordner = set(self._mpd_offen)
+        self._mpd_offen.clear()
+        ziel = getattr(self.sync, "ziel", None)
+        if ziel is not None and getattr(ziel, "ordner", None):
+            ordner.add(ziel.ordner)
+        if ordner:
+            await self._mpd_ordner_einlesen(next(iter(ordner)) if len(ordner) == 1 else "")
+
     async def _lade_voll(self) -> None:
         """Das volle Laden (unter ``_lade_sperre``)."""
-        self.bibliothek = await asyncio.to_thread(
+        bib = await asyncio.to_thread(
             library.lade_bibliothek, self.konfig.pfade.medien, folgen_ziele=self.auswahl.folgen_ziele(),
             dauern=self.dauern, abbruch=self._abbruch_laden, teilfolgen=self.teilfolgen_pfad,
         )
+        await self._mpd_offen_einlesen()  # ``BibliothekGeladen`` zeigt nie Dateien, die MPD nicht kennt (nach dem Lesen, vor dem Veröffentlichen)
+        self.bibliothek = bib
         self.ereignisse.put_nowait(self.bibliothek.ereignis())
         eventlog.logge("app", "INFO", "bibliothek", "neu_geladen", daten={"serien": len(self.bibliothek.serien)})
 
@@ -885,13 +920,7 @@ class App:
             eventlog.logge("app", "ERROR", "bibliothek", "teilladen_fehler", daten={"detail": repr(e)})
 
     async def _teil_laden(self, ordner: str) -> None:
-        """MPD ``update`` für den Ordner, dann nur diesen Ordner neu lesen; ``BibliothekGeladen`` trägt die ganze Bibliothek."""
-        aktualisiere = getattr(self.player, "aktualisiere_ordner", None)
-        if aktualisiere is not None:
-            try:
-                await aktualisiere(ordner)
-            except Exception as e:  # noqa: BLE001
-                eventlog.logge("app", "WARNING", "bibliothek", "mpd_update_fehler", daten={"detail": repr(e)})
+        """MPD ``update`` für den Ordner (mit Warten), dann nur diesen Ordner neu lesen; ``BibliothekGeladen`` trägt die ganze Bibliothek."""
         try:
             async with self._lade_sperre:
                 bib = await asyncio.to_thread(
@@ -901,6 +930,7 @@ class App:
                 if bib is None:
                     await self._lade_voll()  # nicht sicher teilbar (doppelte Serien-ID): das volle Laden
                     return
+                await self._mpd_ordner_einlesen(ordner)  # nach dem Lesen, vor dem Veröffentlichen, und warten: nie Dateien zeigen, die MPD nicht kennt
                 self.bibliothek = bib
                 self.ereignisse.put_nowait(bib.ereignis())
                 eventlog.logge("app", "INFO", "bibliothek", "teil_geladen", daten={"ordner": ascii(ordner), "serien": len(bib.serien)})

@@ -471,11 +471,38 @@ class Player:
             if self._client is None:
                 return
             try:
-                await self._mpd(self._client.update(uri))
+                await self._mpd(self._client.update(*([uri] if uri else [])))  # ``""``: der ganze Medienordner
             except CommandError as e:
                 logge("player", "WARNING", "update", "fehler", daten={"uri": uri, "detail": str(e)[:100]})
             except _VERBINDUNGSFEHLER as e:
                 self._verbindung_weg(f"{type(e).__name__}: {e}")
+
+    async def einlesen_ordner(self, uri: str) -> bool:
+        """MPD ``update`` für einen Ordner **und warten**, bis MPD fertig ist (höchstens ``UPDATE_WARTEN_S``). ``True``: fertig.
+
+        Vor jedem ``BibliothekGeladen``, das Dateien aus diesem Ordner zeigt: Die Bibliothek darf keine Datei zeigen, die MPD nicht kennt (sonst ``datei_fehlt``).
+        Die Sperre ``_lock`` hält nur der einzelne Aufruf, nicht das Warten (die Wiedergabe wird nicht aufgehalten). Ohne Verbindung oder bei einem Fehler: ``False``."""
+        await self.aktualisiere_ordner(uri)
+        ende = self._mono() + UPDATE_WARTEN_S
+        while True:
+            if not self._verbunden:
+                return False
+            async with self._lock:
+                if self._client is None:
+                    return False
+                try:
+                    laeuft = "updating_db" in await self._status()
+                except CommandError:
+                    return False
+                except _VERBINDUNGSFEHLER as e:
+                    self._verbindung_weg(f"{type(e).__name__}: {e}")
+                    return False
+            if not laeuft:
+                return True
+            if self._mono() >= ende:
+                logge("player", "WARNING", "update", "zeit_um", daten={"uri": uri, "warten_s": UPDATE_WARTEN_S})
+                return False
+            await self._schlafen(0.05)
 
     async def _aktualisiere(self, uri: str) -> None:
         assert self._client is not None

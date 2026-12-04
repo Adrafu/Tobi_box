@@ -792,9 +792,11 @@ async def test_b9_alle_modus_hat_keine_holen_revision(rsync_daemon):
 
 
 def _stub(einlesen):
-    from types import SimpleNamespace
+    from types import MethodType, SimpleNamespace
 
-    return SimpleNamespace(_auswahl=None, _geloescht=2, _einlesen=einlesen)
+    st = SimpleNamespace(_auswahl=None, _geloescht=2, _einlesen=einlesen, _geholt_ordner=set())
+    st._einlesen_gelaufen = MethodType(s.Sync._einlesen_gelaufen, st)  # ``_nach_abbruch`` liest über diesen Helfer ein (W1-4 B2)
+    return st
 
 
 def _zeilen(protokoll):
