@@ -112,7 +112,7 @@ AUSWAHL_THEMA_WARTEN_S = 60.0
 #: W1-3 (6.2): Teilladen der Bibliothek für den Ziel-Ordner höchstens so oft (das erste nach einem Warten sofort)
 TEILLADEN_ABSTAND_S = 5.0
 #: W1-3: ``bei_ziel_ende`` wartet höchstens so lange auf das Teilladen, bevor ``ZielHolen(ende)`` in den Kern geht
-TEILLADEN_WARTEN_MAX_S = 60.0
+TEILLADEN_WARTEN_MAX_S = 15.0
 ENV_KONFIG = "TOBIBOX_CONFIG"
 STANDARD_KONFIG = "tobibox.toml"
 STANDARD_TOENE = Path(__file__).resolve().parents[2] / "sounds"
@@ -871,7 +871,13 @@ class App:
                 self._teil_offen.clear()
                 self._teil_zuletzt = time.monotonic()
                 for o in ordner:
-                    await self._teil_laden(o)
+                    try:
+                        await self._teil_laden(o)
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception as e:  # noqa: BLE001 - ein Fehler in einem Ordner verliert die übrigen nicht
+                        self._ausnahme("teilladen")
+                        eventlog.logge("app", "ERROR", "bibliothek", "teilladen_fehler", daten={"ordner": ascii(o), "detail": repr(e)})
         except asyncio.CancelledError:
             raise
         except Exception as e:  # noqa: BLE001 - das Teilladen darf nichts anhalten
@@ -906,8 +912,15 @@ class App:
         t = self._teil_aufgabe
         if t is None or t.done():
             return
-        with contextlib.suppress(asyncio.TimeoutError, asyncio.CancelledError, Exception):
+        try:
             await asyncio.wait_for(asyncio.shield(t), TEILLADEN_WARTEN_MAX_S)
+        except asyncio.TimeoutError:
+            pass
+        except asyncio.CancelledError:
+            if not t.cancelled():
+                raise  # der Sync-Task selbst wird abgebrochen: nie schlucken
+        except Exception:  # noqa: BLE001 - nur eine Ausnahme der Lade-Aufgabe ``t``
+            pass
 
     # --- Feste Ziele (5.4) ----------------------------------------------------------------------
 

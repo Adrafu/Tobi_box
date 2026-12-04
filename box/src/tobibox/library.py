@@ -511,7 +511,16 @@ def lade_teil(
     neu: ev.Serie | None = None
     if _ist_ordner_kandidat(pfad):
         _pruefe_abbruch(abbruch)
-        e = _serie_aus_ordner(pfad, medien, folgen_ziele, lauf, abbruch, lies_teilfolgen(teilfolgen))
+        try:
+            e = _serie_aus_ordner(pfad, medien, folgen_ziele, lauf, abbruch, lies_teilfolgen(teilfolgen))
+        except LadenAbgebrochen:
+            raise
+        except Exception as ex:  # wie ``lade_bibliothek``: ein kaputter Ordner geht verloren, die übrigen nicht
+            if lauf is not None:
+                lauf.uebernimm(ordner)
+            logge("library", "ERROR", "ordner_fehler", "uebersprungen",
+                  daten={"ordner": ascii(ordner), "detail": f"{type(ex).__name__}: {ex}"})
+            e = None
         if e is not None:
             neu = e[0]
     if neu is not None and any(s.id == neu.id for s in rest):

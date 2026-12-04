@@ -522,3 +522,143 @@ async def test_warnung_prozent_aus_der_konfiguration(tmp_path, kurz, monkeypatch
     strom = '[netz]\nquelle = "sim"\n[strom]\nquelle = "sim"\nwarnung_prozent = 17\ntiefstand_prozent = 4\n'
     dienst = baue_dienst(tmp_path, kurz, monkeypatch, strom + sync_abschnitt(1))
     assert dienst.app.kern.teil["idle"].warnung_prozent == 17 and dienst.app.sync._warnung_prozent == 17
+
+
+# --- Nacharbeit aus dem Review --------------------------------------------------------------------------------------------------
+
+
+async def test_anfrage_im_fenster_nach_ende_der_ziel_phase_bricht_den_eigenen_lauf_nicht_ab_und_wird_beantwortet(d):
+    await d.app._sync_starten(anfrage(Z("x")))
+    ziel = d.fs.ziel
+    d.app.ziele.bei_phase("ziel", ziel)
+    frei = asyncio.Event()
+
+    async def haengt():
+        await frei.wait()
+
+    d.app.ziele._vor_ende = haengt
+    t = asyncio.create_task(d.app.ziele.bei_ziel_ende(ziel, None))
+    await asyncio.sleep(0.02)
+    d.zh.clear()
+    await d.app._sync_starten(anfrage(Z("x")))  # dasselbe Ziel im Fenster
+    assert d.fs.abbrueche == 0
+    assert d.zh == [("s-x", "laeuft", None)]  # sofort beantwortet, ``ende`` folgt nach dem Laden
+    frei.set()
+    await t
+    assert d.zh[-1] == ("s-x", "ende", None)
+
+
+async def test_anfrage_im_fenster_mit_fehlergrund_bekommt_das_ende_sofort_und_nur_einmal(d):
+    await d.app._sync_starten(anfrage(Z("x")))
+    ziel = d.fs.ziel
+    d.app.ziele.bei_phase("ziel", ziel)
+    frei = asyncio.Event()
+
+    async def haengt():
+        await frei.wait()
+
+    d.app.ziele._vor_ende = haengt
+    t = asyncio.create_task(d.app.ziele.bei_ziel_ende(ziel, "kein_platz"))
+    await asyncio.sleep(0.02)
+    d.zh.clear()
+    await d.app._sync_starten(anfrage(Z("x")))
+    assert d.fs.abbrueche == 0 and d.zh == [("s-x", "ende", "kein_platz")]
+    frei.set()
+    await t
+    assert d.zh == [("s-x", "ende", "kein_platz")]
+
+
+async def test_teil_fertig_schluckt_den_abbruch_des_sync_tasks_nicht(d):
+    frei = asyncio.Event()
+
+    async def langsam():
+        await frei.wait()
+
+    d.app._teil_aufgabe = asyncio.create_task(langsam())
+    w = asyncio.create_task(d.app._teil_fertig())
+    await asyncio.sleep(0.02)
+    w.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await w
+    assert not d.app._teil_aufgabe.cancelled()
+    d.app._teil_aufgabe.cancel()
+    assert app_modul.TEILLADEN_WARTEN_MAX_S == 15.0
+
+
+async def test_ausnahme_im_sicherheitsnetz_verhindert_den_neustart_nicht(d, monkeypatch):
+    await d.app._sync_starten(anfrage(Z("x")))
+    d.app.ziele.bei_phase("ziel", d.fs.ziel)
+    await d.app._sync_starten(anfrage(Z("y")))
+    await asyncio.sleep(0.3)
+    assert d.fs.abbrueche == 1
+    d.fs.ende()
+    orig = d.app.ziele._ende
+
+    def kaputt(z, g):
+        raise RuntimeError("kaputt")
+
+    monkeypatch.setattr(d.app.ziele, "_ende", kaputt)
+    with pytest.raises(RuntimeError):
+        d.app.ziele.lauf_ende(ev.SyncAbgebrochen("ziel"))
+    monkeypatch.setattr(d.app.ziele, "_ende", orig)
+    await asyncio.sleep(0.1)
+    assert d.fs.starts[-1][1].serie_id == "s-y"  # der Neustart lief trotzdem
+
+
+async def test_ausnahme_in_der_anfrage_gibt_beschaeftigt_und_schliesst_idle(d):
+    await d.sende(ev.SyncGestartet())  # ``idle`` hält den Sync für laufend
+    assert d.app.kern.teil["idle"].sync_laeuft is True
+    d.fs.fehler = RuntimeError("start kaputt")
+    await d.app._sync_starten(anfrage(Z("x")))
+    await d.ruhe()
+    assert d.zh[-1] == ("s-x", "ende", "beschaeftigt")
+    assert d.app.kern.teil["idle"].sync_laeuft is False
+
+
+async def test_teilladen_fehler_in_einem_ordner_verliert_die_uebrigen_nicht(d, monkeypatch):
+    kaputter = d.app.bibliothek.serien[0].ordner
+    echt = library._serie_aus_ordner
+
+    def kaputt(pfad, *a, **k):
+        if pfad.name == kaputter:
+            raise OSError("kaputt")
+        return echt(pfad, *a, **k)
+
+    monkeypatch.setattr(library, "_serie_aus_ordner", kaputt)
+    vorher = len(d.app.bibliothek.serien)
+    bib = library.lade_teil(d.app.konfig.pfade.medien, kaputter, d.app.bibliothek)
+    assert bib is not None and len(bib.serien) == vorher - 1  # der kaputte Ordner fällt weg, die anderen bleiben
+    # ``_teil_lauf``: ein Fehler im ersten Ordner hindert den zweiten nicht
+    gelesen = []
+
+    async def laden(o):
+        gelesen.append(o)
+        if o == "a1":
+            raise RuntimeError("x")
+
+    monkeypatch.setattr(d.app, "_teil_laden", laden)
+    d.app._teil_offen.update({"a1", "b2"})
+    await d.app._teil_lauf()
+    assert gelesen == ["a1", "b2"]
+
+
+async def test_neustart_setzt_offen_nicht_wenn_seither_ein_neueres_ziel_angefragt_wurde(d):
+    await d.app._sync_starten(anfrage(Z("x")))
+    d.app.ziele.bei_phase("ziel", d.fs.ziel)
+    await d.app._sync_starten(anfrage(Z("y")))
+    await asyncio.sleep(0.3)
+    assert d.fs.abbrueche == 1
+    d.fs.ende()
+    gate = asyncio.Event()
+
+    async def warte():
+        await gate.wait()
+
+    d.fs.warte_ende = warte
+    d.app.ziele.lauf_ende(ev.SyncAbgebrochen("ziel"))
+    await asyncio.sleep(0.02)
+    d.app.ziele.offen = None
+    d.app.ziele._anfrage_nr += 1  # eine neuere Anfrage ist dazwischengekommen
+    gate.set()
+    await asyncio.sleep(0.1)
+    assert d.app.ziele.offen is None

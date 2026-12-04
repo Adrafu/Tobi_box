@@ -69,6 +69,9 @@ class ZielVermittlung:
         self.unbeantwortet: ev.Ziel | None = None  # Lauf gestartet, noch weder ``laeuft`` noch ``ende`` gesendet
         self.ausstehend: ev.Ziel | None = None  # ``laeuft`` gesendet, ``ende`` noch nicht
         self._letztes_ende: tuple[ev.Ziel, str | None] | None = None
+        self._vorbei: tuple[ev.Ziel, str | None] | None = None  # Ziel-Phase dieses Laufs vorbei (gesetzt am Anfang von ``bei_ziel_ende``)
+        self._vorbei_beantwortet = False
+        self._anfrage_nr = 0  # zählt die Anfragen: ``_neustart`` setzt ``offen`` nur, wenn seither keine neuere kam
         self._entprell: asyncio.Task | None = None
         self._neustart_task: asyncio.Task | None = None
 
@@ -136,9 +139,23 @@ class ZielVermittlung:
     # ------------------------------------------------------------------
 
     async def anfrage(self, b: ev.SyncStarten) -> None:
+        try:
+            await self._anfrage(b)
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:  # noqa: BLE001 - jede Anfrage endet, ``idle`` darf nicht hängen
+            logge("app", "ERROR", "ziel", "anfrage_fehler", daten={"detail": repr(e)})
+            if b.ziel is not None:
+                self._ende(b.ziel, "beschaeftigt")
+            if not self.sync.laeuft:
+                self._melde(ev.SyncAbgebrochen("nichts_zu_holen"))
+                self._nach_lauf()
+
+    async def _anfrage(self, b: ev.SyncStarten) -> None:
         sy = self.sync
         angefragt = b.ziel
         assert angefragt is not None
+        self._anfrage_nr += 1
         ziel, grund = self.gueltig(angefragt)
         if ziel is None:
             if self.offen == angefragt:
@@ -152,6 +169,8 @@ class ZielVermittlung:
             self._ende(angefragt, grund)
             return
         if self.ruht and self.offen == ziel:
+            if self._vorbei is not None and self._vorbei[0] == ziel:
+                self._vorbei_beantwortet = True  # das Ende des Fensters (``kein_platz``) ist damit schon gesendet
             self._ende(ziel, "kein_platz")  # ruht, bis ein Hauptteil gelaufen ist (6.3): kein Abbruch eines Hauptteils für nichts
             return
         if self.offen != ziel:
@@ -173,6 +192,14 @@ class ZielVermittlung:
     def _bei_laufendem_lauf(self, ziel: ev.Ziel) -> None:
         """Ein Lauf ist aktiv (kein ``await``: Prüfung und Anforderung des Abbruchs gehören zusammen)."""
         sy = self.sync
+        if self._vorbei is not None and self._vorbei[0] == ziel:
+            # die Ziel-Phase dieses Laufs ist vorbei, ``bei_ziel_ende`` wartet noch auf das letzte Laden: der eigene Lauf bleibt, die Antwort kommt gleich
+            if self._vorbei[1] is None:
+                self._laeuft(ziel)  # das Ziel ist da; ``ende`` folgt nach dem letzten ``BibliothekGeladen``
+            else:
+                self._ende(ziel, self._vorbei[1])
+                self._vorbei_beantwortet = True
+            return
         if self.abbruch_angefordert:
             self._setze_wunsch(ziel)  # der Abbruch läuft schon; neu gestartet wird mit dem letzten Wunsch
             self._vorgemerkt(ziel)
@@ -241,6 +268,7 @@ class ZielVermittlung:
     def bei_phase(self, phase: str, ziel: ev.Ziel | None) -> None:
         self.phase = phase
         if phase == "ziel" and ziel is not None:
+            self._vorbei = None
             self.lauf_ziel = ziel
             if self.wunsch == ziel:  # ein Lauf (Takt) trägt das gewünschte Ziel schon: kein Wunsch, kein Neustart mehr
                 self.wunsch = None
@@ -251,11 +279,14 @@ class ZielVermittlung:
             self.ruht = False  # ein Hauptteil läuft: er kann Platz schaffen (R2-15)
         elif phase == "aus":
             self.lauf_ziel = None
+            self._vorbei = None
 
     async def bei_ziel_ende(self, ziel: ev.Ziel, grund: str | None) -> None:
         if grund == "ziel":
             grund = "ersetzt"  # für das **alte** Ziel
         self.lauf_ziel = None
+        self._vorbei = (ziel, grund)  # vor dem Warten: eine neue Anfrage für dasselbe Ziel bricht den eigenen Lauf nicht ab
+        self._vorbei_beantwortet = False
         if grund is None or grund in _NICHT_MEHR:
             if self.offen == ziel:
                 self.offen = None
@@ -263,9 +294,14 @@ class ZielVermittlung:
             if self.offen == ziel:
                 self.ruht = True
         # ``ende`` erst nach dem letzten ``BibliothekGeladen`` der Ziel-Phase (gleiche Warteschlange)
-        with contextlib.suppress(Exception):
-            await self._vor_ende()
-        self._ende(ziel, grund)
+        try:
+            with contextlib.suppress(Exception):
+                await self._vor_ende()
+            if not self._vorbei_beantwortet:
+                self._ende(ziel, grund)
+        finally:
+            self._vorbei = None
+            self._vorbei_beantwortet = False
 
     def lauf_ende(self, e: ev.Ereignis) -> bool:
         """``SyncFertig`` oder ``SyncAbgebrochen`` (aus ``app._melde_an_sync``). ``True``: ein Neustart für ein anderes Ziel ist angestoßen
@@ -278,15 +314,18 @@ class ZielVermittlung:
         fuer_ziel = abgebrochen and grund == "ziel"
         if sy.laeuft and not fuer_ziel:
             return False  # schon ein neuer Lauf: sein Stand gehört nicht zu diesem Ende
-        for z in (self.unbeantwortet, self.ausstehend):  # Sicherheitsnetz: jede Anfrage endet genau einmal
-            if z is not None:
-                self._ende(z, ("ersetzt" if grund == "ziel" else grund) or None)
-        self.abbruch_angefordert = False
-        self.lauf_ziel = None
+        try:
+            for z in (self.unbeantwortet, self.ausstehend):  # Sicherheitsnetz: jede Anfrage endet genau einmal
+                if z is not None:
+                    self._ende(z, ("ersetzt" if grund == "ziel" else grund) or None)
+            self.abbruch_angefordert = False
+            self.lauf_ziel = None
+        finally:
+            if fuer_ziel:
+                # Pflicht: auf ``SyncAbgebrochen("ziel")`` folgt immer ein ``SyncGestartet`` oder ein anderes Ende (``_neustart``), auch bei einer Ausnahme im Sicherheitsnetz
+                self._neustart_task = self._spawn(self._neustart(), "tobibox-ziel-neustart")
         w = self.wunsch
         if fuer_ziel:
-            # Pflicht: auf ``SyncAbgebrochen("ziel")`` folgt immer ein ``SyncGestartet`` oder ein anderes Ende (``_neustart``)
-            self._neustart_task = self._spawn(self._neustart(), "tobibox-ziel-neustart")
             return True
         if w is None:
             return False
@@ -306,6 +345,7 @@ class ZielVermittlung:
         sy = self.sync
         gesichert = False  # ``SyncGestartet`` oder ein Ende ist unterwegs
         try:
+            nr = self._anfrage_nr
             await sy.warte_ende()  # ``SyncAbgebrochen`` kommt, bevor die Aufgabe des Laufs fertig ist
             w, self.wunsch = self.wunsch, None
             self.abbruch_angefordert = False
@@ -319,7 +359,8 @@ class ZielVermittlung:
             if ziel is None:
                 self._ende(w, "nicht_in_auswahl" if grund == "keine_auswahl" else grund)
                 return
-            self.offen = ziel
+            if self._anfrage_nr == nr:
+                self.offen = ziel  # nur, wenn seit dem Wunsch kein neueres Ziel angefragt wurde
             if not sy.laeuft and await sy.start("ziel_fehlt", ziel):
                 self.unbeantwortet = ziel
                 gesichert = True
