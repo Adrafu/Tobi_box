@@ -7,6 +7,8 @@
     `guard.py`, seit 16.11. der Beobachter `gehoert`) und die HA-Integration (`media.py`, `store.py`, `mqtt.py`, seit 16.11. der Speicher für „Gehört“, seit 18.11. der Speicher der Online-Suche).
 *   Ein AP, das ein Schema einführt oder ändert, ergänzt dieses Dokument
     (siehe Umsetzungsplan).
+*   **Änderung 04.12. (Befund B14 der Abnahme AW5, Dauer-Zwischenspeicher; von Tobias freigegeben am 04.12.: „Ja, mit Speicher“; additiv, `schema_version` der anderen Dateien bleibt):** Grundlage `docs/egm/auswahl-je-box/analyse_b14.md` (Weg A).
+    **Box:** neue Zustandsdatei `var/dauern.json` (Dauer je Track, damit der Start nicht jede Datei neu öffnet; 1.6 und 1.7). Keine Änderung an anderen Dateien, an `serie.json` oder an HA.
 *   **Änderung 02.12. (Ladeschutz, Paket LS0; Vertragsänderungen von Tobias am 02.12. freigegeben; alles additiv, `schema_version` bleibt):** Grundlage `docs/designs/akku-ladeschutz.md` (Rev. 2.2, Abschnitte 4.2, 4.4, 4.6, 5 und 8).
     **Box:** neue Zustandsdatei `var/vorgaben.json` (das gültige Soll; 1.6 und 1.7). **HA:** neuer Store `tobibox.vorgaben` (12.3). **Ereignisprotokoll:** Zeilen `power`/`ladeschutz` und die Meldung `akku_faellt_am_strom` (8). Keine Änderung an `config.json`, `resume.json`, `serie.json` oder an den anderen Dateien.
 *   **Änderung 01.12. (Auswahl je Box, Paket AW1; von Tobias freigegeben am 01.12.; alles additiv, `schema_version` bleibt):** Grundlage `docs/designs/auswahl-je-box.md` (Rev. 3, Abschnitte 4.4 bis 4.6, 5.1 bis 5.6, 7).
@@ -198,6 +200,7 @@ Beim Start (und bei jedem Lesen) in dieser Reihenfolge:
 | `var/auswahl.json` (01.12.) | Box, Zustandsverzeichnis (`var/`) | Box: `sync` (Rechte 600, atomar, Verfahren 1.2 mit `.bak`, 1.3) | Box: `app` (beim Start, auch ohne Netz), `sync`, `ha` (Status) | **nie**; **nicht** in der Rückfall-Sicherung des Updates (Abschnitt 7; lässt sich neu rechnen); Beschreibung unten |
 | `var/auswahl.filter` (01.12.) | Box, Zustandsverzeichnis (`var/`) | Box: `sync` (Rechte 600, atomar), vor **jedem** rsync neu | rsync (`--include-from`) | **nie** |
 | `var/vorgaben.json` (Ladeschutz, 02.12.) | Box, Zustandsverzeichnis (`var/`) | Box: `ladeschutz` (atomar nach 1.2, nur bei Änderung) | Box: `ladeschutz` (beim Start) | **nie** (auch nicht in der Rückfall-Sicherung des Updates, Abschnitt 7); Beschreibung unten |
+| `var/dauern.json` (B14, 04.12.) | Box, Zustandsverzeichnis (`var/`) | Box: `app` nach dem Laden der Bibliothek (atomar nach 1.2, ohne `.bak`, nur bei Änderung) | Box: `library` (über `app`, beim Start und bei jedem Neuladen nach einem Sync) | **nie**; **nicht** in der Rückfall-Sicherung des Updates (Abschnitt 7; lässt sich jederzeit neu rechnen); Beschreibung unten |
 | `auswahl.json` (01.12.) | HA, `<config>/tobibox/` (wie `gehoert.sqlite`) | HA-Integration | HA-Integration | **nie**; nicht im Export (`export/config.json`) und nicht in früheren Ständen; Beschreibung unten |
 | `tonies.json` (18.11.) | HA, `<config>/tobibox/` (nicht `.storage/`, nicht auf dem NAS) | HA-Integration (Online-Suche, Abruf der Tonie-Liste) | HA-Integration | **nie**; darf fehlen (Abschnitt 13) |
 
@@ -295,6 +298,26 @@ Datei bedeutet Einschalten (CUJ 20). Kein `schema_version`, nicht im Sync, nicht
 *   **Ablauf:** Der Ablauf von `aus_bis` (Zeitpunkt `bis` erreicht, Uhr sicher) schreibt die Datei nicht. Die Box rechnet ihn beim Lesen aus (Design 4.2).
 *   Nicht in der Rückfall-Sicherung des Updates (Abschnitt 7): Das Schema ändert sich mit einem Update nicht, die Datei bleibt beim Rückfall einfach liegen (PL, 02.12.).
 
+**Dauer-Zwischenspeicher (B14, 04.12.; `docs/egm/auswahl-je-box/analyse_b14.md`, Weg A):** `var/dauern.json` merkt sich die Dauer jedes Tracks auf der Box, damit die Bibliothek beim Start und nach jedem Sync nur neue oder geänderte Dateien öffnet (Messung 04.12.: 3438 MP3 brauchen sonst 83 s, fast nur Lesen der SD-Karte). Die Datei ist ein reiner Zwischenspeicher: Ohne sie entsteht dasselbe Ergebnis, nur langsamer.
+
+```json
+{
+  "schema_version": 1,
+  "verfahren": 1,
+  "tracks": {
+    "serie-a/01.mp3": [9437184, 1764776400123456789, 2712.4],
+    "hoerbuch/kaputt.mp3": [1024, 1764776400000000000, null]
+  }
+}
+```
+
+*   `tracks`: Schlüssel ist der Pfad des Tracks **relativ zum Medienordner** (wie in `Serie.tracks`, mit `/`). Wert ist eine Liste aus drei Teilen: Größe in Bytes, Änderungszeit `st_mtime_ns` (ganze Zahl) und Dauer in Sekunden (Zahl) oder `null`, wenn die Dauer unbekannt ist (I5). Auch `null` wird gespeichert, damit eine Datei ohne lesbare Dauer nicht bei jedem Start neu geöffnet wird.
+*   **Treffer:** Stimmen Größe und Änderungszeit mit der Datei überein, gilt die gespeicherte Dauer, die Datei wird nicht geöffnet. Sonst liest `audiodauer` die Datei und der Eintrag wird ersetzt. Einträge, deren Datei es nicht mehr gibt, fallen beim nächsten Schreiben weg.
+*   `verfahren`: Stand des Rechenwegs in `audiodauer` (ganze Zahl, im Code eine Konstante). Ändert sich der Rechenweg so, dass für dieselbe Datei eine andere Dauer herauskommen kann, wird die Konstante erhöht; eine Datei mit anderem `verfahren` gilt als leer (alles neu lesen).
+*   **Lesen:** Fehlt die Datei, ist sie kaputt (kein gültiges JSON, falscher Aufbau) oder hat sie eine neuere `schema_version` (1.5), gilt der Speicher als leer; die Box liest alle Dauern aus den Dateien wie bisher und protokolliert das als INFO. Eine kaputte Datei wird beim nächsten Schreiben einfach ersetzt (kein `.defekt`, kein `.bak`: sie lässt sich neu rechnen). Eine Datei mit **neuerer** `schema_version` wird nicht überschrieben (1.5).
+*   **Schreiben:** nach einem Laden der Bibliothek, **nur wenn sich etwas geändert hat** (neuer, geänderter oder weggefallener Eintrag), atomar nach 1.2. Ein Abbruch des Ladens (Beenden während des Starts) schreibt nichts.
+*   Nur die Box liest und schreibt sie. Sie wird nie gesynct und steht nicht in der Rückfall-Sicherung des Updates (Abschnitt 7).
+
 **Auswahl je Box (01.12.; `docs/designs/auswahl-je-box.md`, 4.5, 4.6, 5.1, 5.3, 5.4, 5.6):**
 
 *   **`var/auswahl.json` (Box):** Die zuletzt angenommene Auswahl (`tobibox/auswahl`, `mqtt-v1.md`, 3.9) und der Stand ihrer Umsetzung. Schreiber ist der Baustein `sync`; `schema_version` 1 als erstes Feld (1.1); Lesen mit Rückfall auf `.bak` wie die anderen `var/`-Dateien (1.3). Sie steht **nicht** in der Rückfall-Sicherung des Updates (Abschnitt 7), weil sich der Stand neu rechnen lässt. Aufbau:
@@ -387,6 +410,7 @@ Datei bedeutet Einschalten (CUJ 20). Kein `schema_version`, nicht im Sync, nicht
     ein Lauf, der wartet, löscht nichts und schreibt nur einmal. Eine feste Zahl je Tag gibt es nicht; die Zahl der Schreibungen zählt der Speicher (`schreibungen`) und das Protokoll. `var/auswahl.filter`:
     eine Schreibung je rsync-Lauf, also zwei je Sync (Trockenlauf und echter Lauf).
 *   `var/vorgaben.json` (Ladeschutz, 02.12.): eine Schreibung je **Änderung** des gültigen Solls (nach 1.6). HA veröffentlicht nach jeder Änderung, beim Start und beim Wiederverbinden (`mqtt-v1.md` 3.10). Der Ablauf von `aus_bis` und der Start schreiben nichts. Obergrenze: je geänderter gültiger Nachricht eine Schreibung von wenigen Bytes.
+*   `var/dauern.json` (B14, 04.12.): höchstens eine Schreibung je Laden der Bibliothek (Start, Neuladen nach einem Sync) und nur, wenn sich Einträge geändert haben. Ein Start ohne neue Dateien und ein Sync ohne Änderung schreiben nichts. Größe etwa 100 Bytes je Track (bei 3500 Tracks rund 350 KB).
 *   `unknown.json`: eine Schreibung je neuer Meldung und je Bestätigung.
 *   `config.json`: eine Schreibung je angenommener Liste.
 *   `update.json`: je Start im Zustand `testing` eine Schreibung (Zähler).

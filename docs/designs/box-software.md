@@ -428,6 +428,9 @@ Alternativen“.
         Laden aus den Kopfdaten der Dateien (WAV, MP3, M4A/M4B, FLAC; Baustein
         `audiodauer`). Andere Formate: Dauer unbekannt, ebenso MP3 mit wechselnder Bitrate ohne Xing-/VBRI-Kopf. Die Sitzung bleibt rein: Die Dauern
         stehen in `Serie.dauern`. MPD wird dafür nicht gefragt.
+        **Ergänzung 04.12. (B14, Tobias: „Ja, mit Speicher“):** Damit nicht jeder Start jede Datei öffnet, merkt sich die Box die
+        Dauern in `var/dauern.json` (Größe und Änderungszeit als Schlüssel, `docs/data-model.md`). Gelesen wird nur, was neu oder
+        geändert ist. Das Ergebnis ist dasselbe wie ohne Speicher.
 
 *   **Entscheidung J — Die Töne folgen der Lautstärke des Hörspiels (09.11.):** Anlass beim
     Test am Mac: Die Box-Töne waren viel lauter als das Hörspiel, das Hörspiel „ultra leise“.
