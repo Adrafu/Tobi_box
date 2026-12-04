@@ -1,13 +1,18 @@
 # Spielen während des Syncs (W1): Entwurf
 
-Stand 04.12. · Rev. 2 · Projektleitung · EGM-Schritt 4 (nach Resolve) · Grundlage: `concepts_brief.md` (S1 bis S8, Tobias 04.12.; P1 bis P7, PL),
-`fakten.md` (Bestand mit Datei:Zeile, 04.12.), `resolve.md` (Befunde G1 bis G14, K1 bis K22; Entscheidungen K3 und K14 von Tobias).
+Stand 04.12. · Rev. 3 · Projektleitung · EGM-Schritt 4 (nach Resolve und zweitem Goldfisch-Blick) · Grundlage: `concepts_brief.md` (S1 bis S8, Tobias 04.12.; P1 bis P7, PL),
+`fakten.md` (Bestand mit Datei:Zeile, 04.12.), `resolve.md` (Befunde G1 bis G14, K1 bis K22, R2-1 bis R2-17; Entscheidungen K3, K14, K7, K9, K18 von Tobias).
 Bezüge: `docs/designs/box-software.md`, `docs/designs/auswahl-je-box.md` (Rev. 3, mit B9), `docs/protocol/core-interface.md`,
 `docs/protocol/mqtt-v1.md`, `docs/data-model.md`.
 
 **Rev. 2 gegenüber Rev. 1:** Track statt ganzer Folge (K14), dafür Soll-Trackliste `var/teilfolgen.json` und kein `--delay-updates` (G2).
 `idle` ändert sich (G1, K1). `app` hält ein offenes Ziel und meldet jedes Ende (G3, K7). Reihenfolge aus `serie.json` (`Serie.soll`, K2).
 Ton und Ring erst, wenn Holen wirklich läuft (K5). Rückfall je nach Fall (K3). Modus „nur Ziel-Phase“ (G7). „stumm“ startet nie von selbst (K10).
+
+**Rev. 3 gegenüber Rev. 2** (`review_goldfisch_rev2.md`): `ende` gehört zur Ziel-Phase, `app` führt Ziel und Phase je Lauf (R2-1). Ein gekürztes Stück endet mit
+`FolgeZuEnde.teil` statt mit einem Folgenende (R2-2). Gekürzt wird nur, solange geholt wird (R2-3); auch der Hauptteil schreibt `teilfolgen.json` (R2-4).
+Start-Track und die zwei folgenden je ein eigener Schritt (R2-6). Stand `vorgemerkt` (R2-9). Teilladen der Bibliothek (R2-10). Modus am Auslöser (R2-11).
+`idle` fährt beim Neustart nicht herunter (R2-8). Dazu R2-5, R2-7, R2-12 bis R2-17.
 
 ## 1. Ziel
 
@@ -66,7 +71,7 @@ Nicht Ziel: Streamen vom NAS; paralleles Holen; Anzeige in HA (S8); Änderungen 
 6. Ziel-Phase: Liste, `serie.json`, dann die Lesezeichen-Folge ab dem Lesezeichen-Track. Sobald dieser Track fertig ist, lädt `app` die Bibliothek neu;
    `BibliothekGeladen` → die Sitzung spielt ab Lesezeichen.
 7. Die Ziel-Phase holt weiter die nächsten Folgen in der Reihenfolge von `serie.json`, dann den Rest des Ziels. Neue Tracks kommen laufend in die Bibliothek.
-8. Danach der Hauptteil, aber nur, wenn er auch ohne Ziel dran wäre (G7). Jedes Ende des Laufs meldet `app` mit `ZielHolen(ende)`.
+8. Das Ende der Ziel-Phase meldet `app` mit `ZielHolen(ende)`. Danach der Hauptteil, beim Auslöser `ziel_fehlt` nur, wenn er auch ohne Ziel dran wäre (G7).
 9. Frist abgelaufen oder `ende` mit fehlendem Ziel: Rückfall (7.2). Kommt das Ziel später, schaltet die Sitzung aus der Überraschung um (S3).
 
 ## 5. Sync: Ziel-Phase (`sync.py`)
@@ -75,7 +80,8 @@ Nicht Ziel: Streamen vom NAS; paralleles Holen; Anzeige in HA (S8); Änderungen 
 
 - `SyncStarten` bekommt ein optionales Feld `ziel: Ziel | None` (Standard `None`).
   `Ziel(serie_id, ordner, folge | None, lesezeichen_folge | None, lesezeichen_track: int)`. Die Sitzung füllt Serie, Folge und Lesezeichen
-  (aus Zuordnung und Zeiger), `app` ergänzt `ordner` aus der gültigen Auswahl.
+  (aus Zuordnung und Zeiger), `app` ergänzt `ordner` aus der gültigen Auswahl. Die Sitzung wendet den Lesezeichen-Ablauf (Entscheidung N, 14 Tage)
+  **vorher** an: `lesezeichen_track` ist der wirksame Start (R2-5). Zwei Ziele sind gleich, wenn `serie_id` und `folge` gleich sind (Lesezeichen zählt nicht).
 - **Jeder** Lauf beginnt mit der Ziel-Phase, wenn `app` ein offenes Ziel hat (6.3), egal wer ihn auslöst (Ziel, Takt, Netz wieder da, Auswahl neu, B9).
 - **Kein Lauf aktiv:** Lauf mit Ziel-Phase starten.
 - **Lauf aktiv, Abbruch erlaubt** (neue Marke, gesetzt in Quelle listen, Trockenlauf, Holen des Hauptteils, Ziel-Schritten; ohne `await` zwischen Prüfung
@@ -85,9 +91,13 @@ Nicht Ziel: Streamen vom NAS; paralleles Holen; Anzeige in HA (S8); Änderungen 
 - **Entprellen:** Dasselbe Ziel bricht nie ab. Ein **anderes** Ziel bricht eine laufende Ziel-Phase erst nach **3 s** ohne weiteren Wechsel ab;
   das alte Ziel bekommt `ZielHolen(ende, "ersetzt")` und wird vom Hauptteil oder dem nächsten Lauf geholt (keine Warteschlange).
 - **B9 trifft die Ziel-Phase nicht:** Die Ziel-Phase setzt `holen_revision` nicht. Eine neue Revision wirkt erst im Hauptteil.
-- **Modus „nur Ziel-Phase“ (G7):** Nach der Ziel-Phase läuft der Hauptteil nur, wenn er auch ohne Ziel jetzt dran wäre: Revision nicht fertig, nicht
-  im Zustand `wartet` (Bestätigung), normale Regel erfüllt. Sonst endet der Lauf mit `SyncFertig(neu=…)`. Die Sperre `ziel_fehlt` im Zustand `wartet`
-  (`app.py:766-777`) gilt dann nur noch für den Hauptteil.
+- **Modus hängt am Auslöser (G7, R2-11):**
+  - Auslöser `ziel_fehlt`: **nur Ziel-Phase**, außer der Hauptteil wäre ohnehin dran (Revision nicht fertig, nicht im Zustand `wartet`, normale Regel
+    erfüllt). Sonst endet der Lauf nach der Ziel-Phase mit `SyncFertig(neu=…)`. Die Sperre `ziel_fehlt` im Zustand `wartet` (`app.py:766-777`) gilt
+    nur noch für den Hauptteil.
+  - Andere Auslöser (Takt, Netz wieder da, Auswahl neu, Bestätigung) mit offenem Ziel: Ziel-Phase nach der Ziel-Regel, dann der volle Hauptteil wie heute,
+    wenn die normale Regel gilt.
+  - `Sync.start(grund, ziel)` prüft die Regel je Teil (5.4), nicht einmal für den ganzen Lauf.
 
 ### 5.2 Ziel-Schritte
 
@@ -99,7 +109,8 @@ Nach Schritt 0 (Vorarbeit, `auswahl-je-box.md` 5.3) und vor Schritt 1:
 - **Start-Folge:** die Lesezeichen-Folge; ohne Lesezeichen die erste Folge in `soll`; bei einem Folgen-Ziel diese Folge.
   Steht die Lesezeichen-Folge nicht in der Liste: Serie auf der Box → K3 (Rückfall in die eigene Serie, die Ziel-Phase holt trotzdem weiter);
   Serie fehlt → erste Folge in `soll`.
-- **Schleife:** ein Schritt für die Start-Folge, **ab dem Lesezeichen-Track** (bei Ordner-Folgen nur die Tracks ab dort). Dann je ein Schritt für die
+- **Schleife:** Bei einer Ordner-Folge zuerst je ein eigener Schritt für den **Start-Track** und die **zwei** Tracks danach (natürliche Reihenfolge, R2-6),
+  dann ein Schritt für die übrigen Tracks der Start-Folge ab dort. Bei einer Datei-Folge ein Schritt. Dann je ein Schritt für die
   nächsten **drei** fehlenden Folgen in `soll` nach der Start-Folge. Dann **ein** Schritt für den ganzen Rest des Ziels (übrige Folgen und Tracks vor dem
   Lesezeichen). Bei einem Folgen-Ziel gibt es nur die Start-Folge und ihren Rest.
 - Jeder Schritt: Filterdatei `var/ziel.filter` (Regeln (1) bis (3) wie `auswahl.filter`, dann nur die Includes des Schritts, dann `- *`), **ohne `--delete`**,
@@ -117,17 +128,23 @@ Nach Schritt 0 (Vorarbeit, `auswahl-je-box.md` 5.3) und vor Schritt 1:
   Ist eine neue dazugekommen, meldet Sync das an `app` („Datei da“, intern). Eine Datei am Zielort ist immer ganz, weil rsync sie erst fertig dorthin legt.
 - **`var/teilfolgen.json`** (neue Zustandsdatei, Vertrag `data-model.md`):
   `{"schema_version": 1, "folgen": {"<ordner>/<folge>": ["01.mp3", "02.mp3", …]}}`, Tracks in natürlicher Sortierung (wie die Bibliothek sortiert).
-  Geschrieben von Sync nach Z0 (atomar nach 1.2, nur bei Änderung). Ein Eintrag fällt weg, sobald alle seine Tracks da sind, oder seine Serie nicht mehr
+  Geschrieben von Sync nach Z0 **und** nach der Quellen-Liste des Hauptteils für alle Ordner-Folgen im Plan mit fehlenden Tracks (R2-4), atomar nach 1.2,
+  nur bei Änderung. Jede Liste **ersetzt** die Einträge ihrer Folgen ganz (fehlt ein Track auf dem NAS, verschwindet er aus dem Eintrag).
+  Z0 und Hauptteil benutzen dieselbe Audio-Erkennung, dieselben Ausschlüsse und dieselbe Sortierung wie die Bibliothek (eine Funktion in `library.py`),
+  `--list-only` mit `-8` wie Schritt 1 (R2-13). Abgleich nur über Namen, nicht über Größen. Ein Eintrag fällt weg, sobald alle seine Tracks da sind, oder seine Serie nicht mehr
   auf der Box ist (am Ende jedes Schritts und jedes Laufs geprüft). Die Bibliothek liest sie nur.
 - **Bibliothek:** Für eine Ordner-Folge mit Eintrag ist `Serie.tracks[folge]` die **Soll-Liste**; `Serie.fehlende_tracks[folge]` nennt die Tracks, die noch
   nicht da sind. Eine Teilfolge ohne einen einzigen Track zählt als fehlende Folge. Ohne Eintrag gilt wie heute: Tracks = was im Ordner liegt.
-- **Bekannte Grenze:** rsync sortiert Bytes, die Bibliothek natürlich. Bei Track-Namen ohne führende Null kann `10.mp3` vor `2.mp3` kommen. Die Sitzung wartet
-  dann kurz länger (S4 auf Track-Ebene), nichts geht verloren.
+- **Bekannte Grenze:** rsync sortiert Bytes, die Bibliothek natürlich. Bei Track-Namen ohne führende Null (`1.mp3` … `100.mp3`) kommen nach den drei
+  einzelnen Start-Tracks die übrigen in Byte-Reihenfolge. S4 auf Track-Ebene wartet dann länger; nichts geht verloren.
+- **Ersetzter Track:** Holt rsync eine neuere Fassung eines Tracks, der schon da ist, zählt er weiter als da; die neue Fassung gilt ab dem nächsten Laden.
+  Harmlos.
 
 ### 5.4 Regel, Revision, Schutz
 
 - **Ziel-Regel (S6):** `sync_erlaubt(..., nur_ziel=True)`: `home` immer; `hotspot`: Lader **oder** Akku über `warnung_prozent` (Konfiguration, 10 %);
-  `offline`: nein. `app` reicht `warnung_prozent` an `idle` und `Sync` durch (der Kern liest keine Konfiguration).
+  `offline`: nein. Hotspot ohne Lader mit unbekanntem Akku: nein (wie heute). Die Regel steht nur in `syncregel.py`. `warnung_prozent` kommt wie
+  `leerlauf_abschalten` über den Zustand an `idle` (`idle.py:144`) und als Wert an `Sync` (der Kern liest keine Konfiguration) (R2-17).
 - **Hauptteil:** vor Schritt 1 die **normale** Regel neu prüfen. Gilt sie nicht, endet der Lauf mit `SyncFertig(neu=…)`; „Rest wartet auf die Regel“ steht nur im
   Protokoll (G11). Der Takt versucht es später wie heute.
 - Akku-Tiefstand (5 %) bricht auch die Ziel-Phase ab (wie heute). Ein Lauf, der bei 12 % beginnt, darf bis 5 % laufen (Folge von S6).
@@ -142,6 +159,8 @@ Nach Schritt 0 (Vorarbeit, `auswahl-je-box.md` 5.3) und vor Schritt 1:
 | Ziel nicht in der gültigen Auswahl (P5) | `ende("nicht_in_auswahl")` | kein Lauf für das Ziel |
 | Ziel weggelassen (P6) | `ende("weggelassen")` | kein Lauf für das Ziel |
 | Regel, offline, Herunterfahren, Update (`idle`) | `ende("regel" \| "offline" \| "beschaeftigt")` | kein Lauf |
+| `Sync.start` lehnt ab (`regel`, `nicht_eingerichtet`, `nichts_zu_holen`) | `ende(grund)` von `app` | kein Lauf |
+| Abbruch gerade nicht erlaubt (Löschen, Aufräumen, Einlesen) | `vorgemerkt` | Ziel-Phase im nächsten Lauf, gleich danach |
 | Z0 leer oder Ordner fehlt (K13) | `ende("nicht_auf_nas")` | Hauptteil, wenn dran (5.1) |
 | Kein Platz für den nächsten Schritt | `ende("kein_platz")` | Hauptteil, wenn dran |
 | Netz weg, `quelle_fehlt`, `anmeldung`, `rsync_fehler` | `ende(grund)` | endet mit `SyncAbgebrochen(grund)` |
@@ -153,21 +172,28 @@ Schon geholte Tracks bleiben immer. `app` lädt danach die Bibliothek neu (6.2).
 
 ## 6. `app` (Vermittlung)
 
-### 6.1 Antworten
+### 6.1 Antworten, Ziel und Phase je Lauf (R2-1)
 
-- `app` antwortet auf jedes `SyncStarten` mit Ziel innerhalb von 5 s mit `ZielHolen(laeuft)` oder `ZielHolen(ende, grund)`.
-- `app` ist der **einzige** Ort, der das Ende eines laufenden Holens meldet: Bei **jedem** Ende eines Laufs (`SyncFertig` oder `SyncAbgebrochen`, jeder Grund)
-  und beim Ersetzen geht genau ein `ZielHolen(ende, …)` für das Ziel, das gerade geholt wurde. So bleibt die Sitzung nie auf „läuft“ stehen.
-- Ablehnungen von `idle` (5.5) gehen ohne `app` direkt an die Sitzung, mit demselben Ereignis.
+- `app` führt je Lauf `lauf_ziel: Ziel | None` und `phase: "ziel" | "haupt" | "aus"`.
+- **`laeuft`:** beim Beginn der Ziel-Phase (auch in einem Takt-Lauf mit offenem Ziel) und als Antwort auf jede Anfrage für dieses Ziel, solange `phase == "ziel"`.
+- **`vorgemerkt`:** Ein Lauf ist in einer Phase ohne Abbruch (5.1); die Ziel-Phase kommt gleich danach (R2-9).
+- **`ende`:** **genau eins** beim Verlassen der Ziel-Phase, aus jedem Grund (fertig, Fehler, Abbruch, ersetzt), danach `lauf_ziel = None`. Läuft danach der
+  Hauptteil, ist das Holen des Ziels für die Sitzung trotzdem vorbei. `ersetzt` ist der Grund dieses einen Endes und kommt erst, wenn die alte Ziel-Phase
+  wirklich aufgehört hat; das neue Ziel bekommt sein eigenes `laeuft`.
+- **Ohne Lauf:** Lehnt `Sync.start` ab (`regel`, `nicht_eingerichtet`, `nichts_zu_holen`), oder steht das Ziel nicht in der Auswahl, antwortet `app` selbst mit
+  `ende(grund)`. Liefert `Sync.start` `False`, weil inzwischen ein Lauf begann, gilt der Weg „Lauf aktiv“ (5.1).
+- Jede Anfrage bekommt innerhalb von 5 s eine Antwort. Ablehnungen von `idle` (5.5) gehen ohne `app` direkt an die Sitzung, mit demselben Ereignis.
 
 ### 6.2 Bibliothek nachziehen
 
-- Bei „Datei da“ (5.3): MPD `update` für den Ordner des Ziels (`player._aktualisiere`, `fakten.md` 3.3), dann Bibliothek neu laden und `BibliothekGeladen` in den Kern.
-  Höchstens **ein** Neuladen je 5 s; das erste nach einem Warten sofort.
-- Neuladen in der Ziel-Phase schreibt `var/dauern.json` **nicht** (nur lesen, neue Dauern im Speicher). Das letzte Laden des Laufs schreibt wie heute.
+- Bei „Datei da“ (5.3): MPD `update` für den Ordner des Ziels (`player._aktualisiere`, `fakten.md` 3.3), dann **Teilladen**: nur der Ordner des Ziels wird neu
+  gelesen (`_serie_aus_ordner`) und in die Serienliste getauscht; `BibliothekGeladen` trägt wie heute die ganze Bibliothek (R2-10).
+  Höchstens **ein** Teilladen je 5 s; das erste nach einem Warten sofort.
+- Dauern: ein Speicher im Prozess, den jedes Laden (auch `DauerLauf`) mitnutzt, damit kein Kopf zweimal gelesen wird. `var/dauern.json` schreibt nur das
+  letzte volle Laden des Laufs, wie heute.
 - `_bibliothek_neu_laden` verwirft keine Anforderung während eines laufenden Ladens (`app.py:780-781`): sie wird gemerkt und danach nachgeholt.
 - Nach **jedem** Ende eines Laufs, der etwas geholt hat, Bibliothek neu laden (heute nur nach Löschen, `app.py:612`).
-- **Reihenfolge:** `ZielHolen(ende)` geht erst **nach** dem letzten `BibliothekGeladen` des Laufs in den Kern (gleiche Warteschlange).
+- **Reihenfolge:** `ZielHolen(ende)` geht erst **nach** dem letzten `BibliothekGeladen` der Ziel-Phase in den Kern (gleiche Warteschlange).
 
 ### 6.3 Offenes Ziel
 
@@ -176,31 +202,40 @@ Schon geholte Tracks bleiben immer. `app` lädt danach die Bibliothek neu (6.2).
   (`nicht_in_auswahl`, `weggelassen`, `nicht_auf_nas`).
 - Nach `regel`, `offline`, Netz weg, Akku-Tiefstand bleibt es: Der nächste Lauf (Takt, Netz wieder da) beginnt mit seiner Ziel-Phase. So greift S3 nach einem
   Netzverlust früh, und eine abgebrochene Teil-Serie wird zuerst fertig (G9).
+- Nach `kein_platz` ruht es, bis ein Hauptteil gelaufen ist (der Platz schaffen kann); dann gilt es wieder (R2-15).
 - Abnehmen des Tobies ändert es nicht (P3). Es wird nicht gespeichert; nach einem Neustart ist es weg (K19).
 
 ## 7. Kern
 
 ### 7.1 Neue Eingänge und Felder
 
-- Ereignis **`ZielHolen(serie_id, folge | None, stand: "laeuft" | "ende", grund: str | None)`** von `app` oder intern von `idle`.
+- Ereignis **`ZielHolen(serie_id, folge | None, stand: "laeuft" | "vorgemerkt" | "ende", grund: str | None)`** von `app` oder intern von `idle`.
 - `idle`: `ziel_fehlt` mit Ziel wird bei laufendem oder offenem Sync **nicht** ignoriert, sondern als `SyncStarten("ziel_fehlt", ziel)` weitergegeben.
   Die 60-s-Sperre (`ZIEL_FEHLT_SPERRE_S`) gilt je Ziel. Ablehnung → `ZielHolen(ende, grund)` im selben Durchlauf. Regel mit `nur_ziel=True`.
+  Dazu (R2-8): `SyncAbgebrochen("ziel")` beendet in `idle` den Sync **nicht** (der Neustart folgt; sonst fährt die Box ohne Strom in der Lücke herunter).
+  Warten auf Medien zählt als **belegt** (über `SitzungGeaendert`). Jedes `ZielHolen` löscht `sync_offen`.
+- `Abspielen.gekuerzt: bool` (Liste vor einer Lücke abgeschnitten, 7.3) und `FolgeZuEnde.teil: bool` (der Player setzt es, wenn `gekuerzt` war) (R2-2).
 - `Serie.soll: tuple[str, ...]` (Folgen laut `serie.json`, ohne gewollt Weggelassene, B4; leer ohne `serie.json`). `fehlend` wird daraus abgeleitet.
 - `Serie.fehlende_tracks: Mapping[str, frozenset[str]]` (5.3). `Serie.tracks[folge]` ist bei Teilfolgen die Soll-Liste.
 - `Zustand`: `medien_ziel: Ziel | None` (gesetzt = Warten), `medien_wartet_bis: float | None` (Frist; `None` = ohne Frist, S4),
-  `holen: (Ziel, laeuft_seit: float) | None` (das Ziel, das gerade geholt wird; höchstens eins), `holen_ton_zuletzt: float | None`.
+  `holen: (Ziel, laeuft_seit: float) | None` (das Ziel, das gerade geholt wird; höchstens eins), `holen_ton_zuletzt: float | None`,
+  `letzte_datei: float | None` (Zeit des letzten `BibliothekGeladen` mit neuer Datei des Ziels; für das 10-Minuten-Netz).
+- `ZielHolen(laeuft)` ohne Warten setzt nur `holen`. `ZielHolen(ende)` löscht `holen` nur, wenn das Ziel gleich ist; ein `ende` für ein anderes Ziel als
+  `medien_ziel` ändert am Warten nichts.
 - `ZustandMelden.wartet_medien: bool = False` (für den Ring), berechnet in `session.py` wie `kennzeichen`.
 
 ### 7.2 Zeilen der Tabelle „Wiedergabe-Sitzung“ (neu oder geändert)
 
 „Ziel fehlt“ heißt: Serie fehlt, Folgen-Ziel fehlt, Lesezeichen-Folge steht in `fehlend` oder Lesezeichen-Track steht in `fehlende_tracks`.
-Nur bei `bibliothek_da`.
+Nur bei `bibliothek_da`. **„Serie da“** heißt: mindestens eine Folge der Serie ist da; eine Serie mit `serie.json`, aber ohne Folge, gilt als fehlend (R2-7).
 
 | Zustand | Ereignis | Aktion | neuer Zustand |
 |---|---|---|---|
 | `leer`, `pausiert`, `beendet` | `PLACED`, Ziel fehlt, nicht „stumm“, `holen` ist dieses Ziel | wie Zeile `ZielHolen(laeuft)` (Frist läuft weiter ab `laeuft_seit`) | Warten |
 | `leer`, `pausiert`, `beendet` | `PLACED`, Ziel fehlt, nicht „stumm“, sonst | `SyncBedarf("ziel_fehlt", ziel)`, Antwortfrist 5 s, still | Warten |
 | Warten | `ZielHolen(laeuft)` für das Ziel | `holen` setzen, `TonSpielen("holen")` (höchstens alle 10 s), Ring, Frist = `laeuft_seit` + 120 s | Warten |
+| Warten (still) | `ZielHolen(vorgemerkt)` | Antwortfrist auf 30 s ab Auflegen verlängern; kein Ton, kein Ring | Warten (still) |
+| Warten (still) | Antwortfrist abgelaufen ohne `laeuft` | **Rückfall** (unten) | `spielt` |
 | Warten | `BibliothekGeladen`, Lesezeichen-Track jetzt da | Abspielen ab Lesezeichen (ohne Ton) | `spielt` |
 | Warten | `ZielHolen(ende)`, Antwortfrist oder Frist abgelaufen, Ziel fehlt weiter | `holen` löschen (bei `ende`); **Rückfall** (unten) | `spielt` |
 | Warten | `REMOVED` | Warten beenden (geholt wird weiter) | `pausiert` (ohne Tobie) |
@@ -208,18 +243,24 @@ Nur bei `bibliothek_da`.
 | Warten | Vor | nichts | Warten |
 | Warten | `StummBeginnt` | Warten beenden wie bei `spielt` | `gehalten` |
 | Warten | `KonfigGeladen`, Zuordnung zeigt jetzt anders | wie neues `PLACED` mit dem neuen Ziel | je nach Ziel |
+| Warten | `KonfigGeladen`, Zuordnung gleich | nichts | Warten |
+| Warten | `LernenGeaendert(True)`, `HerunterfahrenAngefordert`, `DienstEndet` | Warten beenden (wie Abnehmen), dann wie heute | wie heute |
 | Überraschung im Rückfall, `spielt` oder `beendet` | `BibliothekGeladen`, Ziel jetzt da, nicht „stumm“ | Zeiger der Überraschung speichern, `TonSpielen("holen")`, Abspielen Ziel ab Lesezeichen (S3) | `spielt` |
 | Überraschung im Rückfall, `pausiert` | `BibliothekGeladen`, Ziel jetzt da | still tauschen: Zeiger speichern, Ziel setzen, nicht spielen; der nächste Hauptknopf spielt das Ziel (Tobias 04.12.) | `pausiert` |
-| `spielt` | Folge oder Teilfolge zu Ende, nächster Track oder nächste Folge (in `soll`) fehlt, `holen` ist diese Serie | Zeiger auf den fehlenden Track bzw. die fehlende Folge (Track 0, Position 0) speichern; `TonSpielen("holen")` | `beendet` + Warten (ohne Frist) |
+| `spielt` | `FolgeZuEnde(teil=True)`, nächster Track inzwischen da | `Abspielen` ab dem nächsten Track (ohne Ton, ohne Pause) | `spielt` |
+| `spielt` | Vor, nächster Track fehlt, `holen` ist diese Serie | wie Zeile S4 unten (Zeiger auf den fehlenden Track, Ton, Warten) | `beendet` + Warten |
+| `spielt` | Vor, nächster Track fehlt, sonst | nächster vorhandener Track, sonst nächste Folge (wie heute) | `spielt` |
+| `spielt` | Folge oder Teilfolge (`teil=True`) zu Ende, nächster Track oder nächste Folge (in `soll`) fehlt, `holen` ist diese Serie | Zeiger auf den fehlenden Track bzw. die fehlende Folge (Track 0, Position 0) speichern; `TonSpielen("holen")` | `beendet` + Warten (ohne Frist) |
 | `beendet` + Warten (S4) | `BibliothekGeladen`, der Track ist da | Abspielen ab Zeiger | `spielt` |
 | `beendet` + Warten (S4) | `ZielHolen(ende)` und Track fehlt weiter, oder 10 min ohne neue Datei des Ziels | Warten beenden; wie heutiges Folgenende (nächste vorhandene Folge, sonst `beendet`) | wie heute |
+| `beendet` + Warten (S4) | `PLACED` eines anderen Tobies | wie heute (`_auflegen` löscht das Warten) | je nach Tobie |
 | `beendet` + Warten (S4) | Zurück | wie heute in `beendet` (eben gehörte Folge noch einmal) | `spielt` |
 | `leer`, `pausiert` | `PLACED`, Ziel fehlt, „stumm“ | wie heute (`gehalten`, Hinweiston), `SyncBedarf` **ohne** Ziel (E8) | `gehalten` |
 
 **Rückfall (K3):**
 
 - **Serie fehlt** oder **Folgen-Ziel fehlt:** Überraschung wie heute (`serie_fehlt` / `folge_fehlt`). Kommt das Ziel später, gilt S3 (Zeilen oben).
-- **Serie da, nur Lesezeichen-Folge oder Lesezeichen-Track fehlt:** die nächste vorhandene Folge der eigenen Serie (heute `zeiger_folge_fehlt`). Kein S3.
+- **Serie da, nur Lesezeichen-Folge oder Lesezeichen-Track fehlt:** die erste vorhandene Folge in `soll` nach dem Lesezeichen (heute `zeiger_folge_fehlt`). Kein S3.
 
 **Rückfall erkennen:** kein eigenes Feld. Rückfall heißt: Tobie liegt, seine Zuordnung zeigt auf X, gespielt wird die Überraschungs-Serie. Dieselbe Prüfung
 wie in `_konfig_figur` (`fakten.md` 4.4), gemeinsam benutzt. Kommt `BibliothekGeladen` nach dem Folgenende der Überraschung, steht die Sitzung in `beendet`;
@@ -227,16 +268,25 @@ kommt es davor, wechselt sie mit neuer Generation und ein spätes `FolgeZuEnde` 
 
 **Unter „stumm“** startet die Sitzung nie von selbst: kein Warten, kein S3, kein S4-Weiter.
 
+**„Gehört“ (R2-2):** `FolgeZuEnde(teil=True)` ist kein Ende der Folge. Die „Gehört“-Sitzung bleibt offen und läuft weiter, wenn das Hörspiel nach dem Warten
+weiterspielt (Pausenregel wie heute, 30 Minuten). Die 60-s-Regel bei unbekannter Dauer greift dabei nicht.
+
 ### 7.3 Zeiger, nächste Folge, Abspielen
 
 - **Eine** Funktion „nächste Folge“ über `soll` für alle Aufrufer: Folgenende, Restregel (Entscheidung I), Lesezeichen-Ablauf (N), Vor/`springe`,
   `_player_fehler`. Fehlt die nächste Folge und ist `holen` diese Serie: S4. Sonst wie heute (nächste vorhandene Folge).
 - Ohne `soll` (keine `serie.json`) wie heute über die vorhandenen Folgen.
-- `Zeiger.index` zählt in `soll`. Zeiger nie zurück auf Folge 1, solange geholt wird.
-- Nach dem Warten prüft der Start Restregel und Lesezeichen-Ablauf neu; das Ergebnis kann wieder Warten sein (dann ohne neuen Ton).
-- **Abspielen einer Teilfolge:** `Abspielen.tracks` ist die Soll-Liste **bis vor den ersten fehlenden Track ab dem Start-Track**. Fehlende Tracks vor dem
+- `Zeiger.index` zählt in `soll`. **Alle** Zeigerfunktionen (`index_am_zeiger`, `ort_am_zeiger`, `aktueller_index`, `springe`, `pointer.py`) rechnen in `soll`
+  (R2-16). Zeiger nie zurück auf Folge 1, solange geholt wird.
+- Der Lesezeichen-Ablauf ist schon vor der Anfrage angewandt (5.1). Nach dem Warten prüft der Start die Restregel; bei einer Teilfolge entfällt sie
+  (Dauer unbekannt). Ergibt sie eine fehlende nächste Folge, beginnt ein neues Warten mit **neuer** Frist von 2 Minuten, ohne neuen Ton (R2-5).
+- **Abspielen einer Teilfolge, solange `holen` diese Serie ist** (R2-3): `Abspielen.tracks` ist die Soll-Liste **bis vor den ersten fehlenden Track ab dem
+  Start-Track**, `gekuerzt = True`. Fehlende Tracks vor dem
   Start-Track überspringt der Player schon heute (`player._vorhandene_tracks`). So spielt MPD nie über eine Lücke, und die Nummern der Tracks bleiben die der
-  Soll-Liste (Lesezeichen bleibt richtig). `FolgeZuEnde` am Ende dieses Stücks führt in die Zeile S4.
+  Soll-Liste (Lesezeichen bleibt richtig). `FolgeZuEnde(teil=True)` am Ende dieses Stücks führt in die Zeilen von 7.2.
+- **Ohne Holen:** die ganze Soll-Liste, `gekuerzt = False`; der Player überspringt fehlende Tracks wie heute. So geht kein vorhandener Track hinter einer
+  Lücke verloren.
+- Zurück auf einen fehlenden Track vor dem Lesezeichen spielt still den aktuellen Track neu (der Player überspringt die Lücke). Bekannt, harmlos.
 
 ### 7.4 Wo im Code (K12)
 
@@ -262,9 +312,13 @@ Unverändert (S8). `mqtt-v1.md` bleibt: `sitzung` ist im Warten `pausiert` bzw. 
 ## 10. Änderungen an Verträgen (nur mit Zustimmung von Tobias)
 
 - **`core-interface.md`:**
-  - `ZielHolen` (neu), `SyncStarten.ziel` und Datentyp `Ziel`, Abbruchgrund `ziel`, `ZustandMelden.wartet_medien`, `TonSpielen` `holen`.
+  - `ZielHolen` (neu, Stände `laeuft`, `vorgemerkt`, `ende`), Datentyp `Ziel` (Gleichheit über Serie und Folge), `SyncStarten.ziel`, `SyncBedarf.ziel` wird
+    `Ziel` (bisher `tuple[str, str | None]`, `core-interface.md:350`), Abbruchgrund `ziel`, `ZustandMelden.wartet_medien`, `TonSpielen` `holen`,
+    `Abspielen.gekuerzt`, `FolgeZuEnde.teil`.
+  - Satz zu `SyncStarten` (`core-interface.md:382`, „nicht doppelt“): gilt nicht für `ziel_fehlt` mit Ziel.
   - `Serie.soll`, `Serie.fehlende_tracks`, `Serie.tracks` bei Teilfolgen (3.8).
-  - 5.2 `idle`: `ziel_fehlt` mit Ziel nicht ignorieren, Sperre je Ziel, Ablehnung als `ZielHolen(ende)`, Regel `nur_ziel`.
+  - 5.2 `idle`: `ziel_fehlt` mit Ziel nicht ignorieren, Sperre je Ziel (statt `bedarf_ziel` mit einem Platz), Ablehnung als `ZielHolen(ende)`, Regel `nur_ziel`,
+    `SyncAbgebrochen("ziel")` beendet den Sync nicht, Warten auf Medien ist belegt.
   - Zeigerregel 6.3: nächste Folge über `soll`; fehlt sie und wird geholt, Warten (S4).
   - Zeilen 670 bis 672, bisher: „Kommt die Serie später …, gilt die Zuordnung beim nächsten Auflegen; die laufende Überraschungs-Serie wird dadurch nicht
     gewechselt.“ Neu: „Kommt das Ziel später, während der Tobie liegt und die Überraschung im Rückfall spielt, schaltet die Sitzung um (Ton `holen`); in
@@ -275,7 +329,8 @@ Unverändert (S8). `mqtt-v1.md` bleibt: `sitzung` ist im Warten `pausiert` bzw. 
   (`holen`, auch beim Umschalten bewusst); Sync (Ziel-Phase, Tracks einzeln, `var/teilfolgen.json`, offenes Ziel).
 - **`auswahl-je-box.md`:** 5.3 (Ziel-Phase vor Schritt 1, Modus „nur Ziel-Phase“), 5.5 (Abbruch für Ziel, B9 trifft die Ziel-Phase nicht, Sperre im
   Zustand `wartet` nur für den Hauptteil), 5.4 (Ziel gilt als fest).
-- **`data-model.md`:** neue Zustandsdatei `var/teilfolgen.json` (Format 5.3, Schreiben, Lesen); `var/ziel.filter` in der Dateitabelle; Schreibbudget
+- **`docs/designs/gehoert.md`:** `FolgeZuEnde(teil=True)` ist kein Folgenende (R2-2).
+- **`data-model.md`:** neue Zustandsdatei `var/teilfolgen.json` (Format 5.3, Schreiben durch Z0 und Hauptteil, Lesen); `var/ziel.filter` in der Dateitabelle; Schreibbudget
   (Filter je Schritt, `teilfolgen.json` je Schritt nur bei Änderung, `dauern.json` unverändert einmal je Lauf).
 - **`mqtt-v1.md`:** keine Änderung.
 
@@ -285,13 +340,16 @@ Unverändert (S8). `mqtt-v1.md` bleibt: `sitzung` ist im Warten `pausiert` bzw. 
   `laeuft`, erneutes Auflegen setzt sie nicht zurück; `ende` vor und nach `BibliothekGeladen`; Rückfall in beiden Fällen von K3; S3 aus `spielt`, `beendet`,
   `pausiert` (still) und nicht unter „stumm“; S4 auf Folgen- und Track-Ebene; Zurück im S4-Warten; Sicherheitsnetz 10 min; `StummBeginnt` im Warten;
   `KonfigGeladen` im Warten; Restregel, Vor und Player-Fehler mit fehlender nächster Folge; Zeiger nie zurück auf Folge 1; Teilfolge spielt nicht über die Lücke.
-- **`idle`:** Ziel bei laufendem Sync wird weitergegeben; Sperre je Ziel; Ablehnung gibt sofort `ZielHolen(ende)`.
+- **`idle`:** Ziel bei laufendem Sync wird weitergegeben; Sperre je Ziel; Ablehnung gibt sofort `ZielHolen(ende)`; kein Herunterfahren bei
+  `SyncAbgebrochen("ziel")` mit fälligem Leerlauf; Warten ist belegt; `ZielHolen` löscht `sync_offen`.
+- **Player und „Gehört“:** `FolgeZuEnde.teil` bei gekürzter Liste; „Gehört“ schließt bei `teil` nicht.
 - **Bibliothek:** `soll` aus `serie.json`; Teilfolge mit `teilfolgen.json`; leere Teilfolge zählt als fehlend; ohne Eintrag wie heute.
 - **Sync** (echter rsync-Daemon wie `test_cuj09`, `--bwlimit`): Reihenfolge Z0, `serie.json`, Start-Folge ab Lesezeichen-Track, drei Folgen, Rest; „Datei da“
   kommt je Track; `teilfolgen.json` wird geschrieben und aufgeräumt; leere Liste → `nicht_auf_nas`; kein Platz → `kein_platz`; Abbruch im Holen und in der
   Planphase des Hauptteils; kein Abbruch im Löschen; B9 während der Ziel-Phase bricht nicht ab; anderes Ziel erst nach 3 s; Modus „nur Ziel-Phase“;
   Ziel ist im Aufräumen fest.
-- **`app`:** genau ein `ZielHolen(ende)` je Laufende für jeden Grund; Reihenfolge nach `BibliothekGeladen`; offenes Ziel überlebt `offline` und startet den nächsten Lauf mit Ziel-Phase.
+- **`app`:** genau ein `ZielHolen(ende)` je Ziel-Phase für jeden Grund, auch beim Ersetzen (altes Ziel bekommt `ersetzt`, neues kein falsches `ende`);
+  `vorgemerkt` in Phasen ohne Abbruch; Antworten ohne Lauf; Takt-Lauf mit offenem Ziel meldet `laeuft`; Teilladen; Reihenfolge nach `BibliothekGeladen`; offenes Ziel überlebt `offline` und startet den nächsten Lauf mit Ziel-Phase.
 - **CUJ:** Tobie auf fehlendes Hörspiel, langsames Holen: Ton, Ring „lädt“, Start nach dem ersten Track; Track-Ende vor dem nächsten Track: Pause, weiter.
 - **Am Pi (Abnahme):** über den Hotspot (Relais) messen, wie lange vom Auflegen bis zum ersten Ton des Hörspiels vergeht.
 
@@ -301,8 +359,7 @@ Unverändert (S8). `mqtt-v1.md` bleibt: `sitzung` ist im Warten `pausiert` bzw. 
 - **R2 Verbindungsaufbau je Schritt:** bis zu sieben rsync-Aufrufe je Ziel (Liste, `serie.json`, Start-Folge, drei Folgen, Rest). Messen; notfalls die drei
   Folgen zusammenlegen.
 - **R3 Teil-Serien:** `weicht_ab` bleibt unverändert; der Rest kommt über das offene Ziel (6.3) und den Takt.
-- **R4 Ordner-Folgen auf der Box ohne Eintrag:** Bricht der **Hauptteil** mitten in einer Ordner-Folge ab, sieht die Bibliothek wie heute einen kürzeren Ordner.
-  Das ist kein neues Verhalten; `teilfolgen.json` gilt nur für Ziele.
+- **R4 Ordner-Folgen ohne Eintrag:** erledigt (R2-4), der Hauptteil schreibt die Einträge ebenfalls. Bleibt nur für Ordner-Folgen, die vor W1 halb geholt wurden.
 - **R5 „Gehört“ beim Umschalten:** Die kurze Überraschung im Rückfall kann als eigene Sitzung in „Gehört“ landen (wie heute im Rückfall).
 - **R6 Akku:** S6 erlaubt Holen auf dem Hotspot bis zur Warnung; ein großes Ziel kann die Laufzeit unterwegs spürbar kürzen.
 - **R7 Ruhezeiten:** Ton `holen` unter „leiser“ folgt der Grenze (Entscheidung J); unter „stumm“ kein Warten (E8).

@@ -75,7 +75,30 @@ PL = Projektleitung. „Rev. 2“ nennt den Abschnitt im Entwurf.
 
 Offen: Freigabe der Vertragsänderungen nach `design_draft.md` Abschnitt 10 (nach dem zweiten Goldfisch-Blick).
 
-## 4. Nächster Schritt
+## 4. Zweiter Goldfisch-Blick auf Rev. 2 (`review_goldfisch_rev2.md`, R2-1 bis R2-17)
 
-Kurzer zweiter Goldfisch-Blick auf die neuen Teile von Rev. 2 (Track-Ebene, `var/teilfolgen.json`, offenes Ziel in `app`, `idle`),
-danach Freigabe durch Tobias und Bau W1-0 bis W1-4.
+Alle Beschlüsse PL (04.12.), eingearbeitet in Rev. 3. Keine Frage an Tobias: Die Befunde ändern nicht, was das Kind erlebt, sondern machen es baubar.
+
+| Befund | Beschluss | Rev. 3 |
+|---|---|---|
+| R2-1 (blockierend) `ende` doppeldeutig, falsches Ziel beim Ersetzen, Wege ohne Lauf | `ende` gehört zur **Ziel-Phase**, nicht zum Lauf. `app` führt je Lauf `lauf_ziel` und `phase` (`ziel` / `haupt` / `aus`). `laeuft` beim Beginn der Ziel-Phase und als Antwort, solange sie für dieses Ziel läuft; genau ein `ende` beim Verlassen der Ziel-Phase (jeder Grund), danach `lauf_ziel = None`. `ersetzt` ist der Grund dieses einen Endes und kommt erst, wenn die alte Ziel-Phase wirklich aufhört. Antworten ohne Lauf (`regel`, `nicht_eingerichtet`, `nichts_zu_holen`) gibt `app` selbst als `ende(grund)`. Startet ein Takt-Lauf mit offenem Ziel, meldet `app` ebenfalls `laeuft`; die Sitzung merkt sich dann nur `holen`. | 6.1 |
+| R2-2 (blockierend) Ende eines gekürzten Stücks sieht aus wie ein Folgenende | `Abspielen.gekuerzt` und `FolgeZuEnde.teil`. Sitzung und „Gehört“ behandeln `teil` nicht als Folgenende. Neue Zeilen: Stück zu Ende und nächster Track inzwischen da → gleich weiter; Vor auf einen fehlenden Track → S4, wenn geholt wird, sonst nächster vorhandener Track. | 7.2, 7.3 |
+| R2-3 Kürzen ohne Holen schneidet Tracks ab | Gekürzt wird nur, solange `holen` diese Serie ist. Sonst spielt der Player alle vorhandenen Tracks wie heute (Lücken überspringen). Z0 ersetzt Einträge vollständig. | 5.3, 7.3 |
+| R2-4 Abbruch im Hauptteil erzeugt Teilfolgen ohne Eintrag | Der Hauptteil schreibt die Einträge für alle Ordner-Folgen im Plan aus seiner Quellen-Liste wie Z0; damit hält er sie auch aktuell (Track auf dem NAS weg → Eintrag neu). R4 entfällt. | 5.3, 12 |
+| R2-5 Lesezeichen-Ablauf (14 Tage) widerspricht dem Start-Track | Die Sitzung wendet den Lesezeichen-Ablauf **vor** dem Füllen des Ziels an; `lesezeichen_track` ist der wirksame Start. Ein zweites Warten nach der Restregel bekommt eine neue Frist von 2 Minuten. | 5.1, 7.3 |
+| R2-6 rsync sortiert Bytes (`10.mp3` vor `2.mp3`) | Die ersten drei Tracks ab dem Start-Track holt je ein eigener Schritt; danach der Rest der Start-Folge. Für spätere Tracks bleibt die Grenze (S4 wartet länger). | 5.2, 5.3 |
+| R2-7 Serie mit `serie.json`, aber ohne Folge | „Serie da“ heißt: mindestens eine Folge da. Sonst gilt „Serie fehlt“ (Überraschung, S3 möglich). | 7.2 |
+| R2-8 `idle` fährt beim Neustart des Laufs herunter; Warten nicht belegt; `sync_offen` hängt | `SyncAbgebrochen("ziel")` beendet in `idle` den Sync nicht (Neustart folgt). Warten auf Medien zählt als belegt (`SitzungGeaendert`). `ZielHolen` löscht `sync_offen`. | 7.1 |
+| R2-9 Abbruch nicht erlaubt: Ton und Frist, obwohl nichts geholt wird | Neuer Stand `vorgemerkt`: Sitzung wartet still weiter, Antwortfrist 30 s; erst `laeuft` bringt Ton, Ring und Frist. Kommt bis dahin kein `laeuft`: Rückfall, S3 später. | 6.1, 7.2 |
+| R2-10 Ganze Bibliothek alle 5 s; Dauern „im Speicher“ fehlt | Teilladen: nur der Ordner des Ziels wird neu gelesen und in die Serienliste getauscht. Dauern über einen Speicher im Prozess, den `DauerLauf` mitnutzt; geschrieben wird weiter nur am Ende des Laufs. | 6.2 |
+| R2-11 Modus „nur Ziel-Phase“ hängt am Auslöser; Regel in `Sync.start` | Modus nur bei Auslöser `ziel_fehlt`. `Sync.start(grund, ziel)` prüft je Teil: Ziel-Phase mit `nur_ziel`, Hauptteil mit der normalen Regel. Ein Takt mit offenem Ziel holt das Ziel nach der Ziel-Regel und den Hauptteil nur nach der normalen Regel. | 5.1, 5.4 |
+| R2-12 Fehlende Zeilen | Zeilen für Antwortfrist, Lernen, Herunterfahren, neuer Tobie im S4-Warten, `KonfigGeladen` ohne Änderung, `ende` für ein anderes Ziel. Feld `letzte_datei` für das 10-Minuten-Netz. | 7.1, 7.2 |
+| R2-13 Soll-Liste: gleiche Erkennung, ersetzte Tracks | Z0 nutzt dieselbe Audio-Erkennung, dieselben Ausschlüsse und dieselbe Sortierung wie die Bibliothek (eine Funktion in `library.py`), mit `-8`. Ein ersetzter Track zählt als da; harmlos, vermerkt. Abgleich nur über Namen. | 5.3 |
+| R2-14 Vertragsliste unvollständig | `SyncBedarf.ziel` wird `Ziel`; Sperre je Ziel; Gleichheit von `Ziel` nur über Serie und Folge; Satz zu `SyncStarten` „nicht doppelt“. Ergänzt. | 10 |
+| R2-15 Offenes Ziel bei `kein_platz` | Bei `kein_platz` ruht das offene Ziel, bis ein Hauptteil gelaufen ist; dann gilt es wieder. | 6.3 |
+| R2-16 Zeigerfunktionen zählen in `folgen` | Alle Zeigerfunktionen rechnen in `soll`; Rückfall K3 = erste vorhandene Folge in `soll` nach dem Lesezeichen. | 7.3 |
+| R2-17 `nur_ziel` bei unbekanntem Akku; Weitergabe | Hotspot, kein Lader, Akku unbekannt: nicht erlaubt (wie heute). `warnung_prozent` kommt wie `leerlauf_abschalten` über den Zustand an `idle`; die Regel steht nur in `syncregel.py`. | 5.4 |
+
+## 5. Nächster Schritt
+
+Freigabe der Vertragsänderungen (`design_draft.md` Abschnitt 10) durch Tobias, Design nach `docs/designs/spielen-waehrend-sync.md`, dann Bau W1-0 bis W1-4.
