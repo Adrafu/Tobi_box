@@ -7,7 +7,7 @@ Ergebnis (wird committet, nur freie Stimme, keine fremden Inhalte):
 
 * ``box/sounds/sprache/``  WAV, mono, 16 Bit, 22050 Hz, gleiche Namen wie ``box/sounds/``
   plus die Prüfpunkt-Töne ``pruef_<punkt>_ok|fehler`` und ``pruef_leser_simulation``.
-* ``box/medien-sprache/``  vier Serien als MP3 (mono, 48 kbit/s) mit ``serie.json``.
+* ``box/medien-sprache/``  drei Serien als MP3 (mono, 48 kbit/s) mit ``serie.json``.
 
 Lautheit (Entscheidung J, 09.11.): Alle Dateien liegen bei -18 LUFS (``lautheit.ZIEL_LUFS``), dem
 Zielwert von ReplayGain 2.0 und ``rsgain``. Jede Ansage wird einzeln darauf gebracht; jede fertige
@@ -60,7 +60,9 @@ TOENE_OHNE_SPRACHE = ("hinweis", "holen")  # ``holen`` (W1, 04.12.): vorerst der
 
 TOENE: dict[str, str] = {
     "start": "Tobi Box ist bereit.",
-    "unbekannt": "Diesen Tobie kenne ich noch nicht. Hier ist eine Überraschung.",
+    "unbekannt": "Diesen Tobie kenne ich noch nicht.",  # Ohne Überraschung (OÜ-A4): danach Stillsein
+    "gesperrt": "Diesen Tobie kann ich nicht lesen.",  # OÜ-A5
+    "fehlt": "Dieses Hörspiel ist noch nicht auf der Box.",  # OÜ-A8
     "fehler": "Da ist etwas schiefgegangen.",
     "lernen_beginn": "Lernmodus an. Leg den neuen Tobie auf.",
     "lernen_ende": "Lernmodus beendet.",
@@ -96,14 +98,12 @@ HINTERGRUND_HZ = 220.0
 HINTERGRUND_PEGEL = 0.03  # leise und gleichmäßig
 TEST_STILLE_S = 4.0
 TRACK_DAUER_S = 8.0
-UEBERRASCHUNG_MIN_S = 4.0
 
 # Serie: Ordner, feste ID, Name, Typ
 SERIEN = {
     "test-serie": ("5e1a0c7d9b31", "Test-Serie", "normal"),
     "lange-serie": ("7b3f2a6e8c14", "Lange Serie", "normal"),
     "track-test": ("9d4c1e5a2f68", "Track-Test", "normal"),
-    "ueberraschung": ("e2a8b6d0c397", "Überraschung", "ueberraschung"),
 }
 
 
@@ -335,11 +335,6 @@ def erzeuge_medien(stimme: Stimme, ziel: Path) -> list[Path]:
         mp3(o / "folge-01" / f"track-{n:02d}.mp3", s)
     serie_json(o, "track-test", ["folge-01"])
 
-    # Überraschungs-Serie
-    o = ziel / "ueberraschung"
-    s = stimme.sprich("Überraschung! Das ist die Überraschungs-Serie.")
-    mp3(o / "ton-01.mp3", s + stille(max(0.0, UEBERRASCHUNG_MIN_S - len(s) / RATE)))
-    serie_json(o, "ueberraschung", ["ton-01.mp3"])
     return aus
 
 

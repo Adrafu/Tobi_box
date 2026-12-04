@@ -1,7 +1,7 @@
 """Dienst-Neustart mit gesperrtem Tobie (Entscheidung G, 06.11.): echter Dienst, ``fake_reader lock``.
 
 Der Dienst wird sanft beendet (SIGINT, schreibt ``lauf.json``) und neu gestartet; die Kennung des Starts bleibt.
-Die Überraschung läuft beim ersten Auflegen, nach dem Neustart bleibt es still.
+Der Gesperrte wird angesagt und dann still gehalten (Stillsein); nach dem Neustart bleibt es still.
 """
 
 from __future__ import annotations
@@ -50,20 +50,22 @@ async def test_gesperrt_dienst_neustart_bleibt_pausiert(welt):
         try:
             await leser_bereit(fr)
             fr.lock()
-            await warte(lambda: _ist(mpd.port, "play"), 10.0, "(Überraschung spielt)")
+            await warte(lambda: (welt["log"].exists() and "gesperrt" in welt["log"].read_text(encoding="utf-8")), 10.0, "(Gesperrter erkannt)")
+            await asyncio.sleep(1.0)
+            assert await _state(mpd.port) != "play"  # Ohne Überraschung startet nichts
             proc.send_signal(signal.SIGINT)
             assert proc.wait(15) is not None
             marker = json.loads((welt["zustand"] / "lauf.json").read_text())
             assert marker["uid"] is None and marker["gesperrt"] is True
 
+            vor_neustart = len(welt["log"].read_text(encoding="utf-8").splitlines())
             proc2 = starte_dienst(welt)
             n = len(fr.empfangen)
             await warte(lambda: "PING" in fr.empfangen[n:], 10.0, "(Leser verbunden, Neustart)")
             await asyncio.sleep(2.0)
             assert await _state(mpd.port) != "play"  # nichts startet von selbst
             zeilen = welt["log"].read_text(encoding="utf-8").splitlines()
-            i = max(k for k, z in enumerate(zeilen) if "dienst_neustart" in z and "pausiert" in z)
-            assert not any("spielt" in z for z in zeilen[i:])  # nach dem Neustart startet keine Wiedergabe
+            assert not any('"ergebnis":"spielt"' in z for z in zeilen[vor_neustart:])  # nach dem Neustart startet keine Wiedergabe
         finally:
             aufraeumen(proc)
             if proc2 is not None:

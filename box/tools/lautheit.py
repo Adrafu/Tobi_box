@@ -91,7 +91,6 @@ MANIFEST_ORDNER = (
     "medien-sprache/test-serie",
     "medien-sprache/lange-serie",
     "medien-sprache/track-test",
-    "medien-sprache/ueberraschung",
 )
 WURZEL = Path(__file__).resolve().parents[1]
 MANIFEST = WURZEL / "lautheit.json"

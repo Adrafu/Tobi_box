@@ -81,6 +81,21 @@ def test_status_json_aus_den_beobachteten_werten():
     assert isinstance(d["letzter_fehler"]["zeit"], str) and d["letzter_fehler"]["zeit"].endswith("Z")
 
 
+def test_status_json_still_nur_wenn_ein_tobie_still_liegt():
+    """Ohne Überraschung (mqtt-v1.md 3.3): optionales Objekt ``still``; ``serie_id`` und ``folge`` nur bei ``fehlt``."""
+    s = Statussammler()
+    s.befehl(zm(), J)
+    assert "still" not in s.als_dict(J, (S1,), 1)  # kein Stillsein: das Feld fehlt
+    s.befehl(zm(sitzung="pausiert", serie_id=None, folge=None, track=None, still="ohne_zuordnung"), J)
+    assert s.als_dict(J, (S1,), 1)["still"] == {"grund": "ohne_zuordnung"}
+    s.befehl(zm(sitzung="pausiert", serie_id=None, folge=None, track=None, still="gesperrt"), J)
+    assert s.als_dict(J, (S1,), 1)["still"] == {"grund": "gesperrt"}
+    s.befehl(zm(sitzung="pausiert", serie_id=None, folge=None, track=None, still="fehlt", still_serie="neu", still_folge=None), J)
+    assert s.als_dict(J, (S1,), 1)["still"] == {"grund": "fehlt", "serie_id": "neu", "folge": None}
+    s.befehl(zm(sitzung="pausiert", serie_id=None, folge=None, track=None, still="fehlt", still_serie="neu", still_folge="n2"), J)
+    assert s.als_dict(J, (S1,), 1)["still"] == {"grund": "fehlt", "serie_id": "neu", "folge": "n2"}
+
+
 def test_status_json_herunterfahren_und_serie_ohne_namen():
     s = Statussammler()
     s.befehl(zm(strom="herunterfahren", serie_id="unbekannt-id", folge=None, track=None), J)

@@ -5,7 +5,8 @@ Rev. 3 · 04.12. · **Angenommen (Tobias, 04.12.: „Ja, freigeben“, mit den V
 
 **Rev. 3.1 (04.12., PL, Klarstellungen aus Ü-0, kein neues Verhalten):** Absatz „Namen“ in 5.2 (Präfix „OÜ-“ in anderen Dokumenten); A11 bei Ablehnung im
 Lernwarten: neue Meldung wie im Vertrag `mqtt-v1.md` 4.2 (die Ablehnung löscht den Eintrag); Prüfpunkt `medien` nur „lesbar“; Ziel `serie` ohne Folge: `folge` ist `null`;
-alte Überraschungs-Serie bis Ü3: Häkchen „Auf die Boxen“ erlaubt wie bei jeder Serie. Prüfung der Verträge: `docs/egm/ohne-ueberraschung/review_vertraege_ue0.md`.
+alte Überraschungs-Serie bis Ü3: Häkchen „Auf die Boxen“ erlaubt wie bei jeder Serie. Aus dem Code-Review Ü-1 (CB4, CB5, CB7, CB8): A1 gilt auch im Warten am Anfang; jeder kurze Hauptknopf löscht `kein_selbststart`;
+Hauptknopf im Stillsein `fehlt` bei schon laufender Ziel-Phase → Warten wie S5; Start der nächsten Folge nach K3 aus dem Stillsein mit Ton `holen`. Prüfung der Verträge: `docs/egm/ohne-ueberraschung/review_vertraege_ue0.md`.
 Grundlage: `concepts_brief.md` (Ü1 bis Ü3), `resolve.md` (Ü4 bis Ü7 von Tobias, PL-Festlegungen zu OB1 bis OB16, OH1 bis OH15, R2-1 bis R2-16), `fakten.md`.
 Bezüge: `docs/designs/box-software.md`, `docs/designs/spielen-waehrend-sync.md` (W1, Rev. 3), `docs/designs/auswahl-je-box.md`,
 `docs/designs/ha-oberflaeche.md`, `docs/protocol/core-interface.md`, `docs/protocol/mqtt-v1.md`, `docs/protocol/ha-websocket-v1.md`,
@@ -125,7 +126,7 @@ Vor A3 bis A10 gilt immer zuerst, wie heute: Warten auf die Strom-Messung (HW8),
 
 | Nr. | Ereignis, Bedingung | Aktion | neuer Zustand |
 |---|---|---|---|
-| A1 | `PLACED` derselben Kennung, neue Vorgangs-ID, im Stillsein oder in `wartet_daten` | `figur.vorgang` übernehmen; keine zweite Ansage, keine zweite Meldung | unverändert |
+| A1 | `PLACED` derselben Kennung, neue Vorgangs-ID, im Stillsein, in `wartet_daten` oder im Warten am Anfang | `figur.vorgang` übernehmen; keine zweite Ansage, keine zweite Meldung | unverändert |
 | A2 | `PLACED` eines anderen Tobies | alle Felder aus 5.1 löschen, dann A3 bis A10 | je nach Fall |
 | A3 | Konfiguration noch nicht geladen | nichts melden, nichts ansagen; `wartet_daten` | `pausiert` (wartet) |
 | A4 | Kennung gelesen, keine Zuordnung, nicht im Lernwarten | `Melden("unbekannt")`; `TonSpielen("unbekannt")`, außer bei `kein_selbststart` (Entscheidung G) | Stillsein `ohne_zuordnung` |

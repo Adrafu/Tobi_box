@@ -93,13 +93,13 @@ def test_aktionskarte_wartet_und_loest_keine_aktion_aus():
 def test_gesperrter_tobie_hat_keine_kennung_und_wartet_nicht():
     h = lernt()
     out = h.sende(ev.Gesperrt(5, "v2"))
-    assert hat_abspielen(out) and h.modus == "spielt" and h.z.lern_wartet_bis is None
+    assert not hat_abspielen(out) and hat_ton(out, "gesperrt") and h.modus == "pausiert" and h.z.lern_wartet_bis is None  # OÜ-A5: Ansage, Stillsein
 
 
 def test_ohne_lernmodus_gilt_das_normale_verhalten():
     h = in_zustand("leer")
     out = h.sende(A(UID_UNBEKANNT))
-    assert hat_ton(out, "unbekannt") and hat_abspielen(out) and h.z.lern_wartet_bis is None
+    assert hat_ton(out, "unbekannt") and not hat_abspielen(out) and h.z.lern_wartet_bis is None and h.z.still_grund == "ohne_zuordnung"
 
 
 def test_laeuft_eine_wiedergabe_wird_erst_pausiert_und_der_zeiger_gespeichert():
@@ -164,10 +164,10 @@ def test_zuordnung_unter_stumm_gibt_nur_den_hinweiston():
 def test_abgelehnt_unbekannt_verhaelt_sich_wie_normales_auflegen_und_meldet_erneut_unbekannt():
     h = wartet(UID_UNBEKANNT)
     out = h.sende(abgelehnt())
-    assert hat_ton(out, "unbekannt") and hat_abspielen(out) == [abspielen("ueb", "ueb", "u1.mp3", 0.0, "v2")]
+    assert hat_ton(out, "unbekannt") and not hat_abspielen(out)  # OÜ-A4: Ansage, dann Stillsein
     # die Outbox hat den Eintrag mit dem ``ack`` gelöscht: ohne neue Meldung wäre der Tobie für HA verschwunden
     assert [o for o in out if isinstance(o, ev.Melden)] == [ev.Melden("unbekannt", UID_UNBEKANNT, None)]
-    assert h.modus == "spielt" and h.z.lern_wartet_bis is None and h.z.figur.art == "unbekannt"
+    assert h.modus == "pausiert" and h.z.lern_wartet_bis is None and h.z.figur.art == "unbekannt" and h.z.still_grund == "ohne_zuordnung"
 
 
 def test_abgelehnt_bekannt_spielt_sein_ziel_ohne_ton():
@@ -207,7 +207,7 @@ def test_abgelehnt_unter_stumm_gibt_den_hinweiston():
     h = wartet()
     h.sende(ev.StummBeginnt())
     out = h.sende(abgelehnt())
-    assert not hat_abspielen(out) and hat_ton(out, "hinweis") and h.modus == "gehalten"
+    assert not hat_abspielen(out) and h.modus == "gehalten"  # unter „stumm“ ist die Ansage der Hinweiston (Kern, Regel 2)
 
 
 # --- Frist 10 s -------------------------------------------------------------------------------------
@@ -218,9 +218,9 @@ def test_frist_zehn_sekunden_wirkt_wie_abgelehnt():
     assert h.takt(9.8) == []
     assert h.modus == "pausiert"
     out = h.takt(0.4)
-    assert hat_ton(out, "unbekannt") and [a.serie_id for a in hat_abspielen(out)] == ["ueb"]
+    assert hat_ton(out, "unbekannt") and not hat_abspielen(out)
     assert not any(isinstance(o, ev.Melden) for o in out)
-    assert h.modus == "spielt" and h.z.lern_wartet_bis is None
+    assert h.modus == "pausiert" and h.z.lern_wartet_bis is None and h.z.still_grund == "ohne_zuordnung"
 
 
 def test_frist_bekannter_tobie_spielt_sein_ziel():
@@ -237,7 +237,8 @@ def test_frist_laeuft_auf_mono_ein_sprung_der_wanduhr_aendert_nichts():
 
 def test_zuordnung_nach_der_frist_wechselt_wie_bei_liegendem_tobie_punkt_14():
     h = wartet()
-    h.takt(10.2)  # Überraschung läuft
+    h.takt(10.2)  # Frist um: Ansage, Stillsein
+    h.sende(ev.LernenGeaendert(False))  # ``learn`` endet nach dem ersten Tobie (der Harnisch hat keinen ``learn``)
     out = h.sende(konfig_mit(UID_UNBEKANNT, "s2"))
     assert [a.serie_id for a in hat_abspielen(out)] == ["s2"]
     assert h.modus == "spielt" and h.z.serie_id == "s2"
@@ -292,11 +293,11 @@ def test_anderer_tobie_nach_dem_ende_des_lernmodus_wird_normal_behandelt():
     assert h.modus == "spielt" and h.z.lern_wartet_bis is None
 
 
-def test_anderer_unbekannter_tobie_nach_dem_lernmodus_spielt_die_ueberraschung():
+def test_anderer_unbekannter_tobie_nach_dem_lernmodus_wird_angesagt_und_bleibt_still():
     h = wartet(UID_S1)
     h.sende(ev.LernenGeaendert(False))
     out = h.sende(A(UID_UNBEKANNT, "v3"))
-    assert hat_ton(out, "unbekannt") and [a.serie_id for a in hat_abspielen(out)] == ["ueb"]
+    assert hat_ton(out, "unbekannt") and not hat_abspielen(out) and h.z.still_grund == "ohne_zuordnung"
 
 
 # --- Konfiguration im Warten: nur ein anderes Ziel beendet es (Befund 1) --------------------------------
@@ -399,7 +400,7 @@ def test_warten_im_zustand_unbekannt_pausiert_speichert_den_zeiger_und_wartet():
     assert h.modus == "pausiert" and h.z.lern_wartet_bis is not None and h.z.unbekannt_seit is None
     assert not hat_abspielen(h.takt(9.0))
     out = h.takt(1.2)  # die Frist endet wie sonst
-    assert hat_ton(out, "unbekannt") and [a.serie_id for a in hat_abspielen(out)] == ["ueb"]
+    assert hat_ton(out, "unbekannt") and not hat_abspielen(out) and h.modus == "pausiert"
 
 
 def test_warten_im_zustand_unbekannt_bekannter_tobie_mit_neuer_vorgangs_id_wartet_ebenfalls():
@@ -474,11 +475,11 @@ def test_aufgelegt_unter_stumm_wartet_und_endet_mit_zuordnung_als_hinweiston():
 # --- Gesperrt und anderer Tobie im Warten (Befund 8) --------------------------------------------------
 
 
-def test_gesperrt_im_warten_beendet_es_und_spielt_wie_ohne_lernmodus_die_ueberraschung():
+def test_gesperrt_im_warten_beendet_es_und_sagt_gesperrt_wie_ohne_lernmodus():
     h = wartet(UID_S1)
     out = h.sende(ev.Gesperrt(6, "v3"))
-    assert [a.serie_id for a in hat_abspielen(out)] == ["ueb"] and not hat_ton(out, "unbekannt")
-    assert h.modus == "spielt" and h.z.lern_wartet_bis is None and h.z.figur.uid is None and h.z.figur.art == "gesperrt"
+    assert not hat_abspielen(out) and hat_ton(out, "gesperrt") and not hat_ton(out, "unbekannt")
+    assert h.modus == "pausiert" and h.z.still_grund == "gesperrt" and h.z.lern_wartet_bis is None and h.z.figur.uid is None and h.z.figur.art == "gesperrt"
     assert h.z.lern_ziel is None
 
 

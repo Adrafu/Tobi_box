@@ -128,7 +128,7 @@ Das Folge-Objekt von `serie/get` behält sein `alter_ab` (Shop-Alter der Folge) 
 Liest `serie.json` frisch und schreibt `alter_hand` (bzw. entfernt es) wie Befehl 38 (atomar, unbekannte Felder
 bleiben). Ausgabe: `{"serie": <Serie-Kurzform>}`. Ereignis `serien_geaendert` wie bei 38.
 Fehler: `serie_nicht_gefunden`, `medien_nicht_erreichbar`, `medien_schreibfehler`, `invalid_format` (Schema),
-`unauthorized` (Recht). Recht: **alltag** (A5, wie 38), auch für die Überraschungs-Serie (Tobias, AF-6). Setzen und
+`unauthorized` (Recht). Recht: **alltag** (A5, wie 38); die Überraschungs-Serie entfällt (Ohne Überraschung, 04.12.). Setzen und
 Löschen mit demselben Recht; der letzte Schreiber gewinnt (bewusste Folge aus A5, AF-19). Idempotent: ja. MQTT: –.
 
 ### 4.4 `data-model.md`
@@ -201,7 +201,7 @@ Kein Alter in Kachel oder Zeile (Platz; A6 verlangt es nicht).
 | Store hat Wert zu einer Folge, die es nicht mehr gibt, oder Wert 40, -1, `true` | zählt nicht |
 | Eintrag ohne Folgen | nur `alter_hand` oder keins |
 | `serie.json` hat `alter_hand: "4"` (Text) | gilt als fehlt; verschwindet beim nächsten Schreiben |
-| Überraschungs-Serie | wie jeder Eintrag (AF-6) |
+| Alte Überraschungs-Serie (bis zu ihrem Löschen in HA) | wie jeder Eintrag (AF-6). Ohne Überraschung, 04.12.: die Serie entfällt, dieser Fall bleibt nur für den Bestand |
 | Zusammenführen | siehe 3.3 |
 | Ältere Integration / ältere Seite | siehe 4 (Rückfall) |
 | Speichern scheitert | Meldung wie bei „Art ändern“, Blatt bleibt offen |
@@ -212,7 +212,7 @@ Kein Alter in Kachel oder Zeile (Platz; A6 verlangt es nicht).
 | Paket | Inhalt | Modell |
 |---|---|---|
 | **AF0** | Vertragsentwurf (Diff zu W und `data-model.md`) nach 4. in `vertrag_entwurf/`; Freigabe durch Tobias | Projektleitung |
-| **AF1** | Backend: Feld `alter_hand` in `Serie` (3.1), reine Funktion `eintrags_alter` (2.), Kurzform-Felder, Eingabe `alter` in `serien/list`, Befehl 66, Zusammenführen (3.3), Fähigkeit `alter`. **Tests:** Regel mit allen Fällen aus 6.; Filter ≤ X und `"ohne"`, mit `art`/`filter`/`text`, Blättern und `gesamt`; Schema-Fälle (`"ohne"` ja; `"Ohne"`, `true`, -1, 19, `"4"` nein) für `alter` und `alter_hand`; Befehl 66 setzen, löschen, ungültig, Recht (lesen nein, alltag ja), Überraschungs-Serie; `hello` meldet `alter`; Roundtrip `serie.json` mit Fremdfeldern und ungültigem Wert; `stand` unverändert; `serie/rename` und 38 erhalten `alter_hand`; Papierkorb und Wiederherstellen; Zusammenführen (Ziel ohne/mit Wert); `folge/verschieben`; Einzeltitel; Laufzeit mit 600 Einträgen und 2 000 Folgen. **Box:** ein Test in der Box-Suite, dass `library.py` eine `serie.json` mit `alter_hand` fehlerfrei liest | Sonnet |
+| **AF1** | Backend: Feld `alter_hand` in `Serie` (3.1), reine Funktion `eintrags_alter` (2.), Kurzform-Felder, Eingabe `alter` in `serien/list`, Befehl 66, Zusammenführen (3.3), Fähigkeit `alter`. **Tests:** Regel mit allen Fällen aus 6.; Filter ≤ X und `"ohne"`, mit `art`/`filter`/`text`, Blättern und `gesamt`; Schema-Fälle (`"ohne"` ja; `"Ohne"`, `true`, -1, 19, `"4"` nein) für `alter` und `alter_hand`; Befehl 66 setzen, löschen, ungültig, Recht (lesen nein, alltag ja); `hello` meldet `alter`; Roundtrip `serie.json` mit Fremdfeldern und ungültigem Wert; `stand` unverändert; `serie/rename` und 38 erhalten `alter_hand`; Papierkorb und Wiederherstellen; Zusammenführen (Ziel ohne/mit Wert); `folge/verschieben`; Einzeltitel; Laufzeit mit 600 Einträgen und 2 000 Folgen. **Box:** ein Test in der Box-Suite, dass `library.py` eine `serie.json` mit `alter_hand` fehlerfrei liest | Sonnet |
 | **AF2** | Seite: `altersKnoepfe`, Abschnitt „Alter“ im Blatt, Zähler, Zurücksetzen, `listenAnfrage`; Serien-Seite Anzeige (auch Einzeltitel) und Blatt „Alter festlegen“; Texte. **Tests** wie bei den vorhandenen: ohne Fähigkeit weder Abschnitt noch Menüpunkt; ohne `alter_ab` keine Anzeige; `aktiveEinstellungen` (Zahl und „ohne“ je 1); Zurücksetzen; `listenAnfrage` (Zahl als int); `aria-checked`; Neuladen ab Anfang nach Speichern | Sonnet |
 | **AF3** | Review durch frischen Agent (Code gegen dieses Design), dann Abnahme mit Tobias im echten HA, Schritt für Schritt | Sonnet / Tobias |
 

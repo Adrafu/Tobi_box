@@ -1,22 +1,18 @@
-"""CUJ 6 (AP 1.6): Gesperrter Tonie (Passwort unbekannt).
+"""CUJ 6 (AP 1.6): Gesperrter Tonie (Passwort unbekannt), seit „Ohne Überraschung“ (04.12.).
 
 Bewiesene Schritte von CUJ 6:
 
 * When: Die Firmware sendet ``LOCKED`` (echte Zeilenverarbeitung ``reader.Leser``, Vorgangs-ID ohne Kennung).
-  Then: Die Überraschungs-Serie spielt, von vorn, mit der Vorgangs-ID der Zeile; Protokollzeile
-  ``zugeordnet`` mit Ergebnis ``ueberraschung``.
+  Then: Die Box sagt „Diesen Tobie kann ich nicht lesen.“ (Ton ``gesperrt``, einmal) und bleibt still (Stillsein
+  ``gesperrt``, Ring blau pulsierend); es spielt nichts, es gibt keine Überraschungs-Serie mehr.
 * "Nicht zuordenbar (keine Kennung)": kein ``Melden`` (nichts landet in ``unknown.json``), kein Ton
   ``unbekannt``, keine Aktion.
-* "Kurze Aussetzer starten sie nicht neu": Eine zweite ``LOCKED``-Zeile ohne ``REMOVED`` dazwischen (Lesung
+* "Kurze Aussetzer sagen nichts neu an": Eine zweite ``LOCKED``-Zeile ohne ``REMOVED`` dazwischen (Lesung
   setzt aus, Firmware meldet erneut), eine Wiedermeldung nach ``HELLO`` mit derselben Vorgangs-ID und eine
-  Leser-Unterbrechung (Alarm, dann ``HELLO``, ``LOCKED``) innerhalb der Frist lassen den Ton weiterlaufen;
-  es gibt kein zweites ``Abspielen``. (Lücken bis 1,0 s erzeugen bei der Firmware gar keine Zeile, siehe
-  CUJ 8.)
-* Das Abheben (>= 1,1 s, ``REMOVED``) pausiert; ein neues Auflegen ist ein neues Auflegen und startet die
-  Überraschung wieder.
-* Ein gesperrter Tonie ersetzt keinen Tobie mit Kennung: erst ``LOCKED``, dann ein bekannter Tobie wechselt.
-
-Nicht doppelt geprüft: Fallbacks bei fehlender Überraschungs-Serie (``unit/test_session.py``).
+  Leser-Unterbrechung innerhalb der Frist geben keine zweite Ansage. (Lücken bis 1,0 s erzeugen bei der Firmware
+  gar keine Zeile, siehe CUJ 8.)
+* Das Abheben (>= 1,1 s, ``REMOVED``) beendet das Stillsein; ein neues Auflegen ist ein neues Auflegen und sagt wieder an.
+* Ein gesperrter Tonie ersetzt keinen Tobie mit Kennung: erst ``LOCKED``, dann ein bekannter Tobie spielt.
 """
 
 from __future__ import annotations
@@ -28,13 +24,11 @@ from fixtures import audio
 from tobibox import events as ev
 
 SERIE = "3f9a1c07b2d4"
-UEB = "c07d2e91a45b"
 UID = "04a1b2c3"
 
 
 def aufbau(medien):
     audio.erzeuge_serie(medien, "rabe", ["a.wav", "b.wav"], serie_id=SERIE, name="Rabe", dauer_s=20.0)
-    audio.erzeuge_serie(medien, "ueberraschung", ["ton.wav"], serie_id=UEB, typ="ueberraschung", dauer_s=8.0)
 
 
 @pytest.fixture
@@ -44,30 +38,33 @@ def box(tmp_path):
     return b
 
 
-def test_locked_startet_die_ueberraschung_von_vorn_ohne_melden_und_ohne_unbekannt_ton(box):
+def toene(box, ab=0):
+    return [t.ton for t in box.befehle(ev.TonSpielen, ab)]
+
+
+def test_locked_sagt_gesperrt_an_und_bleibt_still_ohne_melden(box):
     n = len(box.log)
     box.leser.locked()
-    (a,) = box.befehle(ev.Abspielen)
-    assert (a.serie_id, a.datei, a.position_s) == (UEB, "ton.wav", 0.0)
-    assert a.vorgang == box.kern.session.figur.vorgang and box.kern.session.figur.uid is None
-    assert box.modus == "spielt"
-    assert box.befehle(ev.Melden) == [] and box.befehle(ev.TonSpielen, n) == []
-    z = next(p for p in box.protokoll if p.ereignis == "zugeordnet")
-    assert (z.ergebnis, z.daten["serie"], z.daten["uid"]) == ("ueberraschung", UEB, None)
+    assert box.befehle(ev.Abspielen) == []
+    assert toene(box, n) == ["gesperrt"]
+    assert box.kern.session.figur.uid is None and (box.modus, box.kern.session.still_grund) == ("pausiert", "gesperrt")
+    assert box.befehle(ev.Melden) == []
+    assert not [p for p in box.protokoll if p.ereignis == "zugeordnet"]
+    (p,) = [p for p in box.protokoll if p.ereignis == "still"]
+    assert dict(p.daten)["grund"] == "gesperrt"
 
 
-def test_zweite_locked_zeile_ohne_removed_startet_nicht_neu(box):
+def test_zweite_locked_zeile_ohne_removed_sagt_nichts_neu_an(box):
     box.leser.locked()
     box.laufe(3.0)
     n = len(box.log)
     box.leser.locked()  # Aussetzer: Firmware meldet gesperrt erneut
     box.laufe(1.0)
-    assert box.befehle(ev.Abspielen, n) == [] and box.befehle(ev.Pausieren, n) == []
-    assert box.modus == "spielt" and box.player.spielt
-    assert box.player.elapsed == pytest.approx(4.0, abs=0.01)  # der Ton lief ohne Unterbrechung weiter
+    assert box.befehle(ev.Abspielen, n) == [] and toene(box, n) == []
+    assert box.kern.session.still_grund == "gesperrt" and not box.player.spielt
 
 
-def test_leser_neustart_mit_locked_innerhalb_der_frist_startet_nicht_neu(box):
+def test_leser_neustart_mit_locked_innerhalb_der_frist_sagt_nichts_neu_an(box):
     box.leser.locked()
     vorgang = box.kern.session.figur.vorgang
     box.laufe(3.0)
@@ -77,28 +74,21 @@ def test_leser_neustart_mit_locked_innerhalb_der_frist_startet_nicht_neu(box):
     box.leser.locked()  # derselbe gesperrte Tonie, seq=0 -> gleiche Vorgangs-ID
     assert box.kern.session.figur.vorgang == vorgang
     box.laufe(1.0)
-    assert box.befehle(ev.Abspielen, n) == [] and box.befehle(ev.Pausieren, n) == []
-    assert box.modus == "spielt"
+    assert box.befehle(ev.Abspielen, n) == [] and toene(box, n) == []
+    assert box.kern.session.still_grund == "gesperrt"
 
 
-def test_abheben_pausiert_und_neues_auflegen_startet_die_ueberraschung_wieder(box):
+def test_abheben_beendet_das_stillsein_und_neues_auflegen_sagt_wieder_an(box):
     box.leser.locked()
     box.laufe(3.0)
     box.leser.removed()
-    assert box.modus == "pausiert" and not box.player.spielt
+    assert box.modus == "pausiert" and box.kern.session.still_grund is None and not box.player.spielt
     n = len(box.log)
     box.leser.locked()
-    assert len(box.befehle(ev.Abspielen, n)) == 1 and box.modus == "spielt"
+    assert toene(box, n) == ["gesperrt"] and box.befehle(ev.Abspielen, n) == []
 
 
-def test_ueberraschung_spielt_bis_zum_ende_und_haelt_dann_an(box):
-    box.leser.locked()
-    box.laufe(8.5)  # Ton dauert 8 s
-    assert box.modus == "beendet" and not box.player.spielt
-    assert [p.grund for p in box.befehle(ev.Pausieren)] == ["folgenende"]
-
-
-def test_bekannter_tobie_nach_gesperrtem_ersetzt_die_ueberraschung(box):
+def test_bekannter_tobie_nach_gesperrtem_spielt(box):
     box.leser.locked()
     box.laufe(2.0)
     box.leser.removed()
@@ -108,12 +98,12 @@ def test_bekannter_tobie_nach_gesperrtem_ersetzt_die_ueberraschung(box):
     assert a.serie_id == SERIE and box.modus == "spielt"
 
 
-def test_gesperrter_tonie_waehrend_serie_spielt_wechselt_auf_ueberraschung(box):
-    """Firmware meldet bei Wechsel REMOVED + LOCKED; geht REMOVED verloren, wechselt es trotzdem."""
+def test_gesperrter_tonie_waehrend_serie_spielt_pausiert_sie_und_sagt_an(box):
+    """Firmware meldet bei Wechsel REMOVED + LOCKED; geht REMOVED verloren, wechselt es trotzdem (kein Abspielen mehr)."""
     box.leser.placed(UID)
     box.laufe(4.0)
     n = len(box.log)
     box.leser.locked()
-    (a,) = box.befehle(ev.Abspielen, n)
-    assert a.serie_id == UEB
+    assert box.befehle(ev.Abspielen, n) == [] and toene(box, n) == ["gesperrt"]
+    assert not box.player.spielt and (box.modus, box.kern.session.still_grund) == ("pausiert", "gesperrt")
     assert box.resume_json()["serien"][SERIE]["position_s"] == pytest.approx(4.0, abs=0.01)  # Serie gespeichert

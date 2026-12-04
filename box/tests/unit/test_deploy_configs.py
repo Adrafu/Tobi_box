@@ -406,3 +406,28 @@ def test_install_sh_prueft_pisugar_poweroff_nur_mit_hinweis():
 def test_alle_skripte_ausfuehrbar():
     for name in ["install.sh", "tobibox-audio-init.sh"]:
         assert (PI / name).stat().st_mode & 0o111, name
+
+
+def starter_text() -> str:
+    """So landet der Starter nach dem Schreiben durch install.sh auf der Box: Text zwischen ``<<STARTER`` und ``STARTER``, ``$OPT`` und ``\\$`` aufgelöst."""
+    text = (PI / "install.sh").read_text(encoding="utf-8")
+    opt = re.search(r"^OPT=(\S+)$", text, re.M).group(1)
+    roh = re.search(r"<<STARTER\n(.*?)\nSTARTER\n", text, re.S).group(1)
+    return roh.replace("\\$", "$").replace("$OPT", opt) + "\n"
+
+
+def test_install_sh_schreibt_den_starter_nach_usr_local_bin_tobibox():
+    text = (PI / "install.sh").read_text(encoding="utf-8")
+    assert re.search(r'install -m 0755 -o root -g root "\$STARTER_TMP" /usr/local/bin/tobibox', text)
+    s = starter_text()
+    assert s.startswith("#!/usr/bin/env bash\n")
+    assert "TOBIBOX_CONFIG" in s and "/opt/tobibox/config/tobibox.toml" in s
+    assert "sudo -u tobibox env TOBIBOX_CONFIG=" in s
+    assert "/opt/tobibox/venv/bin/tobibox" in s and "$OPT" not in s
+
+
+def test_starter_ist_gueltiges_shell(tmp_path):
+    datei = tmp_path / "tobibox"
+    datei.write_text(starter_text(), encoding="utf-8")
+    r = subprocess.run(["bash", "-n", str(datei)], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr

@@ -225,19 +225,33 @@ def nie_gleichzeitig(journal: list[str]) -> None:
             assert laeuft is None, f"Start mitten im Ton: {journal}"
 
 
+async def lernen_bereit(welt, serie=BAER):
+    """Ton und Start aus demselben Kern-Aufruf (Ohne Überraschung: der unbekannte Tobie spielt nichts mehr von selbst).
+
+    Lernmodus an, ``lernen_beginn`` zu Ende, Journal leer. Das nächste Auflegen eines unbekannten Tobies gibt
+    ``lernen_ende`` und das Lernziel in einer Ausgabe; der Ton ist dann Nummer 1 (``welt.ton.beende(1)``)."""
+    e = await welt.app.sim.zeile_zu_ereignis_async(json.dumps({"befehl": "learn", "typ": "serie", "serie": serie, "ttl": 60}))
+    welt.app.sim.ausgabe(e)
+    await welt.warte(lambda: welt.hat("ton:lernen_beginn:start"), "Lernton")
+    welt.ton.beende(0)
+    await welt.warte(lambda: welt.hat("ton:lernen_beginn:ende"))
+    welt.journal.clear()
+
+
 # --- Ton vor Hörspiel ----------------------------------------------------------------------------
 
 
 async def test_ton_und_abspielen_in_einer_ausgabe_start_erst_nach_dem_ende_des_tons(welt):
-    """Unbekannter Tobie: ``unbekannt`` und Überraschungs-Serie kommen aus demselben Kern-Aufruf."""
+    """Lernmodus: ``lernen_ende`` und das Lernziel kommen aus demselben Kern-Aufruf."""
+    await lernen_bereit(welt)
     welt.app.ereignisse.put_nowait(welt.aufgelegt(NEU))
-    await welt.warte(lambda: welt.hat("ton:unbekannt:start"), "Ton beginnt")
+    await welt.warte(lambda: welt.hat("ton:lernen_ende:start"), "Ton beginnt")
     await welt.ruhe(0.3)
     assert not any(z.startswith("abspielen") for z in welt.journal)  # der Ton läuft noch
     assert welt.spielt()  # der Kern hat entschieden; die Ausführung wartet
-    welt.ton.beende(0)
+    welt.ton.beende(1)
     await welt.warte(lambda: any(z.startswith("abspielen") for z in welt.journal), "Start nach dem Ton")
-    assert welt.journal == ["ton:unbekannt:start", "ton:unbekannt:ende", "abspielen c07d2e91a45b"]
+    assert welt.journal == ["ton:lernen_ende:start", "ton:lernen_ende:ende", f"abspielen {BAER}"]
     nie_gleichzeitig(welt.journal)
 
 
@@ -331,13 +345,15 @@ async def test_eine_tonfolge_pausiert_nur_einmal(welt):
 
 
 async def test_abheben_waehrend_des_tons_kein_start_der_ton_laeuft_zu_ende(welt):
+    await lernen_bereit(welt)
     welt.app.ereignisse.put_nowait(welt.aufgelegt(NEU))
-    await welt.warte(lambda: welt.hat("ton:unbekannt:start"))
+    await welt.warte(lambda: welt.hat("ton:lernen_ende:start"))
+    await welt.ruhe(0.2)  # der Kern hat entschieden, der wartende Start steht
     await welt.sende(ev.Abgehoben(1, "v1"))
     assert "pausieren" in welt.journal
-    assert not welt.hat("ton:unbekannt:abbruch")  # der Ton wird nicht abgebrochen
-    welt.ton.beende(0)
-    await welt.warte(lambda: welt.hat("ton:unbekannt:ende"), "Ton läuft zu Ende")
+    assert not welt.hat("ton:lernen_ende:abbruch")  # der Ton wird nicht abgebrochen
+    welt.ton.beende(1)
+    await welt.warte(lambda: welt.hat("ton:lernen_ende:ende"), "Ton läuft zu Ende")
     await welt.ruhe(0.3)
     assert not any(z.startswith("abspielen") for z in welt.journal)
     assert welt.app._start is None
@@ -346,10 +362,11 @@ async def test_abheben_waehrend_des_tons_kein_start_der_ton_laeuft_zu_ende(welt)
 
 async def test_neuer_start_ersetzt_den_wartenden_start(welt):
     """Anderer Tobie während des Tons: nur der neue Start läuft, der alte ist verworfen."""
+    await lernen_bereit(welt)
     welt.app.ereignisse.put_nowait(welt.aufgelegt(NEU, "v1"))
-    await welt.warte(lambda: welt.hat("ton:unbekannt:start"))
+    await welt.warte(lambda: welt.hat("ton:lernen_ende:start"))
     await welt.sende(ev.Abgehoben(1, "v1"), welt.aufgelegt(ANDERER, "v2"))
-    welt.ton.beende(0)
+    welt.ton.beende(1)
     await welt.warte(lambda: any(z.startswith("abspielen") for z in welt.journal))
     await welt.ruhe(0.2)
     assert [z for z in welt.journal if z.startswith("abspielen")] == [f"abspielen {RABE}"]
@@ -358,24 +375,28 @@ async def test_neuer_start_ersetzt_den_wartenden_start(welt):
 
 async def test_pausieren_ueberholt_keinen_verzoegerten_start(welt):
     """Hauptknopf während des Tons: die Pause gewinnt, der Start wird nie ausgeführt."""
+    await lernen_bereit(welt)
     welt.app.ereignisse.put_nowait(welt.aufgelegt(NEU))
-    await welt.warte(lambda: welt.hat("ton:unbekannt:start"))
+    await welt.warte(lambda: welt.hat("ton:lernen_ende:start"))
+    await welt.ruhe(0.2)  # der Kern hat entschieden, der wartende Start steht
     await welt.sende(ev.Hauptknopf("kurz"))
     assert welt.hat("pausieren")
     assert welt.app._start is None  # verworfen, nicht nur vertagt
-    welt.ton.beende(0)
-    await welt.warte(lambda: welt.hat("ton:unbekannt:ende"))
+    welt.ton.beende(1)
+    await welt.warte(lambda: welt.hat("ton:lernen_ende:ende"))
     await welt.ruhe(0.3)
     assert not any(z.startswith("abspielen") for z in welt.journal)
-    assert welt.journal.index("pausieren") < welt.journal.index("ton:unbekannt:ende")
+    assert welt.journal.index("pausieren") < welt.journal.index("ton:lernen_ende:ende")
 
 
 async def test_veralteter_start_wird_vor_dem_start_geprueft(welt):
     """Der Kern hat sich geändert, die Pause steckt aber noch in der Warteschlange: der Start gilt nicht mehr.
 
     ``gen`` allein reicht nicht (Abheben erhöht sie nicht); deshalb prüft der Start auch den Modus."""
+    await lernen_bereit(welt)
     welt.app.ereignisse.put_nowait(welt.aufgelegt(NEU))
-    await welt.warte(lambda: welt.hat("ton:unbekannt:start"))
+    await welt.warte(lambda: welt.hat("ton:lernen_ende:start"))
+    await welt.ruhe(0.2)  # der Kern hat entschieden, der wartende Start steht
     start = welt.app._start
     assert start is not None and start.befehl.gen == welt.app.kern.session.gen
     assert welt.app._start_gueltig(start.befehl) is None
@@ -387,8 +408,8 @@ async def test_veralteter_start_wird_vor_dem_start_geprueft(welt):
     teil = {**welt.app.kern.teil, "session": dataclasses.replace(welt.app.kern.session, gen=start.befehl.gen, modus="pausiert")}
     welt.app.kern = dataclasses.replace(welt.app.kern, teil=teil)
     assert welt.app._start_gueltig(start.befehl) == "nicht_mehr_spielt"
-    welt.ton.beende(0)
-    await welt.warte(lambda: welt.hat("ton:unbekannt:ende"))
+    welt.ton.beende(1)
+    await welt.warte(lambda: welt.hat("ton:lernen_ende:ende"))
     await welt.ruhe(0.3)
     assert not any(z.startswith("abspielen") for z in welt.journal)
 
@@ -409,15 +430,15 @@ async def test_pause_waehrend_des_tons_wird_nach_dem_ton_nicht_fortgesetzt(welt)
 
 
 async def test_tobie_wechsel_mit_ton_das_alte_hoerspiel_laeuft_nicht_in_den_ton(welt):
-    """Anderer Tobie (unbekannt) legt sich auf, während ein Hörspiel läuft: erst Ruhe, dann Ton, dann der neue Start."""
+    """Anderer Tobie (im Lernmodus) legt sich auf, während ein Hörspiel läuft: erst Ruhe, dann Ton, dann der neue Start."""
     await welt.sende(welt.aufgelegt(BEKANNT, "v1"))
-    welt.journal.clear()
+    await lernen_bereit(welt, RABE)
     welt.app.ereignisse.put_nowait(welt.aufgelegt(NEU, "v2"))
-    await welt.warte(lambda: welt.hat("ton:unbekannt:start"))
-    ton = welt.journal.index("ton:unbekannt:start")
+    await welt.warte(lambda: welt.hat("ton:lernen_ende:start"))
+    ton = welt.journal.index("ton:lernen_ende:start")
     assert "pausieren" in welt.journal[:ton] or "ton_pause_beginn" in welt.journal[:ton]  # das alte Hörspiel ist still
-    welt.ton.beende(0)
-    await welt.warte(lambda: welt.hat("abspielen c07d2e91a45b"))
+    welt.ton.beende(1)
+    await welt.warte(lambda: welt.hat(f"abspielen {RABE}"))
     assert "ton_pause_ende fortsetzen" not in welt.journal  # das alte Hörspiel kommt nicht zurück
     nie_gleichzeitig(welt.journal)
 
@@ -426,6 +447,7 @@ async def test_tobie_wechsel_mit_ton_das_alte_hoerspiel_laeuft_nicht_in_den_ton(
 
 
 async def test_haengender_ton_blockiert_den_start_nicht_laenger_als_das_zeitlimit(welt):
+    await lernen_bereit(welt)
     welt.ton.haengt = True
     welt.app.toene.ton_max_s = 0.3
     t0 = time.monotonic()
@@ -433,7 +455,7 @@ async def test_haengender_ton_blockiert_den_start_nicht_laenger_als_das_zeitlimi
     await welt.warte(lambda: any(z.startswith("abspielen") for z in welt.journal), "Start trotz hängendem Ton")
     dauer = time.monotonic() - t0
     assert 0.25 <= dauer < 1.5, dauer
-    assert welt.journal == ["ton:unbekannt:start", "ton:unbekannt:abbruch", "abspielen c07d2e91a45b"]
+    assert welt.journal == ["ton:lernen_ende:start", "ton:lernen_ende:abbruch", f"abspielen {BAER}"]
     assert welt.app.toene.ton_max_s == 0.3
     assert not welt.app.toene.beschaeftigt
 

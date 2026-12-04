@@ -34,10 +34,6 @@
       "sha256": "4500757dbf63d3663be3e6f97713128a6c69f52bdd7db8c6589c86381ae4106b",
       "lufs": -17.96
     },
-    "medien-sprache/ueberraschung/ton-01.mp3": {
-      "sha256": "9ca766b7fe1c2effcaf43ed8516ff7120a96e2dc5cd208cd4084f7bb0af92c70",
-      "lufs": -18.0
-    },
     "sounds/akku_leer.wav": {
       "sha256": "daba404820113196b6d5a52b8094bec74dad087f9581b4026ba1c7f768ae534d",
       "lufs": -18.0
@@ -48,6 +44,14 @@
     },
     "sounds/fehler.wav": {
       "sha256": "71131ab766c0383eb29c654e20bc5ba265595539e698540fa848c1b4a650bc93",
+      "lufs": -18.0
+    },
+    "sounds/fehlt.wav": {
+      "sha256": "f9923f9108d69a8f7eb01dbc7865fda7d628211788dd7efbbc0f177796bfa62e",
+      "lufs": -18.0
+    },
+    "sounds/gesperrt.wav": {
+      "sha256": "4c5860a80d2486d757e2fb3fc99b38a3033bd227c3b38eb475b7f4d2b025a2f9",
       "lufs": -18.0
     },
     "sounds/gute_nacht.wav": {
@@ -93,6 +97,14 @@
     "sounds/sprache/fehler.wav": {
       "sha256": "750d7b8f4d4ff609e3e4edbe57d497d6d59d14cc5d4ed72cc44ad2d70c8e8c6f",
       "lufs": -18.33
+    },
+    "sounds/sprache/fehlt.wav": {
+      "sha256": "f9923f9108d69a8f7eb01dbc7865fda7d628211788dd7efbbc0f177796bfa62e",
+      "lufs": -18.0
+    },
+    "sounds/sprache/gesperrt.wav": {
+      "sha256": "4c5860a80d2486d757e2fb3fc99b38a3033bd227c3b38eb475b7f4d2b025a2f9",
+      "lufs": -18.0
     },
     "sounds/sprache/gute_nacht.wav": {
       "sha256": "225845c53b703c0e3fad7bcb4f84f949729549e1d067496f0f4ad8ca494b0493",
@@ -167,8 +179,8 @@
       "lufs": -18.17
     },
     "sounds/sprache/unbekannt.wav": {
-      "sha256": "e212ad4504743619797741c39d828015f17832cf115f4ac4931501ab327eedbb",
-      "lufs": -18.06
+      "sha256": "bf0dd4fb40a79bd53a3a1b7782a173b657849f95baf502d677099c8e83cc9328",
+      "lufs": -18.0
     },
     "sounds/start.wav": {
       "sha256": "01c2ea94f0f5d166847ae3fbe219f0d6bac158cc52e9665f6a3e37ebace66104",

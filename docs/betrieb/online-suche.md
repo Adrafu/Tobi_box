@@ -32,7 +32,7 @@ Sie holt für Einträge und Folgen der Bibliothek:
 - Der Prüfgrund `serie_aus_interpret` oder `serie_aus_ordner` (Folge) wird von der Online-Suche **nie** aufgelöst. Den Namen bestätigst oder änderst du von Hand, oder du nimmst einen Namensvorschlag an. Das gilt auch für andere Gründe wie `teilweise_doppelt`, `track_teils_leer`, `track_doppelt`.
 - Felder, die ein Mensch gesetzt hat, werden nie überschrieben (Abschnitt 4). Ein eigenes Foto geht immer vor.
 
-Die Boxen merken nichts davon. Cover, Beschreibung und Alter bleiben in Home Assistant und gehen nicht auf die Box. Die Suche gilt nur für normale Einträge, nicht für die Überraschungs-Serie.
+Die Boxen merken nichts davon. Cover, Beschreibung und Alter bleiben in Home Assistant und gehen nicht auf die Box. Die Suche gilt nur für normale Einträge.
 
 Quellen und was dorthin geht:
 

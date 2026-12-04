@@ -297,12 +297,12 @@ async def test_ueberspringen_in_tobie_kleineres_spaeteres_ziel_wird_genommen(rsy
     assert st["uebersprungen"] == [1] and st["weggelassen_ab"] is None and st["weggelassen_anzahl"] == 1
 
 
-async def test_ueberraschungs_serie_passt_nicht_kein_platz(rsync_daemon):
+async def test_alter_grund_immer_passt_nicht_wird_uebersprungen_ohne_abbruch(rsync_daemon):
     d = rsync_daemon
     schreibe(d.quelle / "ue" / "f.mp3", b"x" * 500)
     sy, aus, sp = baue(d, [E("ue", "immer")], kap=100)
     await lauf(sy)
-    assert aus.abbruch() == "kein_platz" and dateien(d.box) == set()
+    assert aus.abbruch() != "kein_platz" and dateien(d.box) == set()  # ``immer`` = ``tobie``: übersprungen, kein Sonderabbruch
 
 
 async def test_verdraengen_loescht_vorab_abgewaehltes_dann_weggelassenes_niedrigster_vorrang_zuerst(rsync_daemon):

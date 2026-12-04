@@ -178,6 +178,9 @@ class Statussammler:
             "konfig": {"revision": k.revision, "liste_id": k.liste_id} if k is not None else {"revision": 0, "liste_id": ""},
             "update": dict(self.update),
         }
+        if z is not None and z.still is not None:
+            # Ohne Überraschung (04.12.): optionales Feld ``still``; ``serie_id`` und ``folge`` nur bei ``fehlt`` (``folge`` ``None`` bei einem Ziel ``serie``)
+            d["still"] = {"grund": z.still, **({"serie_id": z.still_serie, "folge": z.still_folge} if z.still == "fehlt" and z.still_serie is not None else {})}
         if self.zusatz is not None:
             d.update(self.zusatz())
         return d

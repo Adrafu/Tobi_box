@@ -126,9 +126,9 @@ class Themen:
 def optionen(serien: Sequence[ev.Serie]) -> list[str]:
     """Anzeigenamen der Serien für die Auswahl „Serie für Lernmodus“ (6.2).
 
-    Nur normale Serien (die Überraschungs-Serie ist kein Ziel). Bei doppelten Namen hängt die Box ` (<id>)` an.
+    Alle Serien der Bibliothek. Bei doppelten Namen hängt die Box ` (<id>)` an.
     Ohne Serie steht ein Platzhalter da, weil Home Assistant eine leere Liste nicht annimmt."""
-    normal = [s for s in serien if s.typ == "normal"]
+    normal = list(serien)
     zaehler = collections.Counter(s.name for s in normal)
     namen = [f"{s.name} ({s.id})" if zaehler[s.name] > 1 else s.name for s in normal]
     return namen or ["keine Serie"]

@@ -21,7 +21,6 @@ UID_UNBEKANNT = "04ffeedd"
 
 def aufbau(medien):
     audio.erzeuge_serie(medien, "rabe", ["a.wav", "b.wav", "c.wav"], serie_id=SERIE, name="Rabe", dauer_s=6.0)
-    audio.erzeuge_serie(medien, "ueberraschung", ["ton.wav"], serie_id="c07d2e91a45b", typ="ueberraschung", dauer_s=2.0)
 
 
 @pytest.fixture
@@ -131,21 +130,23 @@ def test_folge_nach_dem_ende_und_neustart_beginnt_der_folgen_tobie_von_vorn(box)
     assert (a.datei, a.position_s) == ("b.wav", 0.0)
 
 
-def test_folgen_tobie_auf_fehlende_folge_spielt_die_ueberraschung_ohne_melden(tmp_path):
+def test_folgen_tobie_auf_fehlende_folge_sagt_fehlt_an_und_bleibt_still_ohne_melden(tmp_path):
     zuordnungen = {UID_FOLGE: ev.Zuordnung("folge", SERIE, "gibt-es-nicht.wav")}
     box = CujBox(tmp_path, zuordnungen, aufbau)
     box.auflege(UID_FOLGE)
-    (a,) = abspielen_ab(box)
-    assert a.datei == "ton.wav" and a.serie_id == "c07d2e91a45b"
-    assert not box.befehle(ev.Melden)
-    assert any(p.ereignis == "folge_fehlt" for p in box.protokoll)
+    assert not abspielen_ab(box)
+    box.laufe(6.0)  # Antwortfrist (Ohne Überraschung, OÜ-W3): nichts da, nichts geholt
+    assert not abspielen_ab(box) and not box.befehle(ev.Melden)
+    assert [t.ton for t in box.befehle(ev.TonSpielen)].count("fehlt") == 1
+    assert (box.modus, box.kern.session.still_grund) == ("pausiert", "fehlt")
+    still = [p for p in box.protokoll if p.ereignis == "still"]
+    assert [dict(p.daten)["grund"] for p in still] == ["fehlt"]
 
 
-def test_unbekannter_tobie_spielt_die_ueberraschung_wie_ein_serien_tobie(box):
+def test_unbekannter_tobie_wird_angesagt_und_bleibt_still(box):
     box.auflege(UID_UNBEKANNT)
-    (a,) = abspielen_ab(box)
-    assert a.serie_id == "c07d2e91a45b" and box.kern.session.ziel == "serie"
-    box.laufe(2.5)
-    assert box.modus == "beendet"
-    z = box.resume_json()["serien"]["c07d2e91a45b"]
-    assert z["folge"] == "ton.wav" and z["position_s"] == 0.0  # einzige Folge: zyklisch wieder Folge 1
+    assert not abspielen_ab(box)
+    assert [t.ton for t in box.befehle(ev.TonSpielen)].count("unbekannt") == 1
+    assert [m.art for m in box.befehle(ev.Melden)] == ["unbekannt"]
+    box.laufe(20.0)
+    assert not abspielen_ab(box) and (box.modus, box.kern.session.still_grund) == ("pausiert", "ohne_zuordnung")

@@ -172,7 +172,7 @@ def leser_fehler(w):
 
 
 def medien_ohne_ueberraschung(w):
-    w.app.bibliothek = library.Bibliothek(tuple(s for s in w.app.bibliothek.serien if s.typ != "ueberraschung"), "keine")
+    w.app.bibliothek = library.Bibliothek(tuple(s for s in w.app.bibliothek.serien if s.typ != "ueberraschung"))
 
 
 def medien_ordner_weg(w):
@@ -180,7 +180,7 @@ def medien_ordner_weg(w):
 
 
 def medien_ohne_folge(w):
-    w.app.bibliothek = library.Bibliothek((), "keine")
+    w.app.bibliothek = library.Bibliothek(())
 
 
 def netz_offline(w):
@@ -210,15 +210,15 @@ TABELLE = [
     ("Leser: noch nie gemeldet", [leser_hallo_fehlt], [FEHLER, OK, OK, OK]),
     ("Leser: Protokoll unbekannt", [leser_protokoll_unbekannt], [FEHLER, OK, OK, OK]),
     ("Leser: Fehler des Chips", [leser_fehler], [FEHLER, OK, OK, OK]),
-    ("Medien: keine Überraschungs-Serie", [medien_ohne_ueberraschung], [OK, FEHLER, OK, OK]),
+    ("Medien: keine Überraschungs-Serie ist in Ordnung (Ohne Überraschung)", [medien_ohne_ueberraschung], [OK, OK, OK, OK]),
     ("Medien: Ordner fehlt", [medien_ordner_weg], [OK, FEHLER, OK, OK]),
-    ("Medien: keine Serie mit Folge", [medien_ohne_folge], [OK, FEHLER, OK, OK]),
+    ("Medien: lesbarer, aber leerer Ordner ist in Ordnung", [medien_ohne_folge], [OK, OK, OK, OK]),
     ("Netz: offline", [netz_offline], [OK, OK, FEHLER, OK]),
     ("Netz: Broker nicht verbunden", [netz_broker_getrennt], [OK, OK, FEHLER, OK]),
     ("Speicher: zu wenig frei", [speicher_knapp], [OK, OK, OK, FEHLER]),
     ("Speicher: freier Platz unbekannt", [speicher_unbekannt], [OK, OK, OK, FEHLER]),
     ("Speicher: Datei verloren seit dem Start", [datei_verloren], [OK, OK, OK, FEHLER]),
-    ("alle vier Prüfpunkte mit Fehler", [leser_getrennt, medien_ohne_folge, netz_offline, speicher_knapp], [FEHLER] * 4),
+    ("alle vier Prüfpunkte mit Fehler", [leser_getrennt, medien_ordner_weg, netz_offline, speicher_knapp], [FEHLER] * 4),
     ("Leser und Speicher mit Fehler", [leser_getrennt, datei_verloren], [FEHLER, OK, OK, FEHLER]),
 ]
 

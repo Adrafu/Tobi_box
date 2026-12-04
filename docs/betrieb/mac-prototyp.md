@@ -74,7 +74,7 @@ Gib `PING` ein und drücke Enter. Der Leser antwortet mit einer `HELLO`-Zeile.
 Lege eine Figur auf: Es erscheint eine `PLACED`-Zeile mit `uid=`. Diese
 Kennung brauchst du in Schritt 6.2. Ein gesperrter Tonie liefert nur `LOCKED`,
 ohne `uid`: Dort gibt es keine Kennung zu notieren, und er braucht auch keinen Eintrag
-in `config.json` (er spielt die Überraschungs-Serie von selbst). Beende den Monitor mit `Ctrl+C`, danach
+in `config.json` (er sagt nur „Diesen Tobie kann ich nicht lesen.“ und bleibt still). Beende den Monitor mit `Ctrl+C`, danach
 ist der USB-Port wieder frei. Nur ein Programm kann den Port gleichzeitig nutzen.
 
 ## 4. MPD einrichten und starten
@@ -139,9 +139,9 @@ die Datenbank von MPD ein:
 
 ## 5. Testserie anlegen
 
-Der Ordner `box/medien-sprache/` enthält schon vier gesprochene Serien: `test-serie` (drei
-Folgen), `lange-serie` (zwei Folgen zu 90 s), `track-test` (eine Folge aus drei Tracks) und
-`ueberraschung`. Genaueres steht im Abschnitt „Sprach-Töne und gesprochene Testmedien“ vor Abschnitt 12.
+Der Ordner `box/medien-sprache/` enthält schon drei gesprochene Serien: `test-serie` (drei
+Folgen), `lange-serie` (zwei Folgen zu 90 s) und `track-test` (eine Folge aus drei Tracks).
+Die frühere Serie `ueberraschung` ist entfallen (Ohne Überraschung, 04.12.). Genaueres steht im Abschnitt „Sprach-Töne und gesprochene Testmedien“ vor Abschnitt 12.
 Für eigene Tests legst du eine neue Serie an:
 
 ```
@@ -207,8 +207,8 @@ JSON
 Seit `schema_version` 2 braucht **jeder** Eintrag die Form
 `"KENNUNG": { "ziel": { … } }`. Die flache Form ohne `ziel` gibt es nur in
 `schema_version` 1. Für die NFC-Karte fügst du einen zweiten Eintrag mit der
-Kennung der Karte hinzu. Eine Figur mit Zuordnung zu `ueberraschung` brauchst du nicht: Der
-gesperrte Tonie spielt die Überraschungs-Serie von selbst.
+Kennung der Karte hinzu. Für einen gesperrten Tonie brauchst du keinen Eintrag: Er sagt
+„Diesen Tobie kann ich nicht lesen.“ und bleibt still.
 
 Nach jeder Änderung an `config.json` den Dienst neu starten.
 
@@ -272,10 +272,8 @@ Voraussetzung: Ein Tonie, dessen Passwort nicht zu deinem passt.
 
 So prüfst du es:
 
-- [ ] Gesperrten Tonie auflegen. Die Überraschung spielt („Überraschung! Das ist die Überraschungs-Serie.“, etwa 4 s).
-- [ ] Im Protokoll steht eine Zeile `zugeordnet` mit `ergebnis` `ueberraschung`
-      (die Serien-ID im Protokoll ist die zufällige ID der Serie, nicht der Name):
-      `grep '"ereignis":"zugeordnet"' ~/Tobi_box/box/var/log/tobibox.log | tail -1`.
+- [ ] Gesperrten Tonie auflegen. Die Ansage spielt („Diesen Tobie kann ich nicht lesen.“). Danach bleibt es still, ohne Meldung an HA.
+- [ ] Im Protokoll steht das Ereignis `session still` mit `grund` `gesperrt`.
 - [ ] Figur für unter 1 s abheben und sofort wieder auflegen. Der Ton läuft
       weiter und fängt nicht von vorn an.
 
@@ -427,8 +425,8 @@ tail -f ~/Tobi_box/box/var/log/tobibox.log | grep -E '"(aufgelegt|entprellt|zuge
 - [ ] Führe die Prüfungen aus Abschnitt 8 der Reihe nach vor (CUJ 1, 2, 5, 6, 8, 13).
 - [ ] Zusätzlich bei CUJ 1: Die Zeilen `aufgelegt`, `entprellt`, `zugeordnet`, `spielt`
       haben dieselbe `vorgang`-Kennung, und `aufgelegt` steht vor `abspielen`.
-- [ ] Zusätzlich bei CUJ 6: Die Zeile `zugeordnet` hat `ergebnis` `ueberraschung`.
-      Es entsteht keine Zeile mit „unbekannt“ und kein Eintrag in `box/var/unknown.json`.
+- [ ] Zusätzlich bei CUJ 6: Das Protokoll hat `session still` mit `grund` `gesperrt`.
+      Es entsteht keine Meldung an HA und kein Eintrag in `box/var/unknown.json`.
 - [ ] Zusätzlich bei CUJ 8: Auch ein Tobie, der nur am Rand aufliegt oder ein wenig
       gedreht wird, erzeugt keine Pause. Eine kurze Lücke (Tobie 0,8 s und 1,0 s
       anheben und wieder hinlegen, je 10 Mal) darf keine Zeile `abgehoben` erzeugen
@@ -618,7 +616,6 @@ Alles ist mit der freien Stimme „Thorsten“ (CC0) erzeugt, siehe `box/sounds/
 | `test-serie` | `5e1a0c7d9b31` | 3 Folgen, je „Test-Serie, Folge eins.“ (zwei, drei), danach 4 s Stille |
 | `lange-serie` | `7b3f2a6e8c14` | 2 Folgen zu je 90 s: „Lange Serie, Folge eins.“, dann alle 5 s „Folge eins, Sekunde fünf“, „…zehn“ bis „…fünfundachtzig“, dazu ein leiser Ton. Für den Rücksprung (3 s) und die 15-s-Regel (Entscheidung I) |
 | `track-test` | `9d4c1e5a2f68` | 1 Folge (`folge-01`) aus 3 Tracks, je 8 s: „Track eins von drei.“, „…zwei…“, „…drei…“ |
-| `ueberraschung` | `e2a8b6d0c397` | „Überraschung! Das ist die Überraschungs-Serie.“ (4 s), Typ `ueberraschung` |
 
 **Umstellen** in deiner eigenen `box/config/tobibox.toml` (zwei Zeilen):
 
@@ -635,7 +632,7 @@ löschen (oder auf `../sounds` setzen) und `music_directory` wieder auf `medien-
 
 **Was mit deinen Zuordnungen passiert.** Die Serien-IDs sind neu. Deine `config.json` zeigt auf
 `meine-testserie` und auf eine Serie `lang` mit deiner eigenen Datei `zaehlen.mp3` in `box/medien-beispiel/lang`.
-Die gibt es im neuen Ordner nicht; solche Tobies spielen dann die Überraschung. Zwei Wege:
+Die gibt es im neuen Ordner nicht; solche Tobies holen erst das Hörspiel und sagen dann „Dieses Hörspiel ist noch nicht auf der Box.“ und bleiben still. Zwei Wege:
 
 - Ordne mit `tobibox sim card <UID> --serie <ID>` neu zu (IDs in der Tabelle), oder
 - kopiere deine Serien in den neuen Ordner, z. B. `cp -R ~/Tobi_box/box/medien-beispiel/lang ~/Tobi_box/box/medien-sprache/`
@@ -743,8 +740,7 @@ Karte `<UID-KARTE>`.
 
 **Serien-ID statt Ordnername.** Bei `--serie` gehört die **ID** aus der Datei `serie.json`
 der Serie, nicht der Ordnername. Die IDs der gesprochenen Serien stehen im Abschnitt „Sprach-Töne und gesprochene Testmedien“:
-`test-serie` hat `5e1a0c7d9b31`, `lange-serie` `7b3f2a6e8c14`, `track-test` `9d4c1e5a2f68` und die
-Überraschungs-Serie `e2a8b6d0c397`. Eine unbekannte ID (oder Folge) lehnt `tobibox sim` ab
+`test-serie` hat `5e1a0c7d9b31`, `lange-serie` `7b3f2a6e8c14`, `track-test` `9d4c1e5a2f68`. Eine unbekannte ID (oder Folge) lehnt `tobibox sim` ab
 (Exit-Code 2); die Meldung nennt die vorhandenen Serien-IDs mit ihrem Anzeigenamen. Die ID liest du so nach:
 
 ```bash
@@ -752,8 +748,7 @@ grep '"id"' ~/Tobi_box/box/medien-sprache/test-serie/serie.json
 ```
 
 **Zu den Tönen.** Mit `[toene] ordner = "../sounds/sprache"` sagt die Box, was sie tut:
-`start` „Tobi Box ist bereit.“, `unbekannt` „Diesen Tobie kenne ich noch nicht. Hier ist eine
-Überraschung.“, `lernen_beginn` „Lernmodus an. Leg den neuen Tobie auf.“, `lernen_ende`
+`start` „Tobi Box ist bereit.“, `unbekannt` „Diesen Tobie kenne ich noch nicht.“, `gesperrt` „Diesen Tobie kann ich nicht lesen.“, `fehlt` „Dieses Hörspiel ist noch nicht auf der Box.“, `lernen_beginn` „Lernmodus an. Leg den neuen Tobie auf.“, `lernen_ende`
 „Lernmodus beendet.“, `fehler` „Da ist etwas schiefgegangen.“, `hinweis` ein kurzer, leiser Klang ohne Sprache (Entscheidung T, 10.11.).
 Mit den Piepsern (`box/sounds/`) gilt: `start` (0,5 s), `lernen_beginn` und `lernen_ende` (je 0,5 s),
 `unbekannt` (0,4 s), `hinweis` (0,1 s), `pruef_ok` (0,1 s, hoch) und `pruef_fehler` (0,4 s, tief).
@@ -890,20 +885,17 @@ grep -E '"ereignis":"(start|dienst_neustart|spielt)"' ~/Tobi_box/box/var/log/tob
       Echtes Einschalten (den Mac neu starten und den Dienst danach starten) hat dieselbe Wirkung,
       weil sich die Kennung des Starts ändert. Dabei muss der Tobie auf dem Leser liegen bleiben.
 
-### 12.5 Unbekannter Tobie: Überraschung, Meldung, Bestätigung
+### 12.5 Unbekannter Tobie: Ansage, Meldung, Bestätigung
 
 Hebe vorher einen Tobie ab, falls einer liegt.
 
 - [ ] Lege `<UID-NEU>` auf (ein Tobie, den du noch nie zugeordnet hast).
-      **Was du hörst:** Zuerst „Diesen Tobie kenne ich noch nicht. Hier ist eine Überraschung.“ (`unbekannt`), **bis
-      zum Ende**, und erst danach „Überraschung! Das ist die Überraschungs-Serie.“ (`ueberraschung`, 4 s). Die beiden
-      überlappen sich nie (Entscheidung L, 09.11.: Es spielen nie zwei Sachen gleichzeitig). Im Protokoll hat die
-      Zeile `zugeordnet` das Ergebnis `ueberraschung`; die Zeile `abspielen` mit Ergebnis `wartet_auf_toene` zeigt, dass
-      der Start auf das Ende des Tons wartete.
+      **Was du hörst:** „Diesen Tobie kenne ich noch nicht.“ (`unbekannt`), **bis zum Ende**. Danach bleibt die Box still
+      (kein Hörspiel, Entscheidung L, 09.11.: Es spielen nie zwei Sachen gleichzeitig). **Was du siehst:** Der Ring blinkt kurz
+      magenta, dann pulsiert er blau. Im Protokoll steht das Ereignis `session still` mit `grund` `ohne_zuordnung`.
 - [ ] Hebe `<UID-NEU>` ab, **während** der Ton `unbekannt` noch spricht (lege ihn auf und nimm ihn nach etwa 1 s wieder
-      weg). **Was du hörst:** Der Ton spricht zu Ende, danach bleibt es still. Die Überraschung startet nicht.
-      Im Protokoll steht `abspielen` mit Ergebnis `verworfen`, wenn der Start schon auf den Ton wartete (der Befehl
-      zum Abheben hat ihn verworfen), und der Tobie steht als „unbekannt“ in `unknown.json`.
+      weg). **Was du hörst:** Der Ton spricht zu Ende, danach bleibt es still. Ein Hörspiel startet nicht.
+      Der Tobie steht als „unbekannt“ in `unknown.json`.
 - [ ] Prüfe den Status:
 
 ```bash
@@ -936,19 +928,17 @@ den Lernmodus also nicht. Nach 2 Minuten ohne Tobie endet er von selbst
 beim Ende. `lernen_ende` kommt bei jedem Ende: Tobie aufgelegt (gelernt oder abgelehnt), Abbruch
 und Fristablauf. Ob gelernt oder abgelehnt wurde, hörst du also nicht am Ende-Ton, sondern nur
 an dem, was der Tobie danach spielt, und im Protokoll. Die Box wartet nach dem Auflegen **still** auf
-den HA-Ersatz (Entscheidung H, 07.11.): Sie spielt weder die Überraschung noch den Ton
+den HA-Ersatz (Entscheidung H, 07.11.): Sie spielt weder ein Hörspiel noch den Ton
 `unbekannt`, auch nicht bei einem neuen Tobie. Sobald die Zuordnung da ist (beim HA-Ersatz
 Bruchteile einer Sekunde), startet das Lernziel sofort. Wird der Tobie abgelehnt, oder kommt
 10 Sekunden lang keine Antwort, verhält sich die Box wie bei einem normalen Auflegen (ein
-bekannter Tobie spielt sein Ziel, ein neuer die Überraschung mit dem Ton `unbekannt` und steht danach wieder
-als „unbekannt“ in `unknown.json`).
+bekannter Tobie spielt sein Ziel, ein neuer spielt den Ton `unbekannt`, bleibt danach still (blau pulsierend) und steht als „unbekannt“ in `unknown.json`).
 Abheben beendet das Warten. Während des Wartens bewirken Hauptknopf, Vor und Zurück nichts; die
 Lautstärke wirkt.
 
 **Nacheinander, nie gleichzeitig (Entscheidung L, 09.11.).** Kommen Ton und Hörspiel aus demselben Anlass,
 spielt immer **zuerst der Ton bis zum Ende, dann das Hörspiel**. Das gilt auch hier: Nach dem Auflegen hörst du
-erst `lernen_ende` ganz, dann startet das Lernziel (oder, bei einem Tobie ohne Zuordnung, nach dem Ton `unbekannt` die
-Überraschung). Vorher überlappte sich das (zum Beispiel „Lernmodus beendet.“ mit „Test-Serie, Folge drei.“).
+erst `lernen_ende` ganz, dann startet das Lernziel (oder, bei einem Tobie ohne Zuordnung, nach dem Ton `unbekannt` bleibt es still). Vorher überlappte sich das (zum Beispiel „Lernmodus beendet.“ mit „Test-Serie, Folge drei.“).
 Ein Ton, der kommt, während ein Hörspiel schon läuft (zum Beispiel der Hinweiston bei Vor am letzten Track
 eines Folgen-Tobies), hält das Hörspiel kurz an und setzt es danach **an genau derselben Stelle** fort, ohne den
 3-s-Rücksprung. Das zählt nicht als Pause: Es wird kein Zeiger gespeichert, und der Status zeigt „spielt“.
@@ -961,8 +951,7 @@ tobibox sim learn --serie 5e1a0c7d9b31
 
 - [ ] Du siehst `{"ok": true}` und hörst einen Ton. `tobibox status` zeigt `Lernmodus: an`.
       Lege `<UID-NEU>` auf (hebe ihn vorher ab, falls er liegt).
-      **Was du hörst:** Nur ein kurzer Ton (`lernen_ende`), **kein** `unbekannt` und keine
-      Überraschung dazwischen; dann, sobald der Ton zu Ende ist (nie gleichzeitig), spielt der Tobie die Serie `test-serie` an dem Zeiger, an dem die Serie steht (nach 12.3
+      **Was du hörst:** Nur ein kurzer Ton (`lernen_ende`), **kein** `unbekannt` dazwischen; dann, sobald der Ton zu Ende ist (nie gleichzeitig), spielt der Tobie die Serie `test-serie` an dem Zeiger, an dem die Serie steht (nach 12.3
       Folge 1 oder 2). Im Protokoll steht eine Zeile mit Baustein `ha_ersatz`, Ereignis
       `zuordnung` und Ergebnis `ok`.
 
@@ -980,7 +969,7 @@ tobibox sim learn --serie 5e1a0c7d9b31 --folge folge-02.mp3
 ```
 
 - [ ] Lege `<UID-NEU-2>` auf.
-      **Was du hörst:** Wie in a) (nur `lernen_ende`, keine Überraschung; die Folge beginnt erst nach dem Ton), dann nur die Folge `folge-02.mp3` („Test-Serie, Folge zwei.“). Die Serie spielt
+      **Was du hörst:** Wie in a) (nur `lernen_ende`, kein `unbekannt`; die Folge beginnt erst nach dem Ton), dann nur die Folge `folge-02.mp3` („Test-Serie, Folge zwei.“). Die Serie spielt
       danach nicht weiter.
 - [ ] Prüfe mit `grep -A5 '"<UID-NEU-2>"' ~/Tobi_box/box/var/config.json`: `"typ": "folge"`,
       `"folge": "folge-02.mp3"`.
@@ -1667,7 +1656,7 @@ selbst; „ändern zu …“ geht als Auftrag an die Projektleitung.
 - [ ] **Gute Nacht** (warmes Orange, Glimmen, 4 s, 3 bis 8 %): wie in 13.4. Beim Ausblenden wird es schwächer.
 - [ ] **Stumm** (ganz dunkel rot, nach 5 s aus): wie in 13.5, Zeit auf 22:00 stellen. Vergleiche mit der bernsteinen Pause (10 %).
 - [ ] **Unbekannte Karte** (magenta blinkend, 1 s): Knopf „Unbekannter Tobie“ in der Oberfläche. Der Ring blinkt 1 s magenta (zwei Blinker),
-      danach zeigt er den normalen Zustand: grünes Atmen, denn die Überraschung spielt. Liegt vorher nichts auf der Box, läuft erst das
+      danach zeigt er blau pulsierend, denn die Box bleibt still. Liegt vorher nichts auf der Box, läuft erst das
       Lauflicht des Aufwachens (2 s) und danach blinkt der Ring. Bei einer **Leser-Unterbrechung** (bis zu 3 s nach einem
       Leser-Ausfall, während ein Tobie spielt; Abschnitt 11.3, USB-Kabel ziehen) blinkt der Ring dagegen **gelb und langsam** (Periode 2 s; Entscheidung V, 10.11.; Ergänzung 11.11.).
 - [ ] **Aus** (schwarz): leere Box oder Herunterfahren.

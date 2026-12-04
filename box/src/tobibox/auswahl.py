@@ -34,9 +34,11 @@ NAME = "auswahl.json"
 FILTER_NAME = "auswahl.filter"
 MAX_AUSWAHL = 256 * 1024  # eigene Obergrenze der Nachricht (mqtt-v1.md 1 und 3.9), getrennt von ``MAX_KONFIG``
 NACHRICHT_VERSION = 1
-GRUENDE = ("immer", "tobie", "haekchen", "alter", "neu")
+GRUENDE = ("tobie", "haekchen", "alter", "neu")
+#: Ohne Überraschung (04.12., P7): HA sendet den Grund ``immer`` nicht mehr; eine ältere Liste kann ihn noch haben, die Box liest ihn wie ``tobie``
+GRUND_ALT_IMMER = "immer"
 #: Stufen, in denen ein Eintrag, der nicht passt, übersprungen wird (O1); ab ``haekchen`` gilt streng (F3)
-UEBERSPRINGEN = ("immer", "tobie")
+UEBERSPRINGEN = ("tobie",)
 MB = 1024 * 1024
 
 GRENZE_PROZENT = 25  # Auswahl-Löschgrenze (R2): je Lauf und je 24 Stunden
@@ -190,6 +192,8 @@ def _parse_eintrag(i: int, e: object) -> Eintrag | None:
     serie, ordner, grund, b, folgen = e.get("serie"), e.get("ordner"), e.get("grund"), e.get("bytes", 0), e.get("folgen")
     if not isinstance(serie, str) or not 1 <= len(serie) <= 64 or "/" in serie or _hat_steuerzeichen(serie):
         return None
+    if grund == GRUND_ALT_IMMER:
+        grund = "tobie"
     if not ordner_gueltig(ordner) or grund not in GRUENDE or not _ganz(b) or b < 0:
         return None
     if folgen is not None:
@@ -368,7 +372,6 @@ class Plan:
     fehlt_bytes: int = 0
     bedarf_bytes: int = 0
     loeschliste: list[Einheit] = field(default_factory=list)  # Reihenfolge der Ausführung: erst a, dann b
-    immer_passt_nicht: bool = False
     #: Dateien (``(ordner, relpfad)``) der genommenen Einträge, die es auf der Quelle gibt
     dateien: dict[tuple[str, str], int] = field(default_factory=dict)
     #: ``ordner`` -> (ganz, Folgen) der genommenen Einträge (für Filter und Aufräumen)
@@ -428,7 +431,7 @@ def rechne_plan(
 
     ``frei``: freier Platz (``f_bavail × f_frsize``). ``fest``: Ordner der spielenden Serie und der Warteschlange: sie sind nicht löschbar und
     fallen aus Kapazität und Summe heraus (G2-11), ihr Platz steckt schon nicht in ``frei``.
-    ``nur_ohne_loeschen`` (O5 neu, beim Warten auf Bestätigung): nur Stufen ``immer`` und ``tobie``, Kapazität ist nur ``frei``,
+    ``nur_ohne_loeschen`` (O5 neu, beim Warten auf Bestätigung): nur die Stufe ``tobie``, Kapazität ist nur ``frei``,
     keine Löschliste."""
     fest = set(fest)
     plan = Plan()
@@ -483,7 +486,7 @@ def rechne_plan(
     streng_aus = False
     for e, dateien in brauchbar:
         if nur_ohne_loeschen and e.grund not in UEBERSPRINGEN:
-            continue  # beim Warten nur ``immer`` und ``tobie``
+            continue  # beim Warten nur ``tobie``
         schl = {(e.ordner, r): b for r, b in dateien.items()}
         neu_schl = {k: b for k, b in schl.items() if k not in gezaehlt}
         ist_fest = e.ordner in fest
@@ -512,8 +515,6 @@ def rechne_plan(
         gezaehlt_weg |= set(neu_weg)
         if e.grund in UEBERSPRINGEN:
             plan.uebersprungen.append(e.position)
-            if e.grund == "immer":
-                plan.immer_passt_nicht = True
         else:
             streng_aus = True
             if plan.weggelassen_ab is None:

@@ -716,6 +716,8 @@ class TonSpielen(Befehl):
         "pruef_ok",
         "pruef_fehler",
         "holen",
+        "gesperrt",
+        "fehlt",
     ]
 
 
@@ -750,6 +752,12 @@ class ZustandMelden(Befehl):
     track: int | None = None
     #: 04.12., W1: Die Sitzung wartet auf Medien und das Holen läuft (der Ring zeigt ``laedt``); ``session`` berechnet es wie ``kennzeichen``
     wartet_medien: bool = False
+    #: Ohne Überraschung (04.12.): der Grund des Stillseins (``still_grund`` der Sitzung); ``None`` außerhalb des Stillseins, gesetzt genau im Stillsein. Für den
+    #: Ring ``still`` und das Statusfeld ``still``. ``sitzung`` bekommt keinen neuen Wert.
+    still: Literal["ohne_zuordnung", "gesperrt", "fehlt"] | None = None
+    #: nur bei ``still="fehlt"``: das fehlende Ziel (``Ziel.serie_id``, ``Ziel.folge``; ``folge`` ist bei einem Ziel ``serie`` ``None``), für die Statuszeile in HA
+    still_serie: str | None = None
+    still_folge: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

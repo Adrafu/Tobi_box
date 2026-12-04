@@ -73,27 +73,28 @@ Ton-Regler ansehen: `amixer -c Headphones scontrols`. Es gibt `Tobi Hoerspiel` (
 
 Für den ersten Tobie-Test braucht der Pi ein Hörspiel. `sudo deploy/pi/install.sh --testmedien` kopiert die vier gesprochenen
 Serien aus `box/medien-sprache/` (wie am Mac, `docs/betrieb/mac-prototyp.md`) in `/var/lib/tobibox/medien`:
-`test-serie` (Serien-ID `5e1a0c7d9b31`), `lange-serie` (`7b3f2a6e8c14`), `track-test` (`9d4c1e5a2f68`), `ueberraschung` (`e2a8b6d0c397`).
+`test-serie` (Serien-ID `5e1a0c7d9b31`), `lange-serie` (`7b3f2a6e8c14`), `track-test` (`9d4c1e5a2f68`). Die frühere Serie `ueberraschung` (`e2a8b6d0c397`) wird nicht mehr kopiert (Ohne Überraschung, 04.12.); liegt sie von früher noch auf der Box, gilt sie als normale Serie.
 
 - Es kopiert nur Serienordner, die es dort **noch nicht gibt**. Vorhandenes wird weder überschrieben noch gelöscht. Besitz `tobibox`, für `mpd` lesbar.
 - MPD liest die Dateien danach neu ein (`update`; `auto_update` ist aus). Die Box liest die Bibliothek beim Start von `tobiboxd`;
   das Skript startet ihn am Ende ohnehin neu. Wer Medien von Hand dazukopiert: `sudo systemctl restart tobiboxd`.
 - Die Serien haben eine `serie.json` mit fester Serien-ID. Ein Ordner ohne `serie.json` spielt auch, mit dem Ordnernamen als ID
   (`box/src/tobibox/library.py`, `docs/data-model.md` Abschnitt 5).
-- `box/medien-beispiel/` (Piepser) wird bewusst nicht kopiert: Die Serie `ueberraschung` hätte dort einen anderen Inhalt und eine andere ID.
+- `box/medien-beispiel/` (Piepser) wird bewusst nicht kopiert.
 
 **Einen Tobie einer Serie zuordnen** (am Pi, ohne HA). Die Kennung (UID) kommt vom echten Leser: Tobie auflegen. Ein unbekannter
 Tobie steht danach in `unknown.json`; Kennung und Meldung zeigt
 
 ```
-sudo -u tobibox /opt/tobibox/venv/bin/tobibox status --config /opt/tobibox/config/tobibox.toml
+tobibox status
 ```
 
-(Zeile „Meldungen: KENNUNG (unbekannt, 1x) …“; die Kennung steht auch im Protokoll, `journalctl -u tobiboxd -b | grep aufgelegt`.) Zuordnen,
+(`install.sh` legt dafür den Starter `/usr/local/bin/tobibox` an: Er setzt die Konfiguration `/opt/tobibox/config/tobibox.toml` und
+startet das Werkzeug als Benutzer `tobibox`. Ohne Pfad und ohne `--config` geht es also von jedem Benutzer aus. Zeile „Meldungen: KENNUNG (unbekannt, 1x) …“; die Kennung steht auch im Protokoll, `journalctl -u tobiboxd -b | grep aufgelegt`.) Zuordnen,
 solange der Dienst läuft (der Sim-Socket `/var/lib/tobibox/sim.sock` gehört `tobibox`, daher `sudo -u tobibox`):
 
 ```
-sudo -u tobibox /opt/tobibox/venv/bin/tobibox sim --config /opt/tobibox/config/tobibox.toml card KENNUNG --serie 5e1a0c7d9b31
+tobibox sim card KENNUNG --serie 5e1a0c7d9b31
 ```
 
 Das schreibt `/var/lib/tobibox/config.json` (`tobibox sim card`, `box/src/tobibox/cli.py`; am Mac derselbe Befehl, `mac-prototyp.md` Abschnitt 6.2 und

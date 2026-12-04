@@ -115,7 +115,7 @@ def sammle_status(kfg: konfig_modul.BoxKonfig) -> dict:
     # B13/B14: die Dauern aus ``var/dauern.json`` nur lesen (``status`` schreibt nie, auch nicht als anderer Benutzer ohne Schreibrecht); ohne Zugriff wie bisher
     messung = selftest.messe(kfg.pfade.medien, dauern=dauerspeicher.DauerSpeicher(kfg.pfade.zustand / dauerspeicher.NAME, nur_lesen=True),
                             teilfolgen=kfg.pfade.zustand / library.TEILFOLGEN_DATEI)
-    bib = messung.bibliothek or library.Bibliothek((), "keine")
+    bib = messung.bibliothek or library.Bibliothek(())
 
     zustand = kfg.pfade.zustand
     resume, r_hinweis = _lese_json(zustand / "resume.json", store.parse_resume)
@@ -173,7 +173,6 @@ def sammle_status(kfg: konfig_modul.BoxKonfig) -> dict:
             "pfad": str(kfg.pfade.medien),
             "serien": len(bib.serien),
             "folgen": folgen,
-            "ueberraschung": bib.ueberraschung_status,
         },
         "speicher": {
             "zustand": OK if (r_hinweis in ("", "fehlt") and c_hinweis in ("", "fehlt")) else FEHLER,
@@ -259,7 +258,7 @@ def formatiere(st: dict) -> str:
         f"Dienst:    {st['dienst']}",
         *_live_zeilen(st.get("live")),
         f"Leser:     {st['leser']['zustand']}  {st['leser']['letztes']}",
-        "Medien:    {zustand}  {serien} Serien, {folgen} Folgen, Überraschung: {ueberraschung} ({pfad})".format(**st["medien"]),
+        "Medien:    {zustand}  {serien} Serien, {folgen} Folgen ({pfad})".format(**st["medien"]),
         "Speicher:  {zustand}  Zeiger: {resume}; Konfiguration: {config} ({pfad})".format(**st["speicher"]),
         _offen_zeile(st["offene_meldungen"]),
         "Eingerichtet: " + ", ".join(f"{n} {w or '-'}" for n, w in (
@@ -294,7 +293,7 @@ def _pruefe_ziel(medien: Path, serie_id: str | None, folge: str | None, teilfolg
     if serie_id is None:
         return None
     bib = library.lade_bibliothek(medien, leise=True, teilfolgen=teilfolgen)
-    normale = [s for s in bib.serien if s.typ == "normal"]
+    normale = list(bib.serien)
     vorhanden = ", ".join(f"{s.id} ({s.name})" for s in normale) or "keine"
     serie = next((s for s in normale if s.id == serie_id), None)
     if serie is None:

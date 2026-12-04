@@ -343,8 +343,7 @@ Feld für Feld im Chat; Entscheidungen in `docs/egm/online-suche/resolve.md` Run
 
 ### 5.2 Suche von Hand (Administrator)
 
-1. Serienseite → „⋯“ → „Online suchen“, auch im „⋯“ einer Folge. Nur bei `typ = normal` (nicht bei der
-   Überraschungs-Serie), auch bei Einzeltiteln (GR-23).
+1. Serienseite → „⋯“ → „Online suchen“, auch im „⋯“ einer Folge. Nur bei `typ = normal`, auch bei Einzeltiteln (GR-23). (Ohne Überraschung, 04.12.: der Zusatz „nicht bei der Überraschungs-Serie“ entfällt, weil es die Serie nicht mehr gibt.)
 2. Blatt mit Suchfeld (vorbelegt), Trefferliste mit Cover-Vorschau, Titel, Reihe, Nummer, Quelle („Apple“, „Tonies“),
    Tracks. Höchstens 10 Treffer. Früher abgelehnte Treffer erscheinen mit der Marke „früher abgelehnt“.
 3. Tipp auf einen Treffer: **Übersicht** je Feld „heute → neu“ mit Häkchen, alle gesetzt außer Felder „von Hand“ (Hinweis

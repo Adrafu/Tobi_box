@@ -40,9 +40,9 @@ def test_zielwert_ist_der_von_rsgain_und_steht_im_design():
 
 def test_alle_erzeugten_ordner_sind_im_manifest():
     namen = {rel(d) for d in DATEIEN}
-    assert len([n for n in namen if n.startswith("sounds/sprache/")]) == 22
-    assert len([n for n in namen if n.startswith("sounds/") and "/sprache/" not in n]) == 13
-    assert len([n for n in namen if n.startswith("medien-sprache/") and n.endswith(".mp3")]) == 9
+    assert len([n for n in namen if n.startswith("sounds/sprache/")]) == 24
+    assert len([n for n in namen if n.startswith("sounds/") and "/sprache/" not in n]) == 15
+    assert len([n for n in namen if n.startswith("medien-sprache/") and n.endswith(".mp3")]) == 8
 
 
 # --- ohne ffmpeg: festgehaltene Werte ------------------------------------------------------------------

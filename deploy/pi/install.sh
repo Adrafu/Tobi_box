@@ -269,6 +269,25 @@ else
     TODO+=("$OPT/config/tobibox.toml korrigieren (siehe Warnung oben)")
 fi
 rm -f "$KONFIG_FEHLER"
+# Starter /usr/local/bin/tobibox, damit "tobibox status" ohne Pfad und ohne --config geht. Jeder Lauf schreibt ihn neu.
+# Die Escapes (\$) sind Absicht: nur $OPT wird beim Schreiben eingesetzt, der Rest steht so im Starter.
+STARTER_TMP="$(mktemp)"
+cat >"$STARTER_TMP" <<STARTER
+#!/usr/bin/env bash
+# Tobi Box: Starter für das Werkzeug tobibox (von deploy/pi/install.sh geschrieben, bei jedem Lauf neu; nicht von Hand ändern).
+# Setzt TOBIBOX_CONFIG auf die Box-Konfiguration, wenn nichts anderes gesetzt ist. Läuft der Aufruf nicht als tobibox,
+# startet er das Werkzeug als Benutzer tobibox (wie der Dienst; der Sim-Socket gehört tobibox).
+set -euo pipefail
+TOBIBOX_CONFIG="\${TOBIBOX_CONFIG:-$OPT/config/tobibox.toml}"
+if [ "\$(id -un)" = "tobibox" ]; then
+    export TOBIBOX_CONFIG
+    exec $OPT/venv/bin/tobibox "\$@"
+fi
+exec sudo -u tobibox env TOBIBOX_CONFIG="\$TOBIBOX_CONFIG" $OPT/venv/bin/tobibox "\$@"
+STARTER
+install -m 0755 -o root -g root "$STARTER_TMP" /usr/local/bin/tobibox
+rm -f "$STARTER_TMP"
+info "geschrieben: /usr/local/bin/tobibox (Aufruf: tobibox status)"
 
 # ---------------------------------------------------------------------------------------------------------
 schritt "8/13 Leser (ESP32-S3): udev-Regel"

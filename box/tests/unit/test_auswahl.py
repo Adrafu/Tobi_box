@@ -39,8 +39,9 @@ def test_gueltige_auswahl_wird_gelesen():
     assert ra.gueltig
     auswahl = ra.auswahl
     assert [x.ordner for x in auswahl.eintraege] == ["ueberraschung", "x"]
+    assert [x.grund for x in auswahl.eintraege] == ["tobie", "tobie"]  # Ohne Überraschung: ``immer`` wird wie ``tobie`` gelesen
     assert auswahl.eintraege[1].folgen == ("f1.mp3", "f2.mp3")
-    assert auswahl.eintraege[1].position == 1 and auswahl.eintraege[1].rang == 1
+    assert auswahl.eintraege[1].position == 1 and auswahl.eintraege[1].rang == 0
     assert auswahl.ungueltige == 0 and auswahl.revision == 1764547200
 
 
@@ -213,9 +214,10 @@ def test_ueberspringen_in_immer_und_tobie_aber_nicht_dahinter():
     assert p.weggelassen_anzahl == 1 and p.fehlt_bytes == 80
 
 
-def test_ueberraschungs_serie_passt_nicht():
+def test_alter_grund_immer_wird_wie_tobie_behandelt_und_hat_keine_sonderregel():
     p = plan([e(0, "ue", "immer")], quelle(ue={"u": 500}), frei=50)
-    assert p.immer_passt_nicht and p.genommen == []
+    assert p.genommen == [] and p.uebersprungen == [0]
+    assert not hasattr(p, "immer_passt_nicht")
 
 
 def test_reserve_zaehlt_einmal():

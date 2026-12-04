@@ -1,4 +1,4 @@
-"""Bibliothek aus dem Medienordner: Reihenfolge, Ordner ohne serie.json, doppelte IDs, Überraschungs-Serie."""
+"""Bibliothek aus dem Medienordner: Reihenfolge, Ordner ohne serie.json, doppelte IDs."""
 
 from __future__ import annotations
 
@@ -73,8 +73,7 @@ def test_beispielbibliothek(tmp_path):
     rabe = bib.serie("3f9a1c07b2d4")
     assert rabe.name == "Der kleine Rabe" and rabe.ordner == "rabe"
     assert rabe.folgen == ("folge-01.wav", "folge-02.wav", "folge-03.wav")
-    assert bib.ueberraschung_status == "ok"
-    assert library.finde_ueberraschung(bib.serien).id == "c07d2e91a45b"
+    assert bib.serie("c07d2e91a45b").typ == "normal"  # alte Überraschungs-Serie: wie ``normal`` gelesen (P7)
     assert bib.ereignis().serien == bib.serien
 
 
@@ -182,43 +181,22 @@ def test_medienordner_fehlt(tmp_path, protokoll):
     assert "medienordner_fehlt" in ereignisse(protokoll)
 
 
-# --- Überraschungs-Serie --------------------------------------------------------
+# --- Alte Überraschungs-Serie (Ohne Überraschung, P7) ---------------------------
 
 
-def test_ueberraschung_nur_ueber_typ_nicht_ueber_id_oder_namen(tmp_path):
-    erzeuge_serie(tmp_path, "ueberraschung", ["a.wav"], serie_id="ueberraschung", name="Überraschung")
+def test_alte_ueberraschungs_serie_wird_wie_normal_gelesen(tmp_path, protokoll):
+    erzeuge_serie(tmp_path, "u", ["a.wav"], serie_id="u", typ="ueberraschung")
+    erzeuge_serie(tmp_path, "s", ["a.wav"], serie_id="s")
     bib = lade_bibliothek(tmp_path)
-    assert bib.ueberraschung_status == "keine"
-    assert library.finde_ueberraschung(bib.serien) is None
+    assert {s.id: s.typ for s in bib.serien} == {"u": "normal", "s": "normal"}
+    assert "ueberraschung_ungueltig" not in ereignisse(protokoll)
+    assert not hasattr(bib, "ueberraschung_status")
 
 
-def test_keine_ueberraschung(tmp_path, protokoll):
+def test_fehlende_ueberraschung_ist_kein_fehler(tmp_path, protokoll):
     erzeuge_serie(tmp_path, "s", ["a.wav"])
-    bib = lade_bibliothek(tmp_path)
-    assert bib.ueberraschung_status == "keine"
-    assert "ueberraschung_ungueltig" in ereignisse(protokoll)
-
-
-def test_mehr_als_eine_ueberraschung(tmp_path, protokoll):
-    erzeuge_serie(tmp_path, "u1", ["a.wav"], serie_id="u1", typ="ueberraschung")
-    erzeuge_serie(tmp_path, "u2", ["a.wav"], serie_id="u2", typ="ueberraschung")
-    bib = lade_bibliothek(tmp_path)
-    assert bib.ueberraschung_status == "mehrere"
-    assert library.finde_ueberraschung(bib.serien) is None
-    assert len(bib.serien) == 2  # beide bleiben normal ladbar
-
-
-def test_leere_ueberraschung(tmp_path):
-    erzeuge_serie(tmp_path, "u", [], serie_id="u", typ="ueberraschung")
-    bib = lade_bibliothek(tmp_path)
-    assert bib.ueberraschung_status == "leer"
-    assert library.finde_ueberraschung(bib.serien) is None
-
-
-def test_ueberraschung_ohne_dateien_im_ordner_ist_leer(tmp_path):
-    ordner = erzeuge_serie(tmp_path, "u", ["a.wav"], serie_id="u", typ="ueberraschung")
-    (ordner / "a.wav").unlink()
-    assert lade_bibliothek(tmp_path).ueberraschung_status == "leer"
+    lade_bibliothek(tmp_path)
+    assert "ueberraschung_ungueltig" not in ereignisse(protokoll)
 
 
 def test_ungueltiges_utf8_im_dateinamen_sortiert_und_laedt(tmp_path, protokoll):

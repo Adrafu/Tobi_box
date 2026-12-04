@@ -26,7 +26,7 @@ Ablauf eines Syncs:
 
 **Auswahl je Box (01.12., ``docs/designs/auswahl-je-box.md``).** Hat die Box eine Auswahl gespeichert (``AuswahlSpeicher``), läuft statt des
 Spiegelns ``_durchfuehren_auswahl``: Quelle ohne Auswahlregeln listen (``--list-only -r``, echte Größen), Plan (Kapazität nur aus wirklich
-Löschbarem, Vorrang, Überspringen in ``immer``/``tobie``, ab ``haekchen`` streng), zwei Schutzgrenzen (25 % je Lauf und je 24 Stunden, rsync-Schutz
+Löschbarem, Vorrang, Überspringen in ``tobie``, ab ``haekchen`` streng), zwei Schutzgrenzen (25 % je Lauf und je 24 Stunden, rsync-Schutz
 in Dateien) mit Warten auf Bestätigung, Trockenlauf, Platzprüfung, Vorab-Löschen, Holen mit **einer** Filterdatei ``var/auswahl.filter``
 (``--include-from``, keine eigenen ``--exclude`` mehr), Aufräumen über Umbenennen in ``.loeschen-<n>``. Ohne je gesehene Auswahl bleibt das
 bisherige Spiegeln (P7). Eine ungültige Auswahl ohne gespeicherten Stand bricht mit ``auswahl_ungueltig`` ab (P8).
@@ -1113,8 +1113,6 @@ class Sync:
         sp.merke_stand(stand_aus_plan(plan, a))
         await asyncio.to_thread(self._teilfolgen_hauptteil, plan, quelle, lokal)  # W1 (5.3, R2-4): Soll-Tracks der Ordner-Folgen im Plan mit fehlenden Tracks
         await asyncio.to_thread(self._raeume_teildateien, plan.dateinamen, wall, zeit_ok)
-        if plan.immer_passt_nicht:
-            raise _Abbruch("kein_platz", "schon die Überraschungs-Serie passt nicht")
 
         # 3. Auswahl-Löschgrenze (5.4)
         gesehen = sp.bestaetigt_fuer(a.revision, "auswahl")  # CB-7: genau die Bestätigung, die ``_pruefe_grenzen`` sieht
@@ -1200,7 +1198,7 @@ class Sync:
         self, sp: AuswahlSpeicher, a, plan: Plan, quelle, lokal, fest: set[str], reserve: int, wartet: dict, namen: list[str],
         gesehen: dict | None,
     ) -> tuple[int, int, int]:
-        """Warten auf die Bestätigung (O5 neu, 5.4): nichts löschen, aber die Ziele der Stufen ``immer`` und ``tobie`` holen, die **ohne Löschen**
+        """Warten auf die Bestätigung (O5 neu, 5.4): nichts löschen, aber die Ziele der Stufe ``tobie`` holen, die **ohne Löschen**
         passen (Kapazität nur ``frei``). ``wartet`` steht im Speicher, **bevor** ``SyncFertig`` hinausgeht (der Statussammler liest es dort)."""
         # CB-7: ``gesehen`` ist die Bestätigung, die die Prüfung dieses Laufs vorfand. Kam inzwischen eine andere an, wird sie nicht überschrieben:
         # Der Lauf wartet nicht, ``app`` startet danach den bestätigten Lauf (``_nachlauf``).

@@ -137,7 +137,7 @@ async def test_frueher_frueh_dienst_spielt_in_der_kurzen_zeit_vor_bereit_der_ker
 
 
 async def test_fruehton_laeuft_noch_hinweis_des_kerns_wartet_auf_fertig(baue):
-    """Doppel-Ton-Tabelle, letzte Zeile: Frühton läuft noch, der Kern will einen Ton (unbekannter Tobie)."""
+    """Doppel-Ton-Tabelle, letzte Zeile: Frühton läuft noch, der Kern will einen Ton (unbekannter Tobie, dann Stillsein)."""
     w = baue()
     fruehton.lege_marke_an(fruehton.START, w.marken)
     await w.starte()
@@ -148,7 +148,8 @@ async def test_fruehton_laeuft_noch_hinweis_des_kerns_wartet_auf_fertig(baue):
         assert fruehton.ersetze_marke(fruehton.FERTIG, w.marken)  # Frühdienst ist fertig
         await w.warte(lambda: "unbekannt" in w.toene(), "Ton nach dem Frühton")
         w.ton.beende(0)
-        await w.warte(lambda: any(z.startswith("abspielen") for z in w.journal), "Hörspiel nach dem Ton")
+        await w.ruhe(0.3)
+        assert not any(z.startswith("abspielen") for z in w.journal)  # Ohne Überraschung: nach dem Ton still
         nie_gleichzeitig(w.journal)
         assert not fruehton.pfad(w.marken).exists()
     finally:

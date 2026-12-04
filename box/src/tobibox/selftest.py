@@ -53,11 +53,6 @@ def pruefe_medien(serien: Iterable[ev.Serie] | None) -> Pruefpunkt:
     if serien is None:
         return Pruefpunkt("medien", False, "Medienordner nicht lesbar")
     serien = tuple(serien)
-    if not any(s.folgen for s in serien):
-        return Pruefpunkt("medien", False, "keine Serie mit Folge")
-    status = library.ueberraschung_status(serien)
-    if status != "ok":
-        return Pruefpunkt("medien", False, f"Überraschungs-Serie: {status}")
     return Pruefpunkt("medien", True, f"{len(serien)} Serien")
 
 

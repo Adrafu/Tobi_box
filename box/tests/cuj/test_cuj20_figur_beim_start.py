@@ -22,12 +22,10 @@ UID = "04a1b2c3"
 UID_ANDERS = "04a1b2c4"
 UID_FOLGE = "04a1b2c5"  # Folge b.wav
 UID_UNBEKANNT = "04ffeedd"
-UEBERRASCHUNG = "c07d2e91a45b"
 
 
 def aufbau(medien):
     audio.erzeuge_serie(medien, "rabe", ["a.wav", "b.wav", "c.wav"], serie_id=SERIE, name="Rabe", dauer_s=20.0)
-    audio.erzeuge_serie(medien, "ueberraschung", ["ton.wav"], serie_id="c07d2e91a45b", typ="ueberraschung", dauer_s=2.0)
 
 
 @pytest.fixture
@@ -171,13 +169,13 @@ def test_einschalten_bekannter_tobie_liegt_schon_spielt_am_gespeicherten_zeiger(
     assert box.modus == "spielt"
 
 
-def test_einschalten_unbekannter_tobie_liegt_schon_spielt_die_ueberraschung(box):
+def test_einschalten_unbekannter_tobie_liegt_schon_wird_angesagt_und_bleibt_still(box):
     box.neustart_nach_einschalten()
     n = len(box.log)
     box.auflege(UID_UNBEKANNT, "v2")
-    (a,) = box.befehle(ev.Abspielen, n)
-    assert a.serie_id == UEBERRASCHUNG and a.datei == "ton.wav"
-    assert box.modus == "spielt"
+    assert box.befehle(ev.Abspielen, n) == []  # Ohne Überraschung: keine Überraschungs-Serie
+    assert [t.ton for t in box.befehle(ev.TonSpielen, n)] == ["unbekannt"]
+    assert (box.modus, box.kern.session.still_grund) == ("pausiert", "ohne_zuordnung")
 
 
 def test_einschalten_ohne_zeiger_beginnt_bei_folge_1(box):
@@ -188,18 +186,19 @@ def test_einschalten_ohne_zeiger_beginnt_bei_folge_1(box):
     assert (a.datei, a.position_s) == ("a.wav", 0.0)
 
 
-def test_dienst_neustart_unbekannter_tobie_bleibt_pausiert_ohne_ueberraschung(box):
+def test_dienst_neustart_unbekannter_tobie_bleibt_still_ohne_ansage(box):
     box.auflege(UID_UNBEKANNT)
     box.laufe(1.0)
-    assert box.modus == "spielt"
+    assert box.modus == "pausiert" and box.kern.session.still_grund == "ohne_zuordnung"
     box.neustart()
     n = len(box.log)
     box.auflege(UID_UNBEKANNT, "v2")
     ohne_wiedergabe(box, n)
-    assert box.modus == "pausiert"
-    box.sende(ev.Hauptknopf("kurz"))  # Hauptknopf spielt die Überraschung
-    (a,) = box.befehle(ev.Abspielen, n)
-    assert a.serie_id == UEBERRASCHUNG
+    assert keine_toene(box, n) and box.kern.session.kein_selbststart  # Neustart-Schutz (Ü-P10): keine Ansage, kein Start
+    assert (box.modus, box.kern.session.still_grund) == ("pausiert", "ohne_zuordnung")
+    box.sende(ev.Hauptknopf("kurz"))  # der Hauptknopf sagt es jetzt an (OÜ-S12)
+    assert box.befehle(ev.Abspielen, n) == []
+    assert [t.ton for t in box.befehle(ev.TonSpielen, n)] == ["unbekannt"] and not box.kern.session.kein_selbststart
 
 
 def test_dienst_neustart_folgen_tobie_pausiert_hauptknopf_spielt_am_folgen_zeiger(box):
@@ -255,10 +254,10 @@ def test_dienst_neustart_tobie_war_inzwischen_abgehoben_und_anderer_liegt_starte
 # --- gesperrter Tobie (Befund 1 des Probelaufs) ----------------------------------------------
 
 
-def test_dienst_neustart_gesperrter_tobie_bleibt_pausiert_auf_der_ueberraschung(box):
+def test_dienst_neustart_gesperrter_tobie_bleibt_still_ohne_ansage(box):
     box.sende(ev.Gesperrt(0, "v1"))
     box.laufe(0.5)
-    assert box.modus == "spielt"
+    assert box.modus == "pausiert" and box.kern.session.still_grund == "gesperrt"
     assert marker(box) == {"boot_id": "boot-1", "uid": None, "gesperrt": True}
     box.neustart()
     n = len(box.log)
@@ -269,19 +268,20 @@ def test_dienst_neustart_gesperrter_tobie_bleibt_pausiert_auf_der_ueberraschung(
     assert [b for b in box.log[n:] if isinstance(b, ev.TonSpielen)] == []
     box.laufe(5.0)
     ohne_wiedergabe(box, n)  # auch nach Wartezeit startet nichts
-    box.sende(ev.Hauptknopf("kurz"))  # der Hauptknopf spielt die Überraschung
-    (a,) = box.befehle(ev.Abspielen, n)
-    assert a.serie_id == UEBERRASCHUNG
+    box.sende(ev.Hauptknopf("kurz"))  # der Hauptknopf sagt es an, spielen kann er nichts
+    assert box.befehle(ev.Abspielen, n) == []
+    assert [t.ton for t in box.befehle(ev.TonSpielen, n)] == ["gesperrt"]
 
 
-def test_einschalten_gesperrter_tobie_spielt_die_ueberraschung(box):
+def test_einschalten_gesperrter_tobie_wird_angesagt_und_bleibt_still(box):
     box.sende(ev.Gesperrt(0, "v1"))
     box.neustart_nach_einschalten()
     assert box.kern.session.neustart_uid is None
     n = len(box.log)
     box.sende(ev.Gesperrt(0, "v2"))
-    (a,) = box.befehle(ev.Abspielen, n)
-    assert a.serie_id == UEBERRASCHUNG and box.modus == "spielt"
+    assert box.befehle(ev.Abspielen, n) == []
+    assert [t.ton for t in box.befehle(ev.TonSpielen, n)] == ["gesperrt"]
+    assert (box.modus, box.kern.session.still_grund) == ("pausiert", "gesperrt")
 
 
 def test_dienst_neustart_gesperrt_lag_aber_jetzt_liegt_ein_anderer_startet_sofort(box):
@@ -336,7 +336,7 @@ def test_hw8_start_ohne_strom_spielt_sofort_wie_bisher(box):
     assert a.datei == "a.wav" and box.modus == "spielt"
 
 
-def test_hw8_start_mit_strom_unbekannter_tobie_still_ohne_ueberraschung(box):
+def test_hw8_start_mit_strom_unbekannter_tobie_still_ohne_ansage(box):
     n = einschalten(box)
     box.sende(ev.LaderGeaendert(True))
     box.auflege(UID_UNBEKANNT, "v2")
@@ -344,8 +344,7 @@ def test_hw8_start_mit_strom_unbekannter_tobie_still_ohne_ueberraschung(box):
     assert box.modus == "pausiert" and keine_toene(box, n)
     assert [m.art for m in box.befehle(ev.Melden, n)] == ["unbekannt"]  # die Meldung an HA bleibt
     box.sende(ev.Hauptknopf("kurz"))
-    (a,) = box.befehle(ev.Abspielen, n)
-    assert a.serie_id == UEBERRASCHUNG
+    assert box.befehle(ev.Abspielen, n) == [] and [t.ton for t in box.befehle(ev.TonSpielen, n)] == ["unbekannt"]  # der Knopf sagt es an
 
 
 def test_hw8_start_mit_strom_gesperrter_tobie_still(box):

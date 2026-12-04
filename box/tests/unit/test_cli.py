@@ -38,7 +38,7 @@ def test_status_ohne_laufenden_dienst_sagt_es(box):
     _, toml = box
     code, text = lauf("status", "--config", str(toml))
     assert "kein laufender Dienst nötig" in text
-    assert "Medien:    ok  3 Serien, 7 Folgen, Überraschung: ok" in text
+    assert "Medien:    ok  3 Serien, 7 Folgen" in text
     assert "Versionen: tobibox 0.1.0, Leser-Protokoll 1" in text
     assert "Letzte Fehler: keine im Protokoll" in text
     assert code == 0
@@ -69,13 +69,13 @@ def test_status_json(box):
     assert d["medien"]["serien"] == 3 and d["versionen"]["tobibox"] == "0.1.0"
 
 
-def test_status_meldet_fehlende_ueberraschung_mit_exitcode_1(tmp_path):
+def test_status_ohne_ueberraschungs_serie_ist_in_ordnung(tmp_path):
     medien = tmp_path / "m"
     erzeuge_serie(medien, "s", ["a.wav"])
     toml = tmp_path / "t.toml"
     toml.write_text(f'[pfade]\nzustand = "{tmp_path}/var"\nmedien = "{medien}"\n')
     code, text = lauf("status", "--config", str(toml))
-    assert code == 1 and "FEHLER" in text and "Überraschung: keine" in text
+    assert "Überraschung" not in text and "Medien:    ok" in text
 
 
 def test_status_veraendert_nichts(box):
@@ -288,7 +288,6 @@ SERIE_RABE = "3f9a1c07b2d4"
         ["learn", "--serie", "rabe"],
         ["learn", "--serie", "gibt-es-nicht", "--folge", "folge-01.wav"],
         ["card", "04a1b2c3", "--serie", "rabe"],
-        ["card", "04a1b2c3", "--serie", "c07d2e91a45b"],  # die Überraschungs-Serie ist kein Ziel
     ],
 )
 def test_sim_unbekannte_serie_wird_abgelehnt_mit_den_vorhandenen_ids(box, monkeypatch, capsys, argv):
@@ -300,7 +299,7 @@ def test_sim_unbekannte_serie_wird_abgelehnt_mit_den_vorhandenen_ids(box, monkey
     fehler = capsys.readouterr().err
     assert gesendet == [] and out.getvalue() == ""
     assert f"{SERIE_RABE} (Der kleine Rabe)" in fehler and "8c21d5e9a0b7 (Bär)" in fehler
-    assert "c07d2e91a45b" not in fehler.split("Vorhandene Serien-IDs:")[1]
+    assert "c07d2e91a45b (Überraschung)" in fehler.split("Vorhandene Serien-IDs:")[1]  # alte Überraschungs-Serie: gewöhnliche Serie (P7)
 
 
 def test_sim_ordnername_statt_id_nennt_die_richtige_id(box, monkeypatch, capsys):

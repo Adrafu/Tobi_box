@@ -15,7 +15,7 @@ AP P.2 und die Tabelle „Soll-Werte für den Pi-Probelauf“ (Zeilen 2612 bis 2
 - **Verfehlt:** Rückfallregel aus `docs/timing.md`, Abschnitt 6: erst die Arbeit pro Zyklus senken, dann Rückfrage an Tobias.
   Ein Soll-Wert wird nie still geändert.
 - **Befehle** laufen auf dem Pi, per SSH. Für das Werkzeug `tobibox` gilt die Form aus `pi-installation.md`:
-  `sudo -u tobibox /opt/tobibox/venv/bin/tobibox <Befehl> --config /opt/tobibox/config/tobibox.toml`.
+  `tobibox <Befehl>` (Starter von `install.sh`, siehe `pi-installation.md`).
 - **Protokoll** des Dienstes: `journalctl -u tobiboxd -b -o cat` (eine JSON-Zeile je Ereignis; Ziel `stdout`, `config`
   Abschnitt `[protokoll]`). Die Zeilen bleiben über Neustarts erhalten (Befund 01.12.).
 
@@ -165,7 +165,7 @@ Der Leser (ESP32-S3 + PN5180, USB) wird später angesteckt. Bis dahin sind die P
 - **Ergebnis (02.12., Tobias):** Ohne Regel nur `/dev/ttyACM0` (lsusb: `303a:1001 Espressif USB JTAG/serial debug unit`).
   Nach `install.sh` (ohne `git pull`): `/dev/tobibox-leser -> ttyACM0`, im Protokoll `leser_verbunden` (fw 1.0.0, proto 1).
   Auflegen und Abheben kommen an: NTAG-Karte (`typ ntag`) und Tonie (`typ iso15693`, `tonie true`). Eine unbekannte Karte
-  spielt die Ansage „den Tobie kenn ich noch nicht“ und die Überraschung.
+  spielt die Ansage „den Tobie kenn ich noch nicht“ und die Überraschung. (Stand 02.12. Seit Ohne Überraschung, 04.12.: Die Ansage, dann blau pulsierend und still, ohne Überraschung.)
 - **Status:** **erledigt**
 
 **Beobachtungen 02.12. (Leser und Ton):**
@@ -344,7 +344,7 @@ done
 - **Soll:** Nach hartem Ausschalten ist jede Zustandsdatei lesbar; das Protokoll zeigt kein `datei_verloren`.
   Quelle: `box-software.md`, Zeilen 2340 und 2669; `box/src/tobibox/store.py`, Zeile 225.
 - **Werkzeug:** `journalctl -u tobiboxd -b -o cat | grep -E 'datei_(defekt|verloren|aus_bak)'` (store.py, Zeilen 218 bis 225);
-  danach `sudo -u tobibox /opt/tobibox/venv/bin/tobibox status --config /opt/tobibox/config/tobibox.toml` (sie liest die Dateien).
+  danach `tobibox status` (sie liest die Dateien).
 - **Methode:** Ein Hörspiel läuft (Zeiger werden geschrieben). Pi hart ausschalten: Hauptknopf-Power lang am PiSugar
   (`pisugar-wecker.md`, Abschnitt 3a: „Lang: hart aus“), oder Netzteil ziehen. Danach Pi an, Prüfung wie oben.
   Die Zahl der Wiederholungen ist offen (Vorschlag: mehrmals, zu verschiedenen Zeitpunkten während des Schreibens).

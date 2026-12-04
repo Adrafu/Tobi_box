@@ -382,7 +382,8 @@ async def test_status_auskunft_enthaelt_status_pruefpunkte_und_offene_meldungen(
         await lege_auf(a, "04ffeedd")
         await a.befehle.join()
         r = a.status_auskunft()
-        assert r["status"]["zustand"] in ("spielt", "pausiert") and r["status"]["serie"]["id"] == "c07d2e91a45b"
+        assert r["status"]["zustand"] == "pausiert" and r["status"]["serie"] is None  # Ohne Überraschung: Stillsein, keine Serie
+        assert r["status"]["still"] == {"grund": "ohne_zuordnung"}
         assert [p["name"] for p in r["pruefpunkte"]["punkte"]] == ["leser", "medien", "netz", "speicher"]
         assert [o["uid"] for o in r["offen"]] == ["04ffeedd"]
         json.dumps(r)  # muss über den Socket gehen können

@@ -107,13 +107,13 @@ def test_folgen_tobie_fragt_mit_folge_im_ziel():
     assert (b.ziel.serie_id, b.ziel.folge) == ("neu", "n2")
 
 
-def test_antwortfrist_laeuft_ab_dann_rueckfall_auf_ueberraschung():
+def test_antwortfrist_laeuft_ab_dann_stillsein_fehlt_mit_ton_fehlt():
     h = harnisch()
     h.auflegen(UID_NEU)
     assert h.takt(N - 0.5) == []  # noch still
     out = h.takt(1.0)
-    assert out == [abspielen("ueb", "ueb", "u1.mp3", 0.0, "v1")]
-    assert (h.modus, h.z.serie_id, h.z.medien_ziel) == ("spielt", "ueb", None)
+    assert out == [ev.TonSpielen("fehlt")]  # OÜ-W2: Ansage, Stillsein; die Überraschungs-Serie gibt es nicht mehr
+    assert (h.modus, h.z.serie_id, h.z.medien_ziel, h.z.still_grund) == ("pausiert", None, None, "fehlt")
 
 
 def test_ziel_holen_laeuft_ton_ring_und_frist_ab_laeuft_seit():
@@ -124,12 +124,12 @@ def test_ziel_holen_laeuft_ton_ring_und_frist_ab_laeuft_seit():
     assert tonfolge(out) == ["holen"]
     assert session.wartet_medien(h.z)
     assert any(isinstance(x, ev.SitzungGeaendert) and x.wartet_medien for x in h.voll)
-    assert h.z.medien_wartet_bis == pytest.approx(h.z.holen[1] + W)
-    assert h.takt(W - 1.0) == []  # 119 s: noch Warten
+    assert h.z.medien_wartet_bis is None  # nach ``laeuft`` gilt keine Antwortfrist mehr (OÜ-W3); es zählt das Netz (10 min, OÜ-W9)
+    assert h.takt(W + 60.0) == [] and session.wartet_medien(h.z)  # die 2 Minuten (K3) gelten nur für ``nur_lesezeichen``
+    assert h.takt(session.MEDIEN_NETZ_S - W - 60.0 - 1.0) == []
     out = h.takt(2.0)
-    assert [type(o) for o in out] == [ev.Abspielen] and out[0].serie_id == "ueb"  # Frist: Rückfall
-    assert not session.wartet_medien(h.z)
-    assert h.z.holen is not None  # geholt wird weiter, nur ``ende`` löscht
+    assert out == [ev.TonSpielen("fehlt")]  # Netz: 10 min ohne Fortschritt, dann Ansage und Stillsein
+    assert not session.wartet_medien(h.z) and h.z.still_grund == "fehlt"
 
 
 def test_vorgemerkt_verlaengert_die_antwortfrist_auf_30_s_still():
@@ -138,7 +138,7 @@ def test_vorgemerkt_verlaengert_die_antwortfrist_auf_30_s_still():
     assert h.sende(ev.ZielHolen("neu", None, "vorgemerkt")) == []
     assert not session.wartet_medien(h.z)
     assert h.takt(session.MEDIEN_VORGEMERKT_FRIST_S - 1.0) == []
-    assert [type(o) for o in h.takt(2.0)] == [ev.Abspielen]
+    assert tonfolge(h.takt(2.0)) == ["fehlt"]
 
 
 def test_bibliothek_mit_ziel_startet_ab_lesezeichen_ohne_ton():
@@ -159,12 +159,12 @@ def test_bibliothek_ohne_das_ziel_aendert_nichts():
     assert h.z.medien_ziel is not None
 
 
-def test_zielholen_ende_mit_fehlendem_ziel_gibt_sofort_den_rueckfall():
+def test_zielholen_ende_mit_fehlendem_ziel_gibt_sofort_stillsein_fehlt():
     h = harnisch()
     h.auflegen(UID_NEU)
     out = h.sende(ev.ZielHolen("neu", None, "ende", "offline"))
-    assert [type(o) for o in out] == [ev.Abspielen] and out[0].serie_id == "ueb"
-    assert h.z.medien_ziel is None and h.z.holen is None
+    assert tonfolge(out) == ["fehlt"] and not abspielen_aus(out)
+    assert h.z.medien_ziel is None and h.z.holen is None and h.z.still_grund == "fehlt"
 
 
 def test_zielholen_ende_ohne_grund_aber_ziel_da_startet_das_ziel():
@@ -199,16 +199,16 @@ def test_auflegen_wenn_dieses_ziel_schon_geholt_wird_kein_neuer_bedarf_und_frist
     out = h.auflegen(UID_NEU)
     assert tonfolge(out) == ["holen"] and bedarf(h) == []
     assert session.wartet_medien(h.z)
-    assert h.z.medien_wartet_bis == pytest.approx(h.z.holen[1] + W)  # läuft weiter ab dem ersten ``laeuft``
+    assert h.z.medien_wartet_bis is None and h.z.holen_seit == pytest.approx(h.z.holen[1] + 50.0)  # die Netz-Uhr beginnt beim ersten Warten, das ``holen`` sieht
 
 
-def test_auflegen_wenn_die_frist_schon_um_ist_gleich_rueckfall():
+def test_auflegen_wenn_das_holen_schon_lange_laeuft_wartet_die_netz_uhr_ab_dem_auflegen():
     h = harnisch()
     h.sende(ev.ZielHolen("neu", None, "laeuft"))
-    h.uhr.vor(W + 1.0)
+    h.uhr.vor(session.MEDIEN_NETZ_S + 1.0)
     out = h.auflegen(UID_NEU)
-    assert [type(o) for o in out] == [ev.Abspielen] and out[0].serie_id == "ueb"
-    assert bedarf(h) == [] and h.z.medien_ziel is None
+    assert tonfolge(out) == ["holen"] and not abspielen_aus(out)  # kein sofortiges Stillsein: ``holen_seit`` zählt ab dem Auflegen
+    assert bedarf(h) == [] and h.z.medien_ziel is not None
 
 
 def test_ton_holen_hoechstens_alle_10_s():
@@ -267,8 +267,9 @@ def test_dienst_neustart_wartet_nicht_und_bedarf_ohne_ziel():
     h = SitzungsHarnisch(konfig=False, neustart_uid=UID_NEU)
     h.sende(ev.KonfigGeladen(mk_konfig({**ZUORD})))
     h.auflegen(UID_NEU)
-    assert h.z.medien_ziel is None and h.modus == "pausiert"
-    assert all(b.ziel is None for b in bedarf(h))
+    assert h.z.medien_ziel is None and h.modus == "pausiert" and h.z.kein_selbststart  # Neustart-Schutz (OÜ-P10)
+    assert h.z.still_grund == "fehlt"
+    assert [b.ziel for b in bedarf(h)] == [ev.Ziel("neu", None, None, None, 0)]  # OÜ-A10: Bedarf mit Ziel, kein Ton
 
 
 def test_lernmodus_beendet_das_warten():
@@ -325,19 +326,19 @@ def test_anderer_tobie_waehrend_des_wartens_loescht_das_warten():
 # --------------------------------------------------------------------------
 
 
-def test_rueckfall_folgen_ziel_fehlt_ueberraschung_mit_folge_fehlt_log():
+def test_antwortfrist_folgen_ziel_fehlt_stillsein_mit_folge_im_protokoll():
     h = harnisch(serien=(S1, UEB, NEU_OHNE_N2))
     h.auflegen(UID_NEU_FOLGE)
     out = h.rueckfall()
-    assert [type(o) for o in out] == [ev.Abspielen] and out[0].serie_id == "ueb"
-    (p,) = protokoll(h, "folge_fehlt")
-    assert p.ebene == "WARNING" and dict(p.daten)["folge"] == "n2"
+    assert out == [ev.TonSpielen("fehlt")]
+    (p,) = protokoll(h, "still")
+    assert dict(p.daten)["grund"] == "fehlt" and dict(p.daten)["folge"] == "n2"
 
 
-def test_rueckfall_ohne_ueberraschung_fehlerton():
+def test_antwortfrist_ohne_die_serie_in_der_bibliothek_ist_dasselbe_stillsein():
     h = harnisch(serien=(S1, S2))
     h.auflegen(UID_NEU)
-    assert h.rueckfall() == [ev.TonSpielen("fehler")]
+    assert h.rueckfall() == [ev.TonSpielen("fehlt")]  # nie ``fehler`` (Ohne Überraschung: kein Fehlerton aus dem Auflegen)
     assert h.modus == "pausiert" and h.z.medien_ziel is None
 
 
@@ -373,74 +374,67 @@ def test_serie_ohne_soll_verhaelt_sich_wie_vor_w1_lesezeichen_folge_nie_fehlend(
 
 
 # --------------------------------------------------------------------------
-# Umschalten aus dem Rückfall (S3)
+# Stillsein ``fehlt``: das Ziel kommt (OÜ-S9 bis OÜ-S11, OÜ-S12)
 # --------------------------------------------------------------------------
 
+BIB_NEU = (S1, S2, UEB, S3, NEU)
 
-def rueckfall_laeuft():
+
+def still_fehlt():
     h = harnisch()
     h.auflegen(UID_NEU)
     h.rueckfall()
-    assert (h.modus, h.z.serie_id) == ("spielt", "ueb")
+    assert (h.modus, h.z.serie_id, h.z.still_grund) == ("pausiert", None, "fehlt")
     return h
 
 
-def test_s3_spielt_ziel_kommt_zeiger_speichern_ton_und_abspielen():
-    h = rueckfall_laeuft()
-    h.position("ueb", "u1.mp3", 7.0)
-    out = h.sende(ev.BibliothekGeladen((S1, S2, UEB, S3, NEU)))
-    assert out == [
-        zeiger_speichern("ueb", "u1.mp3", 0, 7.0, "figurwechsel"),
-        ev.TonSpielen("holen"),
-        abspielen("neu", "neu", "n1", 0.0, "v1"),
-    ]
-    assert (h.modus, h.z.serie_id) == ("spielt", "neu")
+def test_still_fehlt_ziel_kommt_startet_von_selbst_mit_ton_holen():
+    h = still_fehlt()
+    out = h.sende(ev.BibliothekGeladen(BIB_NEU))
+    assert out == [ev.TonSpielen("holen"), abspielen("neu", "neu", "n1", 0.0, "v1")]  # kein Zeiger zu speichern: es spielte nichts
+    assert (h.modus, h.z.serie_id, h.z.still_grund) == ("spielt", "neu", None)
 
 
-def test_s3_beendet_spielt_das_ziel():
-    h = rueckfall_laeuft()
-    h.sende(ev.FolgeZuEnde("ueb", "u1.mp3"))
-    assert h.modus == "beendet"
-    out = h.sende(ev.BibliothekGeladen((S1, S2, UEB, S3, NEU)))
-    assert tonfolge(out) == ["holen"] and abspielen_aus(out)[0].serie_id == "neu"
-    assert h.modus == "spielt"
-
-
-def test_s3_pausiert_tauscht_still_und_der_hauptknopf_spielt_das_ziel():
-    h = rueckfall_laeuft()
-    h.position("ueb", "u1.mp3", 7.0)
-    h.sende(ev.Hauptknopf("kurz"))
-    assert h.modus == "pausiert"
-    out = h.sende(ev.BibliothekGeladen((S1, S2, UEB, S3, NEU)))
-    assert not any(isinstance(o, (ev.Abspielen, ev.TonSpielen)) for o in out)
-    assert h.modus == "pausiert" and (h.z.serie_id, h.z.datei) == ("neu", "n1")
+def test_still_fehlt_ohne_selbststart_nach_neustart_bereitet_still_vor_und_der_hauptknopf_spielt():
+    h = SitzungsHarnisch(konfig=False, neustart_uid=UID_NEU)
+    h.sende(ev.KonfigGeladen(mk_konfig({**ZUORD})))
+    h.auflegen(UID_NEU)
+    assert h.z.kein_selbststart and h.z.still_grund == "fehlt"
+    assert h.sende(ev.BibliothekGeladen(BIB_NEU)) == []
+    assert h.modus == "pausiert" and (h.z.serie_id, h.z.datei) == ("neu", "n1") and h.z.still_grund is None
     assert h.sende(ev.Hauptknopf("kurz")) == [abspielen("neu", "neu", "n1", 0.0, "v1")]
 
 
-def test_s3_nicht_unter_stumm():
-    h = rueckfall_laeuft()
+def test_still_fehlt_unter_stumm_bereitet_still_vor_und_nach_stumm_spielt_der_hauptknopf():
+    h = still_fehlt()
     h.sende(ev.StummBeginnt())
-    h.takt(3.0)  # ausgeblendet, ``gehalten``
+    h.takt(3.0)
     assert h.modus == "gehalten"
-    assert h.sende(ev.BibliothekGeladen((S1, S2, UEB, S3, NEU))) == []
-    assert h.z.serie_id == "ueb"
+    assert h.sende(ev.BibliothekGeladen(BIB_NEU)) == []
+    assert (h.modus, h.z.serie_id) == ("gehalten", "neu")
+    h.sende(ev.StummEndet())
+    assert h.sende(ev.Hauptknopf("kurz")) == [abspielen("neu", "neu", "n1", 0.0, "v1")]
 
 
-def test_s3_nicht_wenn_die_ueberraschung_nicht_der_rueckfall_ist():
+def test_unbekannter_tobie_im_stillsein_startet_auch_mit_neuer_bibliothek_nicht():
     h = harnisch()
-    h.auflegen("04ffeedd")  # unbekannter Tobie: Überraschung, aber kein Rückfall
-    assert (h.modus, h.z.serie_id) == ("spielt", "ueb")
-    assert h.sende(ev.BibliothekGeladen((S1, S2, UEB, S3, NEU))) == []
+    h.auflegen("04ffeedd")
+    assert h.sende(ev.BibliothekGeladen(BIB_NEU)) == []
+    assert (h.modus, h.z.still_grund) == ("pausiert", "ohne_zuordnung")
 
 
-def test_s3_nicht_wenn_nur_das_lesezeichen_fehlt_noch_nicht_da_ist():
-    h = rueckfall_laeuft()
-    assert h.sende(ev.BibliothekGeladen((S1, S2, UEB, S3, NEU_OHNE_N2))) != []  # n1 da: umgeschaltet
+def test_still_fehlt_serie_kommt_aber_lesezeichen_fehlt_weiter_wartet_nur_lesezeichen_und_k3_spielt_nach_zwei_minuten():
     h2 = harnisch(zeiger_liste=(zeiger("neu", "n2", 1, 0.0, 1),))
     h2.auflegen(UID_NEU)
     h2.rueckfall()
-    assert h2.sende(ev.BibliothekGeladen((S1, S2, UEB, S3, NEU_OHNE_N2))) == []  # Lesezeichen n2 fehlt weiter: weiter Überraschung
-    assert h2.z.serie_id == "ueb"
+    assert h2.z.still_grund == "fehlt"
+    out = h2.sende(ev.BibliothekGeladen((S1, S2, UEB, S3, NEU_OHNE_N2)))
+    assert not abspielen_aus(out) and h2.z.still_grund is None and h2.z.medien_art == "nur_lesezeichen"  # Serie da, Lesezeichen n2 fehlt weiter: Warten (K3)
+    assert tonfolge(h2.sende(ev.ZielHolen("neu", None, "laeuft"))) == []  # aus dem Stillsein: nur der Komet, kein Ton (OÜ-W1)
+    assert session.wartet_medien(h2.z)
+    assert h2.takt(W - 1.0) == [] and h2.z.still_grund is None
+    out = h2.takt(2.0)
+    assert [(a.serie_id, a.datei) for a in abspielen_aus(out)] == [("neu", "n1")]  # K3 endet nie im Stillsein (OÜ-W6)
 
 
 # --------------------------------------------------------------------------
@@ -780,15 +774,14 @@ def test_s4_ende_beim_folgen_tobie_geht_an_den_anfang_der_folge():
 
 
 @pytest.mark.parametrize("beenden", [ev.StummBeginnt(), ev.LernenGeaendert(True)])
-def test_nach_stumm_oder_lernmodus_spielt_der_hauptknopf_das_ziel_des_tobies_nicht_nichts(beenden):
+def test_nach_stumm_oder_lernmodus_im_warten_bleibt_stillsein_fehlt_und_der_hauptknopf_sagt_es_an(beenden):
     h = harnisch()
-    h.auflegen(UID_NEU)  # Serie fehlt: das Ziel ist der Rückfall (Überraschung)
+    h.auflegen(UID_NEU)  # Serie fehlt: das Warten endet im Stillsein ``fehlt`` (OÜ-W4, OÜ-W5)
     h.sende(beenden)
-    assert h.z.medien_ziel is None and (h.z.ziel, h.z.serie_id) == ("serie", "ueb")
+    assert h.z.medien_ziel is None and h.z.serie_id is None and h.z.still_grund == "fehlt"
     h.sende(ev.StummEndet()) if isinstance(beenden, ev.StummBeginnt) else h.sende(ev.LernenGeaendert(False))
     assert h.modus == "pausiert"
-    out = h.sende(ev.Hauptknopf("kurz"))
-    assert [type(o) for o in out] == [ev.Abspielen] and out[0].serie_id == "ueb"
+    assert h.sende(ev.Hauptknopf("kurz")) == [ev.TonSpielen("fehlt")]  # OÜ-S12: nichts von selbst, der Knopf sagt es nur an
 
 
 def test_nach_stumm_mit_vorhandenem_ziel_ist_das_ziel_selbst_das_ziel_des_hauptknopfs():
@@ -889,15 +882,14 @@ def test_rueckfall_folgen_tobie_lesezeichen_track_fehlt_spielt_ab_dem_naechsten_
     assert all(not (isinstance(o, ev.ZeigerSpeichern) and o.track < 1) for o in out)
 
 
-def test_rueckfall_folgen_tobie_kein_track_nach_dem_lesezeichen_ist_folgen_ziel_fehlt_ueberraschung():
+def test_antwortfrist_folgen_tobie_kein_track_nach_dem_lesezeichen_ist_folgen_ziel_fehlt_stillsein():
     h = harnisch(
         serien=(S1, UEB, TF), zuordnungen={UID_TF_FOLGE: ev.Zuordnung("folge", "tf", "f1")},
         zeiger_liste=(zeiger("tf", "f1", None, 0.0, 1, track=1, art="folge"),),
     )
     h.auflegen(UID_TF_FOLGE)
-    (b,) = abspielen_aus(h.rueckfall())
-    assert b.serie_id == "ueb"
-    assert [p.ereignis for p in h.alle if isinstance(p, ev.Protokoll) and p.ereignis == "folge_fehlt"]
+    assert h.rueckfall() == [ev.TonSpielen("fehlt")]
+    assert h.z.still_grund == "fehlt" and dict(protokoll(h, "still")[0].daten)["folge"] == "f1"
 
 
 def _s4(h):
@@ -918,9 +910,9 @@ def test_stumm_im_s4_warten_behaelt_ende_damit_zurueck_geht():
 @pytest.mark.parametrize("beenden", [ev.HerunterfahrenAngefordert("hauptknopf"), ev.DienstEndet()])
 def test_herunterfahren_und_dienst_ende_im_warten_am_anfang_bereiten_still_das_ziel_vor(beenden):
     h = harnisch()
-    h.auflegen(UID_NEU)  # Serie fehlt: das Ziel ist der Rückfall (Überraschung)
+    h.auflegen(UID_NEU)  # Serie fehlt: das Warten endet im Stillsein ``fehlt``
     h.sende(beenden)
-    assert h.z.medien_ziel is None and (h.z.ziel, h.z.serie_id) == ("serie", "ueb")
+    assert h.z.medien_ziel is None and h.z.serie_id is None and h.z.still_grund == "fehlt"
 
 
 @pytest.mark.parametrize("beenden", [ev.HerunterfahrenAngefordert("hauptknopf"), ev.DienstEndet()])

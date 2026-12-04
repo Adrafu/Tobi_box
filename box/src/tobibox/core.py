@@ -41,7 +41,7 @@ TEILAUTOMATEN: tuple[tuple[str, ModuleType], ...] = (
 
 MAX_EREIGNISSE = 32
 
-_TOENE_UNTER_STUMM = frozenset({"unbekannt", "lernen_beginn", "lernen_ende", "fehler", "akku_leer", "akku_warnung", "holen"})
+_TOENE_UNTER_STUMM = frozenset({"unbekannt", "gesperrt", "fehlt", "lernen_beginn", "lernen_ende", "fehler", "akku_leer", "akku_warnung", "holen"})
 
 _RANG: dict[type, int] = {
     ev.LautstaerkeSetzen: 1,
@@ -97,6 +97,7 @@ def _zusammenfassung(teil: Mapping[str, Any]) -> ev.ZustandMelden:
         return standard
 
     sz: session.Zustand = teil["session"]
+    still, still_serie, still_folge = session.still_info(sz)
     return ev.ZustandMelden(
         sitzung=session.kennzeichen(sz),
         strom=kz("idle", "aktiv"),  # type: ignore[arg-type]
@@ -108,6 +109,9 @@ def _zusammenfassung(teil: Mapping[str, Any]) -> ev.ZustandMelden:
         folge=sz.datei if sz.serie_id is not None else None,
         track=sz.track if sz.serie_id is not None and sz.datei is not None else None,
         wartet_medien=session.wartet_medien(sz),
+        still=still,  # type: ignore[arg-type]
+        still_serie=still_serie,
+        still_folge=still_folge,
     )
 
 

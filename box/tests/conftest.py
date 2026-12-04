@@ -72,6 +72,7 @@ UID_TONIE = "e0040312345678ab"
 
 S1 = ev.Serie("s1", "Serie 1", "normal", "s1", ("a.mp3", "b.mp3", "c.mp3"))
 S2 = ev.Serie("s2", "Serie 2", "normal", "s2", ("x.mp3", "y.mp3"))
+# Alte Überraschungs-Serie (``typ = "ueberraschung"``): bleibt als Testdaten, denn die Box liest sie wie eine gewöhnliche Serie (Ohne Überraschung, P7)
 UEB = ev.Serie("ueb", "Überraschung", "ueberraschung", "ueb", ("u1.mp3",))
 
 # Folgen-Tobies (Entscheidung F, 05.11.) und eine Serie mit Folge aus mehreren Tracks
@@ -620,15 +621,13 @@ def protokoll():
 def app_welt(mpd, tmp_path, zuordnungen: dict, serien: dict | None = None) -> dict:
     """Medien im MPD-Ordner, Zustandsordner, ``config.json`` und ``tobibox.toml`` für eine echte ``App``.
 
-    ``serien``: Name -> (serie_id, Folgen, Dauer); Vorgabe: Serie ``rabe`` (zwei Folgen zu 30 s) und eine
-    Überraschungs-Serie (ein Ton zu 2 s)."""
+    ``serien``: Name -> (serie_id, Folgen, Dauer); Vorgabe: Serie ``rabe`` (zwei Folgen zu 30 s)."""
     from fixtures import audio
 
     from tobibox import store
 
     for name, (serie_id, folgen, dauer_s) in (serien or {"rabe": ("3f9a1c07b2d4", ["folge-01.wav", "folge-02.wav"], 30.0)}).items():
         audio.erzeuge_serie(mpd.medien, name, folgen, serie_id=serie_id, name=name, dauer_s=dauer_s)
-    audio.erzeuge_serie(mpd.medien, "ueberraschung", ["ton.wav"], serie_id="c07d2e91a45b", typ="ueberraschung", dauer_s=2.0)
     mpd.aktualisiere()
     zustand = kurzes_verzeichnis() / "var"  # ``sim.sock`` liegt darin: kurzer Pfad (macOS)
     zustand.mkdir()

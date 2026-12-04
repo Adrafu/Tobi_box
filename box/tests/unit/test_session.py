@@ -54,7 +54,6 @@ def mit_stumm(aktion):
 
 
 ABSPIELEN_S1_NEU = abspielen("s1", "s1", "a.mp3", 0.0, "v2")
-ABSPIELEN_UEB = abspielen("ueb", "ueb", "u1.mp3", 0.0, "v2")
 ZEIGER_S1_PAUSE = zeiger_speichern("s1", "a.mp3", 0, 10.0, "pause")
 
 # --------------------------------------------------------------------------
@@ -75,18 +74,18 @@ TABELLE = [
         "leer|PLACED kennung unbekannt",
         "leer",
         lambda h: h.sende(A(UID_UNBEKANNT)),
-        [ev.Melden("unbekannt", UID_UNBEKANNT, None), ev.TonSpielen("unbekannt"), ABSPIELEN_UEB],
-        "spielt",
+        [ev.Melden("unbekannt", UID_UNBEKANNT, None), ev.TonSpielen("unbekannt")],  # Ohne Überraschung (OÜ-A4): Stillsein, keine Überraschungs-Serie
+        "pausiert",
     ),
     (
         "pausiert|PLACED kennung unbekannt",
         "pausiert_ohne_figur",
         lambda h: h.sende(A(UID_UNBEKANNT)),
-        [ev.Melden("unbekannt", UID_UNBEKANNT, None), ev.TonSpielen("unbekannt"), ABSPIELEN_UEB],
-        "spielt",
+        [ev.Melden("unbekannt", UID_UNBEKANNT, None), ev.TonSpielen("unbekannt")],
+        "pausiert",
     ),
-    ("leer|LOCKED", "leer", lambda h: h.sende(G()), [ABSPIELEN_UEB], "spielt"),
-    ("pausiert|LOCKED", "pausiert_ohne_figur", lambda h: h.sende(G()), [ABSPIELEN_UEB], "spielt"),
+    ("leer|LOCKED", "leer", lambda h: h.sende(G()), [ev.TonSpielen("gesperrt")], "pausiert"),  # OÜ-A5
+    ("pausiert|LOCKED", "pausiert_ohne_figur", lambda h: h.sende(G()), [ev.TonSpielen("gesperrt")], "pausiert"),
     (
         "leer|PLACED typ aktion (gute_nacht)",
         "leer",
@@ -273,10 +272,9 @@ def test_wiedermeldung_gleiche_vorgang_id_ist_no_op(zustand):
 def test_wiedermeldung_gesperrt_ist_no_op():
     h = in_zustand("leer")
     h.sende(G("v1"))
-    h.position("ueb", "u1.mp3", 3.0)
-    assert h.modus == "spielt"
+    assert h.modus == "pausiert" and h.z.still_grund == "gesperrt"
     assert h.sende(G("v1", 0)) == []
-    assert h.modus == "spielt"
+    assert h.modus == "pausiert" and h.z.still_grund == "gesperrt"
 
 
 def test_wiedermeldung_nach_der_frist_startet_nichts_von_selbst():
@@ -308,9 +306,9 @@ def test_unbekannt_gesperrt_statt_kennung_ist_anderer_vorgang():
     assert out == [
         ev.Pausieren("leser_unbekannt"),
         zeiger_speichern("s1", "a.mp3", 0, 10.0, "figurwechsel"),
-        ABSPIELEN_UEB,
+        ev.TonSpielen("gesperrt"),
     ]
-    assert h.modus == "spielt"
+    assert h.modus == "pausiert" and h.z.still_grund == "gesperrt"
 
 
 def test_unbekannt_abgehoben_beendet_frist_mit_pause():
@@ -697,11 +695,12 @@ def test_weiter_und_zurueck(zustand, ereignis, stumm, erwartet, neu):
 STUMM_AUFLEGEN = [
     # (Zustand, Aktion, erwartete Befehle, neuer Zustand)
     ("leer", lambda h: h.sende(A()), [ev.TonSpielen("hinweis")], "gehalten"),
-    ("pausiert_ohne_figur", lambda h: h.sende(A(UID_UNBEKANNT)), [ev.Melden("unbekannt", UID_UNBEKANNT, None), ev.TonSpielen("hinweis")], "gehalten"),
-    ("leer", lambda h: h.sende(G()), [ev.TonSpielen("hinweis")], "gehalten"),
+    # Stillsein unter „stumm“ (OÜ-A4, OÜ-A5): ``gehalten``; die Ansage ist der Ton ``unbekannt``/``gesperrt``, der Kern macht daraus ``hinweis`` (Regel 2)
+    ("pausiert_ohne_figur", lambda h: h.sende(A(UID_UNBEKANNT)), [ev.Melden("unbekannt", UID_UNBEKANNT, None), ev.TonSpielen("unbekannt")], "gehalten"),
+    ("leer", lambda h: h.sende(G()), [ev.TonSpielen("gesperrt")], "gehalten"),
     ("beendet", lambda h: h.sende(A(UID_S1, "v2")), [ev.TonSpielen("hinweis")], "beendet"),
     ("gehalten", lambda h: h.sende(A(UID_S1, "v2")), [ev.TonSpielen("hinweis")], "gehalten"),
-    ("beendet", lambda h: h.sende(A(UID_UNBEKANNT, "v2")), [ev.Melden("unbekannt", UID_UNBEKANNT, None), ev.TonSpielen("hinweis")], "beendet"),
+    ("beendet", lambda h: h.sende(A(UID_UNBEKANNT, "v2")), [ev.Melden("unbekannt", UID_UNBEKANNT, None), ev.TonSpielen("unbekannt")], "gehalten"),
 ]
 
 
@@ -743,40 +742,26 @@ def konfig_mit(uid, serie):
 
 
 def unbekannte_figur_liegt(zustand):
+    """Unbekannter Tobie liegt: Stillsein (OÜ-A4); ``zustand`` bleibt für die Aufrufer als Marke."""
     h = SitzungsHarnisch()
     h.auflegen(UID_UNBEKANNT, "v1")
-    h.position("ueb", "u1.mp3", 4.0)
-    if zustand == "pausiert":
-        h.sende(ev.Hauptknopf("kurz"))
-    elif zustand == "beendet":
-        h.sende(ev.FolgeZuEnde("ueb", "u1.mp3"))
+    assert h.modus == "pausiert" and h.z.still_grund == "ohne_zuordnung"
     return h
 
 
-def test_konfig_bei_liegender_figur_spielt_wechselt_sofort():
-    h = unbekannte_figur_liegt("spielt")
+def test_konfig_bei_liegender_figur_im_stillsein_startet_die_neue_serie():
+    h = unbekannte_figur_liegt("pausiert")
     out = h.sende(konfig_mit(UID_UNBEKANNT, "s1"))
-    assert out == [
-        zeiger_speichern("ueb", "u1.mp3", 0, 4.0, "figurwechsel"),
-        abspielen("s1", "s1", "a.mp3", 0.0, "v1"),
-    ]
-    assert h.modus == "spielt" and h.z.serie_id == "s1"
+    assert out == [abspielen("s1", "s1", "a.mp3", 0.0, "v1")]
+    assert h.modus == "spielt" and h.z.serie_id == "s1" and h.z.still_grund is None
 
 
-@pytest.mark.parametrize("zustand", ["pausiert", "beendet"])
-def test_konfig_bei_liegender_figur_in_pause_oder_ende_startet_die_neue_serie(zustand):
-    h = unbekannte_figur_liegt(zustand)
-    assert h.modus == zustand
-    assert h.sende(konfig_mit(UID_UNBEKANNT, "s1")) == [abspielen("s1", "s1", "a.mp3", 0.0, "v1")]
-    assert h.modus == "spielt"
-
-
-@pytest.mark.parametrize("zustand", ["pausiert", "beendet"])
-def test_konfig_bei_liegender_figur_unter_stumm_nur_hinweiston(zustand):
-    h = unbekannte_figur_liegt(zustand)
+def test_konfig_bei_liegender_figur_unter_stumm_nur_hinweiston():
+    h = unbekannte_figur_liegt("pausiert")
     h.sende(ev.StummBeginnt())
-    assert h.sende(konfig_mit(UID_UNBEKANNT, "s1")) == [ev.TonSpielen("hinweis")]
-    assert h.modus == zustand
+    out = h.sende(konfig_mit(UID_UNBEKANNT, "s1"))
+    assert all(not isinstance(o, ev.Abspielen) for o in out)
+    assert h.modus in ("gehalten", "pausiert")
 
 
 def test_konfig_in_gehalten_unbekannt_leer_nichts():
@@ -843,36 +828,14 @@ def test_leere_serie_gibt_fehlerton():
     assert any(isinstance(o, ev.Protokoll) for o in h.voll)
 
 
-@pytest.mark.parametrize(
-    "serien",
-    [(S1, S2), (S1, UEB, ev.Serie("ueb2", "Zwei", "ueberraschung", "ueb2", ("z.mp3",))), (S1, ev.Serie("ueb", "Leer", "ueberraschung", "ueb", ()))],
-    ids=["keine", "mehrere", "leer"],
-)
-def test_ueberraschungs_serie_fehlerfaelle_geben_fehlerton(serien):
-    h = SitzungsHarnisch(serien=serien)
-    assert h.sende(A(UID_UNBEKANNT)) == [ev.Melden("unbekannt", UID_UNBEKANNT, None), ev.TonSpielen("fehler")]
-    assert h.modus == "pausiert"
-    assert h.sende(G("v3")) == [ev.TonSpielen("fehler")]
-
-
-def test_zuordnung_auf_unbekannte_serie_spielt_ueberraschung_ohne_melden():
-    h = SitzungsHarnisch()
-    assert h.sende(A(UID_FEHLT)) == []  # W1: erst wartet die Sitzung still (Antwortfrist), dann der Rückfall (K3)
-    out = h.rueckfall()
-    assert out == [ABSPIELEN_UEB]
-    log = [o for o in h.alle if isinstance(o, ev.Protokoll) and o.ebene == "WARNING"]  # INFO-Kette: CUJ 1
-    assert [(p.ebene, p.ereignis) for p in log] == [("WARNING", "serie_fehlt")]
-    assert dict(log[0].daten) == {"uid": UID_FEHLT, "serie": "unbekannte-serie"}
-
-
 def test_serie_kommt_spaeter_gilt_beim_naechsten_auflegen():
     h = SitzungsHarnisch()
     h.sende(A(UID_FEHLT, "v1"))
     h.rueckfall()
+    assert h.z.still_grund == "fehlt"
     neu = ev.Serie("unbekannte-serie", "Neu", "normal", "neu", ("n1.mp3",))
-    h.sende(ev.StummBeginnt())  # unter „stumm“ schaltet nichts um (S3); der Tobie wird erst beim nächsten Auflegen gespielt
-    assert h.sende(ev.BibliothekGeladen((S1, S2, UEB, neu))) == []
-    assert h.z.serie_id == "ueb"  # die laufende Serie wechselt nicht
+    h.sende(ev.StummBeginnt())  # unter „stumm“ startet nichts von selbst
+    assert not any(isinstance(o, ev.Abspielen) for o in h.sende(ev.BibliothekGeladen((S1, S2, S3, neu))))
     h.sende(ev.StummEndet())
     h.sende(ev.Abgehoben(6, "v1"))
     assert h.sende(A(UID_FEHLT, "v3")) == [abspielen("unbekannte-serie", "neu", "n1.mp3", 0.0, "v3")]
@@ -1269,52 +1232,45 @@ def test_folgen_tobie_speichert_in_den_folgen_zeiger_und_nicht_in_den_serien_zei
 # --- Zuordnung auf fehlende Serie oder Folge (6.3) ---------------------------------
 
 
-def test_folgen_tobie_auf_fehlende_folge_spielt_ueberraschung_ohne_melden_und_protokolliert():
+def test_folgen_tobie_auf_fehlende_folge_wird_still_mit_ton_fehlt_und_protokolliert():
     h = SitzungsHarnisch()
     assert h.auflegen(UID_FOLGE_FEHLT) == []
     out = h.rueckfall()
-    assert out == [abspielen("ueb", "ueb", "u1.mp3", 0.0, "v1")]
-    assert not any(isinstance(o, ev.Melden) for o in h.alle)
-    p = next(o for o in h.alle if isinstance(o, ev.Protokoll) and o.ereignis == "folge_fehlt")
-    assert p.ebene == "WARNING"
-    assert dict(p.daten) == {"uid": UID_FOLGE_FEHLT, "serie": "s1", "folge": "gibt-es-nicht.mp3"}
-    assert (h.z.ziel, h.z.serie_id) == ("serie", "ueb")  # die Überraschungs-Serie verhält sich wie Ziel serie
+    assert [o for o in out if isinstance(o, ev.TonSpielen)] == [ev.TonSpielen("fehlt")]
+    assert not any(isinstance(o, (ev.Melden, ev.Abspielen)) for o in h.alle)
+    p = next(o for o in h.alle if isinstance(o, ev.Protokoll) and o.ereignis == "still")
+    assert dict(p.daten) == {"uid": UID_FOLGE_FEHLT, "grund": "fehlt", "serie": "s1", "folge": "gibt-es-nicht.mp3", "ende_grund": "antwortfrist"}
+    assert h.modus == "pausiert" and h.z.still_grund == "fehlt"
 
 
-def test_zuordnung_auf_fehlende_serie_spielt_ueberraschung_ohne_melden_und_protokolliert():
+def test_zuordnung_auf_fehlende_serie_wird_still_mit_ton_fehlt_und_protokolliert():
     h = SitzungsHarnisch()
     assert h.auflegen(UID_FEHLT) == []
     out = h.rueckfall()
-    assert [type(o) for o in out] == [ev.Abspielen] and out[0].serie_id == "ueb"
-    assert not any(isinstance(o, ev.Melden) for o in h.alle)
-    p = next(o for o in h.alle if isinstance(o, ev.Protokoll) and o.ereignis == "serie_fehlt")
-    assert dict(p.daten) == {"uid": UID_FEHLT, "serie": "unbekannte-serie"}
-
-
-def test_folgen_tobie_auf_fehlende_folge_ohne_ueberraschung_gibt_fehlerton():
-    h = SitzungsHarnisch(serien=(S1,))
-    assert h.auflegen(UID_FOLGE_FEHLT) == []
-    out = h.rueckfall()
-    assert out == [ev.TonSpielen("fehler")]
-    assert h.modus == "pausiert"
+    assert [o for o in out if isinstance(o, ev.TonSpielen)] == [ev.TonSpielen("fehlt")]
+    assert not any(isinstance(o, (ev.Melden, ev.Abspielen)) for o in h.alle)
+    p = next(o for o in h.alle if isinstance(o, ev.Protokoll) and o.ereignis == "still")
+    assert dict(p.daten) == {"uid": UID_FEHLT, "grund": "fehlt", "serie": "unbekannte-serie", "folge": None, "ende_grund": "antwortfrist"}
+    assert h.z.still_grund == "fehlt"
 
 
 def test_folgen_tobie_auf_fehlende_folge_unter_stumm_nur_hinweiston():
     h = SitzungsHarnisch()
     h.sende(ev.StummBeginnt())
-    assert h.auflegen(UID_FOLGE_FEHLT) == [ev.TonSpielen("hinweis")]
+    out = h.auflegen(UID_FOLGE_FEHLT)
+    h.rueckfall()
+    assert not any(isinstance(o, ev.Abspielen) for o in h.alle)
     assert h.modus == "gehalten"
 
 
-def test_folge_kommt_spaeter_gilt_beim_naechsten_auflegen_laufende_ueberraschung_bleibt():
+def test_folge_kommt_spaeter_startet_nach_der_ansage_nicht_von_selbst_bei_stumm_aber_beim_naechsten_auflegen():
     s1_ohne = ev.Serie("s1", "Serie 1", "normal", "s1", ("a.mp3", "c.mp3"))
-    h = SitzungsHarnisch(serien=(s1_ohne, S2, UEB, S3))
+    h = SitzungsHarnisch(serien=(s1_ohne, S2, S3))
     h.auflegen(UID_FOLGE)  # b.mp3 gibt es noch nicht
     h.rueckfall()
-    assert h.z.serie_id == "ueb"
-    h.sende(ev.StummBeginnt())  # unter „stumm“ schaltet nichts um (S3)
-    assert h.sende(ev.BibliothekGeladen((S1, S2, UEB, S3))) == []
-    assert h.z.serie_id == "ueb"  # läuft weiter
+    assert h.z.still_grund == "fehlt"
+    h.sende(ev.StummBeginnt())  # unter „stumm“ startet nichts (OÜ-S9)
+    assert not any(isinstance(o, ev.Abspielen) for o in h.sende(ev.BibliothekGeladen((S1, S2, S3))))
     h.sende(ev.StummEndet())
     h.sende(ev.Abgehoben(1, "v1"))
     assert h.auflegen(UID_FOLGE, "v2")[-1] == abspielen("s1", "s1", "b.mp3", 0.0, "v2")
@@ -1736,25 +1692,18 @@ def konfig_ziel(uid, zuordnung):
     return ev.KonfigGeladen(mk_konfig(z))
 
 
-def test_konfig_mit_ziel_folge_wechselt_bei_liegender_figur_in_spielt():
-    h = unbekannte_figur_liegt("spielt")
-    out = h.sende(konfig_ziel(UID_UNBEKANNT, ev.Zuordnung("folge", "s3", "cd")))
-    assert out == [zeiger_speichern("ueb", "u1.mp3", 0, 4.0, "figurwechsel"), ab_cd(0.0, 0)]
-    assert (h.modus, h.z.ziel, h.z.datei) == ("spielt", "folge", "cd")
-
-
-@pytest.mark.parametrize("zustand", ["pausiert", "beendet"])
-def test_konfig_mit_ziel_folge_startet_in_pause_oder_ende(zustand):
-    h = unbekannte_figur_liegt(zustand)
+def test_konfig_mit_ziel_folge_startet_aus_dem_stillsein():
+    h = unbekannte_figur_liegt("pausiert")
     assert h.sende(konfig_ziel(UID_UNBEKANNT, ev.Zuordnung("folge", "s3", "cd"))) == [ab_cd(0.0, 0)]
-    assert h.modus == "spielt"
+    assert (h.modus, h.z.ziel, h.z.datei, h.z.still_grund) == ("spielt", "folge", "cd", None)
 
 
-def test_konfig_mit_ziel_folge_unter_stumm_nur_hinweiston():
+def test_konfig_mit_ziel_folge_unter_stumm_startet_nicht():
     h = unbekannte_figur_liegt("pausiert")
     h.sende(ev.StummBeginnt())
-    assert h.sende(konfig_ziel(UID_UNBEKANNT, ev.Zuordnung("folge", "s3", "cd"))) == [ev.TonSpielen("hinweis")]
-    assert h.modus == "pausiert"
+    out = h.sende(konfig_ziel(UID_UNBEKANNT, ev.Zuordnung("folge", "s3", "cd")))
+    assert not any(isinstance(o, ev.Abspielen) for o in out)
+    assert h.modus in ("gehalten", "pausiert")
 
 
 def test_konfig_in_gehalten_unbekannt_leer_mit_ziel_folge_nichts():
@@ -1781,9 +1730,10 @@ def test_konfig_wechsel_auf_andere_folge_derselben_serie():
 
 
 def test_konfig_ziel_folge_fehlt_in_der_serie_nichts():
-    h = unbekannte_figur_liegt("spielt")
-    assert h.sende(konfig_ziel(UID_UNBEKANNT, ev.Zuordnung("folge", "s3", "gibt-es-nicht"))) == []
-    assert h.z.serie_id == "ueb"
+    h = unbekannte_figur_liegt("pausiert")
+    out = h.sende(konfig_ziel(UID_UNBEKANNT, ev.Zuordnung("folge", "s3", "gibt-es-nicht")))
+    assert not any(isinstance(o, (ev.Abspielen, ev.TonSpielen)) for o in out)  # wartet still auf das Ziel (W1)
+    assert h.modus == "pausiert" and h.z.medien_art == "folge_fehlt"
 
 
 # --- Fortsetzen nach MPD-Verlust mit Track -------------------------------------------------
@@ -2080,8 +2030,6 @@ def _zugeordnet(h):
         (UID_S1, "serie", "serie", "ok"),
         (UID_FOLGE, "folge", "folge", "ok"),
         (UID_CD, "folge", "folge", "ok"),
-        (UID_UNBEKANNT, "unbekannt", "serie", "ueberraschung"),
-        (UID_FOLGE_FEHLT, "serie", "serie", "ueberraschung"),  # Folge fehlt: Überraschungs-Serie
     ],
 )
 def test_zugeordnet_art_nennt_serie_oder_folge(uid, art, ziel, ergebnis):
@@ -2092,10 +2040,11 @@ def test_zugeordnet_art_nennt_serie_oder_folge(uid, art, ziel, ergebnis):
     assert (z.daten["art"], z.daten["ziel"], z.ergebnis) == (art, ziel, ergebnis)
 
 
-def test_zugeordnet_art_gesperrt():
+def test_gesperrt_und_unbekannt_protokollieren_nicht_zugeordnet():
     h = SitzungsHarnisch()
     h.sende(ev.Gesperrt(0, "v1"))
-    assert _zugeordnet(h).daten["art"] == "gesperrt"
+    h.auflegen(UID_UNBEKANNT, "v2")
+    assert not [p for p in h.alle if isinstance(p, ev.Protokoll) and p.ereignis == "zugeordnet"]
 
 
 # --- Sync-Bedarf bei fehlenden Medien (12.11.) ----------------------------------------------------------

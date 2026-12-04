@@ -31,7 +31,6 @@ UID = "04a1b2c3"
 NEU = "04ffeedd"
 KARTE = "04dead01"
 SERIE = "3f9a1c07b2d4"
-UEBERRASCHUNG = "c07d2e91a45b"
 
 
 @pytest.fixture
@@ -141,8 +140,8 @@ async def test_unbekannter_tobie_ack_loescht_den_eintrag_und_card_wechselt_auf_d
     welt, fr = lauf
     port = welt["mpd"].port
     fr.place(NEU)
-    await warte(lambda: spielt_aus(port, "ueberraschung"), 10.0, "(Überraschung spielt)")
-    await warte(lambda: NEU in unknown(welt), 5.0, "(Eintrag in unknown.json)")
+    await warte(lambda: NEU in unknown(welt), 10.0, "(Eintrag in unknown.json)")
+    assert (await mpd_status(port))["state"] != "play"  # Ohne Überraschung: nur der Ton, dann Stillsein
     e = unknown(welt)[NEU]
     assert e["art"] == "unbekannt" and e["anzahl"] == 1
 

@@ -456,7 +456,7 @@ async def test_discovery_stimmt_mit_den_beispielen_des_vertrags(box):
 def test_auswahl_der_serien():
     s = lambda i, n, t="normal": ev.Serie(i, n, t, i, ())  # noqa: E731
     assert optionen([]) == ["keine Serie"]
-    assert optionen([s("a", "Rabe"), s("b", "Fuchs"), s("u", "Überraschung", "ueberraschung")]) == ["Rabe", "Fuchs"]
+    assert optionen([s("a", "Rabe"), s("b", "Fuchs"), s("u", "Alt", "ueberraschung")]) == ["Rabe", "Fuchs", "Alt"]  # alte Überraschungs-Serie: gewöhnliche Serie (P7)
     assert optionen([s("a", "Rabe"), s("b", "Rabe"), s("c", "Fuchs")]) == ["Rabe (a)", "Rabe (b)", "Fuchs"]
 
 

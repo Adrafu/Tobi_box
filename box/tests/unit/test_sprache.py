@@ -146,9 +146,7 @@ def test_medien_sprache_laedt_ohne_warnung(bib):
         "5e1a0c7d9b31": "Test-Serie",
         "7b3f2a6e8c14": "Lange Serie",
         "9d4c1e5a2f68": "Track-Test",
-        "e2a8b6d0c397": "Überraschung",
     }
-    assert b.ueberraschung_status == "ok"
 
 
 def test_alle_dauern_sind_bekannt(bib):
@@ -170,8 +168,7 @@ def test_aufbau_der_serien(bib):
     track = s["9d4c1e5a2f68"]
     assert track.folgen == ("folge-01",) and len(track.tracks["folge-01"]) == 3
     assert all(7.5 < d < 8.5 for d in track.dauern["folge-01"])
-    ueb = s["e2a8b6d0c397"]
-    assert ueb.typ == "ueberraschung" and 3.5 < sum(ueb.dauern["ton-01.mp3"]) < 5.0
+    assert "e2a8b6d0c397" not in s  # die Überraschungs-Serie entfällt (Ohne Überraschung)
 
 
 def test_mp3_sind_mono_und_klein():

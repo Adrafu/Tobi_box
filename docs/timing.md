@@ -54,8 +54,7 @@ sox -n -r 44100 -c 1 ~/Tobi_box/box/medien-sprache/messung/dauerton.wav synth 60
 
 Der Dauerton ist die Folge für die Messung: Hörspiele haben Pausen, die das
 Werkzeug sonst als „Ton aus“ liest. Die vollständige Serie `messung` (Ordner, `serie.json`, Eintrag in
-`config.json`) steht in `docs/betrieb/mac-prototyp.md`, Abschnitt 11.7. Ordne ihr zwei Tobies zu: eine NTAG-Karte und einen Tonie. Eine zweite Zuordnung
-auf die Überraschungs-Serie ist nicht nötig: Der gesperrte Tonie spielt sie von selbst.
+`config.json`) steht in `docs/betrieb/mac-prototyp.md`, Abschnitt 11.7. Ordne ihr zwei Tobies zu: eine NTAG-Karte und einen Tonie.
 Die Ebene `ebene = "INFO"` ist in `tobibox.mac.example.toml` schon gesetzt.
 Der Mac soll still sein. Das Mikrofon steht 10 bis 20 cm vor dem Lautsprecher
 (Mac-Lautsprecher oder externer), die Systemlautstärke bleibt während der Messung gleich.

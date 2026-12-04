@@ -24,9 +24,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 import fake_reader  # noqa: E402
 
 SERIE = "3f9a1c07b2d4"
-UEBERRASCHUNG = "c07d2e91a45b"
 UID_FOLGE = "04a1b2c3"  # Folge-Tobie: folge-01.wav der Serie rabe (ein Track)
-UID_NEU = "04ffeedd"  # unbekannt: Ton ``unbekannt`` und Überraschungs-Serie
+UID_NEU = "04ffeedd"  # unbekannt: Ton ``unbekannt``, danach Stillsein (nichts startet)
 TON_S = 1.5
 
 
@@ -72,7 +71,7 @@ async def _zustand(port: int) -> str:
     return (await mpd_status(port))["state"]
 
 
-async def test_ton_vor_dem_hoerspiel_start_erst_nach_dem_ende_des_tons(welt):
+async def test_unbekannter_tobie_ton_laeuft_zu_ende_danach_stillsein_und_mpd_spielt_nie(welt):
     mpd = welt["mpd"]
     with fake_reader.FakeReader(welt["link"], hb_intervall_s=0.5) as fr:
         app = App(konfig_modul.lade(welt["toml"]), melde_bereit=False)
@@ -82,13 +81,13 @@ async def test_ton_vor_dem_hoerspiel_start_erst_nach_dem_ende_des_tons(welt):
             fr.place(UID_NEU)
             t0 = time.monotonic()
             await warte(lambda: app.toene.beschaeftigt, 3.0, "(Ton beginnt)")
-            while time.monotonic() - t0 < TON_S - 0.4:  # mitten im Ton: MPD spielt nicht
-                assert await _zustand(mpd.port) != "play"
+            ende = t0 + TON_S + 1.2  # über das Ende des Tons hinaus
+            while time.monotonic() < ende:
+                assert await _zustand(mpd.port) != "play"  # Ohne Überraschung: nichts startet
                 await asyncio.sleep(0.1)
-            await warte(lambda: _spielt(mpd.port), 6.0, "(Überraschung spielt)")
-            assert time.monotonic() - t0 >= TON_S - 0.1  # erst nach dem Ende des Tons
-            assert (await mpd_status(mpd.port))["playlistlength"] == "1"
-            assert app.kern.session.serie_id == UEBERRASCHUNG
+            assert not app.toene.beschaeftigt  # der Ton lief zu Ende
+            assert app.kern.session.still_grund == "ohne_zuordnung"
+            assert (await mpd_status(mpd.port))["playlistlength"] == "0"
         finally:
             await app.beende()
 
@@ -167,7 +166,7 @@ async def test_abheben_waehrend_des_tons_bei_laufender_wiedergabe_setzt_nicht_fo
             await app.beende()
 
 
-async def test_haengender_ton_blockiert_die_wiedergabe_nicht(welt):
+async def test_haengender_ton_blockiert_den_dienst_nicht(welt):
     mpd = welt["mpd"]
     toml = welt["toml"]
     toml.write_text(toml.read_text().replace(f'["sleep", "{TON_S}"]', '["sleep", "60"]'))
@@ -181,8 +180,10 @@ async def test_haengender_ton_blockiert_die_wiedergabe_nicht(welt):
             await warte(lambda: not app.toene.beschaeftigt, 4.0, "(Startton abgebrochen)")
             fr.place(UID_NEU)
             t0 = time.monotonic()
-            await warte(lambda: _spielt(mpd.port), 6.0, "(Überraschung spielt trotz hängendem Ton)")
+            await warte(lambda: app.toene.beschaeftigt, 3.0, "(Ton beginnt)")
+            await warte(lambda: not app.toene.beschaeftigt, 4.0, "(hängender Ton abgebrochen)")
             assert 0.5 <= time.monotonic() - t0 < 4.0
+            assert await _zustand(mpd.port) != "play"  # nach dem Abbruch kein Start (Stillsein)
         finally:
             await app.beende()
     assert subprocess.run(["pgrep", "-f", "^sleep 60$"], capture_output=True).returncode != 0  # beendet, nicht liegengelassen

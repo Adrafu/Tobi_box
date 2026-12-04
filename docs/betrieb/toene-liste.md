@@ -1,6 +1,6 @@
 # Töne der Box: Liste für eigene Aufnahmen
 
-Stand 10.11. · Entscheidung von Tobias (10.11.): Die gesprochenen Töne bleiben für Tests („Debug“) so, wie sie sind.
+Stand 04.12. (Ohne Überraschung: Die Überraschungs-Serie entfällt, neue Töne `gesperrt` und `fehlt`) · Entscheidung von Tobias (10.11.): Die gesprochenen Töne bleiben für Tests („Debug“) so, wie sie sind.
 **Für den Echtbetrieb ersetzt Tobias alle Töne durch eigene MP3-Dateien.** Diese Liste trägt er vor dem Abschluss
 aus; dann bauen wir sie ein.
 
@@ -19,7 +19,9 @@ aus; dann bauen wir sie ein.
 | Datei | Wann sie spielt | Heute (Test-Fassung) | Leise-Zeiten | Deine Datei |
 |---|---|---|---|---|
 | `start` | Beim Hochfahren, sobald die Box bereit ist (früher Start-Ton) | „Tobi Box ist bereit.“ | „leiser“: leise · „stumm“: keiner | |
-| `unbekannt` | Ein unbekannter Tobie liegt auf, danach spielt die Überraschung | „Diesen Tobie kenne ich noch nicht. Hier ist eine Überraschung.“ | „leiser“: leise · „stumm“: Hinweiston | |
+| `unbekannt` | Ein unbekannter Tobie liegt auf (noch keine Zuordnung). Danach blau pulsierend, still | „Diesen Tobie kenne ich noch nicht.“ | „leiser“: leise · „stumm“: Hinweiston | |
+| `gesperrt` | Ein Tobie liegt auf, den die Box nicht lesen kann. Danach still, ohne Meldung an HA | „Diesen Tobie kann ich nicht lesen.“ | „leiser“: leise · „stumm“: Hinweiston | |
+| `fehlt` | Das Hörspiel ist nicht auf der Box, und Holen geht nicht. Danach blau pulsierend, still. Einmal je Auflegen | „Dieses Hörspiel ist noch nicht auf der Box.“ | „leiser“: leise · „stumm“: Hinweiston | |
 | `gute_nacht` | Gute-Nacht-Karte aufgelegt (Entscheidung R) | „Gute Nacht! Ich spiele noch ein bisschen.“ | „leiser“: leise · „stumm“: keiner | |
 | `lader` | Box wird angedockt, während sie läuft und nichts spielt | „Strom ist da.“ | in beiden Fenstern keiner | |
 | `akku_leer` | Akku fast leer, kurz bevor die Box ausgeht | „Mein Akku ist fast leer. Ich gehe gleich aus.“ | „leiser“: leise · „stumm“: Hinweiston | |

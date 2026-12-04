@@ -27,7 +27,6 @@ from tobibox.session import LERN_ANTWORT_FRIST_S
 
 SERIE = "3f9a1c07b2d4"
 BAER = "8c21d5e9a0b7"
-UEBERRASCHUNG = "c07d2e91a45b"
 NEU = "04ffeedd"
 BEKANNT = "04a1b2c3"
 
@@ -146,14 +145,15 @@ async def test_wartet_still_bis_die_zuordnung_kommt(dienst):
     assert "unbekannt" not in dienst.app.toene.gespielt
 
 
-async def test_abgelehnt_aus_der_verdrahtung_beendet_das_warten_und_die_ueberraschung_spielt(dienst):
+async def test_abgelehnt_aus_der_verdrahtung_beendet_das_warten_und_der_tobie_wird_angesagt(dienst):
     await dienst.ha_schweigt()
     await dienst.lerne()
     await dienst.sende(dienst.melden(NEU, "v1"))
     assert not [a for a in dienst.app.player.aufrufe if a.startswith("abspielen")]
     await dienst.sende(dienst.abgelehnt(NEU))  # ``App.verarbeite`` reicht „gelernt“ an den Kern weiter
     assert dienst.app.kern.session.lern_wartet_bis is None
-    assert f"abspielen {UEBERRASCHUNG}" in dienst.app.player.aufrufe
+    assert not [a for a in dienst.app.player.aufrufe if a.startswith("abspielen")]  # Ohne Überraschung: Ansage und Stillsein
+    assert dienst.app.kern.session.still_grund == "ohne_zuordnung"
     assert dienst.app.toene.gespielt == ["lernen_beginn", "lernen_ende", "unbekannt"]
     # die Bestätigung hat die Outbox erreicht (der „gelernt“-Eintrag ist weg); die Sitzung hat den Tobie danach
     # erneut als „unbekannt“ gemeldet, HA sieht ihn wieder als neuen Tobie (Entscheidung H, Befund 3)
@@ -169,7 +169,8 @@ async def test_keine_antwort_nach_10_s_wie_abgelehnt(dienst):
     assert not [a for a in dienst.app.player.aufrufe if a.startswith("abspielen")]
     dienst.uhr.vor(2)
     await dienst.sende(ev.Takt())
-    assert f"abspielen {UEBERRASCHUNG}" in dienst.app.player.aufrufe
+    assert not [a for a in dienst.app.player.aufrufe if a.startswith("abspielen")]
+    assert dienst.app.kern.session.still_grund == "ohne_zuordnung"
     assert dienst.app.toene.gespielt[-1] == "unbekannt"
     assert dienst.unknown()[NEU]["art"] == "gelernt"  # bleibt offen, bis HA bestätigt
 
@@ -203,7 +204,8 @@ async def test_frist_zwei_minuten_der_naechste_tobie_ist_dann_unbekannt(dienst):
     await dienst.sende(dienst.melden(NEU, "v1"))
     assert NEU not in dienst.konfig()["zuordnungen"]
     assert dienst.unknown()[NEU]["art"] == "unbekannt"  # wartet auf HA
-    assert f"abspielen {UEBERRASCHUNG}" in dienst.app.player.aufrufe
+    assert not [a for a in dienst.app.player.aufrufe if a.startswith("abspielen")]
+    assert dienst.app.kern.session.still_grund == "ohne_zuordnung"
 
 
 async def test_abbruch_beendet_den_lernmodus(dienst):
@@ -260,7 +262,7 @@ async def test_bestaetigung_fuer_gelernte_geht_an_den_kern_und_beendet_das_warte
     assert dienst.app.kern.session.lern_wartet_bis is not None
     dienst.app.verarbeite(dienst.abgelehnt(NEU))
     assert dienst.app.kern.session.lern_wartet_bis is None
-    assert dienst.app.kern.session.modus == "spielt"
+    assert dienst.app.kern.session.modus == "pausiert" and dienst.app.kern.session.still_grund == "ohne_zuordnung"
 
 
 async def test_veraltete_bestaetigung_erreicht_den_kern_nicht(dienst):

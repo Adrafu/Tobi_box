@@ -27,7 +27,6 @@ from tobibox.learn import LERN_FRIST_S
 from tobibox.session import LERN_ANTWORT_FRIST_S
 
 SERIE = "3f9a1c07b2d4"
-UEBERRASCHUNG = "c07d2e91a45b"
 UID = "04a1b2c3"
 NEU = "04ffeedd"  # der Tobie, der gelernt wird
 NEU2 = "04ffeede"
@@ -35,7 +34,6 @@ NEU2 = "04ffeede"
 
 def aufbau(medien):
     audio.erzeuge_serie(medien, "rabe", ["a.wav", "b.wav", "c.wav"], serie_id=SERIE, name="Rabe", dauer_s=20.0)
-    audio.erzeuge_serie(medien, "ueberraschung", ["ton.wav"], serie_id=UEBERRASCHUNG, typ="ueberraschung", dauer_s=30.0)
 
 
 @pytest.fixture
@@ -72,7 +70,7 @@ def test_ziel_serie_tobie_wird_gelernt_zugeordnet_bestaetigt_und_spielt_die_seri
     assert k["revision"] == 2 and k["zuordnungen"][NEU]["ziel"] == {"typ": "serie", "serie": SERIE}
     # bestätigt mit grund zugeordnet: der Eintrag ist aus unknown.json gelöscht
     assert box.unknown() == {}
-    # der Tobie spielt jetzt die Serie (nicht die Überraschung)
+    # der Tobie spielt jetzt die Serie
     assert box.befehle(ev.Abspielen, n)[-1].serie_id == SERIE and box.modus == "spielt"
     assert box.kern.session.figur.art == "serie"
     # Entscheidung H: nie die Überraschung und nie der Ton ``unbekannt`` auf dem Weg dorthin
@@ -104,7 +102,7 @@ def _zuordnung(box, uid, serie=SERIE):
     return ev.KonfigGeladen(replace(k, revision=k.revision + 1, zuordnungen={**k.zuordnungen, uid: ev.Zuordnung("serie", serie)}))
 
 
-def test_ohne_antwort_nach_10_s_unbekannter_tobie_spielt_die_ueberraschung_mit_ton(box):
+def test_ohne_antwort_nach_10_s_unbekannter_tobie_wird_angesagt_und_bleibt_still(box):
     lerne_serie(box)
     box.ha_ersatz.gelernt = lambda eintrag: None
     n = len(box.log)
@@ -112,7 +110,7 @@ def test_ohne_antwort_nach_10_s_unbekannter_tobie_spielt_die_ueberraschung_mit_t
     box.laufe(session.LERN_ANTWORT_FRIST_S - 0.5)
     assert box.befehle(ev.Abspielen, n) == []
     box.laufe(1.0)
-    assert [a.serie_id for a in box.befehle(ev.Abspielen, n)] == [UEBERRASCHUNG]
+    assert box.befehle(ev.Abspielen, n) == [] and box.kern.session.still_grund == "ohne_zuordnung"  # Ohne Überraschung: Ansage, Stillsein
     assert box.toene(n) == ["lernen_ende", "unbekannt"]
     assert box.befehle(ev.Melden, n) == [ev.Melden("gelernt", NEU, box.sim.lernbefehl_id)]  # nicht noch einmal gemeldet
     # kommt die Zuordnung doch noch: heutiges Verhalten bei neuer Konfiguration mit liegendem Tobie (9.14)
@@ -154,14 +152,14 @@ def test_tasten_waehrend_des_wartens_bewirken_nichts_die_lautstaerke_wirkt(box):
     assert box.befehle(ev.Abspielen, n) == []
 
 
-def test_abgelehnt_unbekannter_tobie_spielt_sofort_die_ueberraschung_mit_ton(box):
+def test_abgelehnt_unbekannter_tobie_wird_sofort_angesagt_und_bleibt_still(box):
     lerne_serie(box)
     box.sim.lernziel = None  # der HA-Ersatz lehnt ab
     n = len(box.log)
     box.auflege(NEU)
     assert box.toene(n) == ["lernen_ende", "unbekannt"]
-    assert [a.serie_id for a in box.befehle(ev.Abspielen, n)] == [UEBERRASCHUNG]
-    assert box.modus == "spielt"
+    assert box.befehle(ev.Abspielen, n) == []
+    assert (box.modus, box.kern.session.still_grund) == ("pausiert", "ohne_zuordnung")
 
 
 def test_ziel_folge_der_tobie_spielt_diese_folge(box):
@@ -196,7 +194,7 @@ def test_nach_der_zuordnung_ist_der_lernmodus_vorbei_der_naechste_tobie_ist_unbe
     n = len(box.log)
     box.auflege(NEU2, "v2")
     assert box.befehle(ev.Melden, n) == [ev.Melden("unbekannt", NEU2, None)]
-    assert box.befehle(ev.Abspielen, n)[-1].serie_id == UEBERRASCHUNG
+    assert box.befehle(ev.Abspielen, n) == [] and box.kern.session.still_grund == "ohne_zuordnung"
 
 
 def test_bereits_zugeordneter_tobie_wird_nur_mit_ueberschreiben_neu_zugeordnet(box):
@@ -258,7 +256,7 @@ def test_frist_zwei_minuten_dann_endet_der_lernmodus_von_selbst(box):
     m = len(box.log)
     box.auflege(NEU)  # nach Ablauf: ein ganz normaler unbekannter Tobie
     assert box.befehle(ev.Melden, m) == [ev.Melden("unbekannt", NEU, None)]
-    assert box.befehle(ev.Abspielen, m)[-1].serie_id == UEBERRASCHUNG
+    assert box.befehle(ev.Abspielen, m) == [] and box.kern.session.still_grund == "ohne_zuordnung"
     assert box.konfig_json()["revision"] == 1  # nichts zugeordnet
 
 
@@ -391,7 +389,7 @@ def test_ohne_lernziel_lehnt_der_ha_ersatz_ab_der_eintrag_ist_trotzdem_weg(box):
     # ``abgelehnt`` löscht den Eintrag (mqtt-v1, 3.6); die Sitzung meldet den unbekannten Tobie danach neu (Entscheidung H)
     assert box.befehle(ev.Melden, n) == [ev.Melden("gelernt", NEU, box.befehle(ev.Melden, n)[0].befehl_id), ev.Melden("unbekannt", NEU, None)]
     assert box.unknown()[NEU]["art"] == "unbekannt"
-    assert box.befehle(ev.Abspielen)[-1].serie_id == UEBERRASCHUNG
+    assert box.befehle(ev.Abspielen) == [] and box.kern.session.still_grund == "ohne_zuordnung"
     assert box.toene(n) == ["lernen_ende", "unbekannt"]  # Entscheidung H: erst nach der Ablehnung
 
 

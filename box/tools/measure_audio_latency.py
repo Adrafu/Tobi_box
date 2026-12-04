@@ -48,7 +48,7 @@ Ton und Stille: Der erste Ton ist das erste Fenster (``--fenster-ms``, Vorgabe 5
 der Schwelle, das zwei Fenster in Folge bleibt. ``Ton aus`` ist der Anfang einer Stille von mindestens
 ``--stille-ms`` (Vorgabe 150 ms). Die Schwelle (``--schwelle``) ist ein Anteil der Vollaussteuerung (0 bis 1)
 oder ``auto`` (Vorgabe: das 6-Fache des Grundrauschens, mindestens 0,01). Hörspiele haben natürliche Pausen;
-für die Messung darum Töne ohne Pausen verwenden (die Überraschungs-Serie, ein Dauerton).
+für die Messung darum Töne ohne Pausen verwenden (ein Dauerton).
 
 Beenden mit Status 0, wenn keine Grenze überschritten ist, 3, wenn mindestens ein Wert über der Grenze
 liegt, 2 bei Fehlern in den Eingaben. Mit ``--json`` erscheint das Ergebnis als JSON.

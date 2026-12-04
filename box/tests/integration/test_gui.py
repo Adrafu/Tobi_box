@@ -169,7 +169,6 @@ async def test_unbekannter_tobie_wird_gemeldet_und_ueber_die_api_bestaetigt(gui)
     port = welt_["mpd"].port
     a = await befehl(srv, befehl="tobie_auflegen", zufall=True)
     assert a["ok"]
-    await warte(lambda: spielt_aus(port, "ueberraschung"), 10.0, "(Überraschung spielt)")
     await warte(lambda: a["uid"] in unknown(welt_), 5.0, "(Eintrag in unknown.json)")
     d = await anzeige(srv)
     (m,) = [m for m in d["offen"] if m["uid"] == a["uid"]]

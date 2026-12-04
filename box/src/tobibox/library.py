@@ -173,8 +173,6 @@ def parse_serie_json(roh: object) -> SerieJson:
 @dataclass(frozen=True, slots=True)
 class Bibliothek:
     serien: tuple[ev.Serie, ...]
-    #: ``"ok"``, ``"keine"``, ``"mehrere"`` oder ``"leer"``
-    ueberraschung_status: str
 
     def ereignis(self) -> ev.BibliothekGeladen:
         return ev.BibliothekGeladen(self.serien)
@@ -184,20 +182,6 @@ class Bibliothek:
             if s.id == serie_id:
                 return s
         return None
-
-
-def ueberraschung_status(serien: tuple[ev.Serie, ...]) -> str:
-    kandidaten = [s for s in serien if s.typ == "ueberraschung"]
-    if not kandidaten:
-        return "keine"
-    if len(kandidaten) > 1:
-        return "mehrere"
-    return "ok" if kandidaten[0].folgen else "leer"
-
-
-def finde_ueberraschung(serien: tuple[ev.Serie, ...]) -> ev.Serie | None:
-    """Die einzige nicht leere Überraschungs-Serie (nur über ``typ``), sonst ``None``."""
-    return next((s for s in serien if s.typ == "ueberraschung"), None) if ueberraschung_status(serien) == "ok" else None
 
 
 def _ist_ordner_kandidat(p: Path) -> bool:
@@ -415,7 +399,8 @@ def _serie_aus_ordner(
               daten={"serie": sj.id, "anzahl": len(fehlend), "beispiele": " | ".join(fehlend[:3])})
     soll = tuple(f for f in dict.fromkeys(sj.folgen) if f not in set(weggelassen))  # Reihenfolge laut ``serie.json``, ohne gewollt Weggelassene (B4)
     return ev.Serie(
-        sj.id, sj.name, sj.typ, rel, tuple(folgen_l), tracks, _dauern(ordner, tracks, rel, lauf, abbruch, fehlende_tracks),
+        # Ohne Überraschung (04.12., P7): ``typ = "ueberraschung"`` (alte Serie bis zum Löschen, Ü3) wird wie ``normal`` gelesen
+        sj.id, sj.name, "normal" if sj.typ == "ueberraschung" else sj.typ, rel, tuple(folgen_l), tracks, _dauern(ordner, tracks, rel, lauf, abbruch, fehlende_tracks),
         soll, fehlende_tracks,
     ), sj.angelegt_am  # type: ignore[arg-type]
 
@@ -453,7 +438,7 @@ def lade_bibliothek(
     medien = Path(medien)
     if not medien.is_dir():
         logge("library", "ERROR", "medienordner_fehlt", "fehler", daten={"pfad": str(medien)})
-        return Bibliothek((), "keine")
+        return Bibliothek(())
     lauf = dauern.beginne(logge, abbruch) if dauern is not None else None
     tf = lies_teilfolgen(teilfolgen)
     kandidaten: list[tuple[ev.Serie, str]] = []
@@ -489,11 +474,7 @@ def lade_bibliothek(
     _pruefe_abbruch(abbruch)
     if lauf is not None:
         lauf.beende()  # nur bei Änderung (neu, geändert, weggefallen); ein Fehler beim Schreiben ist nie tödlich
-    ergebnis = tuple(serien)
-    status = ueberraschung_status(ergebnis)
-    if status != "ok":
-        logge("library", "ERROR", "ueberraschung_ungueltig", "fehler", daten={"grund": status})
-    return Bibliothek(ergebnis, status)
+    return Bibliothek(tuple(serien))
 
 
 def lade_teil(
@@ -530,8 +511,7 @@ def lade_teil(
         lauf.beende()
     serien = rest + ([neu] if neu is not None else [])
     serien.sort(key=lambda s: natuerlicher_schluessel(s.ordner))
-    ergebnis = tuple(serien)
-    return Bibliothek(ergebnis, ueberraschung_status(ergebnis))
+    return Bibliothek(tuple(serien))
 
 
 def abspielpfad(medien: str | Path, serie: ev.Serie, datei: str) -> Path | None:

@@ -157,7 +157,7 @@ def test_unbekannter_tobie_blinkt_eine_sekunde_magenta_danach_normaler_zustand(b
     box.auflege(UID)
     box.laufe(led.AUFWACHEN_S + 0.5)  # die Box ist wach, ein bekannter Tobie spielt
     box.auflege(UID_UNBEKANNT, "v2")  # Wechsel auf einen unbekannten Tobie
-    assert box.modus == "spielt"  # die Überraschung spielt, kein Leser-Ausfall
+    assert box.modus == "pausiert" and box.kern.session.still_grund == "ohne_zuordnung"  # Ohne Überraschung: Ansage und Stillsein, kein Leser-Ausfall
     farben, zustaende = [], []  # farben: Helligkeit je Schritt
     for _ in range(9):  # 0,9 s in Schritten von 100 ms
         zustaende.append(box.ring_zustand())
@@ -167,11 +167,11 @@ def test_unbekannter_tobie_blinkt_eine_sekunde_magenta_danach_normaler_zustand(b
     assert led.DECKEL_PROZENT in farben and 0 in farben  # es blinkt (magenta an und aus)
     assert box.ring().leds[0] == led.MAGENTA
     box.laufe(led.BLINK_UNBEKANNT_ANZEIGE_S - 0.9 + 0.2)
-    assert box.ring_zustand() == led.LAEUFT  # danach der normale Zustand: grünes Atmen
+    assert box.ring_zustand() == led.STILL  # danach der Zustand des Stillseins: blaues, langsames Pulsieren (Ohne Überraschung)
     for _ in range(int(led.UEBERGANG_S / 0.1) + 2):  # der Austritt aus dem Blinken ist weich (Ergänzung X, 11.11.)
         box.laufe(0.1)
         r = box.ring()
-    assert r.leds[0] == led.GRUEN
+    assert r.leds[0] == led.BLAU
 
 
 def test_bekannter_tobie_blinkt_nicht_magenta(box):

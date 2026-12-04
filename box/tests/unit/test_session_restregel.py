@@ -331,17 +331,14 @@ def test_fortsetzen_nach_einschalten_mit_liegendem_tobie():
 # --- Überraschungs-Serie ----------------------------------------------------------------------------
 
 
-def test_ueberraschungs_serie_wie_eine_serie():
+def test_alte_ueberraschungs_serie_ist_eine_gewoehnliche_serie():
+    """Ohne Überraschung (P7): ein Tobie, dem HA eine ältere Überraschungs-Serie zuordnet, folgt der Restregel wie jede Serie."""
+    from conftest import ZUORDNUNGEN, mk_konfig
+
     h = harnisch([zeiger("ueb", "u1.mp3", 0, 85.0, 1)])
-    out = auflegen(h, UID_UNBEKANNT)
-    a = start(out)
-    assert (a.serie_id, a.datei, a.position_s) == ("ueb", "u2.mp3", 0.0)
-
-
-def test_ueberraschungs_serie_am_ende_wechselt_auf_folge_1():
-    h = harnisch([zeiger("ueb", "u2.mp3", 1, 89.0, 1)])
+    h.sende(ev.KonfigGeladen(mk_konfig({**ZUORDNUNGEN, UID_UNBEKANNT: ev.Zuordnung("serie", "ueb")}, revision=2)))
     a = start(auflegen(h, UID_UNBEKANNT))
-    assert (a.datei, a.position_s) == ("u1.mp3", 0.0)
+    assert (a.serie_id, a.datei, a.position_s) == ("ueb", "u2.mp3", 0.0)
 
 
 # --- Konstanten -------------------------------------------------------------------------------------

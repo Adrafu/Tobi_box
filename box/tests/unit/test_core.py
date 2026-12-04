@@ -73,11 +73,17 @@ def test_core_ist_deterministisch_und_veraendert_den_alten_zustand_nicht():
 
 def test_auflegen_ordnet_befehle_nach_rang():
     k = KernHarnisch()
-    out = k.sende(ev.Aufgelegt("04ffeedd", "ntag", False, 0, "v1"))
+    out = k.sende(ev.Aufgelegt(UID_S1, "ntag", False, 0, "v1"))
     raenge = [core._RANG[type(o)] for o in out]
     assert raenge == sorted(raenge)
     assert out[0] == ev.LautstaerkeSetzen(40, 60)
-    assert abspielen("ueb", "ueb", "u1.mp3", 0.0, "v1") in out
+    assert abspielen("s1", "s1", "a.mp3", 0.0, "v1") in out
+    # unbekannter Tobie (Ohne Überraschung): Ton und Melden, kein Abspielen
+    k = KernHarnisch()
+    out = k.sende(ev.Aufgelegt("04ffeedd", "ntag", False, 0, "v1"))
+    raenge = [core._RANG[type(o)] for o in out]
+    assert raenge == sorted(raenge)
+    assert [type(o) for o in out if isinstance(o, (ev.TonSpielen, ev.Melden, ev.Abspielen))] == [ev.TonSpielen, ev.Melden]
 
 
 def test_lautstaerke_vor_abspielen_auch_wenn_unveraendert():
@@ -319,12 +325,12 @@ def test_herunterfahren_mit_laufender_wiedergabe_pausiert_zuerst(monkeypatch):
     ]
 
 
-ALLE_TOENE = ["start", "unbekannt", "fehler", "hinweis", "lernen_beginn", "lernen_ende", "akku_leer", "akku_warnung", "lader", "gute_nacht", "holen", "pruef_ok", "pruef_fehler"]
+ALLE_TOENE = ["start", "unbekannt", "fehler", "hinweis", "lernen_beginn", "lernen_ende", "akku_leer", "akku_warnung", "lader", "gute_nacht", "holen", "gesperrt", "fehlt", "pruef_ok", "pruef_fehler"]
 
 
 @pytest.mark.parametrize(
     "ton, erwartet",
-    [(t, "hinweis" if t in {"start", "unbekannt", "lernen_beginn", "lernen_ende", "fehler", "akku_leer", "akku_warnung", "holen"} else t) for t in ALLE_TOENE],
+    [(t, "hinweis" if t in {"start", "unbekannt", "lernen_beginn", "lernen_ende", "fehler", "akku_leer", "akku_warnung", "holen", "gesperrt", "fehlt"} else t) for t in ALLE_TOENE],
 )
 def test_regel2_toene_unter_stumm(monkeypatch, ton, erwartet):
     k = baue(monkeypatch, ("quiet", fake_teil({ev.Takt: [ev.TonSpielen(ton)]}, kennzeichen="stumm")))
@@ -613,7 +619,7 @@ def test_kern_bestaetigt_abgelehnt_beendet_das_warten():
     k.sende(ev.Aufgelegt(UID_UNBEKANNT, "ntag", False, 0, "v1"))
     out = k.sende(ev.Bestaetigt(UID_UNBEKANNT, "abgelehnt", "z", "gelernt"))
     assert [b.ton for b in out if isinstance(b, ev.TonSpielen)] == ["unbekannt"]
-    assert [b.serie_id for b in out if isinstance(b, ev.Abspielen)] == ["ueb"] and k.modus == "spielt"
+    assert not [b for b in out if isinstance(b, ev.Abspielen)] and k.modus == "pausiert" and k.z.session.still_grund == "ohne_zuordnung"
     # unbekannter Tobie: erneut als „unbekannt“ melden (die Outbox hat den Eintrag gelöscht, Entscheidung H)
     assert [b for b in out if isinstance(b, ev.Melden)] == [ev.Melden("unbekannt", UID_UNBEKANNT, None)]
 
@@ -629,14 +635,14 @@ def test_kern_anderer_tobie_im_warten_wird_normal_behandelt_weil_learn_schon_aus
     assert k.z.session.lern_wartet_bis is None and not [b for b in out if isinstance(b, ev.TonSpielen)]
 
 
-def test_kern_gesperrt_im_warten_spielt_die_ueberraschung_ohne_ton_unbekannt():
+def test_kern_gesperrt_im_warten_sagt_gesperrt_und_bleibt_still():
     from conftest import UID_UNBEKANNT
 
     k = _lern_kern()
     k.sende(ev.Aufgelegt(UID_UNBEKANNT, "ntag", False, 0, "v1"))
     out = k.sende(ev.Gesperrt(1, "v2"))
-    assert [b.serie_id for b in out if isinstance(b, ev.Abspielen)] == ["ueb"]
-    assert not [b for b in out if isinstance(b, ev.TonSpielen)] and k.z.session.lern_wartet_bis is None
+    assert not [b for b in out if isinstance(b, ev.Abspielen)]
+    assert [b.ton for b in out if isinstance(b, ev.TonSpielen)] == ["gesperrt"] and k.z.session.lern_wartet_bis is None
 
 
 def test_kern_erneuter_lernbefehl_im_warten_laesst_das_warten_weiterlaufen():
@@ -658,7 +664,8 @@ def test_kern_frist_10_s_ohne_antwort():
     k.sende(ev.Aufgelegt(UID_UNBEKANNT, "ntag", False, 0, "v1"))
     assert not [b for b in k.sende(ev.Takt(), dt=9.9) if isinstance(b, ev.Abspielen)]
     out = k.sende(ev.Takt(), dt=0.2)
-    assert [b.serie_id for b in out if isinstance(b, ev.Abspielen)] == ["ueb"]
+    assert not [b for b in out if isinstance(b, ev.Abspielen)]
+    assert [b.ton for b in out if isinstance(b, ev.TonSpielen)] == ["unbekannt"] and k.z.session.still_grund == "ohne_zuordnung"
 
 
 # --- W1: Spielen während des Syncs (Kette Sitzung -> idle -> Sitzung in einem Durchlauf; ``ZustandMelden.wartet_medien``) ------------
@@ -679,15 +686,15 @@ def _befehle(out):
     return [o for o in out if not isinstance(o, (ev.ZustandMelden, ev.Protokoll))]
 
 
-def test_kette_auflegen_bedarf_ablehnung_rueckfall_in_einem_durchlauf():
+def test_kette_auflegen_bedarf_ablehnung_stillsein_in_einem_durchlauf():
     from conftest import UID_FEHLT
 
     k = _kern_mit_netz("offline")
     out = k.sende(ev.Aufgelegt(UID_FEHLT, "ntag", False, 1, "v1"))
-    abspielen = [o for o in out if isinstance(o, ev.Abspielen)]
-    assert [(a.serie_id, a.datei) for a in abspielen] == [("ueb", "u1.mp3")]  # ``idle`` lehnt ab (offline), der Rückfall spielt sofort
+    assert not [o for o in out if isinstance(o, ev.Abspielen)]
+    assert [o.ton for o in out if isinstance(o, ev.TonSpielen)] == ["fehlt"]  # ``idle`` lehnt ab (offline): sofort Stillsein ``fehlt``, ein Ton
     assert not [o for o in out if isinstance(o, ev.SyncStarten)]
-    assert k.modus == "spielt" and k.z.session.medien_ziel is None
+    assert k.modus == "pausiert" and k.z.session.medien_ziel is None and k.z.session.still_grund == "fehlt"
 
 
 def test_kette_auflegen_bedarf_sync_starten_und_warten_bis_zielholen_laeuft():
@@ -706,12 +713,13 @@ def test_kette_auflegen_bedarf_sync_starten_und_warten_bis_zielholen_laeuft():
     assert k.z.teil["idle"].wartet_medien  # für ``idle`` ist das „belegt“
 
 
-def test_kette_ablehnung_im_hotspot_mit_wenig_akku_ist_regel_und_rueckfall():
+def test_kette_ablehnung_im_hotspot_mit_wenig_akku_ist_regel_und_stillsein():
     from conftest import UID_FEHLT
 
     k = _kern_mit_netz("hotspot", strom=False, akku=10)
     out = k.sende(ev.Aufgelegt(UID_FEHLT, "ntag", False, 1, "v1"))
-    assert [o.serie_id for o in out if isinstance(o, ev.Abspielen)] == ["ueb"]
+    assert not [o for o in out if isinstance(o, ev.Abspielen)]
+    assert [o.ton for o in out if isinstance(o, ev.TonSpielen)] == ["fehlt"]
 
 
 def test_ziel_holen_ende_aus_app_erreicht_die_sitzung_ueber_den_kern():
@@ -720,7 +728,8 @@ def test_ziel_holen_ende_aus_app_erreicht_die_sitzung_ueber_den_kern():
     k = _kern_mit_netz("home")
     k.sende(ev.Aufgelegt(UID_FEHLT, "ntag", False, 1, "v1"))
     out = k.sende(ev.ZielHolen("unbekannte-serie", None, "ende", "abbruch"))
-    assert [o.serie_id for o in out if isinstance(o, ev.Abspielen)] == ["ueb"]
+    assert not [o for o in out if isinstance(o, ev.Abspielen)]
+    assert [o.ton for o in out if isinstance(o, ev.TonSpielen)] == ["fehlt"] and k.z.session.still_grund == "fehlt"
 
 
 def test_zustand_melden_traegt_wartet_medien_nur_im_warten_mit_laufendem_holen():

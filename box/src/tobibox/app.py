@@ -207,7 +207,7 @@ class App:
         self.resume = ResumeStore(zustand)
         self.konfig_store = KonfigStore(zustand)
         self.auswahl = AuswahlSpeicher(zustand)  # ``var/auswahl.json`` (Auswahl je Box); ``ha`` und ``sync`` teilen ihn
-        self.bibliothek = library.Bibliothek((), "keine")
+        self.bibliothek = library.Bibliothek(())
         self.dauern = DauerSpeicher(Path(zustand) / DAUERN_DATEI)  # ``var/dauern.json``: Dauern je Track, damit Start und Neuladen nicht jede Datei öffnen (B14)
         self.teilfolgen_pfad = Path(zustand) / library.TEILFOLGEN_DATEI  # ``var/teilfolgen.json``: Soll-Tracks der Teilfolgen (W1; nur lesen, ``sync`` schreibt)
         self._bereit_gesendet = False  # ab ``Bereit`` gehört das Beenden dem normalen Weg (``beende``), nicht dem Abbruch des Starts (B14)

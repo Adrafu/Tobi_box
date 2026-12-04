@@ -88,12 +88,12 @@ def test_dauer_der_folge_kommt_aus_der_bibliothek(app):
 
     s = ev.Serie("s9", "S", "normal", "s9", ("a.mp3", "cd"), {"cd": ("cd/1.mp3", "cd/2.mp3")},
                  {"a.mp3": (100.4,), "cd": (10.0, 20.6)})
-    app.bibliothek = library.Bibliothek((s,), "x")
+    app.bibliothek = library.Bibliothek((s,))
     assert app._folge_dauer_s("s9", "a.mp3") == 100
     assert app._folge_dauer_s("s9", "cd") == 31
     assert app._folge_dauer_s("s9", "gibt-es-nicht") is None
     assert app._folge_dauer_s("andere", "a.mp3") is None
-    app.bibliothek = library.Bibliothek((replace_dauer(s),), "x")
+    app.bibliothek = library.Bibliothek((replace_dauer(s),))
     assert app._folge_dauer_s("s9", "a.mp3") is None  # ein Track mit unbekannter Dauer
 
 

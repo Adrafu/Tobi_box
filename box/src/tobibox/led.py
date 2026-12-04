@@ -47,7 +47,8 @@ LESER_UNTERBROCHEN = "leser_unterbrochen"  # Entscheidung V (10.11.): Sitzung �
 LADEN = "laden"  # Entscheidung X (11.11.): am Strom und Akku nicht voll zeigt der Ring dauernd den Füllstand, wenn sonst nichts angezeigt wird
 ANSTECKEN = "anstecken"  # Ergänzung X (11.11.): beim Anstecken zweimal schnell pulsieren, weich übergehend in das langsame Pulsieren des Ladestands
 LAEDT = "laedt"  # W1 (04.12.): die Sitzung wartet auf Medien (``ZustandMelden.wartet_medien``): langsam umlaufender blauer Punkt mit Schweif
-ZUSTAENDE = (AUS, LAEUFT, LAEUFT_GLUEHEN, PAUSE, AKKU, UNBEKANNTE_KARTE, AUFWACHEN, LERNEN, GUTE_NACHT, STUMM, LESER_UNTERBROCHEN, LADEN, ANSTECKEN, LAEDT)
+STILL = "still"  # Ohne Überraschung (04.12., Ü4): ein Tobie liegt und die Box ist still (``ZustandMelden.still``): blau, langsam pulsierend, gedämpft
+ZUSTAENDE = (AUS, LAEUFT, LAEUFT_GLUEHEN, PAUSE, AKKU, UNBEKANNTE_KARTE, AUFWACHEN, LERNEN, GUTE_NACHT, STUMM, LESER_UNTERBROCHEN, LADEN, ANSTECKEN, LAEDT, STILL)
 
 # Zeiten in Sekunden
 AUFWACHEN_S = 2.0  # Lauflicht beim Aufwachen
@@ -75,6 +76,10 @@ LAEDT_ATMEN_S = LAEDT_UMLAUF_S  # Periode der Helligkeit (12 bis 25 %), im Takt 
 LAEDT_HELL_MIN = 12  # Prozent, unterer Punkt
 LAEDT_HELL_MAX = 25  # Prozent, oberer Punkt (der Deckel)
 # in „leiser“, „stumm“ und bei Gute Nacht gedämpft wie die Lade-Anzeige: zwischen ``LADEN_HELL_RUHE`` und ``AKKU_HELL_LEISER`` (siehe ``_laedt``)
+# Ring ``still`` (Ü4): alle LEDs blau, die Helligkeit atmet langsam (``STILL_ATMEN_S``); Stufen wie ``laedt``: 12 bis 25 %, in „leiser“ und Gute Nacht gedämpft
+STILL_ATMEN_S = 4.0  # Periode des Pulsierens (langsamer als das Atmen bei „läuft“, ohne umlaufenden Punkt: nichts wird geholt)
+STILL_HELL_MIN = LAEDT_HELL_MIN
+STILL_HELL_MAX = LAEDT_HELL_MAX
 STUMM_ANZEIGE_S = 5.0  # Entscheidung U (10.11.): so lange leuchtet der Ring dunkelrot, danach bleibt er unter „stumm“ aus
 
 # --- Lernmodus, Gute Nacht (bestätigt, Entscheidung V, 10.11.), stumm (Entscheidung U, 10.11.) ---
@@ -295,6 +300,13 @@ def _laedt(t: float, ruhe: bool = False) -> Ring:
     return Ring(LAEDT, tuple(leds), unten + (oben - unten) * welle)
 
 
+def _still(t: float, ruhe: bool = False) -> Ring:
+    """Ü4: der ganze Ring blau, die Helligkeit pulsiert langsam (12 bis 25 %); ``ruhe`` (leiser, Gute Nacht): gedämpft auf ``LADEN_HELL_RUHE`` bis ``AKKU_HELL_LEISER``."""
+    welle = 0.5 - 0.5 * math.cos(2 * math.pi * t / STILL_ATMEN_S)
+    unten, oben = (LADEN_HELL_RUHE, AKKU_HELL_LEISER) if ruhe else (STILL_HELL_MIN, STILL_HELL_MAX)
+    return _einfarbig(STILL, BLAU, unten + (oben - unten) * welle)
+
+
 def _ueberblenden(von: Ring, nach: Ring, w: float) -> Ring:
     """Je LED linear von ``von`` nach ``nach`` (w = 0 bis 1), gerechnet auf den sichtbaren Farben (Farbe mal Helligkeit).
     Die gemeinsame Helligkeit ist die lineare Mischung beider; die Farben werden darauf zurückgerechnet (bleiben so höchstens 255)."""
@@ -324,7 +336,8 @@ class LedLogik:
 
     Rangfolge (oben gewinnt): Aufwachen, Akku (Tiefstand oder Anzeige), unbekannte Karte
     (Blinken beim Auflegen eines unbekannten Tobies, ``BLINK_UNBEKANNT_ANZEIGE_S`` lang), Leser unterbrochen (Sitzung „unbekannt“,
-    gelb langsam blinkend, Entscheidung V), Lernmodus, lädt (W1: ``wartet_medien``, blauer Umlauf, auch im Leerlauf), „stumm“ (dunkelrot, dann aus), Gute Nacht (nur während die Wiedergabe läuft), läuft, Pause (bernstein, nach ``PAUSE_ANZEIGE_S`` aus, Entscheidung V), aus.
+    gelb langsam blinkend, Entscheidung V), Lernmodus, lädt (W1: ``wartet_medien``, blauer Umlauf, auch im Leerlauf), „stumm“ (dunkelrot, dann aus),
+    still (Ü4: ``ZustandMelden.still``, blau pulsierend, auch im Leerlauf mit liegendem Tobie; unter „stumm“ nie), Gute Nacht (nur während die Wiedergabe läuft), läuft, Pause (bernstein, nach ``PAUSE_ANZEIGE_S`` aus, Entscheidung V), aus.
     Unter „stumm“ (``ruhe``, Entscheidung U, 10.11.): Beginnt „stumm“, während ein Tobie spielt (Ausblenden), oder wird unter „stumm“ ein
     Tobie aufgelegt (Sitzung ``gehalten``), leuchtet der Ring ``STUMM_ANZEIGE_S`` lang ganz dunkelrot (``STUMM``) und bleibt dann aus,
     solange „stumm“ gilt. Die 5 s beginnen mit der ``ZustandMelden``, die ``spielt`` oder ``gehalten`` unter „stumm“ zum ersten Mal zeigt
@@ -576,6 +589,8 @@ class LedLogik:
                 return STUMM
             if z.sitzung in ("pausiert", "gehalten", "beendet"):
                 return AUS  # Entscheidung U: danach bleibt der Ring unter „stumm“ dunkel
+        if z.still is not None and z.figur_liegt:
+            return STILL  # Ü4: hinter „stumm“ (dort kein Pulsieren), vor Pause und Gute Nacht; auch im Leerlauf mit liegendem Tobie
         if z.strom != "aktiv" and not (z.strom == "leerlauf" and (z.figur_liegt or self._pause_laeuft(z, jetzt_mono))):
             return AUS  # Leerlauf ohne Tobie; mit liegendem Tobie zeigt der Ring die Pause weiter (Entscheidung O), nach dem Abheben die 10 s (V)
         if z.sitzung == "spielt":
@@ -695,6 +710,9 @@ def ring_fuer(zustand: str, t: float, logik: LedLogik | None = None) -> Ring:
     if zustand == LAEDT:
         z = logik.zustand_melden if logik is not None else None
         return _laedt(t, z is not None and (z.ruhe != "normal" or z.gute_nacht != "aus"))
+    if zustand == STILL:
+        z = logik.zustand_melden if logik is not None else None
+        return _still(t, z is not None and (z.ruhe != "normal" or z.gute_nacht != "aus"))
     if zustand == AUFWACHEN:
         ab = logik._aufwachen_ab if logik is not None and logik._aufwachen_ab is not None else 0.0
         return _aufwachen(t - ab)

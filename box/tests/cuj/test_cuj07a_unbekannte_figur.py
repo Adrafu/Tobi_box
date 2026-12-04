@@ -2,7 +2,8 @@
 
 * Given: Tobie ist keiner Serie zugeordnet.
 * When: Er wird aufgelegt.
-* Then: Die Box spielt die Überraschungs-Serie, trägt die Kennung in ``unknown.json`` ein und löscht den
+* Then: Die Box sagt „Diesen Tobie kenne ich noch nicht.“ und bleibt still (Ohne Überraschung, 04.12.; keine
+  Überraschungs-Serie mehr), trägt die Kennung in ``unknown.json`` ein und löscht den
   Eintrag **erst**, wenn die Bestätigung kommt (Stufe 2: ``tobibox sim ack``, ab Stufe 3a: HA). Ein Neustart
   ändert nichts daran. Wird der Tobie danach zugeordnet (Stufe 2: ``tobibox sim card``), wechselt er sofort
   auf seine Serie.
@@ -21,13 +22,11 @@ from fixtures import audio
 from tobibox import events as ev
 
 SERIE = "3f9a1c07b2d4"
-UEBERRASCHUNG = "c07d2e91a45b"
 UID = "04a1b2c3"
 
 
 def aufbau(medien):
     audio.erzeuge_serie(medien, "rabe", ["a.wav", "b.wav", "c.wav"], serie_id=SERIE, name="Rabe", dauer_s=20.0)
-    audio.erzeuge_serie(medien, "ueberraschung", ["ton.wav"], serie_id=UEBERRASCHUNG, typ="ueberraschung", dauer_s=30.0)
 
 
 @pytest.fixture
@@ -41,10 +40,10 @@ def lege_unbekannt(box, vorgang="v1"):
     return n
 
 
-def test_unbekannter_tobie_spielt_die_ueberraschung_und_meldet_sich(box):
+def test_unbekannter_tobie_wird_angesagt_bleibt_still_und_meldet_sich(box):
     n = lege_unbekannt(box)
-    (a,) = box.befehle(ev.Abspielen, n)
-    assert a.serie_id == UEBERRASCHUNG and box.modus == "spielt"
+    assert box.befehle(ev.Abspielen, n) == []
+    assert (box.modus, box.kern.session.still_grund) == ("pausiert", "ohne_zuordnung")
     assert box.toene(n) == ["unbekannt"]
     assert box.befehle(ev.Melden, n) == [ev.Melden("unbekannt", UID_UNBEKANNT, None)]
     e = box.unknown()[UID_UNBEKANNT]

@@ -12,7 +12,6 @@ Ein Eintrag kommt aus einem dieser Gründe:
 
 | Grund | Was dazugehört | Plakette auf der Seite |
 |---|---|---|
-| Überraschungs-Serie | Die Überraschungs-Serie ist immer dabei. | „Auf Box: immer“ |
 | Tobie | Ein Tobie, dem eine Serie oder eine Folge zugeordnet ist. Bei einer einzelnen Folge kommt nur diese Folge (plus die Angaben zur Serie). | „Auf Box: Tobie“ |
 | Häkchen | Eine Serie mit dem Häkchen „Auf die Boxen“. | „Auf Box: Häkchen“ |
 | Altersgrenze | Einträge bis zu der Altersgrenze, die der Administrator einstellt. Einträge ohne Altersangabe passen dabei nicht. | „Auf Box: Alter“ |
@@ -29,7 +28,7 @@ Die Reihenfolge ist fest:
 3.  Altersgrenze
 4.  Neu
 
-Die Überraschungs-Serie kommt davor. Ein höherer Grund verdrängt einen niedrigeren. Braucht ein Eintrag Platz, der bei einem niedrigeren Grund liegt, löscht die Box den niedrigeren.
+Ein höherer Grund verdrängt einen niedrigeren. Braucht ein Eintrag Platz, der bei einem niedrigeren Grund liegt, löscht die Box den niedrigeren.
 
 Innerhalb eines Grundes gilt:
 
@@ -49,7 +48,7 @@ Hat ein Eintrag mehrere Gründe, steht er nur einmal, an der Stelle des stärkst
 2.  Öffne das Menü der Serie und tippe auf „Auf die Boxen“. Vor dem Punkt steht ein Häkchen, wenn die Serie auf den Boxen ist.
 3.  Tippe noch einmal darauf, um das Häkchen wegzunehmen.
 
-Das Häkchen dürfen alle setzen, die die Alltags-Rechte haben. Bei der Überraschungs-Serie braucht es kein Häkchen, sie ist ohnehin immer dabei.
+Das Häkchen dürfen alle setzen, die die Alltags-Rechte haben.
 
 ### Filter in der Bibliothek
 

@@ -17,7 +17,7 @@ def serie(sid="a", typ="normal", folgen=("1.mp3",)):
     return ev.Serie(id=sid, name=sid, typ=typ, ordner=sid, folgen=tuple(folgen))
 
 
-GUT = (serie(), serie("u", "ueberraschung", ("x.mp3",)))
+GUT = (serie(), serie("b"))
 
 
 @pytest.mark.parametrize("wert,ok", [("ok", True), ("simulation", True), ("getrennt", False), ("fehler", False)])
@@ -28,11 +28,9 @@ def test_leser(wert, ok):
 @pytest.mark.parametrize("serien,ok", [
     (GUT, True),
     (None, False),
-    ((), False),
-    ((serie(folgen=()), serie("u", "ueberraschung", ())), False),
-    ((serie(),), False),  # keine Überraschung
-    ((serie(), serie("u", "ueberraschung", ("x",)), serie("v", "ueberraschung", ("y",))), False),
-    ((serie(), serie("u", "ueberraschung", ())), False),  # leere Überraschung
+    ((), True),  # Ohne Überraschung: nur „Medienordner lesbar“ zählt, eine Überraschungs-Serie wird nicht mehr verlangt
+    ((serie(),), True),
+    ((serie(folgen=()),), True),
 ])
 def test_medien(serien, ok):
     assert st.pruefe_medien(serien).ok is ok
@@ -71,8 +69,8 @@ def test_pruefroutine_ohne_leser_ist_simulation(tmp_path):
     b = st.pruefe(tmp_path / "leer")
     assert [p.name for p in b.punkte] == list(st.PUNKTE)
     assert b.punkte[0].ok and b.punkte[0].detail == "simulation"
-    assert not b.punkte[1].ok and not b.punkte[2].ok  # leere Medien, offline
-    assert b.toene[:3] == ["pruef_leser_simulation", "pruef_medien_fehler", "pruef_netz_fehler"]
+    assert b.punkte[1].ok and not b.punkte[2].ok  # leerer, aber lesbarer Medienordner ist in Ordnung (Ohne Überraschung); offline
+    assert b.toene[:3] == ["pruef_leser_simulation", "pruef_medien_ok", "pruef_netz_fehler"]
     assert b.als_dict()["ok"] is False
 
 
@@ -144,13 +142,16 @@ def test_pruefe_und_cli_bewerten_die_medien_gleich(tmp_path):
     from tobibox import config as konfig_modul
 
     medien = tmp_path / "m"
-    erzeuge_serie(medien, "rabe", ["a.wav"], serie_id="3f9a1c07b2d4", name="Rabe")  # ohne Überraschungs-Serie
+    erzeuge_serie(medien, "rabe", ["a.wav"], serie_id="3f9a1c07b2d4", name="Rabe")
     zustand = tmp_path / "var"
     zustand.mkdir()
     toml = tmp_path / "tobibox.toml"
     toml.write_text(f'[pfade]\nzustand = "{zustand}"\nmedien = "{medien}"\n', encoding="utf-8")
-    punkt = st.pruefe(medien).punkte[1]
-    assert not punkt.ok
+    assert st.pruefe(medien).punkte[1].ok  # ohne Überraschungs-Serie in Ordnung
+    assert cli.sammle_status(konfig_modul.lade(toml))["medien"]["zustand"] == "ok"
+    weg = tmp_path / "gibt-es-nicht"  # Medienordner nicht lesbar: beide sagen Fehler
+    toml.write_text(f'[pfade]\nzustand = "{zustand}"\nmedien = "{weg}"\n', encoding="utf-8")
+    assert not st.pruefe(weg).punkte[1].ok
     assert cli.sammle_status(konfig_modul.lade(toml))["medien"]["zustand"] == "FEHLER"
 
 

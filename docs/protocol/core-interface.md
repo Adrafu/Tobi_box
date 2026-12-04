@@ -596,7 +596,7 @@ Die Funktionen stehen in `pointer.py` (rein). `session` benutzt sie so:
     `folge`) laden. Gibt es keinen: Track 0, Position 0. Sonst wie beim
     Serien-Zeiger. Gibt es die Folge in der Serie auf der Box nicht, gilt wie bei
     „Serie fehlt“ (unten): ohne `Melden`, und
-    `Protokoll(WARNING, ereignis="folge_fehlt", daten={"uid": …, "serie": …, "folge": …})`.
+    das Protokoll nennt die Art `folge_fehlt` (beim Warten `medien_art`, im Stillsein `session still`; bis 04.12. `Protokoll(WARNING, ereignis="folge_fehlt")`).
     **(Ohne Überraschung, 04.12.: statt der Überraschungs-Serie Warten oder Stillsein `fehlt`, Punkt 16.)**
 *   **Fehlende Folge** (Serien-Zeiger; `datei` nicht mehr in `Serie.folgen`): die
     Folge, die jetzt am Platz `Zeiger.index` steht; ist `index` ≥ Länge der Liste,
@@ -701,7 +701,7 @@ Die Funktionen stehen in `pointer.py` (rein). `session` benutzt sie so:
 *   **Zuordnung auf eine Serie oder Folge, die die Box noch nicht kennt** (die `serie_id`
     steht nicht in der Bibliothek, oder bei `typ="folge"` fehlt die Folge in der
     Serie; Entscheidung Tobias 05.11., für Folgen Entscheidung F, 05.11.): Die Box protokolliert den Grund
-    (`Protokoll(WARNING, ereignis="serie_fehlt", daten={"uid": …, "serie": …})`) und **meldet nichts** (`Melden`): der Tobie ist ja zugeordnet.
+    (Art `serie_fehlt`: beim Warten `medien_art`, im Stillsein `session still`; bis 04.12. `Protokoll(WARNING, ereignis="serie_fehlt")`) und **meldet nichts** (`Melden`): der Tobie ist ja zugeordnet.
     **(Ohne Überraschung, 04.12.; Ü2)** Sie spielt **nicht** die Überraschungs-Serie. Ist nicht „stumm“ und nicht `kein_selbststart`: Warten am Anfang wie W1 (Zeile OÜ-A8,
     Antwortfrist 5 s still, bei `laeuft` Ton `holen` und Komet `laedt`); geht Holen nicht oder endet es, ohne dass etwas spielbar ist: Ton `fehlt` (einmal je Auflegen)
     und Stillsein `fehlt`. Kommt das Hörspiel später (`BibliothekGeladen`, `ZielHolen(laeuft)`), während der Tobie liegt, startet es von selbst, wenn `selbststart_erlaubt`
@@ -1557,7 +1557,7 @@ gekennzeichneten sind von Tobias oder der Projektleitung entschieden
 
         | Nr. | Ereignis, Bedingung | Aktion | neuer Zustand |
         |---|---|---|---|
-        | OÜ-A1 | `PLACED` derselben Kennung, neue Vorgangs-ID, im Stillsein oder in `wartet_daten` | `figur.vorgang` übernehmen; keine zweite Ansage, keine zweite Meldung | unverändert |
+        | OÜ-A1 | `PLACED` derselben Kennung, neue Vorgangs-ID, im Stillsein, in `wartet_daten` oder im Warten am Anfang | `figur.vorgang` übernehmen; keine zweite Ansage, keine zweite Meldung | unverändert |
         | OÜ-A2 | `PLACED` eines anderen Tobies | alle Felder aus der Feldertabelle oben löschen, dann OÜ-A3 bis OÜ-A10 | je nach Fall |
         | OÜ-A3 | Konfiguration noch nicht geladen | nichts melden, nichts ansagen; `wartet_daten` | `pausiert` (wartet) |
         | OÜ-A4 | Kennung gelesen, keine Zuordnung, nicht im Lernwarten | `Melden("unbekannt")`; `TonSpielen("unbekannt")`, außer bei `kein_selbststart` (Entscheidung G) | Stillsein `ohne_zuordnung` |

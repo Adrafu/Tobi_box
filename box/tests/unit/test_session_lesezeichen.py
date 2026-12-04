@@ -132,9 +132,9 @@ def test_ohne_feld_in_der_konfiguration_gilt_14():
 def test_ohne_konfiguration_gilt_ebenfalls_14():
     h = SitzungsHarnisch(serien=(S1D, UEBD), konfig=False, zeiger=[z_s1(60.0, alt(tage=15))])
     assert h.z.konfig is None
-    # ohne Konfiguration ist der Tobie unbekannt (Überraschungs-Serie); der Zeiger der Überraschung läuft nach 14 Tagen ab
-    h = SitzungsHarnisch(serien=(S1D, UEBD), konfig=False, zeiger=[zeiger("ueb", "u1.mp3", 0, 40.0, 1, benutzt_wall=alt(tage=15))])
-    assert start(auflegen(h, UID_UNBEKANNT)).position_s == 0.0
+    # ohne Konfiguration wartet der Tobie auf die Daten (Ohne Überraschung, D1); gespielt wird erst danach, mit dem Zeiger nach 14 Tagen
+    h.sende(ev.KonfigGeladen(mk_konfig()))
+    assert start(auflegen(h, UID_S1)).position_s == 0.0
 
 
 # --- 0 = nie, unsichere Uhr, Zeiger ohne Zeitstempel ------------------------------------------------------
@@ -334,11 +334,11 @@ def test_weg_dienst_neustart_erst_der_hauptknopf():
 
 
 def test_weg_neue_zuordnung_startet_das_neue_ziel_am_zeiger():
-    # Ein Tobie ohne Zuordnung spielt die Überraschungs-Serie; dann ordnet HA ihm die Serie s1 zu
+    # Ein Tobie ohne Zuordnung bleibt still (Ohne Überraschung); dann ordnet HA ihm die Serie s1 zu
     neu = "04a1b2ff"
     h = harnisch([z_s1(60.0, alt(tage=20))])
     auflegen(h, neu)
-    assert h.z.serie_id == "ueb"
+    assert h.z.serie_id is None and h.z.still_grund == "ohne_zuordnung"
     konfig = mk_konfig({**ZUORDNUNGEN, neu: ev.Zuordnung("serie", "s1")}, revision=2)
     a = start(h.sende(ev.KonfigGeladen(konfig)))
     assert (a.serie_id, a.datei, a.position_s) == ("s1", "a.mp3", 0.0)

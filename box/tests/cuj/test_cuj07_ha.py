@@ -17,7 +17,7 @@ from __future__ import annotations
 import asyncio
 
 import pytest
-from fixtures.dienst import BAER, BEKANNT, BOX, NEU, SERIE, UEBERRASCHUNG, baue_dienst, mqtt_abschnitt
+from fixtures.dienst import BAER, BEKANNT, BOX, NEU, SERIE, baue_dienst, mqtt_abschnitt
 from fixtures.ha_fake import LISTE_A, FakeHa
 from fixtures.mosquitto import GegenstelleHa, TestBroker, broker, gegenstelle, warte_bis  # noqa: F401  (Fixtures)
 
@@ -57,10 +57,10 @@ def aktuell(ha: FakeHa, uid: str, art: str | None = None) -> dict:
 # ==========================================================================================================
 
 
-async def test_unbekannter_tobie_spielt_die_ueberraschung_und_wird_an_ha_gemeldet(welt):
+async def test_unbekannter_tobie_ton_stillsein_und_wird_an_ha_gemeldet(welt):
     d, ha = welt
     await d.auflegen(NEU)
-    assert d.abgespielt() == [UEBERRASCHUNG] and d.toene == ["unbekannt"]
+    assert d.abgespielt() == [] and d.toene == ["unbekannt"]  # Ton, dann Stillsein: nichts startet
     await d.warte(lambda: ha.meldungen(NEU), text="HA hat die Kennung nicht erhalten")
     m = aktuell(ha, NEU, "unbekannt")
     assert m["uid"] == NEU and m["anzahl"] == 1 and m["befehl_id"] is None and m["zeit_ok"] is True
@@ -110,7 +110,7 @@ async def test_zuordnung_danach_der_tobie_liegt_noch_die_box_wechselt_sofort(wel
     await d.warte(lambda: ha.meldungen(NEU), text="Meldung fehlt")
     ha.bestaetigen(NEU, "neu")
     await d.warte(lambda: NEU not in d.unknown())
-    assert d.abgespielt() == [UEBERRASCHUNG]
+    assert d.abgespielt() == []
     ha.ordne_zu(NEU, ziel, name="Rabe aus Holz")  # Tobias wählt in HA den Typ und tippt das Ziel an
     await d.warte(lambda: d.abgespielt()[-1:] == [SERIE], text="Box wechselt nicht auf das Ziel")
     z = d.app.kern.session
@@ -143,7 +143,7 @@ async def test_box_offline_meldet_gesammelte_kennung_sobald_ha_erreichbar_ist(tm
     await d.app.starte()
     try:
         await d.auflegen(NEU)
-        assert d.abgespielt() == [UEBERRASCHUNG]  # die Überraschung spielt auch ohne Netz
+        assert d.abgespielt() == []  # auch ohne Netz: nur der Ton, kein Hörspiel
         assert NEU in d.unknown() and not d.app.ha.verbunden
         b.start()
         try:
@@ -262,13 +262,14 @@ async def test_rueckfrage_dauert_laenger_als_10_s_altes_ziel_spielt_dann_wechsel
     await d.warte(lambda: BEKANNT not in d.unknown())
 
 
-async def test_ablehnung_unbekannter_tobie_ueberraschung_mit_ton_und_erneut_gemeldet(welt):
+async def test_ablehnung_unbekannter_tobie_ton_stillsein_und_erneut_gemeldet(welt):
     d, ha = welt
     await lernen(d, ha)
     await d.auflegen(NEU)
     await d.warte(lambda: ha.meldungen(NEU))
     ha.bestaetigen(NEU, "abgelehnt")
-    await d.warte(lambda: d.abgespielt() == [UEBERRASCHUNG], text="Überraschung startet nicht nach der Ablehnung")
+    await d.warte(lambda: d.toene[-1:] == ["unbekannt"], text="Ton unbekannt kommt nicht nach der Ablehnung")
+    assert d.abgespielt() == []
     assert d.toene == ["lernen_beginn", "lernen_ende", "unbekannt"]
     # die Outbox hat den Eintrag mit der Bestätigung gelöscht; die Box meldet ihn erneut als ``unbekannt``
     await d.warte(lambda: ha.meldungen(NEU)[-1]["art"] == "unbekannt" and NEU in d.unknown(), text="nicht erneut gemeldet")

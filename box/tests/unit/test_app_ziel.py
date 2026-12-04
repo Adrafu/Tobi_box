@@ -754,3 +754,55 @@ async def test_neustart_setzt_offen_nicht_wenn_seither_ein_neueres_ziel_angefrag
     gate.set()
     await asyncio.sleep(0.1)
     assert d.app.ziele.offen is None
+
+
+# --- Ohne Überraschung (Ü-1): Stillsein -> Ziel-Phase -> Warten -> Start mit Ton ``holen`` (CUJ mit der echten ``ZielVermittlung``) -----------------------------
+
+
+UID_NEU1 = "04aa0001"
+
+
+async def _zuordnung_auf_neu1(d):
+    from tobibox import events as _ev
+
+    r = a.parse_auswahl({"v": 1, "revision": 1030, "liste_id": LISTE, "auswahl_id": "i30", "gekuerzt": False,
+                         "eintraege": [{"serie": "dddddddddddd", "ordner": "neu1", "grund": "tobie", "bytes": 0}]})
+    d.app.auswahl.annehmen(r.auswahl)
+    k = d.app.kern.session.konfig
+    z = {**k.zuordnungen, UID_NEU1: _ev.Zuordnung("serie", "dddddddddddd")}
+    await d.sende(ev.KonfigGeladen(_ev.Konfig(k.revision + 1, k.liste_id, z, k.leise_zeiten, k.gute_nacht, k.lesezeichen_tage)))
+
+
+async def test_stillsein_ziel_phase_warten_und_start_mit_ton_holen(d):
+    await _zuordnung_auf_neu1(d)
+    await d.sim(befehl="netz", klasse="home")
+    d.fs.starts.clear()
+    d.fs.ende()
+    d.uhr.vor(60.0)  # nach dem Start-Fenster: kein Neustart-Schutz (OÜ-P10), der Tobie wird von selbst behandelt
+    await d.auflegen(UID_NEU1)
+    ziel = d.fs.starts[-1][1]  # die Sitzung wartet still und fragt mit Ziel (A8)
+    assert d.fs.starts[-1][0] == "ziel_fehlt" and ziel.ordner == "neu1"
+    assert d.app.kern.session.medien_ziel is not None and d.app.kern.session.still_grund is None
+    # der Lauf scheitert (nicht erreichbar): Ansage ``fehlt`` und Stillsein, es spielt nichts
+    toene_vor = len(d.toene)
+    await d.app.ziele.bei_ziel_ende(ziel, "offline")
+    await d.ruhe()
+    assert d.app.kern.session.still_grund == "fehlt" and d.abgespielt() == []
+    assert d.toene[toene_vor:] == ["fehlt"]
+    # ein neuer Lauf (HA, Takt) holt das Ziel: die Ziel-Phase beginnt, die Sitzung wartet aus dem Stillsein, ohne Ton
+    d.fs.ende()
+    d.app.ziele.offen = ziel
+    await d.app._sync_starten(ev.SyncStarten("ha"))
+    ziel2 = d.fs.starts[-1][1]
+    assert ziel2 == ziel
+    d.app.ziele.bei_phase("ziel", ziel2)
+    await d.ruhe()
+    assert d.app.kern.session.still_grund is None and d.app.kern.session.aus_still and d.toene[toene_vor:] == ["fehlt"]
+    # die erste Datei ist da: Start mit Ton ``holen`` (OÜ-W4)
+    neue_serie(d)
+    d.app._datei_da(ziel2, ("neu1/01.wav",))
+    await d.app.ziele.bei_ziel_ende(ziel2, None)
+    await d.ruhe()
+    assert d.abgespielt() == ["dddddddddddd"]
+    assert d.toene[toene_vor:] == ["fehlt", "holen"]
+    assert d.app.kern.session.modus == "spielt" and d.app.kern.session.still_grund is None

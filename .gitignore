@@ -16,7 +16,6 @@ box/var/
 # Lokale Testmedien (nie committen, Urheberrecht)
 box/medien-beispiel/*
 !box/medien-beispiel/serie-a/
-!box/medien-beispiel/ueberraschung/
 
 # Gesprochene Testmedien: nur die erzeugten Serien sind versioniert, eigene Ordner bleiben lokal
 box/medien-sprache/*
@@ -24,7 +23,6 @@ box/medien-sprache/*
 !box/medien-sprache/test-serie/
 !box/medien-sprache/lange-serie/
 !box/medien-sprache/track-test/
-!box/medien-sprache/ueberraschung/
 
 # Claude Code: lokale Einstellungen und Arbeitskopien (nur auf diesem Mac)
 .claude/settings.local.json
