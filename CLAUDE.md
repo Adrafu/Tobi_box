@@ -40,7 +40,7 @@ EGM artifact directory: docs/egm
 - Angenommenes Design Altersfilter der Bibliothek: `docs/designs/altersfilter.md` (Entstehung und Reviews:
   `docs/egm/altersfilter/`). Gebaut und abgenommen (AF3, 23.11.); eingespielt (93f0c02).
 - Angenommenes Design Auswahl je Box (was vom NAS auf die Boxen kommt): `docs/designs/auswahl-je-box.md` (Entstehung und Reviews:
-  `docs/egm/auswahl-je-box/`). Gebaut AW1 bis AW4 (b6e11fe), an Box 1 abgenommen (AW5, 04.12., `docs/egm/auswahl-je-box/abnahme_aw5.md`); offen B14 (Start mit voller Bibliothek etwa 85 s).
+  `docs/egm/auswahl-je-box/`). Gebaut AW1 bis AW4 (b6e11fe), an Box 1 abgenommen (AW5, 04.12., `docs/egm/auswahl-je-box/abnahme_aw5.md`); B14 (Startzeit, Dauer-Speicher `var/dauern.json`) behoben (e0f07d5).
 - Angenommenes Design Ladeschutz für den Akku (PiSugar hält am Strom bei etwa 80 %): `docs/designs/akku-ladeschutz.md` (Entstehung, Messungen und Reviews:
   `docs/egm/akku-grenze/`). Gebaut LS0 bis LS3 (94b450b), eingespielt (49c1bd8) und an Box 1 abgenommen (LS4, 03.12., `docs/egm/akku-grenze/abnahme_ls4.md`); offen M1 von unten und Box 2.
 - Verträge (Stufe 0): `docs/protocol/`, `docs/data-model.md`. Agents ändern
