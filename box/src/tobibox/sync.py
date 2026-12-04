@@ -35,6 +35,13 @@ Lautheit (Entscheidung J, 09.11.): Testmedien und Hörspiele tragen ReplayGain-T
 Dateien unverändert. Es gibt keine Neuberechnung auf der Box, denn ``rsgain`` läuft auf dem NAS. Darum
 verändert der Sync nie Tags und verlangt keine Prüfsummen-Umgehung wie ``--checksum``.
 
+**Ziel-Phase (W1, 04.12., ``docs/designs/spielen-waehrend-sync.md`` 5):** Startet ``app`` einen Lauf mit einem ``Ziel`` (``start(grund, ziel)``), holt ``_ziel_phase``
+zuerst nur dieses Hörspiel, bevor Schritt 1 beginnt: Z0 (``--list-only`` des Ziel-Ordners, schreibt ``var/teilfolgen.json``), Z1 (``serie.json``), dann in Schritten
+Start-Track und die zwei folgenden, Rest der Start-Folge, die nächsten drei Folgen laut ``serie.json``, Rest. Jeder Schritt hat eine eigene Filterdatei
+``var/ziel.filter``, kein ``--delete``, kein ``--delay-updates``, und meldet fertige Dateien alle 2 s über ``bei_datei_da``. ``app`` erfährt Phase und Ende der
+Ziel-Phase über die Rückrufe ``bei_phase`` und ``bei_ziel_ende`` (kein Ereignis: sie gehen nicht in den Kern). Abgebrochen werden darf für ein Ziel nur,
+solange noch nichts gelöscht wird (``ziel_abbrechen``). Die Ziel-Phase meldet kein ``SyncFortschritt`` (kein ``prozent``).
+
 Das Passwort steht nie in der Befehlszeile: ``--password-file`` (Pfad) oder die Umgebungsvariable
 ``RSYNC_PASSWORD`` nur für den Kindprozess. Das Protokoll enthält keine Passwörter.
 """
@@ -44,13 +51,14 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import inspect
+import json
 import os
 import re
 import shutil
 import signal
 import subprocess
 import time
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -73,9 +81,21 @@ from .auswahl import (
     ueber_grenze,
     MIN_MEDIEN_BYTES,
 )
+from .auswahl import _LISTE as _LISTE_ZEILE
+from .auswahl import entschluessele_name, fasse_zusammen, maskiere
 from .config import SyncKonfig
 from .eventlog import logge
-from .syncregel import HOTSPOT_AKKU_MIN_PROZENT, sync_erlaubt
+from .library import (
+    TEILFOLGEN_DATEI,
+    SerieJson,
+    audio_tracks,
+    folgen_ordner_name_gueltig,
+    ist_audio,
+    lies_teilfolgen,
+    parse_serie_json,
+    sortiere_natuerlich,
+)
+from .syncregel import HOTSPOT_AKKU_MIN_PROZENT, ZIEL_AKKU_VORGABE_PROZENT, sync_erlaubt
 
 #: Im Hotspot ist der Sync erlaubt, wenn der Akku über dieser Grenze liegt (oder ein Lader dran ist). Eine Quelle: ``syncregel``.
 AKKU_GRENZE_HOTSPOT = HOTSPOT_AKKU_MIN_PROZENT
@@ -91,6 +111,14 @@ MPD_EINLESEN_MAX_S = 300.0
 MPD_AUSKUNFT_TIMEOUT_S = 10.0
 #: Schrittweite beim Warten auf die zurückgehaltene Auswahl (CB-8): so oft wird auf Abbruch und Eintreffen geprüft.
 AUSWAHL_WARTEN_SCHRITT_S = 0.5
+
+#: Ziel-Phase (W1, 5.3): so oft prüft Sync während eines Ziel-Schritts per ``stat``, welche Soll-Dateien jetzt im Medienordner liegen („Datei da“)
+ZIEL_PRUEFEN_S = 2.0
+#: Ziel-Phase (5.2): der Start-Track und so viele Tracks danach je ein eigener Schritt (R2-6)
+ZIEL_TRACKS_EINZELN = 3
+#: Ziel-Phase (5.2): so viele fehlende Folgen nach der Start-Folge je ein eigener Schritt
+ZIEL_FOLGEN_EINZELN = 3
+ZIEL_FILTER_NAME = "ziel.filter"
 
 #: Dinge, die der QNAP selbst anlegt und die nie auf die Box gehören.
 def _ohne_gross_klein(name: str) -> str:
@@ -127,6 +155,12 @@ _PROZENT = re.compile(r"^\s*(\d[\d.,]*)B?\s+(\d{1,3})%\s+\S*B/s")
 _GROESSE = re.compile(r"Total transferred file size:\s*([\d.,]+)")
 
 Ausgabe = Callable[[ev.Ereignis], "Awaitable[None] | None"]
+#: ``(phase, ziel)``: ``"ziel"`` (Beginn der Ziel-Phase), ``"haupt"`` (Beginn des Hauptteils), ``"aus"`` (der Lauf ist zu Ende, nach dem letzten Ereignis)
+PhasenHaken = Callable[[str, "ev.Ziel | None"], "Awaitable[None] | None"]
+#: ``(ziel, pfade)``: neue Audiodateien (Pfade relativ zum Medienordner, in Reihenfolge der Schritte), die jetzt fertig im Medienordner liegen
+DateiDaHaken = Callable[["ev.Ziel", "tuple[str, ...]"], "Awaitable[None] | None"]
+#: ``(ziel, grund)``: genau einmal beim Verlassen der Ziel-Phase; ``grund`` ist ``None`` bei „fertig“ (Gründe: Design 5.5)
+ZielEndeHaken = Callable[["ev.Ziel", "str | None"], "Awaitable[None] | None"]
 AktuelleDatei = Callable[[], Awaitable["str | None"]]
 Einlesen = Callable[[], Awaitable[None]]
 
@@ -142,9 +176,13 @@ class SyncFortschritt(ev.Ereignis):
     dateien: int
 
 
-def regel_erlaubt(klasse: str | None, am_lader: bool | None, akku: int | None) -> bool:
-    """Netz-Regel: ``home`` immer; ``hotspot`` am Lader oder bei Akku über 50 %; sonst nie. Die Regel steht in ``syncregel``."""
-    return sync_erlaubt(klasse, am_lader, akku)[0]
+def regel_erlaubt(
+    klasse: str | None, am_lader: bool | None, akku: int | None, *, nur_ziel: bool = False,
+    warnung_prozent: int = ZIEL_AKKU_VORGABE_PROZENT,
+) -> bool:
+    """Netz-Regel: ``home`` immer; ``hotspot`` am Lader oder bei Akku über 50 %; sonst nie. Die Regel steht in ``syncregel``.
+    ``nur_ziel``: die Ziel-Regel (Hotspot: Lader oder Akku über ``warnung_prozent``)."""
+    return sync_erlaubt(klasse, am_lader, akku, nur_ziel=nur_ziel, warnung_prozent=warnung_prozent)[0]
 
 
 def zu_viele_loeschungen(geloescht: int, vorhanden: int) -> bool:
@@ -232,6 +270,42 @@ def _summe_lokal(lokal: dict[str, dict[str, int]], pfade: Sequence[str]) -> int:
     return n
 
 
+def _pat(name: str, ende: bool = False) -> str:
+    """Name in einer Filterzeile (``maskiere``); ``ende``: der Name steht am Ende der Zeile."""
+    return maskiere(name, ende=ende)
+
+
+def zerlege_folgen(dateien: Mapping[str, int]) -> tuple[dict[str, int], dict[str, list[tuple[str, int]]]]:
+    """Dateien eines Serien-Ordners (Pfade relativ zu ihm, Bytes) -> ``(Datei-Folgen, Ordner-Folgen)``.
+
+    Datei-Folge: Audiodatei direkt im Ordner. Ordner-Folge: Unterordner mit Audiodateien; Tracks in natürlicher Sortierung (``library.audio_tracks``,
+    dieselbe Regel wie die Bibliothek, R2-13). Tiefer verschachtelte Dateien zählen wie in der Bibliothek nicht."""
+    datei_folgen: dict[str, int] = {}
+    sammel: dict[str, dict[str, int]] = {}
+    for rel, b in dateien.items():
+        teile = rel.split("/")
+        if len(teile) == 1:
+            if ist_audio(rel):
+                datei_folgen[rel] = b
+        elif len(teile) == 2:
+            folge, name = teile
+            if folgen_ordner_name_gueltig(folge) and ist_audio(name):
+                sammel.setdefault(folge, {})[name] = b
+    return datei_folgen, {f: [(n, d[n]) for n in audio_tracks(d)] for f, d in sammel.items()}
+
+
+@dataclass(slots=True)
+class _Schritt:
+    """Ein Ziel-Schritt (``spielen-waehrend-sync.md`` 5.2): ein rsync-Aufruf mit eigener Filterdatei."""
+
+    name: str
+    includes: list[str]
+    #: Soll-Dateien des Schritts: ``(Pfad relativ zum Medienordner, Bytes laut Quelle)``; für Platz, Überspringen und „Datei da“
+    dateien: list[tuple[str, int]]
+    #: läuft auch, wenn alles da zu sein scheint (der letzte Schritt holt auch, was die Soll-Dateien nicht kennen)
+    immer: bool = False
+
+
 class _Abbruch(Exception):
     def __init__(self, grund: str, detail: str | None = None) -> None:
         super().__init__(grund)
@@ -265,6 +339,11 @@ class Sync:
         zeit: Callable[[], tuple[float, bool]] | None = None,
         platz: Callable[[Path], tuple[int, int]] | None = None,
         auswahl_warten_s: float = 0.0,
+        zustand: str | Path | None = None,
+        warnung_prozent: int = ZIEL_AKKU_VORGABE_PROZENT,
+        bei_phase: PhasenHaken | None = None,
+        bei_datei_da: DateiDaHaken | None = None,
+        bei_ziel_ende: ZielEndeHaken | None = None,
     ) -> None:
         self.konfig = konfig
         self.medien = Path(medien).absolute()
@@ -291,6 +370,23 @@ class Sync:
         #: CB-8 (Runde 4): Mit ``[mqtt]`` wartet der erste Sync nach dem Start höchstens so lange auf die zurückgehaltene Auswahl; 0 = nie warten
         self._auswahl_warten_s = auswahl_warten_s
         self._auswahl_gewartet = False
+        #: Zustandsverzeichnis (``var/``): ``ziel.filter`` und ``teilfolgen.json``. Vorgabe: das Verzeichnis der Auswahl (``app`` gibt beiden ``[pfade] zustand``)
+        self._zustand = Path(zustand) if zustand is not None else (auswahl.verzeichnis if auswahl is not None else self.medien.parent / "var")
+        self._ziel_filter_pfad = self._zustand / ZIEL_FILTER_NAME
+        self._teilfolgen_pfad = self._zustand / TEILFOLGEN_DATEI
+        self._warnung_prozent = warnung_prozent  # ``[strom] warnung_prozent``: Grenze der Ziel-Regel im Hotspot
+        #: Rückrufe an ``app`` (W1-3); jeder darf eine Funktion oder eine Coroutine sein, Fehler darin kippen den Sync nie. Auch nachträglich setzbar.
+        self.bei_phase = bei_phase
+        self.bei_datei_da = bei_datei_da
+        self.bei_ziel_ende = bei_ziel_ende
+        self._phase = "aus"  # ``aus`` | ``ziel`` | ``haupt``
+        self._phase_gemeldet = "aus"
+        self._lauf_ziel: ev.Ziel | None = None  # das Ziel des laufenden Laufs (``start(grund, ziel)``)
+        self._ziel_abbruch_ok = False  # „Abbruch für ein Ziel erlaubt“: eine zusammenhängende Spanne, siehe ``ziel_abbruch_erlaubt``
+        self._ziel_ende_offen = False  # die Ziel-Phase hat ihr ``ende`` noch nicht gemeldet
+        self._ziel_neu = 0  # in der Ziel-Phase übertragene Dateien
+        self._ziel_gemeldet: set[str] = set()  # Pfade (relativ zum Medienordner), für die ``bei_datei_da`` schon kam oder die schon vor der Ziel-Phase da waren
+        self._feste_ziele: tuple[str, ...] = ()  # Ordner, die beim Vorab-Löschen und Aufräumen fest sind (liegender Tobie, offenes Ziel)
         self._geloescht = 0  # gelöscht im laufenden Lauf (rsync und Aufräumen); auch nach einem Abbruch gemeldet
         self._bytes_geplant = 0  # B10: geplante Bytes des nächsten ``_rsync_holen`` (Auswahl-Modus); 0 = rsync-Prozent
         self._holen_naechste: int | None = None  # B9: Revision des nächsten ``_rsync_holen`` (Auswahl-Modus); ``None`` = Alle-Modus
@@ -330,6 +426,15 @@ class Sync:
     def setze_akku(self, prozent: int) -> None:
         self._akku = prozent
 
+    def setze_warnung_prozent(self, prozent: int) -> None:
+        """``[strom] warnung_prozent``: Im Hotspot ohne Lader reicht für die Ziel-Regel ein Akku **über** diesem Wert."""
+        self._warnung_prozent = prozent
+
+    def setze_feste_ziele(self, ziele: Iterable["ev.Ziel | None"]) -> None:
+        """Die Ziele, die beim Vorab-Löschen und Aufräumen als **fest** gelten (5.4): der liegende Tobie und das offene Ziel (``app`` ruft es bei jeder
+        Änderung auf). Das Ziel des laufenden Laufs ist immer fest. Gelöscht wird dann nur, was nicht mehr fest ist."""
+        self._feste_ziele = tuple(sorted({z.ordner for z in ziele if z is not None and z.ordner}))
+
     @property
     def netz_bekannt(self) -> bool:
         """Hat ``setze_netz`` schon einmal eine Netz-Klasse gebracht? (Sonst wäre ``regel`` nur ein Mangel an Wissen, B7.)"""
@@ -345,6 +450,33 @@ class Sync:
         """B9: Steckt der Lauf gerade im Holen des Auswahl-Modus (``_rsync_holen``), ist es die Revision, für die er holt; sonst ``None``."""
         return self._holen_revision if self.laeuft else None
 
+    @property
+    def phase(self) -> str:
+        """``"ziel"`` (Ziel-Phase eines Laufs mit Ziel, auch gleich nach ``start``), ``"haupt"`` (der Lauf ohne Ziel-Phase oder nach ihr) oder ``"aus"`` (kein Lauf)."""
+        return self._phase if self.laeuft else "aus"
+
+    @property
+    def ziel(self) -> ev.Ziel | None:
+        """Das Ziel des laufenden Laufs (``start(grund, ziel)``), sonst ``None``."""
+        return self._lauf_ziel if self.laeuft else None
+
+    @property
+    def ziel_abbruch_erlaubt(self) -> bool:
+        """Darf ``ziel_abbrechen`` jetzt wirken? Ja von ``start`` an bis kurz vor dem Vorab-Löschen (Quelle listen, Plan, Trockenlauf, Ziel-Phase) und noch einmal
+        nur während des Holens des Hauptteils. Nie beim Vorab-Löschen, Aufräumen und Einlesen (``False``: ``app`` merkt das Ziel vor, ``vorgemerkt``)."""
+        return self.laeuft and self._ziel_abbruch_ok
+
+    def ziel_abbrechen(self) -> bool:
+        """„Bitte für ein anderes Ziel abbrechen“ (Grund ``ziel``; ``app`` startet danach neu, wenn der Abbruchgrund noch ``ziel`` ist und die Ziel-Regel gilt).
+
+        Die Prüfung und die Anforderung geschehen ohne ``await`` dazwischen (wie ``holen_abbrechen``). ``True``: der Lauf endet jetzt mit ``SyncAbgebrochen("ziel")``
+        (auch wenn ein früherer Aufruf ihn schon angefordert hat). ``False``: nicht erlaubt (Löschen, Aufräumen, Einlesen oder kein Lauf) oder ein **anderer** Grund
+        war zuerst da (erster Grund gewinnt)."""
+        if not self.ziel_abbruch_erlaubt:
+            return False
+        self._abbrechen_anfordern("ziel")
+        return self._abbruch_grund == "ziel"
+
     def holen_abbrechen(self, grund: str) -> bool:
         """B9: Bricht nur ein laufendes Holen des Auswahl-Modus ab (nicht die Listen-, Plan- oder Aufräumphase). ``False``, wenn keines läuft.
         Die Prüfung und die Anforderung geschehen ohne ``await`` dazwischen, so kann der Abbruch nie ein Löschen treffen."""
@@ -353,36 +485,47 @@ class Sync:
         self._abbrechen_anfordern(grund)
         return True
 
-    def erlaubt(self) -> bool:
-        return regel_erlaubt(self._netz, self._am_lader, self._akku)
+    def erlaubt(self, nur_ziel: bool = False) -> bool:
+        """Die normale Regel (Hauptteil) oder mit ``nur_ziel=True`` die Ziel-Regel (Ziel-Phase, ``syncregel``)."""
+        return regel_erlaubt(self._netz, self._am_lader, self._akku, nur_ziel=nur_ziel, warnung_prozent=self._warnung_prozent)
 
     # --- Steuerung --------------------------------------------------------------------------------
 
-    async def start(self, grund: str = "ha") -> bool:
+    async def start(self, grund: str = "ha", ziel: ev.Ziel | None = None) -> bool:
         """Sync anfordern (``SyncStarten``). ``False``, wenn schon einer läuft (dann kein Ereignis).
 
         Verbietet die Regel den Sync, kommt ``SyncAbgebrochen("regel")`` und die Antwort ist ``False``.
-        """
+
+        Mit ``ziel`` (W1) beginnt der Lauf mit der Ziel-Phase. Die Regel gilt je Teil (5.1): hier die Ziel-Regel (``nur_ziel``); der Hauptteil prüft die normale Regel
+        selbst, wenn er dran ist. Ist sie dann nicht erfüllt, endet der Lauf nach der Ziel-Phase mit ``SyncFertig`` (Zeile im Protokoll). Läuft nur die Ziel-Phase
+        (``grund == "ziel_fehlt"`` und der Hauptteil wäre ohne Ziel nicht dran), endet der Lauf ebenfalls nach ihr."""
         if self.laeuft:
             logge("sync", "INFO", "start", "laeuft_schon", daten={"grund": grund})
             return False
-        if not self.erlaubt():
+        if not self.erlaubt(nur_ziel=ziel is not None):
             logge("sync", "INFO", "start", "regel", daten={"netz": self._netz, "lader": self._am_lader, "akku": self._akku})
             await self._sende(ev.SyncAbgebrochen("regel"))
             return False
         self._abbruch_grund = None
         self.letzter_start = self._mono()
-        self._aufgabe = asyncio.get_running_loop().create_task(self._lauf(grund), name="tobibox-sync")
+        # alles, was ``app`` gleich nach ``await start`` liest, steht schon: Ziel, Phase, Abbruchmarke (ohne ``await`` bis zum Task)
+        self._lauf_ziel = ziel
+        self._phase = "ziel" if ziel is not None else "haupt"
+        self._phase_gemeldet = "aus"
+        self._ziel_abbruch_ok = True
+        self._ziel_ende_offen = False
+        self._aufgabe = asyncio.get_running_loop().create_task(self._lauf(grund, ziel), name="tobibox-sync")
         return True
 
-    async def takt(self, intervall_s: float | None = None) -> bool:
-        """Zeitgesteuerter Start: läuft nur, wenn das Intervall um ist und die Regel es erlaubt (sonst still)."""
-        if self.laeuft or not self.erlaubt():
+    async def takt(self, intervall_s: float | None = None, ziel: ev.Ziel | None = None) -> bool:
+        """Zeitgesteuerter Start: läuft nur, wenn das Intervall um ist und die Regel es erlaubt (sonst still).
+        ``ziel``: das offene Ziel von ``app`` (der Lauf beginnt dann mit der Ziel-Phase, und die Ziel-Regel öffnet den Takt)."""
+        if self.laeuft or not self.erlaubt(nur_ziel=ziel is not None):
             return False
         abstand = self.konfig.intervall_s if intervall_s is None else intervall_s
         if self.letzter_start is not None and self._mono() - self.letzter_start < abstand:
             return False
-        return await self.start("takt")
+        return await self.start("takt", ziel)
 
     async def abbrechen(self, grund: str = "akku_tiefstand") -> None:
         """Laufenden Sync beenden (``SyncAbbrechen``) und warten, bis rsync weg ist. Ohne Sync: nichts."""
@@ -401,7 +544,9 @@ class Sync:
         await self.abbrechen("dienst_beendet")
 
     def _abbrechen_anfordern(self, grund: str) -> None:
-        if self._abbruch_grund is None:
+        # Der erste Grund gewinnt; nur ``ziel`` (ein Wunsch, kein Notfall) weicht jedem anderen Grund (Akku-Tiefstand, Dienstende, Netz weg): ``app`` startet nur
+        # nach ``SyncAbgebrochen("ziel")`` neu und soll nach einem Notfall nie neu starten.
+        if self._abbruch_grund is None or (self._abbruch_grund == "ziel" and grund != "ziel"):
             self._abbruch_grund = grund
         p = self._prozess
         if p is not None and p.returncode is None:
@@ -418,30 +563,80 @@ class Sync:
         except Exception as fehler:  # ein kaputter Empfänger darf den Sync nicht kippen
             logge("sync", "ERROR", "ausgabe", "fehler", daten={"detail": repr(fehler)})
 
-    async def _lauf(self, grund: str) -> None:
-        self._geloescht = 0
-        await self._sende(ev.SyncGestartet())
-        logge("sync", "INFO", "sync", "gestartet", daten={"grund": grund})
+    async def _rufe(self, haken: Callable[..., Any] | None, *args: Any) -> None:
+        """Einen Rückruf an ``app`` aufrufen (Funktion oder Coroutine); ein Fehler darin kippt den Sync nicht."""
+        if haken is None:
+            return
         try:
-            neu, geloescht, weggelassen = await self._durchfuehren()
+            r = haken(*args)
+            if inspect.isawaitable(r):
+                await r
+        except Exception as fehler:  # noqa: BLE001
+            logge("sync", "ERROR", "haken", "fehler", daten={"detail": repr(fehler)})
+
+    async def _melde_phase(self) -> None:
+        """``bei_phase`` bei jedem Wechsel von ``_phase`` (einmal je Wert)."""
+        if self._phase != self._phase_gemeldet:
+            self._phase_gemeldet = self._phase
+            await self._rufe(self.bei_phase, self._phase, self._lauf_ziel)
+
+    async def _melde_ziel_ende(self, grund: str | None) -> None:
+        """Das ``ende`` der Ziel-Phase: genau einmal je Ziel-Phase, aus jedem Weg heraus (fertig, weiches Ende, Abbruch, Fehler)."""
+        ziel = self._lauf_ziel
+        if not self._ziel_ende_offen or ziel is None:
+            return
+        self._ziel_ende_offen = False
+        logge("sync", "INFO", "ziel", "ende", daten={"serie": ascii(ziel.serie_id), "folge": ascii(ziel.folge) if ziel.folge else None, "grund": grund, "neu": self._ziel_neu})
+        await self._rufe(self.bei_ziel_ende, ziel, grund)
+
+    async def _lauf_ende_pflege(self, grund: str | None) -> None:
+        """Vor dem letzten Ereignis des Laufs (fertig oder abgebrochen): das ``ende`` der Ziel-Phase melden, falls noch offen, und ``teilfolgen.json`` pflegen
+        (Einträge vollständiger Folgen und verschwundener Serien fallen weg, auch nach einem Abbruch)."""
+        await self._melde_ziel_ende(grund or "abgebrochen")
+        try:
+            await asyncio.to_thread(self._teilfolgen_pflegen, None)
+        except Exception as fehler:  # noqa: BLE001
+            logge("sync", "WARNING", "teilfolgen", "pflege_fehler", daten={"detail": repr(fehler)})
+
+    async def _lauf(self, grund: str, ziel: ev.Ziel | None = None) -> None:
+        self._geloescht = 0
+        self._ziel_neu = 0
+        await self._sende(ev.SyncGestartet())
+        logge("sync", "INFO", "sync", "gestartet", daten={"grund": grund, "ziel": ziel is not None})
+        try:
+            try:
+                neu, geloescht, weggelassen = await self._durchfuehren(grund, ziel)
+            finally:
+                self._ziel_abbruch_ok = False  # ab hier gibt es keinen Abbruch für ein Ziel mehr (``_nach_abbruch`` liest ein)
         except _Abbruch as a:
             g = self._abbruch_grund or a.grund
             logge("sync", "WARNING", "sync", "abgebrochen", daten={"grund": g, "detail": a.detail})
             await self._nach_abbruch(g)
+            await self._lauf_ende_pflege(g)
             await self._sende(ev.SyncAbgebrochen(g, self._geloescht))
         except asyncio.CancelledError:
+            await self._melde_ziel_ende(self._abbruch_grund or "abgebrochen")
             await self._sende(ev.SyncAbgebrochen(self._abbruch_grund or "abgebrochen", self._geloescht))
             raise
         except Exception as fehler:
             logge("sync", "ERROR", "sync", "fehler", daten={"detail": repr(fehler)})
             await self._nach_abbruch("rsync_fehler")
+            await self._lauf_ende_pflege("rsync_fehler")
             await self._sende(ev.SyncAbgebrochen("rsync_fehler", self._geloescht))
         else:
             logge("sync", "INFO", "sync", "fertig", daten={"neu": neu, "geloescht": geloescht, "weggelassen": weggelassen})
+            await self._lauf_ende_pflege(None)
             await self._sende(ev.SyncFertig(neu, geloescht, weggelassen))
         finally:
             self._prozess = None
             self._zuletzt = self._mono()
+            self._ziel_abbruch_ok = False
+            self._phase = "aus"
+            if self._phase_gemeldet != "aus":
+                self._phase_gemeldet = "aus"
+                with contextlib.suppress(Exception):
+                    await self._rufe(self.bei_phase, "aus", self._lauf_ziel)
+            self._lauf_ziel = None
 
     async def _nach_abbruch(self, grund: str) -> None:
         """Nach einem Abbruch, der schon etwas gelöscht hat: MPD neu einlesen lassen (G2-7) und das Löschprotokoll sichern.
@@ -498,16 +693,51 @@ class Sync:
                 await asyncio.sleep(min(AUSWAHL_WARTEN_SCHRITT_S, rest))
         self._auswahl_gewartet = True
 
-    async def _durchfuehren(self) -> tuple[int, int, int]:
+    def _haupt_ohnehin_dran(self) -> bool:
+        """Wäre der Hauptteil auch ohne Ziel jetzt dran (G7)? Revision nicht fertig, nicht im Zustand ``wartet`` und die normale Regel erfüllt.
+        Ohne Auswahl (Spiegeln, P7) gilt: dran, wenn die Regel es erlaubt."""
+        if not self.erlaubt():
+            return False
+        sp = self._auswahl
+        a = sp.auswahl if sp is not None else None
+        if sp is None or a is None:
+            return True
+        return sp.sperre != a.revision and not sp.wartet_aktiv()
+
+    def _schliesse_ziel_abbruch(self) -> None:
+        """Ab hier gibt es keinen Abbruch für ein Ziel mehr. Das Schließen und die Prüfung eines schon angeforderten Abbruchs geschehen ohne ``await`` dazwischen:
+        Was ``ziel_abbrechen`` angefordert hat, endet jetzt, und was danach kommt (Löschen, Aufräumen, Einlesen), trifft nie ein ``ziel``."""
+        self._ziel_abbruch_ok = False
+        self._pruefe_abbruch()
+
+    async def _durchfuehren(self, grund: str = "ha", ziel: ev.Ziel | None = None) -> tuple[int, int, int]:
+        neu_ziel = 0
+        if ziel is not None:
+            sp0 = self._auswahl
+            await asyncio.to_thread(self._bereite_vor)
+            if sp0 is not None and sp0.auswahl is not None:
+                await asyncio.to_thread(self._raeume_vorarbeit)  # Schritt 0 (5.3), die Ziel-Phase folgt danach und vor Schritt 1
+            neu_ziel = await self._ziel_phase(ziel)
+            if grund == "ziel_fehlt" and not self._haupt_ohnehin_dran():
+                logge("sync", "INFO", "ziel", "nur_ziel_phase", daten={"neu": neu_ziel})
+                self._schliesse_ziel_abbruch()
+                return neu_ziel, 0, 0
+            if not self.erlaubt():
+                logge("sync", "INFO", "ziel", "haupt_wartet_auf_regel", daten={"netz": self._netz, "lader": self._am_lader, "akku": self._akku, "neu": neu_ziel})
+                self._schliesse_ziel_abbruch()
+                return neu_ziel, 0, 0
+        self._phase = "haupt"
+        await self._melde_phase()
         sp = self._auswahl
         if sp is not None:
             await self._warte_auf_auswahl(sp)
             if sp.auswahl is not None:
-                return await self._durchfuehren_auswahl(sp)
+                neu, geloescht, weggelassen = await self._durchfuehren_auswahl(sp)
+                return neu + neu_ziel, geloescht, weggelassen
             if sp.ungueltig_ohne_stand:
                 raise _Abbruch("auswahl_ungueltig", "ungültige Auswahl und kein gespeicherter Stand: nichts holen, nichts löschen")
         neu, geloescht = await self._durchfuehren_spiegel()
-        return neu, geloescht, 0
+        return neu + neu_ziel, geloescht, 0
 
     async def _durchfuehren_spiegel(self) -> tuple[int, int]:
         # Dateizugriffe in einem Thread: Ereignisschleife, Takt und Ring stehen sonst bei vielen Dateien (B10)
@@ -600,10 +830,12 @@ class Sync:
 
         revision, self._holen_naechste = self._holen_naechste, None
         self._holen_revision = revision
+        self._ziel_abbruch_ok = True  # das Holen des Hauptteils ist wieder abbrechbar (W1); der Abbruch läuft nie in ein Löschen hinein
         try:
             code, _, fehl = await self._rsync_lauf(cmd, je_zeile=zeile)
         finally:
             self._holen_revision = None
+            self._ziel_abbruch_ok = False
         self._pruefe_abbruch()
         if code not in (0, _VANISHED):
             raise _Abbruch(self._grund_aus_code(code, fehl), fehl[-300:])
@@ -642,21 +874,30 @@ class Sync:
         p = await self._mpd_pfade_mit_grund()
         return None if p is None else [x for x, _g in p]
 
+    def _feste_ziel_ordner(self) -> set[str]:
+        """Ordner, die wegen eines Ziels fest sind (5.4): der liegende Tobie und das offene Ziel (``setze_feste_ziele``) und das Ziel des laufenden Laufs."""
+        fest = set(self._feste_ziele)
+        z = self._lauf_ziel
+        if z is not None and z.ordner:
+            fest.add(z.ordner)
+        return fest
+
     async def _fest_ordner(self) -> tuple[dict[str, str], bool]:
         """Ordner der spielenden Serie und der Warteschlange (Ordner -> Grund ``spielt`` oder ``warteschlange``, ``spielt`` gewinnt) und ob MPD Auskunft
-        gab. Ohne Auskunft löscht der Lauf nichts."""
+        gab. Ohne Auskunft löscht der Lauf nichts. Dazu die festen Ziele (Grund ``ziel``, 5.4): sie bleiben beim Vorab-Löschen und Aufräumen stehen."""
+        fest: dict[str, str] = {}
+        ok = True
         try:
             pfade = await self._mpd_pfade_mit_grund()
         except Exception as fehler:  # noqa: BLE001
             logge("sync", "WARNING", "currentsong", "fehler", daten={"detail": repr(fehler)})
-            return {}, False
-        if pfade is None:
-            return {}, True
-        fest: dict[str, str] = {}
-        for p, grund in pfade:
+            pfade, ok = None, False
+        for p, grund in pfade or ():
             if "/" in p and fest.get(p.split("/", 1)[0]) != "spielt":
                 fest[p.split("/", 1)[0]] = grund
-        return fest, True
+        for o in self._feste_ziel_ordner():
+            fest.setdefault(o, "ziel")
+        return fest, ok
 
     def _raeume_vorarbeit(self) -> None:
         """Schritt 0: liegen gebliebene ``.loeschen-*`` und ``.rsync-tmp`` entfernen."""
@@ -764,6 +1005,9 @@ class Sync:
         self._pruefe_abbruch_aufraeumen()
         if not self._revision_gilt(sp, revision):
             raise _NeueRevision
+        if u.ordner in self._feste_ziel_ordner():  # W1 (5.4): das Ziel eines liegenden Tobies und das offene Ziel bleiben stehen (jedes Mal neu gelesen)
+            logge("sync", "INFO", "aufraeumen", "geschuetzt", daten={"ordner": ascii(u.name), "grund": "ziel"})
+            return False
         try:
             pfade = await self._mpd_pfade()
         except Exception as fehler:  # noqa: BLE001 - ohne Auskunft von MPD wird nicht gelöscht (fail closed)
@@ -841,6 +1085,7 @@ class Sync:
             # AW3-Annahme: Ohne Auskunft von MPD (``currentsong``/``playlistinfo`` scheitert) löscht der Lauf nichts (fail closed); geholt wird weiter
             plan.loeschliste = []
         sp.merke_stand(stand_aus_plan(plan, a))
+        await asyncio.to_thread(self._teilfolgen_hauptteil, plan, quelle, lokal)  # W1 (5.3, R2-4): Soll-Tracks der Ordner-Folgen im Plan mit fehlenden Tracks
         await asyncio.to_thread(self._raeume_teildateien, plan.dateinamen, wall, zeit_ok)
         if plan.immer_passt_nicht:
             raise _Abbruch("kein_platz", "schon die Überraschungs-Serie passt nicht")
@@ -877,6 +1122,7 @@ class Sync:
         # 6. Vorab-Löschen, nur wenn nötig (F5): Abgewähltes zuerst, dann Weggelassenes
         # AW3-Annahme: Die strenge Prüfung nach dem Vorab-Löschen gilt nur, wenn etwas zu holen ist (``bytes_noetig > 0``); sonst würde eine volle Karte das
         # Aufräumen verhindern, das sie leeren soll.
+        self._schliesse_ziel_abbruch()  # ab hier (Vorab-Löschen, Aufräumen) kein Abbruch für ein Ziel; das Holen öffnet es selbst wieder
         erledigt: set[str] = set()
         neu = 0
         veraltet = False  # CB-3: eine neuere Revision ist da; der Plan gilt nicht mehr
@@ -951,12 +1197,342 @@ class Sync:
                 self._bytes_geplant = bytes_noetig  # B10
                 self._holen_naechste = a.revision  # B9
                 neu = await self._rsync_holen(self.befehl(optionen, filter_datei=sp.filter_pfad))
+        self._schliesse_ziel_abbruch()  # das Einlesen wird nie unterbrochen
         if self._einlesen is not None and neu:
             try:
                 await self._einlesen()
             except Exception as fehler:  # noqa: BLE001
                 logge("sync", "WARNING", "mpd_einlesen", "fehler", daten={"detail": repr(fehler)})
         return neu, self._geloescht, plan.weggelassen_anzahl
+
+    # --- Ziel-Phase (W1, ``spielen-waehrend-sync.md`` 5.1 bis 5.5) ------------------------------------
+
+    async def _ziel_phase(self, ziel: ev.Ziel) -> int:
+        """Die Ziel-Phase vor Schritt 1. Gibt die Zahl der übertragenen Dateien zurück und meldet ihr ``ende`` (``bei_ziel_ende``) **genau einmal**:
+        hier bei fertig und bei den weichen Enden (``nicht_auf_nas``, ``kein_platz``, ``nicht_in_auswahl``), bei einem Abbruch oder Fehler in ``_lauf_ende_pflege``."""
+        sp = self._auswahl
+        self._ziel_neu = 0
+        self._ziel_gemeldet = set()
+        self._ziel_ende_offen = True
+        if not ziel.ordner or sp is None or sp.auswahl is None:
+            # Ohne Ordner oder ohne Auswahl gibt es keine Ziel-Phase (das Spiegeln holt ohnehin alles): der Lauf bleibt wie heute, ``app`` erfährt es.
+            logge("sync", "INFO", "ziel", "keine_ziel_phase", daten={"ordner": bool(ziel.ordner), "auswahl": bool(sp is not None and sp.auswahl is not None)})
+            self._phase = "haupt"
+            await self._melde_ziel_ende("nicht_in_auswahl")
+            return 0
+        self._phase = "ziel"
+        await self._melde_phase()
+        logge("sync", "INFO", "ziel", "start", daten={"serie": ascii(ziel.serie_id), "folge": ascii(ziel.folge) if ziel.folge else None,
+                                                     "lesezeichen_folge": ascii(ziel.lesezeichen_folge) if ziel.lesezeichen_folge else None,
+                                                     "lesezeichen_track": ziel.lesezeichen_track})
+        grund = await self._ziel_ablauf(ziel, sp.auswahl)
+        self._pruefe_abbruch()  # ein ``ziel`` oder anderer Abbruch, der bis hierher kam, gilt noch für diese Ziel-Phase
+        self._phase = "haupt"  # keine Ziel-Phase mehr (``bei_phase("haupt")`` kommt erst, wenn der Hauptteil wirklich beginnt)
+        await self._melde_ziel_ende(grund)
+        return self._ziel_neu
+
+    async def _schreibe_ziel_filter(self, includes: Sequence[str], ausnahmen: Sequence[str] = ()) -> None:
+        """``var/ziel.filter`` (Rechte 600, atomar): Regeln (1) bis (3) wie ``auswahl.filter``, dann nur die Includes des Schritts, dann ``- *`` (5.2)."""
+        zeilen = [f"- {x}" for x in (*ausnahmen, *AUSSCHLUESSE, *NIE_AUF_DIE_BOX)] + list(includes) + ["- *"]
+        await asyncio.to_thread(schreibe_filter, self._ziel_filter_pfad, "\n".join(zeilen) + "\n")
+
+    async def _ziel_ablauf(self, ziel: ev.Ziel, a) -> str | None:  # noqa: C901 - ein Ablauf, Schritt für Schritt wie im Design
+        """Z0, Z1, dann die Schritte. ``None``: fertig; sonst der Grund eines weichen Endes. Harte Fehler (Netz, Anmeldung, rsync) sind ``_Abbruch``."""
+        o = ziel.ordner
+        assert o
+        z = fasse_zusammen(e for e in a.eintraege if e.ordner == o).get(o)
+        if z is None or (ziel.folge is not None and not (z.ganz or ziel.folge in z.folgen)):
+            return "nicht_in_auswahl"  # Umfang der Auswahl: ein Folgen-Eintrag holt nie die ganze Serie
+
+        def folge_ok(f: str) -> bool:
+            return (ziel.folge is None or f == ziel.folge) and (z.ganz or f in z.folgen)
+
+        reserve = self.konfig.reserve_mb * 1024 * 1024
+        po = _pat(o)
+        oi = [f"+ /{po}/"]
+
+        # Z0: Liste des Ziel-Ordners (Namen und Größen). Regel (1), die spielende Datei, gehört nicht in die Liste (sonst fehlte sie in der Soll-Liste).
+        await self._schreibe_ziel_filter(oi + [f"+ /{po}/***"])
+        code, aus, fehl = await self._rsync_lauf(self.befehl(["--list-only", "-r", "-8"], filter_datei=self._ziel_filter_pfad), lies=True)
+        self._pruefe_abbruch()
+        if code != 0:
+            raise _Abbruch(self._grund_aus_code(code, fehl), fehl[-300:])
+        qd = parse_list_only(aus).ordner_dateien(o)
+        if not qd:
+            return "nicht_auf_nas"
+        datei_folgen, ordner_folgen = zerlege_folgen(qd)
+        quelle_folgen = set(datei_folgen) | set(ordner_folgen)
+        lokal = await asyncio.to_thread(self._scanne_ordner, o)
+        self._ziel_gemeldet = {f"{o}/{r}" for r in qd if r in lokal}  # was schon da war, kennt die Bibliothek
+
+        def dateien_von(f: str) -> list[tuple[str, int]]:
+            if f in datei_folgen:
+                return [(f"{o}/{f}", datei_folgen[f])]
+            return [(f"{o}/{f}/{n}", b) for n, b in ordner_folgen.get(f, [])]
+
+        def inc_folge(f: str) -> list[str]:
+            if f in datei_folgen:
+                return [f"+ /{po}/{_pat(f, True)}"]
+            return [f"+ /{po}/{_pat(f)}/", f"+ /{po}/{_pat(f)}/***"]
+
+        # Z1: ``serie.json`` holen, wenn sie fehlt oder auf der Quelle anders ist (Größe und Zeit); daraus die Reihenfolge ``soll``
+        if "serie.json" in qd:
+            zeit = None
+            for zeile in aus:
+                m = _LISTE_ZEILE.match(zeile)
+                if m and entschluessele_name(m.group(5)) == f"{o}/serie.json":
+                    zeit = f"{m.group(3)} {m.group(4)}"
+                    break
+            if not await asyncio.to_thread(self._serie_json_aktuell, o, qd["serie.json"], zeit):
+                r = await self._ziel_schritt(ziel, _Schritt("serie.json", oi + [f"+ /{po}/serie.json"], [(f"{o}/serie.json", qd["serie.json"])]), reserve)
+                if r is not None:
+                    return r
+        sj = await asyncio.to_thread(self._lies_serie_json_lokal, o)
+        if sj is not None:
+            soll = list(dict.fromkeys(sj.folgen))
+        else:  # ohne ``serie.json`` gilt wie in der Bibliothek die natürliche Sortierung
+            soll = sortiere_natuerlich(list(quelle_folgen))
+        soll = [f for f in soll if f in quelle_folgen and folge_ok(f)]
+
+        # Soll-Tracks der Folgen des Ziels, von denen noch etwas fehlt (nach Z0 und vor dem ersten Track)
+        ziel_folgen = {ziel.folge} if ziel.folge is not None else set(soll)
+        neu_tf = {
+            f"{o}/{f}": [n for n, _ in tracks]
+            for f, tracks in ordner_folgen.items()
+            if f in ziel_folgen and any(f"{f}/{n}" not in lokal for n, _ in tracks)
+        }
+        def ersetze(d: dict[str, list[str]]) -> Iterable[str]:
+            for k in [k for k in d if k.startswith(o + "/") and folge_ok(k.rpartition("/")[2])]:
+                del d[k]  # jede Liste ersetzt die Einträge ihrer Folgen ganz
+            d.update(neu_tf)
+            return neu_tf
+
+        await asyncio.to_thread(self._teilfolgen_pflegen, ersetze)
+        self._pruefe_abbruch()
+
+        # Start-Folge (5.2)
+        if ziel.folge is not None:
+            start = ziel.folge if ziel.folge in quelle_folgen else None
+        else:
+            lf = ziel.lesezeichen_folge
+            start = lf if lf in soll else (soll[0] if soll else None)  # Lesezeichen-Folge nicht in der Liste: erste Folge (K3: die Rückfall-Serie spielt die Sitzung)
+        if start is None:
+            return "nicht_auf_nas"
+        s = ziel.lesezeichen_track if (ziel.folge is not None or start == ziel.lesezeichen_folge) else 0
+
+        schritte: list[_Schritt] = []
+        if start in datei_folgen:
+            schritte.append(_Schritt(f"folge {start}", oi + inc_folge(start), dateien_von(start)))
+        else:
+            tracks = ordner_folgen[start]
+            if not 0 <= s < len(tracks):
+                s = 0
+            pf = f"+ /{po}/{_pat(start)}/"
+            for i in range(s, min(s + ZIEL_TRACKS_EINZELN, len(tracks))):
+                n, b = tracks[i]
+                schritte.append(_Schritt(f"track {start}/{n}", oi + [pf, f"+ /{po}/{_pat(start)}/{_pat(n, True)}"], [(f"{o}/{start}/{n}", b)]))
+            rest = tracks[s + ZIEL_TRACKS_EINZELN:]
+            if rest:
+                schritte.append(_Schritt(
+                    f"rest {start}", oi + [pf] + [f"+ /{po}/{_pat(start)}/{_pat(n, True)}" for n, _ in rest], [(f"{o}/{start}/{n}", b) for n, b in rest]))
+        if ziel.folge is None:
+            gewaehlt = 0
+            for f in soll[soll.index(start) + 1:]:
+                if gewaehlt >= ZIEL_FOLGEN_EINZELN:
+                    break
+                d = dateien_von(f)
+                if not (await asyncio.to_thread(self._pruefe_dateien, d))[1]:  # nur fehlende Folgen
+                    schritte.append(_Schritt(f"folge {f}", oi + inc_folge(f), d))
+                    gewaehlt += 1
+        # der ganze Rest des Ziels: übrige Folgen und Tracks vor dem Lesezeichen (läuft immer: er holt auch, was die Soll-Dateien nicht kennen)
+        if ziel.folge is not None:
+            inc = oi + [f"+ /{po}/serie.json"] + inc_folge(start)
+            dat = dateien_von(start)
+        elif z.ganz:
+            inc = oi + [f"+ /{po}/***"]
+            dat = [d for f in soll for d in dateien_von(f)]
+        else:
+            inc = oi + [f"+ /{po}/serie.json"] + [x for f in soll for x in inc_folge(f)]
+            dat = [d for f in soll for d in dateien_von(f)]
+        schritte.append(_Schritt("rest", inc, dat, immer=True))
+
+        for sch in schritte:
+            self._pruefe_abbruch()
+            r = await self._ziel_schritt(ziel, sch, reserve)
+            if r is not None:
+                return r
+        return None
+
+    async def _ziel_schritt(self, ziel: ev.Ziel, sch: _Schritt, reserve: int) -> str | None:
+        """Ein Ziel-Schritt: Platz prüfen, Filter schreiben, rsync ohne ``--delete``, dabei alle 2 s „Datei da“ melden. ``None`` oder ``"kein_platz"``."""
+        fehlt, alle_gleich = await asyncio.to_thread(self._pruefe_dateien, sch.dateien)
+        if alle_gleich and not sch.immer:
+            return None
+        frei, _gesamt = self._platz()
+        if fehlt and frei < fehlt + reserve:
+            logge("sync", "INFO", "ziel", "kein_platz", daten={"schritt": ascii(sch.name), "noetig": fehlt, "frei": frei})
+            return "kein_platz"
+        ausnahmen, _auskunft = await self._spielende_auskunft()  # Regel (1): die spielende Datei wird nie ersetzt (ohne Auskunft gilt nur: nichts wird gelöscht)
+        await self._schreibe_ziel_filter(sch.includes, ausnahmen)
+        optionen = ["-i", f"--partial-dir={self.partial_dir}", f"--temp-dir={self.temp_dir}"]  # kein ``--delete``, kein ``--delay-updates``
+        cmd = self.befehl(optionen, filter_datei=self._ziel_filter_pfad)
+        beobachter = asyncio.get_running_loop().create_task(self._ziel_beobachter(ziel, sch.dateien), name="tobibox-sync-ziel-beobachter")
+        try:
+            self._ziel_neu += await self._ziel_rsync(cmd)
+        finally:
+            beobachter.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await beobachter
+            with contextlib.suppress(Exception):
+                await self._ziel_dateien_pruefen(ziel, sch.dateien)  # was in den letzten Sekunden fertig wurde, auch nach einem Abbruch
+        try:
+            await asyncio.to_thread(self._teilfolgen_pflegen, None)  # Ende des Schritts: vollständige Folgen und verschwundene Serien fallen weg
+        except Exception as fehler:  # noqa: BLE001
+            logge("sync", "WARNING", "teilfolgen", "pflege_fehler", daten={"detail": repr(fehler)})
+        return None
+
+    async def _ziel_rsync(self, cmd: list[str]) -> int:
+        """Der rsync-Lauf eines Ziel-Schritts: zählt übertragene Dateien. Kein ``SyncFortschritt`` (die Ziel-Phase hat kein ``prozent``) und keine Revision (B9 trifft sie nicht)."""
+        neu = 0
+
+        async def zeile(z: str) -> None:
+            nonlocal neu
+            m = _ITEM.match(z)
+            if m and m.group(1) == ">" and m.group(2) == "f":
+                neu += 1
+
+        code, _, fehl = await self._rsync_lauf(cmd, je_zeile=zeile)
+        self._pruefe_abbruch()
+        if code not in (0, _VANISHED):
+            raise _Abbruch(self._grund_aus_code(code, fehl), fehl[-300:])
+        return neu
+
+    async def _ziel_beobachter(self, ziel: ev.Ziel, dateien: Sequence[tuple[str, int]]) -> None:
+        while True:
+            await asyncio.sleep(ZIEL_PRUEFEN_S)
+            await self._ziel_dateien_pruefen(ziel, dateien)
+
+    async def _ziel_dateien_pruefen(self, ziel: ev.Ziel, dateien: Sequence[tuple[str, int]]) -> None:
+        """„Datei da“: welche Audio-Soll-Dateien des Schritts liegen jetzt im Medienordner (``stat``)? Neue gehen an ``bei_datei_da``.
+        Eine Datei am Zielort ist immer ganz (rsync legt sie erst fertig dorthin)."""
+        offen = [rel for rel, _b in dateien if rel not in self._ziel_gemeldet and ist_audio(rel.rsplit("/", 1)[-1])]
+        if not offen:
+            return
+        da = await asyncio.to_thread(lambda: [rel for rel in offen if os.path.isfile(self.medien / rel)])
+        if da:
+            self._ziel_gemeldet.update(da)
+            await self._rufe(self.bei_datei_da, ziel, tuple(da))
+
+    def _pruefe_dateien(self, dateien: Sequence[tuple[str, int]]) -> tuple[int, bool]:
+        """``(Bytes der Dateien, die dem Namen nach fehlen, alle Dateien da und gleich groß)``. Blockierend: in einem Thread aufrufen."""
+        fehlt = 0
+        gleich = True
+        for rel, b in dateien:
+            try:
+                groesse = os.stat(self.medien / rel).st_size
+            except OSError:
+                fehlt += b
+                gleich = False
+                continue
+            if groesse != b:
+                gleich = False
+        return fehlt, gleich
+
+    def _scanne_ordner(self, ordner: str) -> dict[str, int]:
+        """Dateien eines Serien-Ordners (relativer Pfad -> Bytes), ohne Verbindungen. Blockierend."""
+        pfad = self.medien / ordner
+        aus: dict[str, int] = {}
+        if pfad.is_symlink() or not pfad.is_dir():
+            return aus
+        for wurzel, _, fs in os.walk(pfad, followlinks=False):
+            for f in fs:
+                p = Path(wurzel) / f
+                try:
+                    if not p.is_symlink():
+                        aus[p.relative_to(pfad).as_posix()] = p.stat().st_size
+                except OSError:
+                    continue
+        return aus
+
+    def _serie_json_aktuell(self, ordner: str, groesse: int, zeit: str | None) -> bool:
+        """Liegt ``serie.json`` lokal und stimmt sie in Größe und Zeit mit der Quelle überein (Zeit wie ``rsync --list-only``: ``JJJJ/MM/TT HH:MM:SS``)?"""
+        try:
+            st = os.stat(self.medien / ordner / "serie.json")
+        except OSError:
+            return False
+        return zeit is not None and st.st_size == groesse and time.strftime("%Y/%m/%d %H:%M:%S", time.localtime(st.st_mtime)) == zeit
+
+    def _lies_serie_json_lokal(self, ordner: str) -> SerieJson | None:
+        try:
+            return parse_serie_json(json.loads((self.medien / ordner / "serie.json").read_bytes().decode("utf-8")))
+        except (OSError, ValueError):
+            return None
+
+    # --- ``var/teilfolgen.json`` (5.3) ------------------------------------------------------------
+
+    def _teilfolgen_pflegen(self, aendere: Callable[[dict[str, list[str]]], Iterable[str] | None] | None) -> None:
+        """Die Datei lesen, ``aendere`` anwenden (jede Liste **ersetzt** die Einträge ihrer Folgen ganz), Einträge vollständiger Folgen und verschwundener
+        Serien entfernen und nur bei einer Änderung schreiben (atomar nach 1.2, ohne ``.bak``). Blockierend: in einem Thread aufrufen.
+
+        ``aendere`` gibt die Schlüssel zurück, die es gerade gesetzt hat: Deren Serie darf noch nicht auf der Box liegen (die Liste kommt vor dem ersten Schritt),
+        sie fallen erst bei der nächsten Pflege weg, wenn die Serie dann fehlt."""
+        pfad = self._teilfolgen_pfad
+        if aendere is None and not pfad.exists():
+            return
+        alt = {k: list(v) for k, v in lies_teilfolgen(pfad).items()}
+        d = {k: list(v) for k, v in alt.items()}
+        frisch = set(aendere(d) or ()) if aendere is not None else set()
+        for k in list(d):
+            ordner, _, folge = k.rpartition("/")
+            if not ordner or not folge or (k not in frisch and not (self.medien / ordner).is_dir()):
+                del d[k]  # die Serie ist nicht mehr auf der Box
+            elif all((self.medien / ordner / folge / t).is_file() for t in d[k]):
+                del d[k]  # alle Tracks sind da
+        if d == alt:
+            return
+        zeilen = ",\n".join(f"    {json.dumps(k, ensure_ascii=False)}: {json.dumps(d[k], ensure_ascii=False)}" for k in sorted(d))
+        daten = ('{\n  "schema_version": 1,\n  "folgen": {\n%s\n  }\n}\n' % zeilen if zeilen else '{\n  "schema_version": 1,\n  "folgen": {}\n}\n').encode("utf-8")
+        pfad.parent.mkdir(parents=True, exist_ok=True)
+        tmp = pfad.with_name(pfad.name + ".tmp")
+        try:
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644)
+            with os.fdopen(fd, "wb") as f:
+                f.write(daten)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp, pfad)
+        finally:
+            with contextlib.suppress(OSError):
+                tmp.unlink()
+
+    def _teilfolgen_hauptteil(self, plan: Plan, quelle, lokal: dict[str, dict[str, int]]) -> None:
+        """Nach der Quellen-Liste des Hauptteils (R2-4): für alle Ordner-Folgen im Plan mit fehlenden Tracks die Soll-Liste schreiben. Blockierend."""
+        neu: dict[str, list[str]] = {}
+        schluessel: set[str] = set()
+        praefixe: list[str] = []
+        for o, z in plan.umfang.items():
+            qd = quelle.ordner_dateien(o)
+            if qd is None:
+                continue
+            lok = lokal.get(o, {})
+            _, ordner_folgen = zerlege_folgen(qd)
+            if z.ganz:
+                praefixe.append(o + "/")
+            else:
+                schluessel.update(f"{o}/{f}" for f in z.folgen)
+            for f, tracks in ordner_folgen.items():
+                if not z.ganz and f not in z.folgen:
+                    continue
+                if any(f"{f}/{n}" not in lok for n, _b in tracks):
+                    neu[f"{o}/{f}"] = [n for n, _b in tracks]
+
+        def aendere(d: dict[str, list[str]]) -> Iterable[str]:
+            for k in [k for k in d if k in schluessel or any(k.startswith(p) for p in praefixe)]:
+                del d[k]
+            d.update(neu)
+            return neu
+
+        self._teilfolgen_pflegen(aendere)
 
     # --- Hilfen -----------------------------------------------------------------------------------
 
@@ -1077,6 +1653,9 @@ class Sync:
         except FileNotFoundError as e:
             raise _Abbruch("rsync_fehler", f"rsync nicht gefunden: {e}") from e
         self._prozess = p
+        if self._abbruch_grund is not None:  # die Anforderung kam, während rsync startete: ``_abbrechen_anfordern`` fand noch keinen Prozess
+            with contextlib.suppress(ProcessLookupError):
+                p.send_signal(signal.SIGTERM)
         zeilen: list[str] = []
         fehl_task = asyncio.get_running_loop().create_task(self._lies_alles(p.stderr))
         try:
