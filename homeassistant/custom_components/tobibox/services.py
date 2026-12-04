@@ -215,7 +215,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
             ),
         ),
         ("lernmodus_abbrechen", lernmodus_abbrechen, vol.Schema({vol.Required("box"): cv.string})),
-        ("serie_anlegen", serie_anlegen, vol.Schema({vol.Required("name"): cv.string, vol.Optional("typ"): vol.In(["normal", "ueberraschung"])})),
+        ("serie_anlegen", serie_anlegen, vol.Schema({vol.Required("name"): cv.string, vol.Optional("typ"): vol.In(["normal"])})),
         ("serie_umbenennen", serie_umbenennen, vol.Schema({vol.Required("serie_id"): cv.string, vol.Required("name"): cv.string})),
         ("serie_loeschen", serie_loeschen, vol.Schema({vol.Required("serie_id"): cv.string, vol.Optional("tobies_bestaetigt"): bool_})),
         (

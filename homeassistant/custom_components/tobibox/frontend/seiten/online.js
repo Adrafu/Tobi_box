@@ -47,7 +47,7 @@ export function uhrzeit(iso, zone) {
 
 export const quellenName = (q) => ONLINE.quelle[q] ?? q;
 
-/* Die Suche von Hand gibt es für Administratoren mit der Fähigkeit bei normalen Einträgen (nicht bei der Überraschungs-Serie, Vertrag 3.15). */
+/* Die Suche von Hand gibt es für Administratoren mit der Fähigkeit bei normalen Einträgen. */
 export const darfSuchen = (ctx, s) => ctx.admin === true && ctx.faehig('online_suche') && s?.typ === 'normal';
 
 /* Vorschläge (nur Administratoren mit Fähigkeit): die Liste aus `serie/get`, sonst leer. */

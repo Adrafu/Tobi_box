@@ -244,12 +244,13 @@ async def test_admin_befehle_sind_vollstaendig_aufgelistet():
 
 async def test_serien_list_und_serie_get(hass, api, nas, integration):
     nas.serie("anfang", "anfang", "Anfang")
-    nas.serie("ue", "ue", "Überraschung", typ="ueberraschung")
+    nas.serie("ue", "ue", "Alte Serie", typ="ueberraschung")  # Altbestand (P7): bleibt in der Liste, ``typ`` in der Antwort
     await ok(api, "medien/pruefen")
     await integration.medien._pruefung_task  # die Prüfung läuft im Hintergrund
     r = await ok(api, "serien/list")
-    assert [s["name"] for s in r["serien"]] == ["Anfang", "Der kleine Rabe", "Überraschung"]
-    assert r["ueberraschung"] == "leer"
+    assert [s["name"] for s in r["serien"]] == ["Alte Serie", "Anfang", "Der kleine Rabe"]
+    assert "ueberraschung" not in r  # Ohne Überraschung (04.12.): das Feld entfällt
+    assert {s["id"]: s["typ"] for s in r["serien"]} == {"ue": "ueberraschung", "anfang": "normal", "rabe": "normal"}  # ``typ`` bleibt in den Antworten
     assert r["pruefung_laeuft"] is False and r["geprueft_am"]
     rabe = next(s for s in r["serien"] if s["id"] == "rabe")
     assert rabe.keys() == {"id", "name", "typ", "ordner", "anzahl_folgen", "anzahl_tobies", "angelegt_am", "stand", "pruefen", "anzahl_pruefen", "hinweise",
@@ -300,8 +301,10 @@ async def test_serie_create_fehler(api):
     assert await fehler(api, "serie/create", name="x" * 101) == "name_ungueltig"
     assert await fehler(api, "serie/create") == "invalid_format"
     assert await fehler(api, "serie/create", name="X", typ="quatsch") == "invalid_format"
-    await ok(api, "serie/create", name="U", typ="ueberraschung")
-    assert await fehler(api, "serie/create", name="U2", typ="ueberraschung") == "ueberraschung_existiert"
+    assert await fehler(api, "serie/create", name="U", typ="ueberraschung") == "invalid_format"  # gültig ist nur ``normal`` (Ohne Überraschung, 04.12.)
+    r = await ok(api, "serie/create", name="N1", typ="normal")
+    assert r["serie"]["typ"] == "normal"
+    assert (await ok(api, "serie/create", name="N2"))["serie"]["typ"] == "normal"
 
 
 async def test_serie_rename(api, nas):
@@ -459,12 +462,19 @@ async def test_zuordnung_set_list_remove(api, box_fabrik, nas):
     assert r["geaendert"] is False and r["veroeffentlicht"] is None
 
 
+async def test_zuordnung_set_auf_die_alte_serie_wird_nicht_abgelehnt(api, nas, integration):
+    """Ohne Überraschung (04.12.): das Verbot „Ziel ist die Überraschung“ entfällt; die alte Serie gilt als normal (P7)."""
+    nas.serie("ue", "ue", "Alte Serie", typ="ueberraschung")
+    await ok(api, "medien/pruefen")
+    await integration.medien._pruefung_task
+    await ok(api, "zuordnung/set", uid=UID, ziel={"typ": "serie", "serie": "ue"})
+    assert integration.store.konfig["zuordnungen"][UID]["ziel"] == {"typ": "serie", "serie": "ue"}
+
+
 async def test_zuordnung_set_fehler(api, nas):
-    ue = (await ok(api, "serie/create", name="Überraschung", typ="ueberraschung"))["serie"]["id"]
     assert await fehler(api, "zuordnung/set", uid="ZZ", ziel=SERIE) == "kennung_ungueltig"
     assert await fehler(api, "zuordnung/set", uid=UID, ziel={"typ": "serie", "serie": "gibtsnicht"}) == "serie_nicht_gefunden"
     assert await fehler(api, "zuordnung/set", uid=UID, ziel={"typ": "folge", "serie": "rabe", "folge": "x.mp3"}) == "folge_nicht_gefunden"
-    assert await fehler(api, "zuordnung/set", uid=UID, ziel={"typ": "serie", "serie": ue}) == "ziel_ungueltig"  # Überraschung verboten
     assert await fehler(api, "zuordnung/set", uid=UID, ziel={"typ": "folge", "folge": "a.mp3"}) == "ziel_ungueltig"
     assert await fehler(api, "zuordnung/set", uid=UID, ziel={"typ": "aktion", "aktion": "update"}) == "ziel_ungueltig"
     assert await fehler(api, "zuordnung/set", uid=UID, ziel={"typ": "quatsch"}) == "ziel_ungueltig"
@@ -580,6 +590,18 @@ async def test_boxen_list(hass, api, box_fabrik, integration):
     assert json.dumps(r)  # serialisierbar
 
 
+async def test_boxen_list_reicht_status_still_unveraendert_durch(hass, api, box_fabrik, integration):
+    """Ohne Überraschung (mqtt-v1.md 3.3): das optionale Statusfeld ``still`` kommt unverändert in ``status`` der Seite an; fehlt es, fehlt es auch dort."""
+    b = box_fabrik("box1")
+    await b.discovery("Kinderzimmer")
+    await b.status()
+    assert "still" not in (await ok(api, "boxen/list"))["boxen"][0]["status"]
+    for still in ({"grund": "ohne_zuordnung", "serie_id": None, "folge": None}, {"grund": "gesperrt", "serie_id": None, "folge": None},
+                  {"grund": "fehlt", "serie_id": "rabe", "folge": "a.mp3"}, {"grund": "fehlt", "serie_id": "rabe", "folge": None}):
+        await b.status(still=still)
+        assert (await ok(api, "boxen/list"))["boxen"][0]["status"]["still"] == still
+
+
 async def test_anzeige_reihenfolge_der_rueckfaelle(hass, api, box_fabrik, integration):
     """Vertrag W, 14.9: Name aus den Optionen, sonst ``anzeigename`` der Discovery, sonst der Box-Name; nie ``null``."""
     box = box_fabrik("box1")
@@ -627,7 +649,7 @@ async def test_serie_delete_mit_tobies(api, nas):
     assert await fehler(api, "serie/delete", serie_id="rabe", tobies_bestaetigt=True, stand="0" * 16) == "stand_veraltet"
     r = await ok(api, "serie/delete", serie_id="rabe", tobies_bestaetigt=True, stand=s["stand"])
     assert r["eintrag"]["typ"] == "serie" and r["betroffene_tobies"] == [{"uid": UID, "name": "Rabe"}]
-    assert r["ueberraschung"] == "fehlt"
+    assert "ueberraschung" not in r
     assert not (nas.medien / "rabe").exists()
     assert await fehler(api, "serie/delete", serie_id="rabe") == "serie_nicht_gefunden"
 

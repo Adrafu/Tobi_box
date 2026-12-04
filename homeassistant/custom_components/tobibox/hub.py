@@ -876,7 +876,7 @@ class Hub:
     # --- Zuordnungen -------------------------------------------------------------------------------------------------
 
     async def pruefe_ziel(self, roh: Any, *, lernmodus: bool = False) -> dict[str, Any]:
-        """Prüft ein ``ziel`` (Vertrag W, 3.5): Struktur, Serie, Folge, Aktion; die Überraschungs-Serie ist verboten."""
+        """Prüft ein ``ziel`` (Vertrag W, 3.5): Struktur, Serie, Folge, Aktion."""
         try:
             ziel = pruefe_ziel(roh, "ziel")
         except Ungueltig as err:
@@ -887,8 +887,6 @@ class Hub:
         info = self.medien.serien.get(ziel["serie"])
         if info is None:
             raise TobiboxFehler("serie_nicht_gefunden")
-        if info.serie.typ == "ueberraschung":
-            raise TobiboxFehler("ziel_ungueltig")
         if ziel["typ"] == "folge" and ziel["folge"] not in info.serie.folgen:
             raise TobiboxFehler("folge_nicht_gefunden")
         return ziel

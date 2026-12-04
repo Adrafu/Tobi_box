@@ -217,7 +217,8 @@ class BibliothekSeite {
     const aktiv = aktiveEinstellungen(e, this._ohne());
     if (!z.eintraege.length) {
       if (e.art === 'alle' && aktiv === 0) return html`${kopf}${ctx.leer('bibliothek', 'bibliothekLeer', { href: '#hinzufuegen' })}`;
-      return html`${kopf}${this._leiste(aktiv)}${ctx.leer('filter', 'filterOhneTreffer', { aktion: () => this.zuruecksetzen({ mitArt: true }) })}`;
+      const leereAuswahl = this.ctx.faehig('auswahl') && e.filter.auf_boxen === true && FILTER.every((f) => f === 'auf_boxen' || !e.filter[f]) && e.art === 'alle' && e.typ === 'alle' && e.alter === 'alle'; // nur dieser Filter: die Rechnung der Auswahl ergab nichts
+      return html`${kopf}${this._leiste(aktiv)}${ctx.leer(leereAuswahl ? 'auswahl_leer' : 'filter', 'filterOhneTreffer', { aktion: () => this.zuruecksetzen({ mitArt: true }) })}`;
     }
     const rest = z.gesamt - z.eintraege.length;
     const plakette = this.ctx.faehig('auswahl') && e.filter.auf_boxen === true; // Filter „Auf den Boxen“: der Grund steht an jedem Eintrag

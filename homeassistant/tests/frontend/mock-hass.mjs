@@ -626,7 +626,7 @@ function onlineBefehle({ b, hat, emit, holeSerie, holeFolge, stand, kurzform, is
   const befehle = {
     'tobibox/online/suchen': (m) => {
       const s = holeSerie(m.serie_id);
-      if (s.typ !== 'normal') throw ungueltig('Überraschungs-Serie');
+      if (!wieNormal(s)) throw ungueltig('kein normaler Eintrag'); // Altwert `ueberraschung` zählt wie `normal` (P7)
       if (m.folge !== undefined) holeFolge(s, m.folge);
       if ('text' in m && !(typeof m.text === 'string' && m.text.trim().length >= 2 && m.text.length <= 100)) throw ungueltig('text mit 2 bis 100 Zeichen');
       const q = { itunes: 'ok', tonies: 'ok', ...(O.quellen || {}) };
@@ -796,6 +796,9 @@ function onlineBefehle({ b, hat, emit, holeSerie, holeFolge, stand, kurzform, is
   return { befehle, status };
 }
 
+/* Altwert `typ = "ueberraschung"` in serie.json: HA liest ihn wie `normal` (P7, Ohne Überraschung, 04.12.). */
+const wieNormal = (s) => s.typ === 'normal' || s.typ === 'ueberraschung';
+
 export function createMockHass(opts = {}) {
   const darf = opts.darf ?? true;
   const istAdmin = opts.istAdmin ?? (opts.nichtAdmin ? false : darf); // Administrator? (`darf: true, istAdmin: false` = Alltag: schreiben ja, Technik nein)
@@ -815,9 +818,9 @@ export function createMockHass(opts = {}) {
       s1: { id: 's1', name: 'Die drei ???', typ: 'normal', ordner: 'Die drei ???', pruefen: false, hinweise: [],
         folgen: [folge('folge-01.mp3', 'Der Rabe'), folge('folge-02.mp3', 'Das Gespensterschloss'), folge('folge-03.mp3', 'Der Super-Papagei')] },
       s2: { id: 's2', name: 'Bibi Blocksberg', typ: 'normal', ordner: 'Bibi', pruefen: true, hinweise: [], folgen: [folge('b-01.mp3', 'Hexen gibt es doch', { pruefen: true, pruefen_gruende: ['tags_fehlen'] })] },
-      s3: { id: 's3', name: 'Überraschung', typ: 'ueberraschung', ordner: 'Ueberraschung', pruefen: false, hinweise: [], folgen: [folge('u-01.mp3', 'Zufall')] },
+      s3: { id: 's3', name: 'Alte Serie', typ: 'ueberraschung', ordner: 'Alte Serie', // Altbestand (P7, Ohne Überraschung): HA liest den Altwert wie `normal`, die Seite kennt keinen Sonderfall mehr
+         pruefen: false, hinweise: [], folgen: [folge('u-01.mp3', 'Zufall')] },
     },
-    ueberraschung: 'ok',
     zuordnungen: {
       '04A1B2C3D4E5F6': { uid: '04A1B2C3D4E5F6', name: 'Anna', ziel: { typ: 'serie', serie: 's1' } },
       '04FFEEDDCCBBAA': { uid: '04FFEEDDCCBBAA', name: null, ziel: { typ: 'folge', serie: 's1', folge: 'folge-02.mp3' } },
@@ -921,7 +924,6 @@ export function createMockHass(opts = {}) {
     if (!ziel || !['serie', 'folge', 'aktion'].includes(ziel.typ)) throw fehler('ziel_ungueltig');
     if (ziel.typ === 'aktion') { if (!['status', 'gute_nacht'].includes(ziel.aktion)) throw fehler('ziel_ungueltig'); return; }
     const s = holeSerie(ziel.serie);
-    if (s.typ === 'ueberraschung') throw fehler('ziel_ungueltig');
     if (ziel.typ === 'folge') holeFolge(s, ziel.folge);
   };
   // Rückfrage beim Löschen/Zusammenführen einer Serie: nur Ziel Serie oder vorhandene Folge (ein Tobie auf eine gelöschte Folge spielt ohnehin nichts)
@@ -1000,7 +1002,7 @@ export function createMockHass(opts = {}) {
       const gesamt = l.length;
       const von = m.offset || 0;
       const seite = m.limit === undefined ? l.slice(von) : l.slice(von, von + m.limit);
-      return { serien: seite.map(kurzMitVorschlaegen), gesamt, weitere: von + seite.length < gesamt, ueberraschung: b.ueberraschung, geprueft_am: '2026-11-09T08:00:00Z', pruefung_laeuft: false, hinweise: [] };
+      return { serien: seite.map(kurzMitVorschlaegen), gesamt, weitere: von + seite.length < gesamt, geprueft_am: '2026-11-09T08:00:00Z', pruefung_laeuft: false, hinweise: [] };
     },
     'tobibox/folgen/list': (m) => {
       const f = m.filter || [];
@@ -1077,10 +1079,9 @@ export function createMockHass(opts = {}) {
     },
     'tobibox/serie/create': (m) => {
       if (!m.name.trim()) throw fehler('name_ungueltig');
-      if (m.typ === 'ueberraschung' && Object.values(b.serien).some((s) => s.typ === 'ueberraschung')) throw fehler('ueberraschung_existiert');
+      if (m.typ !== undefined && m.typ !== 'normal') throw fehler('invalid_format', 'typ'); // seit 04.12. gültig nur `normal`
       const id = hex(m.name + Date.now(), 12);
-      b.serien[id] = { id, name: m.name, typ: m.typ || 'normal', ordner: m.name, pruefen: false, hinweise: [], folgen: [] };
-      if (m.typ === 'ueberraschung') b.ueberraschung = 'leer';
+      b.serien[id] = { id, name: m.name, typ: 'normal', ordner: m.name, pruefen: false, hinweise: [], folgen: [] };
       return { serie: kurzform(b.serien[id]) };
     },
     'tobibox/serie/art_setzen': (m) => {
@@ -1090,10 +1091,9 @@ export function createMockHass(opts = {}) {
       s.pruefen_gruende = (s.pruefen_gruende || []).filter((c) => c !== 'art_geraten');
       return { serie: kurzform(s) };
     },
-    'tobibox/serie/auf_boxen_setzen': (m) => { // Nr. 67: strenges bool, Recht alltag; die Überraschungs-Serie ist immer dabei
+    'tobibox/serie/auf_boxen_setzen': (m) => { // Nr. 67: strenges bool, Recht alltag
       const s = holeSerie(m.serie_id);
       if (typeof m.auf_boxen !== 'boolean') throw fehler('invalid_format', 'auf_boxen: bool');
-      if (s.typ === 'ueberraschung') throw fehler('ueberraschung_immer');
       s.auf_boxen = m.auf_boxen;
       if (m.auf_boxen) { if (!s.auswahl_grund || ['alter', 'neu'].includes(s.auswahl_grund)) { s.auswahl_grund = 'haekchen'; s.auswahl_umfang = 'ganz'; } } else if (s.auswahl_grund === 'haekchen') { delete s.auswahl_grund; delete s.auswahl_umfang; }
       emit('medien', 'serien_geaendert', { serie_id: s.id });
@@ -1146,7 +1146,7 @@ export function createMockHass(opts = {}) {
       if (mitWirkung(s).length && !m.tobies_bestaetigt) throw fehler('tobies_betroffen');
       delete b.serien[s.id];
       const e = alsEintrag('serie', s); b.papierkorb.unshift(e);
-      return { eintrag: e, betroffene_tobies: tob.map(kurzTobie), ueberraschung: b.ueberraschung };
+      return { eintrag: e, betroffene_tobies: tob.map(kurzTobie) };
     },
     'tobibox/folge/rename': (m) => {
       const s = holeSerie(m.serie_id); pruefeStand(s, m.stand); const f = holeFolge(s, m.folge);
@@ -1165,7 +1165,7 @@ export function createMockHass(opts = {}) {
     },
     'tobibox/serien/zusammenfuehren': (m) => {
       const q = holeSerie(m.quelle_id); const z = holeSerie(m.ziel_id);
-      if (q === z || q.typ !== 'normal' || z.typ !== 'normal') throw fehler('ziel_ungueltig');
+      if (q === z || !wieNormal(q) || !wieNormal(z)) throw fehler('ziel_ungueltig');
       pruefeStand(q, m.stand_quelle); pruefeStand(z, m.stand_ziel);
       const tob = Object.values(b.zuordnungen).filter((t) => t.ziel.serie === q.id);
       if (mitWirkung(q).length && !m.tobies_bestaetigt) throw fehler('tobies_betroffen');

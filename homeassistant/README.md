@@ -59,7 +59,7 @@ Die Bibliothek ist größer als die SD-Karte einer Box. HA berechnet deshalb, wa
 retained Thema `tobibox/auswahl` (Design `docs/designs/auswahl-je-box.md`, Rev. 3; Vertrag `docs/protocol/mqtt-v1.md`, 3.9). Die Box rechnet den Platz und setzt sie um. Der Code steht in `auswahl.py`
 (`hub.auswahl`, ein Aufruf `hub.auswahl_neu_berechnen()` für alle Auslöser).
 
-*   **Regeln, Vorrang:** `immer` (Überraschungs-Serie) vor `tobie` (jüngste Zuordnung zuerst; ein Folgen-Ziel holt nur die Folge) vor `haekchen` (ältere zuerst) vor `alter` vor `neu`
+*   **Regeln, Vorrang:** `tobie` (jüngste Zuordnung zuerst; ein Folgen-Ziel holt nur die Folge) vor `haekchen` (ältere zuerst) vor `alter` vor `neu`
     (in den letzten 30 Tagen eingegangen und nicht vor dem Stichtag `neu_ab`). Die reine Funktion `berechne` bekommt die Uhr als Parameter.
 *   **Auslöser:** jede Änderung der Konfiguration sofort; Änderungen der Bibliothek (`serien_geaendert`, Prüfung) etwa 5 s gebündelt; Häkchen und Altersgrenze sofort; Start (nach der ersten Prüfung); einmal täglich.
     Ohne gültige Prüfung oder im Zustand `leer_neu` und `export_neuer` tut die Berechnung nichts.

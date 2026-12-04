@@ -133,12 +133,6 @@
     "tobies_betroffen": {
       "message": "Tobies zeigen darauf. Bitte erst bestätigen."
     },
-    "ueberraschung_existiert": {
-      "message": "Es gibt schon eine Überraschungs-Serie."
-    },
-    "ueberraschung_immer": {
-      "message": "Die Überraschungs-Serie ist immer auf den Boxen. Ein Häkchen braucht sie nicht."
-    },
     "nichts_wartet": {
       "message": "Die Box wartet auf keine Bestätigung."
     },
@@ -487,7 +481,7 @@
         },
         "typ": {
           "name": "Art",
-          "description": "normal oder ueberraschung."
+          "description": "Nur normal (Vorgabe)."
         }
       }
     },

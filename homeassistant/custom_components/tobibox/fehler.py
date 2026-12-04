@@ -31,7 +31,6 @@ HTTP_STATUS: Final = {
     "reihenfolge_ungueltig": 400,
     "stand_veraltet": 409,
     "tobies_betroffen": 409,
-    "ueberraschung_existiert": 409,
     "lernmodus_laeuft": 409,
     "kein_lernmodus": 404,
     "rueckfrage_abgelaufen": 409,
@@ -62,7 +61,6 @@ HTTP_STATUS: Final = {
     "lauf_nicht_gefunden": 404,
     "lauf_laeuft_schon": 409,
     "online_nicht_erreichbar": 503,
-    "ueberraschung_immer": 409,
     "nichts_wartet": 409,
 }
 

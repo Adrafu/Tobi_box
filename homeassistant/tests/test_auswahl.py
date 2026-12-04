@@ -92,7 +92,6 @@ def test_vorrang_und_reihenfolge_je_stufe():
         sd("h_frueh", auf=True, am="2026-11-10T10:00:00Z"),
         sd("t_alt"),
         sd("t_neu"),
-        sd("ue", typ="ueberraschung"),
         sd("nichts"),
     ]
     zuordnungen = {
@@ -101,7 +100,6 @@ def test_vorrang_und_reihenfolge_je_stufe():
     }
     b = rechne(serien, zuordnungen, alter=5)
     assert reihe(b) == [
-        ("ue", "immer"),
         ("t_neu", "tobie"),  # jüngste Zuordnung zuerst (R4)
         ("t_alt", "tobie"),
         ("h_frueh", "haekchen"),  # ältere Häkchen zuerst (O2)
@@ -156,10 +154,23 @@ def test_ganzes_ziel_deckt_folgen_ziel_derselben_serie_ab():
     assert [(e["grund"], "folgen" in e) for e in b.eintraege] == [("tobie", False)]
 
 
-def test_ueberraschung_immer_bei_mehreren_alle_und_aktionen_fallen_weg():
+def test_keine_stufe_immer_alte_ueberraschungs_serie_ist_eine_serie_wie_jede_und_aktionen_fallen_weg():
+    """Ohne Überraschung (04.12.): HA kennt keine Stufe ``immer`` mehr; eine Serie mit dem Altwert ``typ`` steht nur aus den Gründen, die jede Serie hat."""
     serien = [sd("ue2", typ="ueberraschung", angelegt="2026-11-02T10:00:00Z"), sd("ue1", typ="ueberraschung", angelegt="2026-11-01T10:00:00Z"), sd("x")]
     b = rechne(serien, {"akt": zu({"typ": "aktion", "aktion": "status"}, "2026-11-01T10:00:00Z")})
-    assert reihe(b) == [("ue1", "immer"), ("ue2", "immer")]
+    assert reihe(b) == []
+    b = rechne(serien, {"u": zu(serie_ziel("ue2"), "2026-11-01T10:00:00Z")}, alter=None, neu_ab=None)
+    assert reihe(b) == [("ue2", "tobie")]
+    serien = [sd("ue", typ="ueberraschung", auf=True, am="2026-11-01T10:00:00Z", alter=2), sd("y")]
+    assert reihe(rechne(serien, alter=18)) == [("ue", "haekchen")]
+
+
+def test_leere_rechnung_hat_keine_eintraege_und_kein_immer():
+    b = rechne([sd("a"), sd("b")], {}, neu_ab=None)
+    assert b.eintraege == [] and b.fehlend == set()
+    from custom_components.tobibox.const import GRUENDE
+
+    assert GRUENDE == ("tobie", "haekchen", "alter", "neu") and "immer" not in GRUENDE
 
 
 def test_ziele_auf_fehlende_serie_oder_folge_stehen_nicht_drin_sind_aber_fehlend():
@@ -307,13 +318,13 @@ def test_box_stand_nur_vereinbarte_felder_und_geprueft():
 
 @pytest.fixture
 async def bestand(integration, nas, lege_mp3, box_fabrik):
-    """Serien ``rabe`` (a.mp3, b.mp3), ``zwei`` (c.mp3) und die Überraschungs-Serie ``ue`` (d.mp3); Box ``box1`` online."""
+    """Serien ``rabe`` (a.mp3, b.mp3), ``zwei`` (c.mp3) und ``ue`` (d.mp3, mit Häkchen „Auf die Boxen“); Box ``box1`` online."""
     pfad = nas.serie("rabe", "rabe", "Der kleine Rabe", ["a.mp3", "b.mp3"])
     lege_mp3(pfad / "a.mp3")
     lege_mp3(pfad / "b.mp3")
     pfad2 = nas.serie("zwei", "zwei", "Zweite Serie", ["c.mp3"])
     lege_mp3(pfad2 / "c.mp3")
-    pfad3 = nas.serie("ue", "ue", "Überraschung", ["d.mp3"], typ="ueberraschung")
+    pfad3 = nas.serie("ue", "ue", "Dritte Serie", ["d.mp3"], auf_boxen=True, auf_boxen_am="2026-10-01T10:00:00Z")
     lege_mp3(pfad3 / "d.mp3")
     await integration.medien.pruefen()
     box = box_fabrik("box1")
@@ -359,7 +370,7 @@ async def test_erste_berechnung_veroeffentlicht_retained_und_setzt_neu_ab(hass, 
     nachricht = veroeffentlichungen(box)[-1]
     assert nachricht["v"] == 1 and nachricht["revision"] == int(t0.timestamp())
     assert nachricht["liste_id"] == integration.store.konfig["liste_id"]
-    assert serien_der(nachricht) == [("ue", "immer")]
+    assert serien_der(nachricht) == [("ue", "haekchen")]
     assert nachricht["gekuerzt"] is False and len(nachricht["auswahl_id"]) == 16
     assert nachricht["eintraege"][0]["bytes"] >= AUSWAHL_SERIE_JSON_BYTES
     thema, _, qos, retain = [v for v in box.veroeffentlicht() if v[0] == "tobibox/auswahl"][-1]
@@ -660,7 +671,7 @@ async def test_vorgemerkter_tobie_steht_sofort_in_der_auswahl(hass, integration,
     await box.unbekannt(UID)  # der nächste neue Tobie trifft die Vormerkung
     assert integration.store.konfig["zuordnungen"][UID]["ziel"]["folge"] == "b.mp3"
     letzte = veroeffentlichungen(box)[-1]
-    assert [(e["serie"], e["grund"], e.get("folgen")) for e in letzte["eintraege"]] == [("ue", "immer", None), ("rabe", "tobie", ["b.mp3"])]
+    assert [(e["serie"], e["grund"], e.get("folgen")) for e in letzte["eintraege"]] == [("rabe", "tobie", ["b.mp3"]), ("ue", "haekchen", None)]
 
 
 async def test_folge_verschieben_sendet_keine_auswahl_mit_halb_umgezogenem_ziel(hass, integration, admin, bestand):
@@ -670,7 +681,7 @@ async def test_folge_verschieben_sendet_keine_auswahl_mit_halb_umgezogenem_ziel(
     await ok(admin, "folge/verschieben", serie_id="rabe", folge="a.mp3", ziel_serie_id="zwei", tobies_bestaetigt=True)
     neue = veroeffentlichungen(box)[n:]
     assert len(neue) == 1  # genau eine Revision für den ganzen Umzug, nicht erst ein Zwischenstand
-    assert [(e["serie"], e["grund"], e.get("folgen")) for e in neue[0]["eintraege"]] == [("ue", "immer", None), ("zwei", "tobie", ["a.mp3"])]
+    assert [(e["serie"], e["grund"], e.get("folgen")) for e in neue[0]["eintraege"]] == [("zwei", "tobie", ["a.mp3"]), ("ue", "haekchen", None)]
 
 
 async def test_nachholen_rechnet_neu_wenn_die_liste_id_nicht_mehr_passt(hass, integration, bestand):
@@ -722,9 +733,32 @@ async def test_befehl_67_setzt_und_nimmt_das_haekchen(hass, integration, admin, 
     assert integration.auswahl.revision > rev
 
 
+async def test_leere_rechnung_veroeffentlicht_nichts_und_zeigt_keine_eintraege(hass, integration, admin, bestand, ereignisse):
+    """Ohne Überraschung (OH3): ergibt die Rechnung keine Einträge, geht nichts hinaus (die Box behält ihren Stand); HA meldet 0 Einträge statt des alten Stands."""
+    box = bestand
+    await integration.auswahl.neu_berechnen()
+    nachrichten = veroeffentlichungen(box)
+    n, rev = len(nachrichten), integration.auswahl.revision
+    assert serien_der(nachrichten[-1]) == [("ue", "haekchen")] and integration.auswahl.zusammenfassung()["anzahl"] == 1
+    assert all(e["grund"] != "immer" for m in nachrichten for e in m["eintraege"])  # HA sendet den Grund ``immer`` nicht mehr
+    ereignisse.clear()
+    await ok(admin, "serie/auf_boxen_setzen", serie_id="ue", auf_boxen=False)  # das letzte Häkchen weg: keine Einträge
+    assert len(veroeffentlichungen(box)) == n and integration.auswahl.revision == rev  # nichts veröffentlicht
+    z = integration.auswahl.zusammenfassung()
+    assert z["anzahl"] == 0 and z["bytes"] == 0
+    assert integration.auswahl.serien_in_auswahl() == set()
+    assert (await ok(admin, "einstellungen/get"))["auswahl"]["anzahl"] == 0
+    assert (await ok(admin, "serien/list", filter=["auf_boxen"]))["serien"] == []
+    await asyncio.sleep(1.1)  # Bündelfenster der Ereignisse: das zurückgehaltene ``geaendert`` kommt danach
+    await hass.async_block_till_done()
+    assert [e["daten"]["anzahl"] for e in ereignisse if e["thema"] == "auswahl" and e["art"] == "geaendert"][-1:] == [0]
+    await ok(admin, "serie/auf_boxen_setzen", serie_id="ue", auf_boxen=True)  # wieder derselbe Eintrag: die Seite zeigt ihn wieder, die Box hat ihn schon (keine neue Revision)
+    assert len(veroeffentlichungen(box)) == n and integration.auswahl.revision == rev and integration.auswahl.zusammenfassung()["anzahl"] == 1
+    assert integration.auswahl.serien_in_auswahl() == {"ue"}
+
+
 async def test_befehl_67_fehler_und_strenges_schema(hass, integration, admin, normal, nas):
     assert await fehler(admin, "serie/auf_boxen_setzen", serie_id="gibtsnicht", auf_boxen=True) == "serie_nicht_gefunden"
-    assert await fehler(admin, "serie/auf_boxen_setzen", serie_id="ue", auf_boxen=True) == "ueberraschung_immer"
     assert await fehler(admin, "serie/auf_boxen_setzen", serie_id="zwei", auf_boxen="true") == "invalid_format"
     assert await fehler(admin, "serie/auf_boxen_setzen", serie_id="zwei", auf_boxen=1) == "invalid_format"
     assert await fehler(admin, "serie/auf_boxen_setzen", serie_id="zwei") == "invalid_format"
@@ -929,7 +963,7 @@ async def test_auswahl_alter_wirkt_auf_die_auswahl_nur_pruefen_speichert_nichts(
     await integration.auswahl.neu_berechnen()
     assert integration.auswahl.serien_in_auswahl() == {"ue"}
     await ok(admin, "einstellungen/set", auswahl_alter=10)
-    assert serien_der(veroeffentlichungen(box)[-1]) == [("ue", "immer"), ("rabe", "alter"), ("zwei", "alter")]
+    assert serien_der(veroeffentlichungen(box)[-1]) == [("ue", "haekchen"), ("rabe", "alter"), ("zwei", "alter")]
     rev = integration.auswahl.revision
     anzahl = len(veroeffentlichungen(box))
     # Vorschau: bei Alter 5 fiele ``zwei`` weg
@@ -1017,7 +1051,7 @@ async def test_serien_list_filter_auf_boxen_und_kurzform(hass, integration, admi
     await tobie(integration, UID, {"typ": "folge", "serie": "rabe", "folge": "b.mp3"})
     await ok(admin, "serie/auf_boxen_setzen", serie_id="zwei", auf_boxen=True)
     alle = {s["id"]: s for s in (await ok(normal, "serien/list"))["serien"]}
-    assert alle["ue"]["auswahl_grund"] == "immer" and alle["ue"]["auswahl_umfang"] == "ganz" and alle["ue"]["auf_boxen"] is False
+    assert alle["ue"]["auswahl_grund"] == "haekchen" and alle["ue"]["auswahl_umfang"] == "ganz" and alle["ue"]["auf_boxen"] is True
     assert alle["rabe"]["auswahl_grund"] == "tobie" and alle["rabe"]["auswahl_umfang"] == "folge" and alle["rabe"]["auf_boxen"] is False
     assert alle["zwei"]["auswahl_grund"] == "haekchen" and alle["zwei"]["auswahl_umfang"] == "ganz" and alle["zwei"]["auf_boxen"] is True
     r = await ok(normal, "serien/list", filter=["auf_boxen"])
@@ -1174,7 +1208,7 @@ async def test_ch1_aufheben_nur_ueber_auswahl_alter_mit_neu_ab_dreissig_tage_zur
     assert abs((vorher - timedelta(days=30)) - datetime.fromisoformat(neue.neu_ab.replace("Z", "+00:00"))) < timedelta(minutes=1)
     nachricht = veroeffentlichungen(box)[-1]
     assert nachricht["revision"] > revision_der_boxen and neue.revision == nachricht["revision"]
-    assert ("ue", "immer") in serien_der(nachricht)
+    assert ("ue", "haekchen") in serien_der(nachricht)
     assert datei(hass).exists()
     await neue.neu_berechnen()  # läuft wieder normal
 

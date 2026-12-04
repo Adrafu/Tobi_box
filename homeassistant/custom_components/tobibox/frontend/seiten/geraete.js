@@ -191,6 +191,13 @@ export function ladeschutzHinweise(box, anzeige, abweichendSeitMs = null, jetztM
   return aus;
 }
 
+/* Die Serie, die die Box laut `status.still` (Grund `fehlt`) nicht hat; sonst `null` (Ohne Überraschung, 04.12.). */
+function stillSerie(st) {
+  return st?.still?.grund === 'fehlt' && typeof st.still.serie_id === 'string' && st.still.serie_id ? st.still.serie_id : null;
+}
+
+const STILL_NEU_MS = 30000; // Abstand zwischen zwei Versuchen, den Namen der fehlenden Serie zu holen
+
 export class BoxStatus {
   constructor(ctx) {
     this.ctx = ctx;
@@ -212,6 +219,12 @@ export class BoxStatus {
     for (const box of boxen) {
       const sid = box.status?.serie?.id;
       if (box.online === true && sid && ['spielt', 'pausiert'].includes(box.status?.zustand) && !this.serien.has(sid)) this._hole(sid);
+      const stillSid = stillSerie(box.status);
+      if (box.online === true && stillSid) { // Name für „… ist noch nicht auf der Box“; bis er da ist, steht der allgemeine Satz (kein Flackern über leere Namen)
+        const alt = this.serien.get(stillSid);
+        // CH4: nach einem Fehler beim nächsten Status noch einmal, frühestens nach STILL_NEU_MS (Sperre gegen eine Dauerschleife)
+        if (!alt || (alt.phase === 'fehler' && jetztMs - (alt.seit ?? 0) >= STILL_NEU_MS)) this._hole(stillSid);
+      }
       if (box.online === true && box.konfig_stand === 'veraltet') {
         if (!this.veraltetSeit.has(box.box)) this.veraltetSeit.set(box.box, jetztMs);
         const rest = ABWEICHUNG_MS - (jetztMs - this.veraltetSeit.get(box.box));
@@ -243,7 +256,7 @@ export class BoxStatus {
       });
     } catch {
       if (lauf !== this._lauf) return;
-      this.serien.set(sid, { phase: 'fehler', name: '', cover_stand: undefined, folgen: new Map() }); // Rückfall: Namen aus dem Status
+      this.serien.set(sid, { phase: 'fehler', name: '', cover_stand: undefined, folgen: new Map(), seit: this.jetzt().getTime() }); // Rückfall: Namen aus dem Status
     }
     this.ctx.neuZeichnen();
   }
@@ -260,8 +273,11 @@ export class BoxStatus {
     const folge = fi?.anzeige ?? dateiOhneEndung(folgeName);
     const seit = this.veraltetSeit.get(box.box);
     const jetzt = this.jetzt();
+    const stillSid = stillSerie(st);
+    const stillInfo = stillSid ? this.serien.get(stillSid) : null;
     const s = statusSatz({
-      anzeige, online: box.online, zustand: st?.zustand, serie: serieName, folge, folge_nummer: fi?.nummer ?? null,
+      still: st?.still ?? undefined,
+      anzeige, online: box.online, zustand: st?.zustand, serie: stillSid ? (stillInfo?.phase === 'bereit' ? stillInfo.name : '') : serieName, folge, folge_nummer: fi?.nummer ?? null,
       akku_prozent: st?.akku_prozent, lader: st?.lader, laedt: st?.laedt, zeit_letzte_meldung: zuletztText(box.status_empfangen_am, jetzt),
       konfig_stand: box.konfig_stand === 'veraltet' ? 'veraltet' : 'aktuell', // „voraus“ und „unbekannt“ sind kein Grund für den Satz
       abweichung_min: seit ? (jetzt.getTime() - seit) / 60000 : 0,
@@ -643,7 +659,7 @@ class GeraeteSeite {
     const T = AUSWAHL;
     const info = this.aw.info;
     const summe = info && Number.isInteger(info.anzahl)
-      ? fuellen(info.anzahl === 1 ? T.summe_eins : T.summe, { anzahl: info.anzahl, gb: gbText(info.bytes) })
+      ? (info.anzahl === 0 ? (info.revision > 0 ? T.summe_keine : T.summe_leer) : fuellen(info.anzahl === 1 ? T.summe_eins : T.summe, { anzahl: info.anzahl, gb: gbText(info.bytes) }))
       : T.summe_leer;
     const zeilen = boxen.map((b) => {
       const a = b.auswahl;

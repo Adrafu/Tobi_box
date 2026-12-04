@@ -479,7 +479,7 @@ test('Verschieben: die Zielwahl listet andere Sammlungen (ohne diese, ohne Einze
   await klick(s, punkt(s, 'verschieben'));
   assert.equal(titelBlatt(s), 'Wohin verschieben?');
   const ziele = s.qa('dialog.blatt[open] [data-wahl]').map((x) => x.dataset.wahl);
-  assert.deepEqual(ziele.sort(), ['buch', 'lang', 'leer', 's2'], 'weder s1 (diese), lied (Einzeltitel) noch s3 (Überraschung, nur für Administratoren)');
+  assert.deepEqual(ziele.sort(), ['buch', 'lang', 'leer', 's2', 's3'], 'weder s1 (diese) noch lied (Einzeltitel); die alte Serie s3 (Altwert `typ`) ist ein Ziel wie jede andere (Ohne Überraschung)');
   const ersterAufruf = s.m.aufrufe('tobibox/serien/list').at(-1);
   assert.equal(ersterAufruf.limit, 30);
   assert.deepEqual(ersterAufruf.filter, ['sammlung']);
@@ -496,11 +496,11 @@ test('Verschieben: die Zielwahl listet andere Sammlungen (ohne diese, ohne Einze
   weg();
 });
 
-test('Verschieben: Administratoren sehen auch die Überraschungs-Serie; die Suche sendet text (nach kurzer Pause)', MIT_DOM, async () => {
+test('Verschieben: Administratoren sehen die alte Serie wie jede andere; die Suche sendet text (nach kurzer Pause)', MIT_DOM, async () => {
   const s = await oeffne('s1');
   await folgeMenue(s, 'folge-01.mp3');
   await klick(s, punkt(s, 'verschieben'));
-  assert.ok(s.q('dialog.blatt[open] [data-wahl="s3"]'), 'Überraschung für Administratoren');
+  assert.ok(s.q('dialog.blatt[open] [data-wahl="s3"]'), 'alte Serie (Altwert) wie jede andere');
   tippe(s.q('dialog.blatt[open] #se-wahl-s'), 'bibi');
   await warte(320);
   await s.flush();
@@ -535,7 +535,7 @@ test('Verschieben ohne die Fähigkeit „bibliothek“: die Zielwahl lädt alles
   await folgeMenue(s, 'folge-01.mp3');
   await klick(s, punkt(s, 'verschieben'));
   assert.deepEqual(ohneId(s.m.aufrufe('tobibox/serien/list').at(-1)), {});
-  assert.deepEqual(s.qa('dialog.blatt[open] [data-wahl]').map((x) => x.dataset.wahl).sort(), ['buch', 'lang', 'leer', 's2']);
+  assert.deepEqual(s.qa('dialog.blatt[open] [data-wahl]').map((x) => x.dataset.wahl).sort(), ['buch', 'lang', 'leer', 's2', 's3']);
   weg();
 });
 
@@ -733,10 +733,10 @@ test('Rechte: auch im Menü „Das stimmt nicht“ fehlt das Zusammenführen fü
   weg();
 });
 
-test('Rechte: ein Einzeltitel oder die Überraschungs-Serie bietet kein Zusammenführen als Ziel an, die Überraschung auch keine Art', MIT_DOM, async () => {
+test('Rechte: die alte Serie (Altwert `typ`) hat keinen Sonderfall mehr (Art, Alter, Häkchen wie jede), bietet aber kein Zusammenführen an (nur `typ === normal`)', MIT_DOM, async () => {
   const s = await oeffne('s3');
   await menue(s);
-  assert.deepEqual(punkte(s), ['name', 'cover', 'papierkorb'], 'Überraschung: keine Art, kein Zusammenführen (Vertrag 27: nur normale Serien), eine Folge: keine Reihenfolge');
+  assert.deepEqual(punkte(s), ['name', 'cover', 'art', 'papierkorb'], 'alte Serie: Art wie jede, kein Zusammenführen (Vertrag 27: nur normale Serien), eine Folge: keine Reihenfolge');
   weg();
 });
 
@@ -805,7 +805,7 @@ test('Zusammenführen: Zielwahl nur normale Sammlungen, Rückfrage mit den Tobie
   await klick(s, punkt(s, 'zusammen'));
   assert.equal(titelBlatt(s), 'Mit welchem zusammenführen?');
   const ziele = s.qa('dialog.blatt[open] [data-wahl]').map((x) => x.dataset.wahl).sort();
-  assert.deepEqual(ziele, ['buch', 'lang', 'leer', 's2'], 'nicht s1, nicht den Einzeltitel, nicht die Überraschung');
+  assert.deepEqual(ziele, ['buch', 'lang', 'leer', 's2'], 'nicht s1, nicht den Einzeltitel, nicht die alte Serie (nur `typ === normal`)');
   await klick(s, s.q('dialog.blatt[open] [data-wahl="s2"]'));
   assert.equal(titelBlatt(s), '„Die drei ???“ mit „Bibi Blocksberg“ zusammenführen?');
   assert.match(blattText(s), /Alle Folgen von „Die drei \?\?\?“ kommen nach „Bibi Blocksberg“\./);
@@ -1093,7 +1093,7 @@ test('Alter: Einzeltitel zeigt das Alter nur einmal, oben, nicht noch einmal an 
   weg();
 });
 
-test('Alter: Menüpunkt „Alter festlegen“ nur mit Fähigkeit „alter“; auch für Nicht-Administratoren (Recht alltag) und die Überraschungs-Serie', MIT_DOM, async () => {
+test('Alter: Menüpunkt „Alter festlegen“ nur mit Fähigkeit „alter“; auch für Nicht-Administratoren (Recht alltag) und die alte Serie', MIT_DOM, async () => {
   const ohne = await oeffne('s1');
   await menue(ohne);
   assert.ok(!punkte(ohne).includes('alter'), 'ohne Fähigkeit kein Punkt');
@@ -1109,7 +1109,7 @@ test('Alter: Menüpunkt „Alter festlegen“ nur mit Fähigkeit „alter“; au
   weg();
   const ue = await oeffne('s3', { faehigkeiten: MIT_ALTER });
   await menue(ue);
-  assert.ok(punkte(ue).includes('alter'), 'auch die Überraschungs-Serie (AF-6)');
+  assert.ok(punkte(ue).includes('alter'), 'auch die alte Serie (AF-6)');
   weg();
 });
 
@@ -1225,7 +1225,7 @@ test('Alter: ungültige Werte (Kommazahl, 40, negativ) zeigt weder der Kopf noch
 const MIT_AUSWAHL = [...FAEHIGKEITEN, 'auswahl'];
 const haekchen = (s) => punkt(s, 'auf_boxen');
 
-test('Auswahl: der Punkt „Auf die Boxen“ steht nur mit der Fähigkeit `auswahl`, nicht bei der Überraschungs-Serie', MIT_DOM, async () => {
+test('Auswahl: der Punkt „Auf die Boxen“ steht nur mit der Fähigkeit `auswahl`, auch bei der alten Serie (kein Sonderfall mehr)', MIT_DOM, async () => {
   const s = await oeffne('s1', { faehigkeiten: FAEHIGKEITEN });
   await menue(s);
   assert.equal(haekchen(s), null, 'ohne Fähigkeit kein Punkt');
@@ -1238,7 +1238,7 @@ test('Auswahl: der Punkt „Auf die Boxen“ steht nur mit der Fähigkeit `auswa
   weg();
   const u = await oeffne('s3', { faehigkeiten: MIT_AUSWAHL });
   await menue(u);
-  assert.equal(haekchen(u), null, 'die Überraschungs-Serie ist immer dabei: kein Häkchen');
+  assert.ok(haekchen(u), 'die alte Serie hat das Häkchen wie jede Serie (Design Ohne Überraschung 3.1)');
   weg();
 });
 
@@ -1285,7 +1285,7 @@ test('Auswahl: ohne die Fähigkeit steht keine Zeile im Kopf', MIT_DOM, async ()
   weg();
 });
 
-test('Auswahl: Nicht-Administrator darf das Häkchen setzen (Recht alltag); Fehler `zu_viele_aenderungen` und `ueberraschung_immer` werden verständlich gezeigt', MIT_DOM, async () => {
+test('Auswahl: Nicht-Administrator darf das Häkchen setzen (Recht alltag); Fehler `zu_viele_aenderungen` wird verständlich gezeigt', MIT_DOM, async () => {
   const s = await oeffne('s1', { faehigkeiten: MIT_AUSWAHL, istAdmin: false });
   await menue(s);
   await klick(s, haekchen(s));
@@ -1294,9 +1294,5 @@ test('Auswahl: Nicht-Administrator darf das Häkchen setzen (Recht alltag); Fehl
   await menue(s);
   await klick(s, haekchen(s));
   assert.ok(s.qa('.toast').some((t) => t.textContent.includes('sehr viele Änderungen')), 'Text zum Mengenschutz');
-  s.m.failNext('tobibox/serie/auf_boxen_setzen', 'ueberraschung_immer');
-  await menue(s);
-  await klick(s, haekchen(s));
-  assert.ok(s.qa('.toast').some((t) => t.textContent.includes('immer auf den Boxen')), 'Text zur Überraschungs-Serie');
   weg();
 });

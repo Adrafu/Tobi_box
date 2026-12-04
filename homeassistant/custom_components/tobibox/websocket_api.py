@@ -286,7 +286,7 @@ async def ws_serie_get(hub: Hub, connection: Any, msg: dict[str, Any]) -> Any:
     return await hub.medien.serie_holen(msg["serie_id"], nutzer.id, nutzer.ist_admin)
 
 
-@befehl("serie/create", {vol.Required("name"): _text, vol.Optional("typ"): vol.In(["normal", "ueberraschung"]), **ANFRAGE_ID}, recht="admin")
+@befehl("serie/create", {vol.Required("name"): _text, vol.Optional("typ"): vol.In(["normal"]), **ANFRAGE_ID}, recht="admin")
 async def ws_serie_create(hub: Hub, connection: Any, msg: dict[str, Any]) -> Any:
     async def tu() -> Any:
         return {"serie": await hub.medien.serie_anlegen(msg["name"], msg.get("typ", "normal"))}

@@ -221,7 +221,7 @@ test('Tobie: Überschrift, „Spielt jetzt“ mit Art, Zielwahl (Umschalter, Suc
   assert.deepEqual(s.qa('[data-zielwahl] .arttab').map((b) => b.dataset.art), ['alle', 'hoerspiel', 'hoerbuch', 'musik', 'geschichte']);
   assert.equal(s.q('[data-reihe="neu"]'), null, '„Neu hinzugefügt“ gibt es nur bei einem neuen Tobie');
   const ids = s.qa('[data-ergebnis="serie"] [data-wahl]').map((b) => b.dataset.wahl);
-  assert.deepEqual(ids, ['serie:reise', 'serie:buch', 'serie:s1', 'serie:s2'], 'Vorgabe: zuletzt hinzugefügt zuerst; Einzeltitel nicht unter „Ganze Serie“; Überraschung nie');
+  assert.deepEqual(ids, ['serie:reise', 'serie:buch', 'serie:s1', 'serie:s3', 'serie:s2'], 'Vorgabe: zuletzt hinzugefügt zuerst; Einzeltitel nicht unter „Ganze Serie“; die alte Serie (Altwert `typ`) wie jede andere');
   const liste = aufrufe(s, 'serien/list').find((m) => m.limit === 30 && m.sortierung === 'neu');
   assert.deepEqual(liste.filter, ['sammlung']);
   assert.equal(liste.limit, 30, 'Päckchen zu 30');
@@ -996,7 +996,7 @@ test('Ohne die Fähigkeit `warteschlange` gibt es nur Weg 1; die Seite fragt `wa
 
 test('Ohne die Fähigkeit `bibliothek` (altes Backend) filtert und sortiert die Zielwahl selbst', MIT_DOM, async () => {
   const s = await offen(`#tobie-${ANNA}`, { faehigkeiten: ALLE.filter((f) => f !== 'bibliothek') });
-  assert.deepEqual(s.qa('[data-ergebnis="serie"] [data-wahl]').map((b) => b.dataset.wahl), ['serie:reise', 'serie:buch', 'serie:s1', 'serie:s2']);
+  assert.deepEqual(s.qa('[data-ergebnis="serie"] [data-wahl]').map((b) => b.dataset.wahl), ['serie:reise', 'serie:buch', 'serie:s1', 'serie:s2', 'serie:s3']);
   weg();
 });
 

@@ -27,7 +27,7 @@ async def lern(hass, integration, box_fabrik, nas, lege_mp3):
     """Serie ``rabe`` mit Folge ``a.mp3``, Box ``box1`` online."""
     pfad = nas.serie("rabe", "rabe", "Der kleine Rabe", ["a.mp3"])
     lege_mp3(pfad / "a.mp3")
-    nas.serie("ue", "ue", "Überraschung", typ="ueberraschung")
+    nas.serie("ue", "ue", "Alte Serie", typ="ueberraschung")  # Altbestand: wird wie ``normal`` gelesen (P7)
     await integration.medien.pruefen()
     box = box_fabrik("box1")
     await box.online()
@@ -90,7 +90,6 @@ async def test_start_gleiches_ziel_liefert_den_laufenden_vorgang_anderes_ziel_ve
     ("ziel", "name", "code"),
     [
         ({"typ": "aktion", "aktion": "status"}, None, "ziel_ungueltig"),
-        ({"typ": "serie", "serie": "ue"}, None, "ziel_ungueltig"),  # die Überraschungs-Serie ist verboten
         ({"typ": "serie", "serie": "gibtsnicht"}, None, "serie_nicht_gefunden"),
         ({"typ": "folge", "serie": "rabe", "folge": "x.mp3"}, None, "folge_nicht_gefunden"),
         ({"typ": "serie"}, None, "ziel_ungueltig"),
@@ -104,6 +103,13 @@ async def test_start_prueft_ziel_und_name(hass, lern, ziel, name, code):
         await hub.lernmodus.start("box1", ziel, name)
     assert err.value.code == code
     assert box.befehle() == []
+
+
+async def test_start_mit_der_alten_serie_wird_nicht_abgelehnt(hass, lern):
+    """Ohne Überraschung (04.12.): das Verbot „Ziel ist die Überraschung“ entfällt; die alte Serie gilt als normal (P7)."""
+    hub, box = lern
+    await hub.lernmodus.start("box1", {"typ": "serie", "serie": "ue"})
+    assert len(box.befehle("lernen")) == 1
 
 
 async def test_start_box_unbekannt_offline_und_ohne_broker(hass, lern, box_fabrik):

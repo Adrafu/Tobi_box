@@ -43,7 +43,7 @@ async def ws(integration, nas, lege_mp3, box_fabrik):
     lege_mp3(pfad / "b.mp3")
     pfad2 = nas.serie("zwei", "zwei", "Zweite Serie", ["c.mp3"])
     lege_mp3(pfad2 / "c.mp3")
-    nas.serie("ue", "ue", "Überraschung", typ="ueberraschung")
+    nas.serie("ue", "ue", "Alte Serie", typ="ueberraschung")  # Altbestand (P7): gilt als normal
     await integration.medien.pruefen()
     boxen = {}
     for name in ("box1", "box2"):
@@ -128,11 +128,16 @@ async def test_set_list_abbrechen_und_ereignisse(ws, admin, normal, ereignisse):
 async def test_set_fehler_und_pruefreihenfolge(ws, admin):
     assert await fehler(admin, "warteschlange/set", box="box9", ziel=SERIE) == "box_unbekannt"
     assert await fehler(admin, "warteschlange/set", box="box1", ziel={"typ": "quatsch"}) == "ziel_ungueltig"
-    assert await fehler(admin, "warteschlange/set", box="box1", ziel={"typ": "serie", "serie": "ue"}) == "ziel_ungueltig"  # nie die Überraschungs-Serie
     assert await fehler(admin, "warteschlange/set", box="box1", ziel={"typ": "serie", "serie": "gibtsnicht"}) == "serie_nicht_gefunden"
     assert await fehler(admin, "warteschlange/set", box="box1", ziel={"typ": "folge", "serie": "rabe", "folge": "x.mp3"}) == "folge_nicht_gefunden"
     assert await fehler(admin, "warteschlange/set", ziel=SERIE) == "invalid_format"  # ``box`` ist Pflicht (``null`` = irgendeine)
     assert ws.store.warteschlange == []
+
+
+async def test_set_mit_der_alten_serie_wird_nicht_abgelehnt(ws, admin):
+    """Ohne Überraschung (04.12.): das Verbot „nie die Überraschungs-Serie“ entfällt (P7: Altbestand gilt als normal)."""
+    await ok(admin, "warteschlange/set", box="box1", ziel={"typ": "serie", "serie": "ue"})
+    assert len(ws.store.warteschlange) == 1
 
 
 async def test_set_ist_idempotent_mit_anfrage_id(ws, admin):

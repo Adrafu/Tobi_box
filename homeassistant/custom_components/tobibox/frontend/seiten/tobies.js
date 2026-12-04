@@ -354,7 +354,7 @@ class Zielwahl {
     try {
       const r = await ladeMitGrenze(this._anfrage(key, felder, offset), ctx.grenzeMs);
       if (mein !== this._z[key]) return;
-      let neu = key === 'treffer' ? (r.folgen || []) : (r.serien || []).filter((s) => s.typ !== 'ueberraschung');
+      let neu = key === 'treffer' ? (r.folgen || []) : (r.serien || []);
       if (key !== 'treffer') ctx.covers.merke(r.serien);
       if (offset > 0) {
         const schon = new Set(this.l[key].eintraege.map((x) => x.id ?? `${x.serie_id}/${x.folge}`));

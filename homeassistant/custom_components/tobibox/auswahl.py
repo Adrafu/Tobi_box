@@ -55,6 +55,10 @@ RANG = {g: i for i, g in enumerate(GRUENDE)}
 
 Schluessel = tuple[str, str]
 
+#: Grund einer vor dem Umbau veröffentlichten Auswahl (Stufe ``immer``, Ohne Überraschung 04.12.): HA liest ihn beim Laden von ``auswahl.json`` weiter, damit der
+#: gespeicherte Stand nicht verworfen wird; er zählt wie ``tobie`` und wird nie mehr gesendet (die nächste Veröffentlichung hat ihn nicht)
+ALTER_GRUND = "immer"
+
 
 # --------------------------------------------------------------------------
 # Reine Funktionen
@@ -138,7 +142,7 @@ def berechne(
     neu_ab: datetime | None,
     jetzt: datetime,
 ) -> Berechnung:
-    """Die Auswahl nach den Regeln von Design 4.1 (Vorrang ``immer`` > ``tobie`` > ``haekchen`` > ``alter`` > ``neu``).
+    """Die Auswahl nach den Regeln von Design 4.1 (Vorrang ``tobie`` > ``haekchen`` > ``alter`` > ``neu``).
 
     ``serien``: alle Einträge der Bibliothek (Serien-ID -> Daten). ``zuordnungen``: ``config.json``, Abschnitt ``zuordnungen``.
     ``alter_grenze``: 0 bis 18 oder ``None`` (aus). ``neu_ab``: Stichtag (Design 4.4); ``None`` = nichts gilt als neu. ``jetzt``: die Uhr (Parameter für die Tests)."""
@@ -176,11 +180,7 @@ def berechne(
         if ganz:
             ganz_vergeben.add(serie_id)
 
-    # 1. immer: die Überraschungs-Serie (bei ``mehrere`` alle). AW2-Annahme: Reihenfolge ältere zuerst, dann nach ID (das Design nennt keine)
-    for sd in sorted((s for s in serien.values() if s.typ == "ueberraschung"), key=lambda s: (_zeit_schluessel(s.angelegt_am), s.id)):
-        aufnehmen(eintrag(sd, "immer"), sd.id)
-
-    # 2. tobie: jüngste Zuordnung zuerst (R4); ohne ``angelegt_am`` zuletzt, dann nach Kennung
+    # 1. tobie: jüngste Zuordnung zuerst (R4); ohne ``angelegt_am`` zuletzt, dann nach Kennung
     def zuordnung_schluessel(paar: tuple[str, Mapping[str, Any]]) -> tuple[int, float, str]:
         z = parse_iso(paar[1].get("angelegt_am"))
         return (0, -z.timestamp(), paar[0]) if z else (1, 0.0, paar[0])
@@ -197,7 +197,7 @@ def berechne(
         if typ == "serie":
             if sd is None:
                 fehlend.add((sid, "ganz"))
-            elif sd.typ != "ueberraschung":
+            else:
                 ganz_pos.setdefault(sid, pos)
         else:
             folge = ziel.get("folge")
@@ -205,7 +205,7 @@ def berechne(
                 fehlend.add((sid, "folgen"))
                 if sd is not None and isinstance(folge, str):
                     fehlende_folgen.add((sid, folge))
-            elif sd.typ != "ueberraschung":
+            else:
                 folgen_pos.setdefault(sid, pos)
                 folgen_menge.setdefault(sid, set()).add(folge)
     fehlend -= {(sid, "folgen") for sid in ganz_pos}  # die ganze Serie deckt die Folge ab
@@ -221,27 +221,27 @@ def berechne(
             aufnehmen(eintrag(sd, "tobie", [n for n in sd.folgen if n in folgen_menge[sid]]), sid, ganz=False)
     ganz_vergeben |= set(ganz_pos)
 
-    # 3. haekchen: ältere Häkchen zuerst (O2)
-    haken = [s for s in serien.values() if s.auf_boxen and s.typ != "ueberraschung" and s.id not in ganz_vergeben]
+    # 2. haekchen: ältere Häkchen zuerst (O2)
+    haken = [s for s in serien.values() if s.auf_boxen and s.id not in ganz_vergeben]
     # AW2-Annahme: ein Häkchen ohne gültiges ``auf_boxen_am`` (von Hand in ``serie.json`` gesetzt) steht am Ende der Stufe
     haken.sort(key=lambda s: (_zeit_schluessel(s.auf_boxen_am), s.id))
     for sd in haken:
         aufnehmen(eintrag(sd, "haekchen"), sd.id)
 
-    # 4. alter: Eintrags-Alter <= Grenze; ohne Eintrags-Alter passt der Eintrag nicht (S6); ältere Serien zuerst (O2)
+    # 3. alter: Eintrags-Alter <= Grenze; ohne Eintrags-Alter passt der Eintrag nicht (S6); ältere Serien zuerst (O2)
     if alter_grenze is not None:
-        alte = [s for s in serien.values() if s.alter is not None and s.alter <= alter_grenze and s.typ != "ueberraschung" and s.id not in ganz_vergeben]
+        alte = [s for s in serien.values() if s.alter is not None and s.alter <= alter_grenze and s.id not in ganz_vergeben]
         alte.sort(key=lambda s: (_zeit_schluessel(s.angelegt_am), s.id))
         for sd in alte:
             aufnehmen(eintrag(sd, "alter"), sd.id)
 
-    # 5. neu: in den letzten 30 Tagen eingegangen und nicht vor dem Stichtag; neueste zuerst.
+    # 4. neu: in den letzten 30 Tagen eingegangen und nicht vor dem Stichtag; neueste zuerst.
     # AW2-Annahme: maßgeblich ist der jüngste passende Zeitpunkt aus ``angelegt_am`` und den ``eingang_am`` der Folgen; „jünger als 30 Tage“ heißt: später als ``jetzt`` minus 30 Tage
     if neu_ab is not None:
         grenze = jetzt - timedelta(days=AUSWAHL_NEU_TAGE)
         eingang: dict[str, datetime] = {}
         for s in serien.values():
-            if s.typ == "ueberraschung" or s.id in ganz_vergeben:
+            if s.id in ganz_vergeben:
                 continue
             zeiten = [t for t in (parse_iso(x) for x in (s.angelegt_am, *s.eingaenge)) if t is not None and t > grenze and t >= neu_ab]
             if zeiten:
@@ -367,7 +367,7 @@ def _eintrag_ok(e: Any) -> bool:
         isinstance(e, dict)
         and isinstance(e.get("serie"), str)
         and isinstance(e.get("ordner"), str)
-        and e.get("grund") in RANG
+        and (e.get("grund") in RANG or e.get("grund") == ALTER_GRUND)
         and ist_ganz(e.get("bytes"))
         and ("folgen" not in e or (isinstance(e["folgen"], list) and all(isinstance(n, str) for n in e["folgen"])))
     )
@@ -401,6 +401,8 @@ class Auswahl:
         #: Serien und Folgen, die HA selbst entfernt hat (sichere Gründe, 4.3 Punkt 2): wirken beim nächsten Rechnen sofort
         self._sicher_serien: set[str] = set()
         self._sicher_folgen: set[tuple[str, str]] = set()
+        #: Die letzte Rechnung ergab keine Einträge (OH3): nichts wird veröffentlicht, die Seite zeigt „Keine Einträge in der Auswahl“ statt des alten Stands
+        self._leer = False
         self._grund: dict[str, tuple[str, str]] = {}
         self._folgen_ziel: dict[str, set[str]] = {}  # B3: je Serie die Folgen aller Folgen-Ziele der Auswahl (``folgen_im_ziel``)
         #: Revision -> Serien-IDs in der Reihenfolge der Auswahl (für „weggelassen“ aus dem Stand der Box)
@@ -616,7 +618,7 @@ class Auswahl:
             aus[sid] = SerieDaten(
                 id=sid,
                 ordner=info.ordner,
-                typ=s.typ,
+                typ=s.typ,  # ``berechne`` liest ``typ`` nicht mehr (Ohne Überraschung); das Feld bleibt der Vollständigkeit halber
                 angelegt_am=s.angelegt_am,
                 folgen=tuple(s.folgen),
                 folge_bytes=fb,
@@ -710,7 +712,10 @@ class Auswahl:
         self.fehlt = fehlt_neu
         gemischt: list[dict[str, Any]] = []
         for g in GRUENDE:
-            gemischt += [ersatz.get(schluessel(e), e) for e in b.eintraege if e["grund"] == g] + [e for e in gehalten if e["grund"] == g]
+            # CH1: ein gehaltener Altstand-Eintrag mit dem alten Grund ``immer`` zählt wie ``tobie`` (P7), bleibt aber unverändert
+            gemischt += [ersatz.get(schluessel(e), e) for e in b.eintraege if e["grund"] == g] + [
+                e for e in gehalten if (("tobie" if e["grund"] == ALTER_GRUND else e["grund"]) == g)
+            ]
         return gemischt, dirty
 
     def _stichtag(self, jetzt: datetime) -> datetime | None:
@@ -744,10 +749,14 @@ class Auswahl:
         self._sicher_serien.clear()
         self._sicher_folgen.clear()
         if not eintraege:
-            # AW2-Annahme: eine leere Auswahl wird nie veröffentlicht (die Box hielte sie für ungültig, 5.1); der alte Stand bleibt
+            # AW2-Annahme: eine leere Auswahl wird nie veröffentlicht (die Box hielte sie für ungültig, 5.1); der alte Stand bleibt bei den Boxen.
+            # OH3: Die Seite zeigt statt des alten Stands „Keine Einträge in der Auswahl“ (``zusammenfassung`` meldet 0, ``grund_von`` nichts).
+            if self.veroeffentlicht is not None:  # ohne alten Stand zeigt ``zusammenfassung`` ohnehin 0
+                self._leer_setzen(True)
             if dirty:
                 await self.speichern()
             return False
+        self._leer_setzen(False)
         eintraege = bytes_halten(alt, eintraege)
         kandidat = naechste_revision(jetzt, self.revision)
         nachricht = baue_nachricht(eintraege, revision=kandidat, liste_id=liste_id)
@@ -802,22 +811,30 @@ class Auswahl:
             return
         await self.neu_berechnen_sicher()
 
+    def _leer_setzen(self, leer: bool) -> None:
+        if leer == self._leer:
+            return
+        self._leer = leer
+        self._index_neu()
+        self.geaendert_melden()
+
     def _index_neu(self) -> None:
         grund: dict[str, tuple[str, str]] = {}
         folgen_ziel: dict[str, set[str]] = {}
         ids: list[str] = []
-        for e in (self.veroeffentlicht or {}).get("eintraege", []):
+        for e in ([] if self._leer else (self.veroeffentlicht or {}).get("eintraege", [])):
             ids.append(e["serie"])
             if "folgen" in e:
                 folgen_ziel.setdefault(e["serie"], set()).update(e["folgen"])
             umfang = "folge" if "folgen" in e else "ganz"
+            g = "tobie" if e["grund"] == ALTER_GRUND else e["grund"]  # die Seite kennt den alten Grund nicht mehr
             if e["serie"] not in grund:
-                grund[e["serie"]] = (e["grund"], umfang)
+                grund[e["serie"]] = (g, umfang)
             elif umfang == "ganz":
                 grund[e["serie"]] = (grund[e["serie"]][0], "ganz")
         self._grund = grund
         self._folgen_ziel = folgen_ziel
-        if self.veroeffentlicht:
+        if self.veroeffentlicht and not self._leer:
             self._historie[self.veroeffentlicht["revision"]] = ids
             self._historie.move_to_end(self.veroeffentlicht["revision"])
             while len(self._historie) > AUSWAHL_HISTORIE_MAX:
@@ -841,11 +858,12 @@ class Auswahl:
 
         AW2-Annahme: Gab es noch keine, sind alle Zahlen 0 und ``gekuerzt`` ist ``false`` (der Vertrag nennt für ``auswahl`` ein Objekt, nie ``null``)."""
         v = self.veroeffentlicht
+        zeigen = v if v and not self._leer else None  # leere Rechnung (OH3): Anzahl und Bytes 0, nicht der alte Stand
         return {
             "revision": v["revision"] if v else 0,
-            "anzahl": len(v["eintraege"]) if v else 0,
-            "bytes": sum(e["bytes"] for e in v["eintraege"]) if v else 0,
-            "gekuerzt": bool(v["gekuerzt"]) if v else False,
+            "anzahl": len(zeigen["eintraege"]) if zeigen else 0,
+            "bytes": sum(e["bytes"] for e in zeigen["eintraege"]) if zeigen else 0,
+            "gekuerzt": bool(zeigen["gekuerzt"]) if zeigen else False,  # leere Rechnung: nichts ist gekürzt
             "gesperrt": self.gesperrt,  # CH-1: gelesen am Zustand, den ``vorgeschichte_melden`` setzt und ``setze_alter`` aufhebt
         }
 

@@ -110,6 +110,15 @@ async def test_57_suchen_erfolg(admin: Any) -> None:
     assert r2["treffer"]
 
 
+async def test_57_alte_serie_mit_altwert_typ_wird_nicht_abgelehnt(admin: Any, hub: Any, nas: Any, lege_mp3: Any) -> None:
+    """Ohne Überraschung (04.12.), P7: eine Serie mit dem Altwert ``typ`` gilt bei ``online/suchen`` wie ``normal`` (kein ``invalid_format``)."""
+    lege_bibi(nas, lege_mp3, name="Alte Serie", ordner="alt", serie_id="alt", typ="ueberraschung")
+    await ok(admin, "medien/pruefen")
+    await hub.medien._pruefung_task
+    r = await ok(admin, "online/suchen", serie_id="alt", folge=FOLGE)
+    assert "treffer" in r
+
+
 async def test_57_fehler(admin: Any, normal: Any, hub: Any) -> None:
     assert await fehler(admin, "online/suchen", serie_id="gibtsnicht") == "serie_nicht_gefunden"
     assert await fehler(admin, "online/suchen", serie_id=SID, folge="gibtsnicht") == "folge_nicht_gefunden"
@@ -117,8 +126,6 @@ async def test_57_fehler(admin: Any, normal: Any, hub: Any) -> None:
     assert await fehler(admin, "online/suchen", serie_id=SID, text="x" * 101) == "invalid_format"
     assert await fehler(admin, "online/suchen", serie_id=SID, unbekannt=1) == "invalid_format"
     assert await fehler(admin, "online/suchen") == "invalid_format"
-    ueberraschung = (await ok(admin, "serie/create", name="Überraschung", typ="ueberraschung"))["serie"]["id"]
-    assert await fehler(admin, "online/suchen", serie_id=ueberraschung) == "invalid_format"  # nur bei ``typ = normal``
     assert await fehler(normal, "online/suchen", serie_id=SID) == "unauthorized"
     # nur wenn **keine** Quelle antwortet; eine Quelle liefert ein Teilergebnis
     hub.online.quellen.itunes_ausfall = True

@@ -6,11 +6,13 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
 import { seite, geheZu, weg, warte, tippe, MIT_DOM } from './dom-helfer.mjs';
 import { FAEHIGKEITEN, FAEHIGKEITEN_V11 } from './mock-hass.mjs';
 
 const G = await import('../../custom_components/tobibox/frontend/seiten/geraete.js');
-const { ABENDS, GERAETE_SEITE, LEISE, STATUS, LEER, fuellen, fehlerText } = await import('../../custom_components/tobibox/frontend/texte.js');
+const texteModul = await import('../../custom_components/tobibox/frontend/texte.js');
+const { ABENDS, AUSWAHL, GERAETE_SEITE, LEISE, STATUS, LEER, fuellen, fehlerText } = texteModul;
 
 const ALLE = [...FAEHIGKEITEN, ...FAEHIGKEITEN_V11];
 const W_NACHT = { id: 'nacht', tage: [7, 1, 2, 3, 4], von: '19:30', bis: '06:30', wirkung: 'stumm' }; // So bis Do 19:30 bis 6:30
@@ -159,6 +161,108 @@ test('Karte: spielt mit Folge und Nummer, Akku und Laden; Name der Serie und Fol
   assert.equal(s.m.aufrufe('tobibox/serie/get').filter((x) => x.serie_id === 's1').length, 1, 'einmal je Serie');
   assert.equal(neben(s, 'kinderzimmer'), 'Akku 60 %.');
   weg();
+});
+
+test('Karte: `status.still` ersetzt den Satz zur Wiedergabe (ohne_zuordnung, gesperrt, fehlt mit und ohne Namen); Akku und Offline bleiben', MIT_DOM, async () => {
+  const s = await geraete();
+  const still = (st, extra = {}) => sende(s, { ...box(s), anzeige: 'Küche', online: true, ...extra, status: { ...box(s).status, zustand: 'leer', serie: null, folge: null, akku_prozent: 80, lader: false, still: st } });
+  await still({ grund: 'ohne_zuordnung', serie_id: null, folge: null });
+  assert.equal(satz(s), 'Küche: Ein Tobie liegt auf, die Box kennt ihn noch nicht.');
+  assert.equal(neben(s), 'Akku 80 %.', 'der Akku-Hinweis bleibt');
+  assert.equal(karte(s).getAttribute('data-lage'), 'still');
+  await still({ grund: 'gesperrt', serie_id: null, folge: null });
+  assert.equal(satz(s), 'Küche: Ein Tobie liegt auf, den die Box nicht lesen kann.');
+  await still({ grund: 'fehlt', serie_id: 's1', folge: 'folge-02.mp3' });
+  await warte(20); await s.flush(10);
+  assert.equal(satz(s), 'Küche: „Die drei ???“ ist noch nicht auf der Box.', 'Name aus der eigenen Bibliothek (serie/get)');
+  assert.equal(s.m.aufrufe('tobibox/serie/get').filter((x) => x.serie_id === 's1').length, 1);
+  await still({ grund: 'fehlt', serie_id: 'gibt-es-nicht', folge: null });
+  await warte(20); await s.flush(10);
+  assert.equal(satz(s), 'Küche: Ein Hörspiel ist noch nicht auf der Box.', 'ohne Treffer in der Bibliothek');
+  await still({ grund: 'fehlt', serie_id: 's1', folge: null }, { online: false });
+  assert.equal(satz(s), 'Küche ist aus oder nicht im WLAN.', 'offline geht vor');
+  await still(null);
+  assert.equal(satz(s), fuellen(STATUS.bereit, { anzeige: 'Küche' }), 'still = null: wie bisher');
+  await still({ grund: 'etwas_neues' });
+  assert.equal(satz(s), fuellen(STATUS.bereit, { anzeige: 'Küche' }), 'ein unbekannter Grund (neuere Box) ändert den Satz nicht');
+  weg();
+});
+
+test('statusSatz(): still mit den drei Gründen; herunterfahren geht vor; Akku fast leer bleibt', () => {
+  const b = { anzeige: 'Box 1', online: true, zustand: 'leer', akku_prozent: 15, lader: false };
+  const { statusSatz } = texteModul;
+  assert.equal(statusSatz({ ...b, still: { grund: 'ohne_zuordnung' } }).satz, 'Box 1: Ein Tobie liegt auf, die Box kennt ihn noch nicht.');
+  assert.equal(statusSatz({ ...b, still: { grund: 'gesperrt' } }).satz, 'Box 1: Ein Tobie liegt auf, den die Box nicht lesen kann.');
+  assert.equal(statusSatz({ ...b, serie: 'Lange Serie', still: { grund: 'fehlt' } }).satz, 'Box 1: „Lange Serie“ ist noch nicht auf der Box.');
+  assert.equal(statusSatz({ ...b, still: { grund: 'fehlt' } }).satz, 'Box 1: Ein Hörspiel ist noch nicht auf der Box.');
+  const knapp = statusSatz({ ...b, still: { grund: 'gesperrt' } });
+  assert.equal(knapp.nebentext, 'Akku fast leer (15 %). Bitte laden.');
+  assert.equal(knapp.warnung, true);
+  assert.equal(statusSatz({ ...b, zustand: 'herunterfahren', still: { grund: 'gesperrt' } }).satz, 'Box 1 geht gerade aus.');
+});
+
+test('Karte: still + spielt/pausiert, zwei Boxen mit verschiedenen fehlenden Serien', MIT_DOM, async () => {
+  const s = await geraete();
+  const still = (id, st, zustand = 'leer') => sende(s, { ...box(s, id), online: true, status: { ...box(s, id).status, zustand, serie: null, folge: null, akku_prozent: 80, lader: false, still: st } });
+  await still('kueche', { grund: 'gesperrt', serie_id: null, folge: null }, 'spielt');
+  assert.equal(satz(s), 'Küche: Ein Tobie liegt auf, den die Box nicht lesen kann.', 'still geht vor `spielt`');
+  await still('kueche', { grund: 'ohne_zuordnung', serie_id: null, folge: null }, 'pausiert');
+  assert.equal(satz(s), 'Küche: Ein Tobie liegt auf, die Box kennt ihn noch nicht.', 'still geht vor `pausiert`');
+  await still('kueche', { grund: 'fehlt', serie_id: 's1', folge: null });
+  await warte(20); await s.flush(10);
+  assert.equal(satz(s), 'Küche: „Die drei ???“ ist noch nicht auf der Box.');
+  await still('kinderzimmer', { grund: 'fehlt', serie_id: 'gibt-es-nicht', folge: null });
+  await warte(20); await s.flush(10);
+  assert.equal(satz(s, 'kinderzimmer'), 'Kinderzimmer: Ein Hörspiel ist noch nicht auf der Box.');
+  assert.equal(satz(s), 'Küche: „Die drei ???“ ist noch nicht auf der Box.', 'die andere Box behält ihren Namen');
+  weg();
+});
+
+test('Karte: Namen der fehlenden Serie nach einem Fehler erst nach 30 s noch einmal holen (Sperre gegen Dauerschleife)', MIT_DOM, async () => {
+  const s = await geraete();
+  const still = () => sende(s, { ...box(s), online: true, status: { ...box(s).status, zustand: 'leer', serie: null, folge: null, akku_prozent: 80, lader: false, still: { grund: 'fehlt', serie_id: 's1', folge: null } } });
+  const holt = () => s.m.aufrufe('tobibox/serie/get').filter((x) => x.serie_id === 's1').length;
+  const t0 = Date.now();
+  s.seite.status.jetzt = () => new Date(t0);
+  s.m.failNext('tobibox/serie/get', 'serie_nicht_gefunden');
+  await still();
+  await warte(20); await s.flush(10);
+  assert.equal(holt(), 1);
+  assert.equal(satz(s), 'Küche: Ein Hörspiel ist noch nicht auf der Box.', 'nach dem Fehler: allgemeiner Satz');
+  await still();
+  await warte(20); await s.flush(10);
+  assert.equal(holt(), 1, 'innerhalb von 30 s kein neuer Versuch');
+  s.seite.status.jetzt = () => new Date(t0 + 31000);
+  await still();
+  await warte(20); await s.flush(10);
+  assert.equal(holt(), 2, 'nach 30 s beim nächsten Status noch einmal');
+  assert.equal(satz(s), 'Küche: „Die drei ???“ ist noch nicht auf der Box.');
+  await still();
+  await warte(20); await s.flush(10);
+  assert.equal(holt(), 2, 'mit Namen kein weiterer Abruf');
+  weg();
+});
+
+test('Auswahl: Revision 0 mit 0 Einträgen heißt „Noch keine Auswahl berechnet.“, ab Revision 1 „Keine Einträge in der Auswahl“', MIT_DOM, async () => {
+  const s = await geraete({ faehigkeiten: MIT_AW, aw: { auswahlInfo: { revision: 0, anzahl: 0, bytes: 0, gekuerzt: false, gesperrt: false } } });
+  assert.equal(s.q('[data-auswahl-summe]').textContent, AUSWAHL.summe_leer);
+  assert.equal(AUSWAHL.summe_leer, 'Noch keine Auswahl berechnet.');
+  s.m.emit('auswahl', 'geaendert', { revision: 1, anzahl: 0, bytes: 0, gekuerzt: false, gesperrt: false });
+  await s.flush(10);
+  assert.equal(s.q('[data-auswahl-summe]').textContent, 'Keine Einträge in der Auswahl');
+  weg();
+});
+
+test('Keine Überraschungs-Sonderfälle mehr in der Seite: kein `ueberraschung` im Ordner frontend', () => {
+  const ordner = new URL('../../custom_components/tobibox/frontend/', import.meta.url);
+  const dateien = [...readdirSync(ordner).map((f) => ['', f]), ...readdirSync(new URL('seiten/', ordner)).map((f) => ['seiten/', f])].filter(([, f]) => f.endsWith('.js') && f !== 'lit-all.min.js');
+  assert.ok(dateien.length > 20);
+  for (const [d, f] of dateien) {
+    const text = readFileSync(new URL(`${d}${f}`, ordner), 'utf8');
+    assert.doesNotMatch(text, /ueberraschung/i, `${d}${f}`);
+    const fremd = text.split('\n').filter((z) => /berraschung/i.test(z) && !z.includes('Ohne Überraschung'));
+    assert.deepEqual(fremd, [], `${d}${f}: „Überraschung“ nur in Kommentaren „Ohne Überraschung“`);
+  }
 });
 
 test('Karte: pausiert, Akku niedrig (orange, nur ohne Laden), Herunterfahren', MIT_DOM, async () => {
@@ -808,7 +912,7 @@ test('Auswahl Runde 6: offline, abgelehnt, kein Plan, Bestätigung, abgebrochen 
 
 test('Auswahl: eine Box ohne Meldung, noch keine Auswahl und Ereignis `auswahl` aktualisieren die Zeile', MIT_DOM, async () => {
   const s = await geraete({ faehigkeiten: MIT_AW });
-  assert.equal(s.q('[data-auswahl-summe]').textContent, 'Noch keine Auswahl berechnet.'.replace('Noch keine Auswahl berechnet.', 'Auswahl: 0 Einträge, 0 GB'), 'der Mock beginnt mit 0');
+  assert.equal(s.q('[data-auswahl-summe]').textContent, 'Keine Einträge in der Auswahl', 'der Mock beginnt mit 0 Einträgen (HA hat nichts zu übernehmen: Satz statt „0 Einträge“)');
   assert.match(s.q('[data-auswahl-box="kueche"]').textContent, /meldet noch keine Auswahl/);
   s.m.emit('auswahl', 'geaendert', { revision: 6, anzahl: 1, bytes: 2.5e9, gekuerzt: true, gesperrt: false, auswahl_alter: 4 });
   await s.flush(10);

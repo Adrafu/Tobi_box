@@ -357,7 +357,7 @@ async def neu_einsortieren(
             info = medien.serien.get(serie_id or "")
             if info is None:
                 raise TobiboxFehler("serie_nicht_gefunden")
-            if info.serie.einzeln or info.serie.typ != "normal":
+            if info.serie.einzeln or not info.serie.wie_normal:
                 raise TobiboxFehler("wunsch_ungueltig")  # in einen Einzeltitel kommen keine neuen Folgen (14.2)
         rw = _rueckweg_von(zeile)
         if not _alter_ok(zeile):

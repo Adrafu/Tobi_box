@@ -342,7 +342,7 @@ async def test_setzen_fehler(api, bestand):
     assert await fehler(api, "serie/alter_setzen", alter_hand=4) == "invalid_format"
 
 
-async def test_setzen_bei_der_ueberraschungs_serie(normal, bestand, nas):
+async def test_setzen_bei_der_alten_serie_mit_altwert_typ(normal, bestand, nas):
     r = await ok(normal, "serie/alter_setzen", serie_id="u_ueber", alter_hand=3)  # auch hier Recht alltag (AF-6)
     assert (r["serie"]["typ"], r["serie"]["alter_ab"]) == ("ueberraschung", 3)
     assert nas.serie_json("u_ueber")["alter_hand"] == 3

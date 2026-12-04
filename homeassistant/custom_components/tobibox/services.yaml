@@ -81,7 +81,7 @@ serie_anlegen:
     typ:
       selector:
         select:
-          options: [normal, ueberraschung]
+          options: [normal]
 
 serie_umbenennen:
   fields:

@@ -53,7 +53,6 @@ test('Das Modul lädt, auch ohne DOM, und trägt die feste Lit-Version im Kopf',
 
 // Vertrag W, Änderung 12.11.: Texte kommen mit der neuen Seite (Design ha-oberflaeche, Paket A5)
 const NEU_FUER_NEUE_SEITE = [
-  'ueberraschung_immer', // Auswahl je Box (AW4, 01.12.): Befehl 67
   'nichts_wartet', // Auswahl je Box (AW4, 01.12.): Befehl 68
   'zu_viele_aenderungen',
   'cover_ungueltig',
@@ -145,15 +144,13 @@ test('Backend mit kleinerem v: Hinweis „Seite neu laden“, nichts weiter', as
 
 /* ------------------------------------------------------------------ Serien und Folgen */
 
-test('serie/create mit anfrage_id; Überraschungs-Serie mit typ', async () => {
+test('serie/create mit anfrage_id, ohne `typ` (Ohne Überraschung: nur `normal`)', async () => {
   const { mock, store } = await neu({}, { prompt: 'Neue Reihe' });
   await store.serieAnlegen();
   const m = mock.letzter('tobibox/serie/create');
   assert.equal(m.name, 'Neue Reihe');
   assert.match(m.anfrage_id, /^[0-9A-Za-z-]{8,64}$/);
   assert.equal('typ' in m, false);
-  await store.serieAnlegen('ueberraschung');
-  assert.equal(mock.letzter('tobibox/serie/create').typ, 'ueberraschung');
 });
 
 test('serie/rename und folge/rename (mit stand)', async () => {
@@ -589,7 +586,7 @@ test('Upload-Ereignis (Thema upload) setzt Prüfphase und Fehler je upload_id', 
 
 const FEHLER_FALLE = [
   ['tobibox/serie/rename', (st) => st.serieUmbenennen('s1', 'x'), 'name_ungueltig', { prompt: 'Neu' }],
-  ['tobibox/serie/create', (st) => st.serieAnlegen('ueberraschung'), 'ueberraschung_existiert', { prompt: 'Ü' }],
+  ['tobibox/serie/create', (st) => st.serieAnlegen(), 'serie_existiert', { prompt: 'Neu' }],
   ['tobibox/folge/rename', async (st) => { await lade(st); return st.folgeUmbenennen('s1', st.s.serie.folgen[0]); }, 'medien_schreibfehler', { prompt: 'Neu' }],
   ['tobibox/serie/delete', (st) => st.serieLoeschen('s2'), 'medien_nicht_erreichbar', {}],
   ['tobibox/papierkorb/restore', (st) => st.papierkorbWiederherstellen({ id: 'aabbccddeeff' }), 'datei_existiert', {}],

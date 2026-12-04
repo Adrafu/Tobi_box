@@ -318,18 +318,18 @@ async def _pruefe_erwartet_revision(client, integration):
 
 
 # --------------------------------------------------------------------------
-# Schutz: Überraschungs-Serie als Ziel
+# Ohne Überraschung (04.12.): keine Sonderregel mehr für das Ziel „Überraschungs-Serie“
 # --------------------------------------------------------------------------
 
 
-async def test_folge_verschieben_in_die_ueberraschung_nur_admin(admin, normal, nas, integration):
-    nas.serie("ueb", "ueb", "Überraschung", [], typ="ueberraschung")
+async def test_folge_verschieben_in_die_alte_serie_wie_in_jede_andere(admin, normal, nas, integration):
+    nas.serie("ueb", "ueb", "Alte Serie", [], typ="ueberraschung")  # Altbestand (P7)
     await integration.medien.pruefen()
-    assert await fehler(normal, "folge/verschieben", serie_id="rabe", folge="a.mp3", ziel_serie_id="ueb") == "ziel_ungueltig"
-    assert (nas.medien / "rabe" / "a.mp3").exists() and integration.medien.serien["rabe"].serie.folgen == ["a.mp3", "b.mp3"]
-    await ok(normal, "folge/verschieben", serie_id="rabe", folge="a.mp3", ziel_serie_id="zwei")  # normale Ziele gehen
-    r = await ok(admin, "folge/verschieben", serie_id="rabe", folge="b.mp3", ziel_serie_id="ueb")
-    assert r["folge"] == "b.mp3"
+    r = await ok(normal, "folge/verschieben", serie_id="rabe", folge="a.mp3", ziel_serie_id="ueb")  # keine Admin-Sonderregel
+    assert r["folge"] == "a.mp3"
+    await ok(normal, "folge/verschieben", serie_id="rabe", folge="b.mp3", ziel_serie_id="zwei")
+    r = await ok(admin, "folge/verschieben", serie_id="ueb", folge="a.mp3", ziel_serie_id="zwei")
+    assert r["folge"] == "a.mp3"
 
 
 # --------------------------------------------------------------------------

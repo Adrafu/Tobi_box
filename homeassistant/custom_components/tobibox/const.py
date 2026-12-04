@@ -429,7 +429,7 @@ ONLINE_STAND_BUENDEL_S: Final = 2.0
 
 # --- Auswahl je Box (Design ``docs/designs/auswahl-je-box.md``, Rev. 3; Vertrag W, 3.16; ``mqtt-v1.md`` 3.9) ---------------------------
 #: Die Stufen der Auswahl, stärkster Vorrang zuerst (Design 4.1)
-GRUENDE: Final = ("immer", "tobie", "haekchen", "alter", "neu")
+GRUENDE: Final = ("tobie", "haekchen", "alter", "neu")
 #: „Neu“ der Auswahl: in den letzten so vielen Tagen eingegangen (S4, F1); der Bibliotheksfilter ``neu`` bleibt bei ``NEU_TAGE`` (F4)
 AUSWAHL_NEU_TAGE: Final = 30
 #: eigene Obergrenze der Nachricht ``tobibox/auswahl`` (``mqtt-v1.md`` 1 und 3.9)

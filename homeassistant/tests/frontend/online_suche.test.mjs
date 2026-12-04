@@ -140,7 +140,8 @@ test('Mock: Nr. 57 bis 63 und 65 nur für Administratoren, Nr. 64 für alle; ohn
   assert.match(t.treffer[0].treffer_id, /^[0-9a-f]{16}$/);
   assert.equal((await admin.hass.fetchWithAuth(`/api/tobibox/online/vorschau/${t.treffer[0].treffer_id}`)).status, 200);
   assert.equal((await admin.hass.fetchWithAuth(`/api/tobibox/online/vorschau/${t.treffer[2].treffer_id}`)).status, 404, 'Treffer ohne Bild');
-  await assert.rejects(admin.hass.connection.sendMessagePromise({ type: 'tobibox/online/suchen', serie_id: 's3' }), (e) => e.code === 'invalid_format', 'Überraschungs-Serie');
+  const alt = await admin.hass.connection.sendMessagePromise({ type: 'tobibox/online/suchen', serie_id: 's3' }); // Altbestand `typ = ueberraschung` zählt wie `normal` (P7)
+  assert.ok(Array.isArray(alt.treffer), 'die alte Serie wird nicht abgelehnt');
 });
 
 test('Mock: Übernehmen schreibt die gewählten Felder, verlangt stand bei serie_name, nimmt nur Angebotenes und lässt sich zurücknehmen', async () => {
@@ -346,7 +347,7 @@ test('Zurücknehmen: Fehler (Eintrag weg) mit Klartext, das Blatt schließt und 
 
 /* ------------------------------------------------------------------ Blatt „Online suchen“ */
 
-test('Menü: „Online suchen“ im Menü des Eintrags und der Folge (Administrator, Fähigkeit, normaler Eintrag); nicht bei der Überraschungs-Serie', MIT_DOM, async () => {
+test('Menü: „Online suchen“ im Menü des Eintrags und der Folge (Administrator, Fähigkeit, normaler Eintrag); nicht bei der alten Serie (`typ` nicht `normal`, `online.js:51`)', MIT_DOM, async () => {
   const s = await oeffne('s1');
   await klick(s, s.q('[data-menue-serie]'));
   const punkte = s.qa('dialog.blatt[open] [data-menue]').map((x) => x.dataset.menue);
@@ -359,7 +360,7 @@ test('Menü: „Online suchen“ im Menü des Eintrags und der Folge (Administra
   await geheZu(s, '#serie-s3');
   await s.flush(10);
   await klick(s, s.q('[data-menue-serie]'));
-  assert.equal(s.q('dialog.blatt[open] [data-menue="online"]'), null, 'Überraschungs-Serie');
+  assert.equal(s.q('dialog.blatt[open] [data-menue="online"]'), null, 'alte Serie (Altwert)');
   weg();
 });
 

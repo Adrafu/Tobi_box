@@ -367,6 +367,10 @@ test('Auswahl je Box (AW4): Texte aus Design 6, Einzahl und Mehrzahl, Begriff �
   assert.equal(AUSWAHL.warnung.bestaetigen, 'Bestätigen');
   assert.equal(AUSWAHL.warnung.uhr, 'Uhr der Box unsicher');
   assert.equal(AUSWAHL.warnung.abgelehnt_fremd, 'Auswahl wartet auf passende Konfiguration.');
-  assert.ok(FEHLER.ueberraschung_immer && FEHLER.nichts_wartet);
+  assert.ok(FEHLER.nichts_wartet);
+  assert.equal(FEHLER.ueberraschung_immer, undefined, 'Ohne Überraschung: der Fehlercode entfällt');
+  assert.equal(AUSWAHL.summe_keine, 'Keine Einträge in der Auswahl');
+  assert.equal(AUSWAHL.grund.immer, undefined);
+  assert.equal(AUSWAHL.plakette.immer, undefined);
   assert.doesNotMatch(JSON.stringify(AUSWAHL), /Tonie|NFC/, 'Eltern-Texte sagen Tobie');
 });

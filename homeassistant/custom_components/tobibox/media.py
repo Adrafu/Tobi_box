@@ -54,7 +54,7 @@ from .namen import (
     sortiere_natuerlich,
     vergleichsschluessel,
 )
-from .schutz import Nutzer, ist_admin
+from .schutz import Nutzer
 from .util import fingerabdruck, jetzt, jetzt_iso, neue_id12, parse_iso
 
 if TYPE_CHECKING:
@@ -97,6 +97,15 @@ def gueltige_serien_id(x: Any) -> bool:
 # --------------------------------------------------------------------------
 
 
+#: Werte von ``typ`` in ``serie.json``, die HA liest: HA schreibt nur ``normal``; ein Altwert wird wie ``normal`` behandelt, bis die Serie gelöscht ist (P7, Ohne Überraschung)
+TYPEN_GELESEN = ("normal", "ueberraschung")
+
+
+def ist_normal_typ(typ: Any) -> bool:
+    """``True`` für ``normal`` und den Altwert (P7): alle Prüfungen „nur normale Serien“ lesen sie über diese Funktion."""
+    return typ in TYPEN_GELESEN
+
+
 #: Felder von ``folgen_info``, die von Menschen gesetzt werden und den ``stand`` einer Serie bestimmen
 STAND_FELDER = ("anzeige", "nummer", "datum", "pruefen")
 
@@ -128,6 +137,11 @@ class Serie:
     extra: dict[str, Any] = field(default_factory=dict)
     ordner: str = ""
 
+    @property
+    def wie_normal(self) -> bool:
+        """Die Serie gilt als normal (auch mit dem Altwert in ``typ``, P7)."""
+        return ist_normal_typ(self.typ)
+
     def bereinige(self) -> None:
         """Doppelte Namen in ``folgen`` zählen einmal; ``folgen_info`` nur für vorhandene Namen."""
         gesehen: set[str] = set()
@@ -140,7 +154,7 @@ class Serie:
             "schema_version": SERIE_SCHEMA,
             "id": self.id,
             "name": self.name,
-            "typ": self.typ,
+            "typ": "normal",  # HA schreibt nur ``normal``; ein Altwert wird beim nächsten Schreiben ersetzt (``data-model.md``, ``serie.json``)
             "folgen": list(self.folgen),
             "angelegt_am": self.angelegt_am,
         }
@@ -254,7 +268,7 @@ def serie_aus_json(roh: Any, ordner: str) -> Serie | None:
     sid, name, typ, folgen, am = roh.get("id"), roh.get("name"), roh.get("typ"), roh.get("folgen"), roh.get("angelegt_am")
     if not gueltige_serien_id(sid) or not isinstance(name, str) or not 1 <= len(name) <= SERIE_NAME_MAX:
         return None
-    if typ not in ("normal", "ueberraschung") or not isinstance(folgen, list) or parse_iso(am) is None:
+    if not ist_normal_typ(typ) or not isinstance(folgen, list) or parse_iso(am) is None:
         return None
     if not all(isinstance(n, str) and n and "/" not in n and "\\" not in n and n not in (".", "..") for n in folgen):
         return None
@@ -982,7 +996,7 @@ class Medien:
                         roh_id = roh.get("id") if gueltige_serien_id(roh.get("id")) else None
                         if isinstance(roh.get("name"), str) and 1 <= len(roh["name"]) <= SERIE_NAME_MAX:
                             roh_name = roh["name"]
-                        roh_typ = roh.get("typ") if roh.get("typ") in ("normal", "ueberraschung") else "normal"
+                        roh_typ = roh.get("typ") if ist_normal_typ(roh.get("typ")) else "normal"
                 except (OSError, ValueError):
                     pass
             # Ordner ohne serie.json: ID = Ordnername (Zeiger und Zuordnungen bleiben, data-model.md, Abschnitt 5)
@@ -1086,7 +1100,6 @@ class Medien:
             "serien": [self.kurzform(i, zaehler, nutzer_id, online_vorschlaege=ist_admin, alter_je_serie=alter_je_serie) for i in infos],
             "gesamt": gesamt,
             "weitere": weitere,
-            "ueberraschung": self.ueberraschung_status(),
             "geprueft_am": self.geprueft_am,
             "pruefung_laeuft": self.pruefung_laeuft,
             "hinweise": list(self.reservierte_hinweise),
@@ -1164,13 +1177,10 @@ class Medien:
         # AW2-Annahme: der Mengenschutz bucht nur echte Änderungen (``liste_gebucht`` nach dem Schreiben), ein wiederholter gleicher Aufruf zählt nicht;
         # gesperrt wird schon vor dem Schreiben, wenn die Grenze erreicht ist
         await self._stelle_geprueft_sicher()
-        if self.finde(serie_id).serie.typ == "ueberraschung":
-            raise TobiboxFehler("ueberraschung_immer")  # sie ist immer in der Auswahl: ein Häkchen ist sinnlos
+        self.finde(serie_id)  # nur für den Fehler ``serie_nicht_gefunden``
         self.hub.schutz.liste_pruefen(nutzer)
         async with self.sperren(serie_id):
             serie, pfad = await self._frisch(serie_id)
-            if serie.typ == "ueberraschung":
-                raise TobiboxFehler("ueberraschung_immer")
             geaendert = serie.auf_boxen != auf_boxen
             if geaendert:
                 serie.auf_boxen = auf_boxen
@@ -1186,14 +1196,6 @@ class Medien:
         await self.hub.auswahl.neu_berechnen_sicher()  # sofort: die Antwort trägt ``auswahl_grund`` des neuen Stands
         await self.hub.gehoert.zwischenspeicher()  # für ``zuletzt_gehoert_am`` in der Kurzform
         return self.kurzform(info)
-
-    def ueberraschung_status(self) -> str:
-        ue = [i for i in self.serien.values() if i.serie.typ == "ueberraschung"]
-        if not ue:
-            return "fehlt"
-        if len(ue) > 1:
-            return "mehrere"
-        return "ok" if ue[0].serie.folgen else "leer"
 
     def finde(self, serie_id: str) -> SerieInfo:
         info = self.serien.get(serie_id)
@@ -1271,11 +1273,11 @@ class Medien:
     # --- Schreiben: Serien --------------------------------------------------------------
 
     async def serie_anlegen(self, name: Any, typ: str = "normal") -> dict[str, Any]:
+        if typ != "normal":  # gültig ist nur ``normal`` (Ohne Überraschung, 04.12.)
+            raise TobiboxFehler("invalid_format")
         anzeige = name_pruefen(name, SERIE_NAME_MAX)
         await self._medien_erreichbar()
         await self._stelle_geprueft_sicher()
-        if typ == "ueberraschung" and any(i.serie.typ == "ueberraschung" for i in self.serien.values()):
-            raise TobiboxFehler("ueberraschung_existiert")
         roh_ordner, _ = dateiname_bereinigen(anzeige, mit_endung=False, fuer_serienordner=True)
         if not roh_ordner:
             raise TobiboxFehler("name_ungueltig")
@@ -1488,7 +1490,6 @@ class Medien:
         return {
             "eintrag": eintrag,
             "betroffene_tobies": tobies,
-            "ueberraschung": self.ueberraschung_status(),
         }
 
     # --- Verschieben und Zusammenführen (Entscheidung M) ---------------------------------------
@@ -1504,10 +1505,7 @@ class Medien:
             raise TobiboxFehler("ziel_ungueltig")
         await self._stelle_geprueft_sicher()
         self.finde(serie_id)
-        ziel_info = self.finde(ziel_serie_id)
-        if ziel_info.serie.typ == "ueberraschung" and not ist_admin(nutzer):
-            # Die Überraschungs-Serie bestimmt, was die Box beim unbekannten Tobie spielt: nur Administratoren (Vertrag W, 2.4)
-            raise TobiboxFehler("ziel_ungueltig")
+        self.finde(ziel_serie_id)  # nur für den Fehler ``serie_nicht_gefunden``
         async with self.hub.auswahl.angehalten(), self.hub.eingang.sperre, self.sperren(serie_id, ziel_serie_id):  # die Auswahl rechnet erst, wenn alles umgezogen ist
             quelle_serie, quelle_pfad = await self._frisch(serie_id)
             ziel_serie, ziel_pfad = await self._frisch(ziel_serie_id)
@@ -1600,7 +1598,7 @@ class Medien:
         await self._stelle_geprueft_sicher()
         qinfo0 = self.finde(quelle_id)
         zinfo0 = self.finde(ziel_id)
-        if qinfo0.serie.typ != "normal" or zinfo0.serie.typ != "normal":
+        if not qinfo0.serie.wie_normal or not zinfo0.serie.wie_normal:
             raise TobiboxFehler("ziel_ungueltig")
         async with self.hub.auswahl.angehalten(), self.hub.eingang.sperre, self.sperren(quelle_id, ziel_id):  # die Auswahl rechnet erst, wenn alles umgezogen ist
             quelle, quelle_pfad = await self._frisch(quelle_id)

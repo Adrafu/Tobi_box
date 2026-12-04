@@ -37,7 +37,7 @@ export const FEHLERTEXTE = {
   box_unbekannt: 'Diese Box ist nicht eingerichtet.',
   box_offline: 'Die Box ist nicht erreichbar.',
   kennung_ungueltig: 'Diese Kennung ist ungültig.',
-  ziel_ungueltig: 'Dieses Ziel ist nicht erlaubt (zum Beispiel die Überraschungs-Serie oder dieselbe Serie).',
+  ziel_ungueltig: 'Dieses Ziel ist nicht erlaubt (zum Beispiel dieselbe Serie).',
   zuordnung_existiert: 'Dieser Tobie hat schon ein anderes Ziel.',
   zuordnung_geaendert: 'Die Zuordnung wurde inzwischen woanders geändert. Die Ansicht wurde neu geladen.',
   konfig_zu_gross: 'Die Liste der Zuordnungen wäre zu groß.',
@@ -46,7 +46,6 @@ export const FEHLERTEXTE = {
   reihenfolge_ungueltig: 'Die Reihenfolge passt nicht zu den Folgen.',
   stand_veraltet: 'Die Serie wurde inzwischen geändert. Die Ansicht wurde neu geladen, bitte noch einmal versuchen.',
   tobies_betroffen: 'Es zeigen Tobies darauf. Bitte bestätigen.',
-  ueberraschung_existiert: 'Es gibt schon eine Überraschungs-Serie.',
   lernmodus_laeuft: 'Für diese Box läuft schon ein Lernmodus mit anderem Ziel. Bitte erst abbrechen.',
   kein_lernmodus: 'Der Lernmodus läuft nicht mehr.',
   rueckfrage_abgelaufen: 'Die Zeit für die Rückfrage ist abgelaufen. Der Tobie wurde nicht umgeschrieben.',
@@ -244,7 +243,7 @@ export class TobiboxStore {
     this.s = {
       bereit: false, reloadNoetig: false, darf: false, faehigkeiten: [], boxenNamen: [], grenzen: {}, version: '',
       konfig: null, view: 'serien', serieId: null, serie: null,
-      serien: [], ueberraschung: null, geprueftAm: null, pruefungLaeuft: false,
+      serien: [], geprueftAm: null, pruefungLaeuft: false,
       eingang: { eintraege: [], gesamt: 0, filter: 'offen', sortierungLaeuft: false, geprueftAm: null },
       neuEinsortiert: [], papierkorb: { eintraege: [], gesamt: 0, gesamtBytes: 0 },
       neueTobies: { eintraege: [], gesamt: 0 }, zuordnungen: { liste: [], gesamt: 0 },
@@ -376,7 +375,7 @@ export class TobiboxStore {
   /* -- Laden */
   async ladeSerien() {
     const r = await this._api('tobibox/serien/list');
-    Object.assign(this.s, { serien: r.serien, ueberraschung: r.ueberraschung, geprueftAm: r.geprueft_am, pruefungLaeuft: r.pruefung_laeuft });
+    Object.assign(this.s, { serien: r.serien, geprueftAm: r.geprueft_am, pruefungLaeuft: r.pruefung_laeuft });
     this._changed();
   }
   async ladeSerie(id) {
@@ -470,12 +469,11 @@ export class TobiboxStore {
   setEingangFilter(filter) { return this._tu(() => this.ladeEingang(filter)); }
 
   /* -- Serien */
-  async serieAnlegen(typ = 'normal') {
-    const name = await this.ui.prompt({ titel: typ === 'ueberraschung' ? 'Überraschungs-Serie anlegen' : 'Neue Serie', label: 'Name', wert: typ === 'ueberraschung' ? 'Überraschung' : '', max: this.s.grenzen.serie_name_max || 100, ja: 'Anlegen' });
+  async serieAnlegen() {
+    const name = await this.ui.prompt({ titel: 'Neue Serie', label: 'Name', wert: '', max: this.s.grenzen.serie_name_max || 100, ja: 'Anlegen' });
     if (name == null) return false;
     return this._tu(async () => {
       const p = { name, anfrage_id: uuid() };
-      if (typ === 'ueberraschung') p.typ = 'ueberraschung';
       await this._api('tobibox/serie/create', p);
       await this.ladeSerien();
     });
@@ -546,7 +544,7 @@ export class TobiboxStore {
         const ja = await this.ui.confirm({
           titel: 'Folge in den Papierkorb?',
           text: tobies.length
-            ? `${plural(tobies.length, 'Tobie zeigt', 'Tobies zeigen')} darauf. Trotzdem in den Papierkorb? Die Zuordnung bleibt, die Box spielt bis zur Wiederherstellung die Überraschung.`
+            ? `${plural(tobies.length, 'Tobie zeigt', 'Tobies zeigen')} darauf. Trotzdem in den Papierkorb? Die Zuordnung bleibt, die Box sagt bis zur Wiederherstellung „Dieses Hörspiel ist noch nicht auf der Box.“ und bleibt still.`
             : `„${f.anzeige || folge}“ kommt in den Papierkorb und lässt sich dort wiederherstellen.`,
           liste: tobies.map(tobieLabel), ja: 'In den Papierkorb', gefahr: true,
         });
@@ -555,7 +553,7 @@ export class TobiboxStore {
           const p = { serie_id: serieId, folge, stand: this.s.serie.stand };
           if (tobies.length) p.tobies_bestaetigt = true;
           const r = await this._api('tobibox/folge/delete', p);
-          if (r.betroffene_tobies?.length) this.setHinweis(`${plural(r.betroffene_tobies.length, 'Tobie spielt', 'Tobies spielen')} jetzt die Überraschung, bis die Folge zurück ist.`);
+          if (r.betroffene_tobies?.length) this.setHinweis(`${plural(r.betroffene_tobies.length, 'Tobie spielt', 'Tobies spielen')} jetzt nichts, bis die Folge zurück ist. Die Box sagt „Dieses Hörspiel ist noch nicht auf der Box.“`);
           await this.ladeSerie(serieId); await this.ladeSerien(); await this._optional(this.ladePapierkorb());
           return;
         } catch (e) {
@@ -575,7 +573,7 @@ export class TobiboxStore {
       const ja = await this.ui.confirm({
         titel: `Serie „${s.name}“ in den Papierkorb?`,
         text: tobies.length
-          ? `${plural(tobies.length, 'Tobie zeigt', 'Tobies zeigen')} auf diese Serie oder ihre Folgen. Trotzdem in den Papierkorb? Die Zuordnungen bleiben, die Box spielt bis zur Wiederherstellung die Überraschung.`
+          ? `${plural(tobies.length, 'Tobie zeigt', 'Tobies zeigen')} auf diese Serie oder ihre Folgen. Trotzdem in den Papierkorb? Die Zuordnungen bleiben, die Box sagt bis zur Wiederherstellung „Dieses Hörspiel ist noch nicht auf der Box.“ und bleibt still.`
           : `Die Serie mit ${plural(s.folgen.length, 'Folge', 'Folgen')} kommt in den Papierkorb und lässt sich dort wiederherstellen.`,
         liste: tobies.map(tobieLabel), ja: 'In den Papierkorb', gefahr: true,
       });
@@ -750,7 +748,7 @@ export class TobiboxStore {
   }
   async zuordnungLoesen(z) {
     if (!this._konfigOk()) return false;
-    const ja = await this.ui.confirm({ titel: 'Zuordnung lösen?', text: `${tobieLabel(z)} spielt danach die Überraschung und erscheint wieder unter „Neue Tobies“.`, ja: 'Lösen', gefahr: true });
+    const ja = await this.ui.confirm({ titel: 'Zuordnung lösen?', text: `${tobieLabel(z)} wird von der Box danach nicht mehr gekannt und erscheint wieder unter „Neue Tobies“.`, ja: 'Lösen', gefahr: true });
     if (!ja) return false;
     return this._tu(async () => {
       await this._api('tobibox/zuordnung/remove', { uid: z.uid, erwartet_ziel: z.ziel });
@@ -1247,10 +1245,6 @@ if (lit) {
       const s = this._s; const w = this._kannSchreiben;
       return html`
         ${w && this.store.has('upload') ? this._uploadKarte() : nothing}
-        ${w && s.ueberraschung === 'fehlt' ? html`<div class="karte"><p>Es gibt noch keine Überraschungs-Serie. Die Box spielt sonst bei unbekannten Tobies einen Fehlerton.</p>
-          <button @click=${() => this.store.serieAnlegen('ueberraschung')}>Überraschungs-Serie anlegen</button></div>` : nothing}
-        ${s.ueberraschung === 'mehrere' ? html`<div class="banner warn">Es gibt mehr als eine Überraschungs-Serie.</div>` : nothing}
-        ${s.ueberraschung === 'leer' ? html`<div class="banner info">Die Überraschungs-Serie ist noch leer.</div>` : nothing}
         <div class="reihe">
           ${w ? html`<button @click=${() => this.store.serieAnlegen()}>Neue Serie</button>
           <button class="zweit" @click=${() => this.store.pruefen()}>Freigabe prüfen</button>` : nothing}
@@ -1258,7 +1252,7 @@ if (lit) {
         <p class="klein-text">${s.pruefungLaeuft ? 'Prüfung läuft …' : (s.geprueftAm ? `Zuletzt geprüft: ${zeitKurz(s.geprueftAm)}` : '')}</p>
         ${s.serien.length ? s.serien.map((x) => html`
           <button class="karte zeile" @click=${() => this.store.oeffneSerie(x.id)}>
-            <span class="titel">${x.name}${x.typ === 'ueberraschung' ? html` <span class="marke">Überraschung</span>` : nothing}</span>
+            <span class="titel">${x.name}</span>
             <span class="meta">${plural(x.anzahl_folgen, 'Folge', 'Folgen')} · ${plural(x.anzahl_tobies, 'Tobie', 'Tobies')}</span>
             ${x.pruefen || x.anzahl_pruefen ? html`<span class="marke warnm">bitte prüfen${x.anzahl_pruefen ? ` (${x.anzahl_pruefen})` : ''}</span>` : nothing}
             ${x.hinweise?.length ? html`<span class="marke warnm">${plural(x.hinweise.length, 'Hinweis', 'Hinweise')}</span>` : nothing}
@@ -1583,8 +1577,7 @@ if (lit) {
     }
 
     /* -- Eingebettet in „Technik“ (A12/A13, Design 5.9): ohne Kopf und Reiterleiste, nur der Bereich aus `bereich`.
-     * `bereich`: boxen (Karten der Boxen; mit `box` nur diese Box), liste (Stand der Liste, Export), aufraeumen (neue Serie,
-     * Überraschungs-Serie), eingang, papierkorb, tobies (Kennung von Hand, Lernmodus, Zuordnungen), einstellungen, meldungen
+     * `bereich`: boxen (Karten der Boxen; mit `box` nur diese Box), liste (Stand der Liste, Export), aufraeumen (neue Serie), eingang, papierkorb, tobies (Kennung von Hand, Lernmodus, Zuordnungen), einstellungen, meldungen
      * (Protokoll der Boxen mit Codes) oder alle (Vorgabe: alle nacheinander mit Überschrift). Die Warnleisten zur Liste zeigt
      * dann die Technik-Seite selbst. */
     static BEREICHE = {
@@ -1621,12 +1614,8 @@ if (lit) {
       }
     }
     _viewAufraeumen() {
-      const s = this._s; const w = this._kannSchreiben;
+      const w = this._kannSchreiben;
       return html`
-        ${w && s.ueberraschung === 'fehlt' ? html`<div class="karte"><p>Es gibt noch keine Überraschungs-Serie. Die Box spielt sonst bei unbekannten Tobies einen Fehlerton.</p>
-          <button @click=${() => this.store.serieAnlegen('ueberraschung')}>Überraschungs-Serie anlegen</button></div>` : nothing}
-        ${s.ueberraschung === 'mehrere' ? html`<div class="banner warn">Es gibt mehr als eine Überraschungs-Serie.</div>` : nothing}
-        ${s.ueberraschung === 'leer' ? html`<div class="banner info">Die Überraschungs-Serie ist noch leer.</div>` : nothing}
         ${w ? html`<div class="reihe"><button class="zweit" @click=${() => this.store.serieAnlegen()}>Neues leeres Hörspiel</button></div>` : nothing}`;
     }
     _viewMeldungen() {

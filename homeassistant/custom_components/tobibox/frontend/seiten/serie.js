@@ -228,15 +228,14 @@ class SerieSeite {
 
   /* Zielwahl (Verschieben, Zusammenführen): Suchfeld und Liste der Einträge aus `serien/list`, Päckchen von 30.
    * `nurNormal`: nur normale Serien (Zusammenführen, Vertrag 27). Ausgeschlossen sind immer diese Serie, Einzeltitel (Vertrag 14.4)
-   * und für Nicht-Administratoren die Überraschungs-Serie (Vertrag 26). */
+   * (Vertrag 26). */
   _waehle({ titel, nurNormal = false, ausloeser, onWahl }) {
     const P = { term: '', phase: 'laedt', fehlerCode: null, eintraege: [], weitere: false, ladeMehr: false };
     const eigene = this.z.serie.id;
-    const admin = this.ctx.admin;
     const neu = this.ctx.faehig('bibliothek');
     let lauf = 0;
     let timer = null;
-    const passt = (s) => s.id !== eigene && !s.einzeln && (nurNormal ? s.typ === 'normal' : (admin || s.typ !== 'ueberraschung'))
+    const passt = (s) => s.id !== eigene && !s.einzeln && (!nurNormal || s.typ === 'normal')
       && (neu || !P.term.trim() || norm(s.name).includes(norm(P.term.trim())));
     const hole = async (offset = 0) => {
       const mein = ++lauf;
@@ -309,15 +308,15 @@ class SerieSeite {
   serieMenue(ausloeser) {
     const s = this.z.serie;
     const admin = this.ctx.admin;
-    const art = this.ctx.faehig('bibliothek') && s.typ !== 'ueberraschung';
+    const art = this.ctx.faehig('bibliothek');
     const punkte = [
       { id: 'name', label: SERIE.menue.name, fn: () => this.serieUmbenennen(ausloeser) },
       ...(this.ctx.faehig('cover') ? [{ id: 'cover', label: SERIE.menue.cover, fn: () => this.coverAendern(ausloeser) }] : []),
       ...(darfSuchen(this.ctx, s) ? [{ id: 'online', label: ONLINE.menue.suchen, fn: () => this.onlineSuchen(ausloeser, s.einzeln === true && (s.folgen || []).length === 1 ? s.folgen[0] : null) }] : []), // Einzeltitel (`einzeln`, auch Hörbuch mit Kapiteln): Suche für die eine Folge, damit auch Beschreibung, Alter und Nummer angeboten werden
       ...(this.ctx.faehig('einsortier_wunsch') && s.typ === 'normal' && !s.einzeln ? [{ id: 'dateien', label: SERIE.menue.dateien, fn: () => dateienInEintrag(this.ctx, s) }] : []), // A11a: gleich die Vorschau „Zu Vorhandenem“
       ...(art ? [{ id: 'art', label: SERIE.menue.art, fn: () => this.artAendern(ausloeser) }] : []),
-      ...(this.ctx.faehig('alter') ? [{ id: 'alter', label: ALTER.menue, fn: () => this.alterAendern(ausloeser) }] : []), // Altersfilter: Recht alltag wie „Art ändern“, auch bei der Überraschungs-Serie
-      ...(this._auswahlMoeglich(s) ? [{ id: 'auf_boxen', label: this._haekchenLabel(s), pressed: s.auf_boxen === true, fn: () => this.aufBoxenSetzen(s.auf_boxen !== true) }] : []), // Auswahl je Box: Häkchen, Recht alltag; die Überraschungs-Serie ist immer dabei
+      ...(this.ctx.faehig('alter') ? [{ id: 'alter', label: ALTER.menue, fn: () => this.alterAendern(ausloeser) }] : []), // Altersfilter: Recht alltag wie „Art ändern“
+      ...(this._auswahlMoeglich(s) ? [{ id: 'auf_boxen', label: this._haekchenLabel(s), pressed: s.auf_boxen === true, fn: () => this.aufBoxenSetzen(s.auf_boxen !== true) }] : []), // Auswahl je Box: Häkchen, Recht alltag
       ...(admin && !s.einzeln && s.folgen.length > 1 ? [{ id: 'reihenfolge', label: SERIE.menue.reihenfolge, fn: () => this.reihenfolgeStart(ausloeser) }] : []),
       ...(admin && s.typ === 'normal' && this.ctx.faehig('korrektur') ? [{ id: 'zusammen', label: SERIE.menue.zusammen, fn: () => this.zusammenfuehren(ausloeser) }] : []),
       ...(admin && this.ctx.faehig('hoerkopie') && (s.folgen || []).some((f) => f.hoerkopie?.zustand === 'fehler') ? [{ id: 'hoerkopie', label: SERIE.menue.hoerkopie, fn: () => this.hoerkopieNeu() }] : []),
@@ -381,7 +380,7 @@ class SerieSeite {
   stimmtNicht(ausloeser) {
     const s = this.z.serie;
     const admin = this.ctx.admin;
-    const art = this.ctx.faehig('bibliothek') && s.typ !== 'ueberraschung';
+    const art = this.ctx.faehig('bibliothek');
     const eintrag = eintragFuerSerie(this.ctx.eingang?.(), s.id);
     const punkte = [
       ...(eintrag && kannAnders(this.ctx, eintrag) ? [{ id: 'anders', label: SERIE.menue.anders, fn: () => andersEinsortieren(this.ctx, eintrag) }] : []),
@@ -564,7 +563,7 @@ class SerieSeite {
   }
 
   /* ---- Auswahl je Box: Häkchen „Auf die Boxen“ (Befehl 67) */
-  _auswahlMoeglich(s) { return this.ctx.faehig('auswahl') && s.typ !== 'ueberraschung'; }
+  _auswahlMoeglich(s) { return this.ctx.faehig('auswahl'); }
 
   /* Satz „Auf den Boxen: wegen eines Tobies“ aus `auswahl_grund` und `auswahl_umfang`; leer, wenn der Eintrag nicht in der Auswahl steht. */
   _grundSatz(s) {

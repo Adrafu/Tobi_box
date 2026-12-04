@@ -1034,7 +1034,7 @@ class OnlineDienst:
         erg: dict[str, Any] = {"geaendert": 0, "vorschlaege": 0, "fehler": False, "pause": None, "uebersprungen": False}
         medien = self.hub.medien
         info = medien.serien.get(sid)
-        if info is None or info.serie.typ != "normal":
+        if info is None or not info.serie.wie_normal:
             erg["uebersprungen"] = True
             return erg
         serie = info.serie
@@ -1653,7 +1653,7 @@ class OnlineDienst:
         for v in liste:
             if v.get("art") == "zusammenfuehren":
                 ziel = medien.serien.get(v.get("ziel_serie_id") or "")
-                if ziel is None or ziel.serie.typ != "normal" or ziel.serie.einzeln or v.get("ziel_serie_id") == sid:
+                if ziel is None or not ziel.serie.wie_normal or ziel.serie.einzeln or v.get("ziel_serie_id") == sid:
                     continue
             else:
                 felder = [k for k in v.get("felder") or [] if teile_key(k)[1] is None or teile_key(k)[1] in info.serie.folgen]
@@ -1735,7 +1735,7 @@ class OnlineDienst:
         schluessel = vergleichsschluessel(name)
         ziel_id = None
         for andere_id, a in self.hub.medien.serien.items():
-            if andere_id != sid and a.serie.typ == "normal" and vergleichsschluessel(a.serie.name) == schluessel:
+            if andere_id != sid and a.serie.wie_normal and vergleichsschluessel(a.serie.name) == schluessel:
                 if not a.serie.einzeln:
                     ziel_id = andere_id
                     break
@@ -1784,7 +1784,7 @@ class OnlineDienst:
         ids: list[str] = []
         for sid, info in medien.serien.items():
             s = info.serie
-            if s.typ != "normal" or not s.folgen:
+            if not s.wie_normal or not s.folgen:
                 continue
             claude_noetig = option and self._hat_grund(info) and not self.store.claude_gueltig(sid, option)
             if self.store.marke_gueltig(sid, list(s.folgen), stand):
@@ -2236,7 +2236,7 @@ class OnlineDienst:
 
     def _info_fuer_suche(self, serie_id: str, folge: str | None) -> Any:
         info = self.hub.medien.finde(serie_id)
-        if info.serie.typ != "normal":
+        if not info.serie.wie_normal:
             raise TobiboxFehler("invalid_format")
         if folge is not None and folge not in info.serie.folgen:
             raise TobiboxFehler("folge_nicht_gefunden")

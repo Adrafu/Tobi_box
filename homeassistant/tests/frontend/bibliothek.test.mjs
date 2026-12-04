@@ -976,6 +976,18 @@ test('Auswahl: Filter „Auf den Boxen“ zeigt nur die Auswahl, mit Plakette f�
   weg();
 });
 
+test('Auswahl: Filter „Auf den Boxen“ ohne Einträge zeigt „Keine Einträge in der Auswahl“ (Ohne Überraschung, 04.12.)', MIT_DOM, async () => {
+  const s = await bibliothek({ faehigkeiten: MIT_AUSWAHL });
+  setzeGrund(s, {}); // die Rechnung der Auswahl ergab nichts
+  const d = await blattOffen(s);
+  filterKnopf(d, 'Auf den Boxen').click(); await s.flush(10);
+  assert.deepEqual(letzte(s).filter, ['auf_boxen']);
+  assert.equal(s.qa('.lrow').length, 0);
+  assert.ok(s.q('main').textContent.includes('Keine Einträge in der Auswahl'), 'der Satz statt „Nichts gefunden.“');
+  assert.ok(!s.q('main').textContent.includes('Nichts gefunden.'));
+  weg();
+});
+
 test('Auswahl: ohne den Filter „Auf den Boxen“ stehen keine Plaketten an den Einträgen', MIT_DOM, async () => {
   const s = await bibliothek({ faehigkeiten: MIT_AUSWAHL });
   setzeGrund(s, { [Object.keys(s.m.backend.serien)[0]]: ['tobie', 'ganz'] });

@@ -222,14 +222,19 @@ async def test_serie_anlegen_ungueltiger_name(hass, integration, name):
     assert err.value.code == "name_ungueltig"
 
 
-async def test_ueberraschungs_serie(hass, integration, nas):
+async def test_serie_anlegen_nur_normal_und_kein_feld_ueberraschung(hass, integration, nas):
+    """Ohne Überraschung (04.12.): ``typ`` ist weiter da, gültig ist nur ``normal``; ``serien/list`` hat kein Feld ``ueberraschung`` mehr."""
     hub = integration
-    assert (await hub.medien.serien_liste())["ueberraschung"] == "fehlt"
-    await hub.medien.serie_anlegen("Überraschung", "ueberraschung")
-    assert (await hub.medien.serien_liste())["ueberraschung"] == "leer"
-    with pytest.raises(TobiboxFehler) as err:
-        await hub.medien.serie_anlegen("Noch eine", "ueberraschung")
-    assert err.value.code == "ueberraschung_existiert"
+    assert "ueberraschung" not in await hub.medien.serien_liste()
+    for typ in ("ueberraschung", "quatsch", "", None):
+        with pytest.raises(TobiboxFehler) as err:
+            await hub.medien.serie_anlegen("Noch eine", typ)
+        assert err.value.code == "invalid_format"
+    assert hub.medien.serien == {}
+    kurz = await hub.medien.serie_anlegen("Eine", "normal")
+    assert kurz["typ"] == "normal"
+    assert nas.serie_json("Eine")["typ"] == "normal"
+    assert (await hub.medien.serie_anlegen("Zwei"))["typ"] == "normal"
 
 
 # --- Umbenennen, Reihenfolge ---
@@ -415,7 +420,7 @@ async def test_serie_loeschen_und_wiederherstellen(hass, integration, nas, lege_
     lege_mp3(pfad / "CD" / "01.mp3")
     await hub.medien.pruefen()
     erg = await hub.medien.serie_loeschen("id1", False, None)
-    assert erg["ueberraschung"] == "fehlt"
+    assert "ueberraschung" not in erg
     assert not pfad.exists()
     meta = json.loads((nas.papierkorb / erg["eintrag"]["id"] / "meta.json").read_text())
     assert (meta["typ"], meta["serie_id"], meta["serie_ordner"], meta["name"], meta["art"]) == ("serie", "id1", "Rabenserie", "Rabenserie", "ordner")
@@ -646,15 +651,19 @@ async def test_zusammenfuehren_verwaiste_zuordnung_braucht_keine_bestaetigung(ha
     assert hub.store.konfig["zuordnungen"][UID1]["ziel"]["serie"] == "z"  # wird wie bisher mit umgehängt
 
 
-async def test_zusammenfuehren_nur_normale_verschiedene_serien(hass, integration, nas):
+async def test_zusammenfuehren_nur_verschiedene_serien_und_die_alte_serie_gilt_als_normal(hass, integration, nas, lege_mp3):
+    """P7 (Ohne Überraschung): eine Serie mit dem Altwert ``typ`` wird beim Zusammenführen nicht abgelehnt."""
     hub = integration
     nas.serie("a", "a", "A")
-    nas.serie("u", "u", "U", typ="ueberraschung")
+    pfad = nas.serie("u", "u", "U", ["x.mp3"], typ="ueberraschung")
+    lege_mp3(pfad / "x.mp3")
     await hub.medien.pruefen()
-    for q, z in (("a", "a"), ("a", "u"), ("u", "a")):
-        with pytest.raises(TobiboxFehler) as err:
-            await hub.medien.serien_zusammenfuehren(q, z, True, None, None)
-        assert err.value.code == "ziel_ungueltig"
+    with pytest.raises(TobiboxFehler) as err:
+        await hub.medien.serien_zusammenfuehren("a", "a", True, None, None)
+    assert err.value.code == "ziel_ungueltig"
+    erg = await hub.medien.serien_zusammenfuehren("u", "a", True, None, None)
+    assert erg["eintrag"]["grund"] == "zusammengefuehrt"
+    assert hub.medien.serien["a"].serie.folgen == ["x.mp3"]
 
 
 async def test_bestaetigen_nimmt_bitte_pruefen_weg(hass, integration, nas, lege_mp3):

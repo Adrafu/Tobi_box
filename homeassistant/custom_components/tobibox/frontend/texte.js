@@ -97,7 +97,6 @@ export const FEHLER = {
   rueckfrage_abgelaufen: 'Das hat zu lange gedauert. Der Tobie spielt wie vorher.',
   wer_ungueltig: 'Diese Auswahl gibt es nicht mehr. Die Ansicht ist neu geladen.', // Stufe B (Befehle 50, 51, 53, 54)
   zu_viele_favoriten: 'Es gibt schon sehr viele Favoriten. Nimm zuerst einen heraus.', // Stufe B (Befehl 55)
-  ueberraschung_immer: 'Die Überraschungs-Serie ist immer auf den Boxen. Ein Häkchen braucht sie nicht.', // Auswahl je Box (Befehl 67)
   nichts_wartet: 'Die Box wartet auf nichts mehr. Die Ansicht ist neu geladen.', // Auswahl je Box (Befehl 68)
   // Online-Suche (Vertrag W, Abschnitt 7, seit 18.11.)
   treffer_abgelaufen: 'Die Suche ist zu alt. Such bitte noch einmal.',
@@ -125,7 +124,6 @@ export const FEHLER = {
   box_unbekannt: FALLBACK,
   konfig_zu_gross: FALLBACK,
   reihenfolge_ungueltig: FALLBACK,
-  ueberraschung_existiert: FALLBACK,
   datei_existiert: FALLBACK,
   serie_existiert: FALLBACK,
 
@@ -232,6 +230,11 @@ export const STATUS = {
   zuletzt: 'Zuletzt gesehen: {zeit}. Akku war bei {prozent} %.',
   zuletzt_ohne_akku: 'Zuletzt gesehen: {zeit}.', // neu, nicht im Design
   konfig_wartet: 'Neue Zuordnungen kommen auf die Box, sobald sie wieder im WLAN ist.',
+  // `status.still` (Ohne Überraschung, 04.12.): ersetzt den Satz zur Wiedergabe; Akku- und Offline-Hinweise bleiben
+  still_ohne_zuordnung: '{anzeige}: Ein Tobie liegt auf, die Box kennt ihn noch nicht.',
+  still_gesperrt: '{anzeige}: Ein Tobie liegt auf, den die Box nicht lesen kann.',
+  still_fehlt: '{anzeige}: „{serie}“ ist noch nicht auf der Box.',
+  still_fehlt_ohne_serie: '{anzeige}: Ein Hörspiel ist noch nicht auf der Box.', // Name nicht in der eigenen Bibliothek
 };
 
 // Leere Zustände (Design 6.2): Bildbeschreibung, Satz, Knopf.
@@ -241,6 +244,7 @@ export const LEER = {
   start: { bild: 'leeres Regal mit Lücke und Note', satz: 'Noch nichts da.', knopf: 'Zur Bibliothek' }, // Design 5.1 Punkt 5
   tobies: { bild: 'lächelnder Tobie über der Box', satz: 'Noch keine Tobies. Leg einen auf eine Box.', knopf: 'Zu den Geräten' }, // Design 6.2
   keine_box: { bild: 'schlafende Box mit Zzz und gezogenem Stecker', satz: 'Noch keine Box eingerichtet. Bitte {verwalter_dat} Bescheid sagen.', knopf: 'Jetzt neu laden' },
+  auswahl_leer: { bild: 'Lupe mit Fragezeichen', satz: 'Keine Einträge in der Auswahl', knopf: 'Filter zurücksetzen' }, // Filter „Auf den Boxen“ ohne Treffer (Ohne Überraschung, 04.12.)
   suche: { bild: 'Lupe mit Fragezeichen', satz: 'Nichts gefunden zu „{suchwort}“.', knopf: 'Suche löschen' },
   papierkorb: { bild: 'Papierkorb mit Haken', satz: 'Der Papierkorb ist leer.', knopf: 'Zur Bibliothek' },
   gehoert: { bild: 'Kopfhörer mit leerem Diagramm', satz: 'Noch nichts gehört.', knopf: 'Zur Bibliothek' }, // B4-OFFEN: Design 5.10 nennt hier noch einen zweiten Satz (wann etwas erscheint); die Prüfung AM16/AM17 (texte.test.mjs) verbietet ihn
@@ -705,9 +709,13 @@ export function akkuArt(lader, laedt) {
   return 'nichts';
 }
 
+// `status.still.grund` -> Schlüssel in STATUS; ein unbekannter Grund (neuere Box) ändert den Satz nicht
+const STILL_SAETZE = { ohne_zuordnung: 'still_ohne_zuordnung', gesperrt: 'still_gesperrt', fehlt: 'still_fehlt' };
+
 // Satz, Nebentext und Warnung für eine Box-Karte (Design 5.1.1).
 // box: { anzeige, online (true|false|null), zustand, serie, folge, folge_nummer,
-//        akku_prozent, lader, laedt (true|false|null|fehlt), zeit_letzte_meldung, konfig_stand, abweichung_min }
+//        akku_prozent, lader, laedt (true|false|null|fehlt), zeit_letzte_meldung, konfig_stand, abweichung_min,
+//        still ({ grund: 'ohne_zuordnung'|'gesperrt'|'fehlt' } oder fehlt; `serie` = Name aus der eigenen Bibliothek, sonst leer) }
 export function statusSatz(box = {}) {
   const anzeige = box.anzeige || DEFAULT.box;
   const serie = box.serie || '';
@@ -734,6 +742,12 @@ export function statusSatz(box = {}) {
         ? fuellen(STATUS.zuletzt, { zeit: box.zeit_letzte_meldung, prozent })
         : fuellen(STATUS.zuletzt_ohne_akku, { zeit: box.zeit_letzte_meldung }));
     }
+  } else if (box.zustand !== 'herunterfahren' && STILL_SAETZE[box.still?.grund]) {
+    lage = 'still';
+    satz = box.still.grund === 'fehlt' && !serie
+      ? fuellen(STATUS.still_fehlt_ohne_serie, { anzeige })
+      : fuellen(STATUS[STILL_SAETZE[box.still.grund]], { anzeige, serie });
+    nebe.push(akku(akkuSatz));
   } else if (box.zustand === 'spielt') {
     lage = 'spielt';
     if (serie) {
@@ -1190,15 +1204,16 @@ export const AUSWAHL = {
     gesetzt: '„{titel}“ kommt auf die Boxen.',
     genommen: '„{titel}“ hat kein Häkchen mehr.',
   },
-  grund: { tobie: 'wegen eines Tobies', haekchen: 'mit Häkchen', alter: 'wegen des Alters', neu: 'weil neu', immer: 'immer dabei' },
+  grund: { tobie: 'wegen eines Tobies', haekchen: 'mit Häkchen', alter: 'wegen des Alters', neu: 'weil neu' },
   zeile: 'Auf den Boxen: {grund}', // Kopf der Serienseite und Zusatz im Menü, wenn der Eintrag aus einem Grund auf den Boxen ist
   zeile_folge: 'Auf den Boxen: nur Folge, {grund}',
-  plakette: { tobie: 'Auf Box: Tobie', haekchen: 'Auf Box: Häkchen', alter: 'Auf Box: Alter', neu: 'Auf Box: neu', immer: 'Auf Box: immer' }, // Bibliothek, Filter „Auf den Boxen“
+  plakette: { tobie: 'Auf Box: Tobie', haekchen: 'Auf Box: Häkchen', alter: 'Auf Box: Alter', neu: 'Auf Box: neu' }, // Bibliothek, Filter „Auf den Boxen“
   plakette_folge: '{text} · nur Folge',
   titel: 'Auf den Boxen', // Abschnitt auf „Geräte“
   summe: 'Auswahl: {anzahl} Einträge, {gb} GB',
   summe_eins: 'Auswahl: 1 Eintrag, {gb} GB',
   summe_leer: 'Noch keine Auswahl berechnet.',
+  summe_keine: 'Keine Einträge in der Auswahl', // die Rechnung ergab nichts (HA meldet 0 Einträge; veröffentlicht wird dann nichts)
   gekuerzt: 'Auswahl gekürzt: Nicht alle Einträge passen in die Nachricht an die Boxen. Bitte {verwalter_dat} Bescheid sagen.',
   box_uebernimmt: '{box}: übernimmt die neue Auswahl', // Box meldet eine ältere Revision (B7, 02.12.)
   box_sync: '{box}: Sync läuft, {prozent} %',

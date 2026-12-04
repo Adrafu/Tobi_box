@@ -1112,7 +1112,7 @@ class Eingang:
         # Serienschlüssel (11.5): norm(name) von Anzeigename oder Ordnername einer vorhandenen normalen Serie
         vorhandene: dict[str, list[Any]] = {}
         for info in medien.serien.values():
-            if info.serie.typ != "normal" or info.serie.einzeln:  # in einen Einzeltitel kommt nichts Neues (Vertrag W, 14.2)
+            if not info.serie.wie_normal or info.serie.einzeln:  # in einen Einzeltitel kommt nichts Neues (Vertrag W, 14.2)
                 continue
             for k in {norm(info.serie.name), norm(info.ordner)}:
                 vorhandene.setdefault(k, []).append(info)

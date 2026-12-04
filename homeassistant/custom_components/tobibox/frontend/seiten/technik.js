@@ -275,7 +275,7 @@ class TechnikSeite {
     const { ctx } = this;
     const T = TECHNIK.korb;
     let serien = [];
-    if (!await this.tu('serien', async () => { serien = ((await ctx.api('tobibox/serien/list', { limit: 200 })).serien || []).filter((s) => s.typ !== 'ueberraschung'); })) return null;
+    if (!await this.tu('serien', async () => { serien = ((await ctx.api('tobibox/serien/list', { limit: 200 })).serien || []); })) return null;
     return new Promise((fertig) => {
       let gewaehlt = null;
       ctx.oeffneBlatt({

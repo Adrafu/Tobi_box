@@ -345,7 +345,7 @@ async def test_serien_list_ohne_eingaben_ist_wie_vorher(api, bibliothek):
     assert namen(r) == ["Das große Buch", "Der kleine Rabe", "Der Mond und der Fuchs", "Kinderlieder zum Mitsingen", "Märchenstunde",
                         "Räuber Hotzenplotz", "Straße der Träume"]
     # alle bisherigen Felder des Vertrags sind da, dazu nur Neues
-    alt = {"serien", "ueberraschung", "geprueft_am", "pruefung_laeuft", "hinweise"}
+    alt = {"serien", "geprueft_am", "pruefung_laeuft", "hinweise"}
     assert alt <= r.keys() and r.keys() - alt == {"gesamt", "weitere"}
     assert (r["gesamt"], r["weitere"]) == (7, False)
     kurz = r["serien"][0]

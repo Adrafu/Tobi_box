@@ -448,7 +448,7 @@ test('Papierkorb: ist die Serie weg, wählt der Administrator ein anderes Hörsp
   await warte(30); await s.flush(8);
   assert.equal(s.qa('.toast.err').length, 0, 'kein Fehler vorab, nur die Auswahl');
   assert.match(s.q('dialog[open] h2').textContent, /In welches Hörspiel/);
-  assert.ok(!s.q('dialog[open]').textContent.includes('Überraschung'), 'die Überraschungs-Serie ist kein Ziel');
+  assert.ok(s.q('dialog[open] [data-serie="s3"]'), 'die alte Serie (Altwert `typ`) ist ein Ziel wie jede andere');
   s.q('dialog[open] [data-serie="s1"]').click();
   await warte(30); await s.flush(8);
   assert.equal(s.m.letzter('tobibox/papierkorb/restore').serie_id, 's1');
