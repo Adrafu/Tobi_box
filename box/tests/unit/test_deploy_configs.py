@@ -202,6 +202,7 @@ def test_tobiboxd_notify_und_neustartwerte():
     assert u["Service"]["Restart"] == ["on-failure"]
     assert u["Service"]["RestartSec"] == ["3"]
     assert u["Service"]["TimeoutStartSec"] == ["300"]
+    assert "TimeoutStopSec" not in u["Service"]  # B14: bei der Vorgabe (90 s) bleiben; ein früheres SIGKILL schnitte das Speichern beim Beenden ab
     assert u["Service"]["StandardOutput"] == ["journal"]
     assert u["Unit"]["StartLimitIntervalSec"] == ["120"]
     assert u["Unit"]["StartLimitBurst"] == ["5"]

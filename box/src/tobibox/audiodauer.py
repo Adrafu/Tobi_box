@@ -25,8 +25,11 @@ _MP3_PRUEF_BYTES = 256 * 1024  # so viel von den ersten Frames wird auf wechseln
 _RATEN = {1: (44100, 48000, 32000), 2: (22050, 24000, 16000), 3: (11025, 12000, 8000)}
 
 
-def dauer_s(pfad: str | Path) -> float | None:
-    """Dauer in Sekunden oder ``None`` (unbekannt)."""
+def dauer_s(pfad: str | Path, *, strikt: bool = False) -> float | None:
+    """Dauer in Sekunden oder ``None`` (unbekannt).
+
+    ``strikt``: Ein Lesefehler des Dateisystems (``OSError``, etwa EIO oder zu viele offene Dateien) wird weitergegeben statt als „unbekannt“ zu gelten
+    (B14: Der Zwischenspeicher der Dauern darf einen vorübergehenden Fehler nicht als ``null`` festhalten). Ein unbekanntes oder kaputtes Format ist weiter ``None``."""
     pfad = Path(pfad)
     endung = pfad.suffix.lower()
     try:
@@ -38,7 +41,11 @@ def dauer_s(pfad: str | Path) -> float | None:
             return _mp4(pfad)
         if endung == ".flac":
             return _flac(pfad)
-    except (OSError, EOFError, wave.Error, struct.error, ValueError, ZeroDivisionError):
+    except (EOFError, wave.Error, struct.error, ValueError, ZeroDivisionError):
+        return None
+    except OSError:
+        if strikt:
+            raise
         return None
     return None
 
@@ -53,6 +60,15 @@ def _wav(pfad: Path) -> float | None:
         return _positiv(w.getnframes() / rate) if rate else None
 
 
+#: Rechenweg dieses Bausteins (``data-model.md``, ``var/dauern.json``): Wird er so geändert, dass für dieselbe Datei eine andere Dauer
+#: herauskommen kann, wird die Zahl erhöht; der Zwischenspeicher der Dauern gilt dann als leer. Der kurze Lesepfad bei MP3 (B14, F)
+#: ändert das Ergebnis nicht und lässt sie deshalb stehen.
+VERFAHREN = 1
+
+_MP3_KURZ_BYTES = 16 * 1024  # B14: erst nur so viel lesen; steht dort ein Xing-/Info-Kopf, ist die Datei fertig (sonst wie bisher bis 256 KB)
+_WEITER = object()  # ``_mp3_aus_puffer``: im kurzen Lauf nicht zu entscheiden, es muss der volle Puffer gelesen werden
+
+
 def _mp3(pfad: Path) -> float | None:
     groesse = pfad.stat().st_size
     with open(pfad, "rb") as f:
@@ -61,9 +77,20 @@ def _mp3(pfad: Path) -> float | None:
         if kopf[:3] == b"ID3" and len(kopf) == 10:
             start = 10 + ((kopf[6] & 0x7F) << 21 | (kopf[7] & 0x7F) << 14 | (kopf[8] & 0x7F) << 7 | (kopf[9] & 0x7F))
         f.seek(start)
-        puffer = f.read(_MP3_PRUEF_BYTES)
+        puffer = f.read(_MP3_KURZ_BYTES)
+        if len(puffer) >= _MP3_KURZ_BYTES:  # es gäbe mehr zu lesen: erst prüfen, ob der Xing-/Info-Kopf schon reicht
+            ergebnis = _mp3_aus_puffer(puffer, start, groesse, False, nur_kopf=True)
+            if ergebnis is not _WEITER:
+                return ergebnis  # type: ignore[return-value]
+            f.seek(start)
+            puffer = f.read(_MP3_PRUEF_BYTES)
         f.seek(max(0, groesse - 128))
         id3v1 = f.read(128)[:3] == b"TAG" and groesse >= 128
+    return _mp3_aus_puffer(puffer, start, groesse, id3v1)  # type: ignore[return-value]
+
+
+def _mp3_aus_puffer(puffer: bytes, start: int, groesse: int, id3v1: bool, *, nur_kopf: bool = False) -> float | None | object:
+    """Dauer aus dem Puffer ab ``start``. ``nur_kopf``: nur der Xing-/Info-Kopf zählt; alles andere gibt ``_WEITER`` zurück."""
     i = 0
     while i + 4 <= len(puffer):
         if puffer[i] == 0xFF and (puffer[i + 1] & 0xE0) == 0xE0:
@@ -81,16 +108,20 @@ def _mp3(pfad: Path) -> float | None:
                     versatz = 4 + (17 if mono else 32)
                 else:
                     versatz = 4 + (9 if mono else 17)
+                if nur_kopf and i + versatz + 12 > len(puffer):
+                    return _WEITER  # Kopf reicht über das Pufferende: im vollen Lauf entscheiden
                 kopf_x = puffer[i + versatz : i + versatz + 12]
                 if kopf_x[:4] in (b"Xing", b"Info") and kopf_x[7] & 1:
                     frames = struct.unpack(">I", kopf_x[8:12])[0]
                     return _positiv(frames * samples / rate)
+                if nur_kopf:
+                    return _WEITER
                 if _bitrate_wechselt(puffer, i):
                     return None  # variable Bitrate ohne Kopf: die Dauer ist nicht zu berechnen
                 ende = groesse - (128 if id3v1 else 0)
                 return _positiv((ende - (start + i)) * 8 / (kbit * 1000))
         i += 1
-    return None
+    return _WEITER if nur_kopf else None
 
 
 def _frame_kopf(puffer: bytes, i: int) -> tuple[int, int, int, int, int] | None:

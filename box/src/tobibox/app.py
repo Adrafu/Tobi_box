@@ -50,6 +50,7 @@ import logging
 import os
 import signal
 import sys
+import threading
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
@@ -63,6 +64,8 @@ from . import events as ev
 from .clock import SystemUhr, Uhr
 from .auswahl import AuswahlSpeicher, scanne_lokal, weicht_ab
 from .ausgang import Ausgang
+from .dauerspeicher import NAME as DAUERN_DATEI
+from .dauerspeicher import DauerSpeicher
 from .controls import Bedienung, GpioTreiber
 from .gehoert_puffer import GehoertPuffer
 from .ha import Ha
@@ -196,6 +199,9 @@ class App:
         self.konfig_store = KonfigStore(zustand)
         self.auswahl = AuswahlSpeicher(zustand)  # ``var/auswahl.json`` (Auswahl je Box); ``ha`` und ``sync`` teilen ihn
         self.bibliothek = library.Bibliothek((), "keine")
+        self.dauern = DauerSpeicher(Path(zustand) / DAUERN_DATEI)  # ``var/dauern.json``: Dauern je Track, damit Start und Neuladen nicht jede Datei öffnen (B14)
+        self._bereit_gesendet = False  # ab ``Bereit`` gehört das Beenden dem normalen Weg (``beende``), nicht dem Abbruch des Starts (B14)
+        self._abbruch_laden = threading.Event()  # ``anhalten`` setzt es; ``lade_bibliothek`` (Thread) endet dann schnell, ohne zu schreiben (B14)
         # ``leser.geraet = "sim"``: kein Leser, die Leser-Ereignisse kommen aus ``sim`` (12.2: ``simulation``)
         self.status = Statussammler(leser_simulation=konfig.leser.simulation)
         self.status.auswahl_wartet = self.auswahl.wartet_aktiv  # ``sync.ergebnis = wartet_bestaetigung`` (12.1)
@@ -775,9 +781,14 @@ class App:
             return  # läuft schon; sie liest den Stand von jetzt
         self._bibliothek_laedt = True
         try:
-            self.bibliothek = await asyncio.to_thread(library.lade_bibliothek, self.konfig.pfade.medien, folgen_ziele=self.auswahl.folgen_ziele())
+            self.bibliothek = await asyncio.to_thread(
+                library.lade_bibliothek, self.konfig.pfade.medien, folgen_ziele=self.auswahl.folgen_ziele(),
+                dauern=self.dauern, abbruch=self._abbruch_laden,
+            )
             self.ereignisse.put_nowait(self.bibliothek.ereignis())
             eventlog.logge("app", "INFO", "bibliothek", "neu_geladen", daten={"serien": len(self.bibliothek.serien)})
+        except library.LadenAbgebrochen:
+            eventlog.logge("app", "INFO", "bibliothek", "abgebrochen")  # Dienst endet während des Neuladens
         finally:
             self._bibliothek_laedt = False
 
@@ -1181,12 +1192,20 @@ class App:
     # ------------------------------------------------------------------
 
     def anhalten(self) -> None:
+        self._abbruch_laden.set()  # ein laufendes Laden der Bibliothek (Thread) endet je Ordner und Track
         self._stopp.set()
 
     async def starte(self) -> None:
         """Daten laden, Kern starten, Leser und Player starten, ``READY=1`` melden."""
         try:
             await self._starte()
+        except (asyncio.CancelledError, library.LadenAbgebrochen):
+            if self._stopp.is_set():  # Beenden während des Starts (B14): kein Fehler
+                eventlog.logge("app", "INFO", "start", "abgebrochen")
+            else:
+                eventlog.logge("app", "ERROR", "start", "fehler")
+            await self._raeume_auf()
+            raise
         except BaseException:
             eventlog.logge("app", "ERROR", "start", "fehler")
             await self._raeume_auf()
@@ -1196,7 +1215,10 @@ class App:
         eventlog.logge("app", "INFO", "start", "ok", daten={"version": __version__})
         raeume_auf(self.konfig.pfade.zustand)  # Reste halber Schreibvorgänge: nur hier, nie zur Laufzeit
         await asyncio.to_thread(self.auswahl.laden)  # ``var/auswahl.json``: auch ohne Netz (5.1); vor der Bibliothek (B4: Folgen-Ziele)
-        self.bibliothek = await asyncio.to_thread(library.lade_bibliothek, self.konfig.pfade.medien, folgen_ziele=self.auswahl.folgen_ziele())
+        self.bibliothek = await asyncio.to_thread(
+            library.lade_bibliothek, self.konfig.pfade.medien, folgen_ziele=self.auswahl.folgen_ziele(),
+            dauern=self.dauern, abbruch=self._abbruch_laden,
+        )
         self.outbox.laden()  # offene Meldungen (unknown.json) bleiben über den Neustart
         self.gehoert.laden(self.uhr.jetzt())  # gehoert.json: eine offene Sitzung (Absturz, Strom weg) wird zur Zeile ``abbruch``
         if self.outbox.offen():
@@ -1227,6 +1249,7 @@ class App:
         self._loop = asyncio.get_running_loop()
         # Kopfhörer: erste Messung nach ``GeraeteEinstellungen`` (sie stehen vorn in der Schlange), vor ``Bereit``
         await self.buchse.start()
+        self._bereit_gesendet = True  # kein ``await`` bis zu ``Bereit``: ab hier können Tobies spielen, ein Beenden muss ``beende`` durchlaufen
         self.ereignisse.put_nowait(ev.Bereit(fruehton=self._fruehton_auswerten(), strom_warten=self._strom_misst_selbst()))
         if self._leser_strom_wieder is not None:
             # wiederhergestellter Strom des simulierten Lesers: erste Messung dieser Quelle (``idle``: keine Andock-Rückmeldung)
@@ -1360,6 +1383,7 @@ class App:
 
     async def _raeume_auf(self) -> None:
         """Alles stoppen, jeder Schritt unabhängig: Aufgaben, Player, Töne, Leser."""
+        self._abbruch_laden.set()  # auch ein Neuladen der Bibliothek (Thread) endet, ohne ``var/dauern.json`` zu schreiben
         if self._start is not None and self._start.task is not None:
             self._start.task.cancel()
             self._aufgaben.append(self._start.task)
@@ -1431,7 +1455,27 @@ class App:
         for sig in (signal.SIGTERM, signal.SIGINT):
             with contextlib.suppress(NotImplementedError, RuntimeError):
                 loop.add_signal_handler(sig, self.anhalten)
-        await self.starte()
+        # B14: SIGTERM/SIGINT gelten auch während des Starts (sonst wartet der Dienst, bis die Bibliothek gelesen ist, und systemd tötet ihn)
+        start = asyncio.ensure_future(self.starte())
+        stopp = asyncio.ensure_future(self._stopp.wait())
+        try:
+            await asyncio.wait({start, stopp}, return_when=asyncio.FIRST_COMPLETED)
+        except BaseException:  # ``laufe`` selbst wird abgebrochen: ``starte`` nicht verwaist lassen
+            start.cancel()
+            raise
+        finally:
+            stopp.cancel()
+        if not start.done():
+            if not self._bereit_gesendet:
+                start.cancel()  # vor ``Bereit``: ``starte`` räumt auf und protokolliert ``start``/``abgebrochen``
+                with contextlib.suppress(asyncio.CancelledError, Exception):
+                    await start
+                return
+            await start  # nach ``Bereit`` (kurz vor dem Ende des Starts): zu Ende starten, dann wie sonst beenden
+        try:
+            start.result()
+        except (asyncio.CancelledError, library.LadenAbgebrochen):
+            return  # Beenden während des Starts, ``starte`` hat schon aufgeräumt
         await self._stopp.wait()
         with contextlib.suppress(asyncio.TimeoutError):
             await self.beende()

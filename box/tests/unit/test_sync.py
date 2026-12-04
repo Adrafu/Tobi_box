@@ -786,3 +786,43 @@ async def test_b9_alle_modus_hat_keine_holen_revision(rsync_daemon):
     sy._rsync_lauf = fake
     await sy._rsync_holen(["rsync"])
     assert gesehen == [None]
+
+
+# --- B12: Beenden während MPD noch einliest ---------------------------------------------------------------------
+
+
+def _stub(einlesen):
+    from types import SimpleNamespace
+
+    return SimpleNamespace(_auswahl=None, _geloescht=2, _einlesen=einlesen)
+
+
+def _zeilen(protokoll):
+    return [(z["ebene"], z["ergebnis"]) for z in protokoll.finde("mpd_einlesen", baustein="sync")]
+
+
+@pytest.mark.parametrize(("grund", "ebene"), [("dienst_beendet", "INFO"), ("akku_tiefstand", "WARNING")])
+async def test_b12_warten_laeuft_ab_ist_beim_dienstende_nur_info(grund, ebene, protokoll, monkeypatch):
+    """Der echte Weg: ``einlesen`` braucht länger als das Warten; nur beim Dienstende ist das kein Fehler."""
+    monkeypatch.setattr(s, "EINLESEN_BEENDEN_WARTEN_S", 0.05)
+    abgebrochen = []
+
+    async def einlesen():
+        try:
+            await asyncio.sleep(5)
+        except asyncio.CancelledError:
+            abgebrochen.append(True)
+            raise
+
+    await s.Sync._nach_abbruch(_stub(einlesen), grund)
+    assert _zeilen(protokoll) == [(ebene, "zeit_um")] and abgebrochen == [True]
+
+
+@pytest.mark.parametrize("grund", ["dienst_beendet", "akku_tiefstand"])
+@pytest.mark.parametrize("fehler", [asyncio.TimeoutError(), RuntimeError("mpd weg")])
+async def test_b12_fehler_aus_einlesen_selbst_bleibt_warnung(grund, fehler, protokoll):
+    async def einlesen():
+        raise fehler
+
+    await s.Sync._nach_abbruch(_stub(einlesen), grund)
+    assert _zeilen(protokoll) == [("WARNING", "fehler")]

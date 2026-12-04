@@ -30,6 +30,8 @@ ExecStart=/opt/tobibox/venv/bin/tobiboxd --config /opt/tobibox/config/tobibox.to
 Restart=on-failure
 RestartSec=3
 TimeoutStartSec=300
+# Kein TimeoutStopSec (B14): Es bleibt bei der Vorgabe von systemd (90 s). beende() darf im schlechtesten Fall lange brauchen (Zeiger speichern, Sync abbrechen);
+# ein früheres SIGKILL würde das Speichern abschneiden. Das Hängen beim Start löst der Abbruch in app.laufe.
 StandardOutput=journal
 StandardError=journal
 

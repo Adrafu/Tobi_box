@@ -83,6 +83,7 @@ AKKU_GRENZE_HOTSPOT = HOTSPOT_AKKU_MIN_PROZENT
 MAX_LOESCHEN_PROZENT = 20
 IO_TIMEOUT_S = 60  # rsync ``--timeout``: so lange darf keine Daten fließen
 VERBINDUNG_TIMEOUT_S = 15  # rsync ``--contimeout``
+EINLESEN_BEENDEN_WARTEN_S = 5.0  # ``_nach_abbruch`` bei ``akku_tiefstand`` und ``dienst_beendet``: so lange auf das Ende von ``einlesen`` warten
 ABBRUCH_WARTEN_S = 10.0  # nach SIGTERM so lange warten, dann SIGKILL
 FORTSCHRITT_ABSTAND_S = 1.0
 MPD_EINLESEN_MAX_S = 300.0
@@ -454,11 +455,21 @@ class Sync:
         if self._geloescht > 0 and self._einlesen is not None:
             try:
                 if grund in ("akku_tiefstand", "dienst_beendet"):
-                    await asyncio.wait_for(self._einlesen(), 5.0)
+                    aufgabe = asyncio.ensure_future(self._einlesen())
+                    fertig, _ = await asyncio.wait({aufgabe}, timeout=EINLESEN_BEENDEN_WARTEN_S)
+                    if not fertig:
+                        aufgabe.cancel()
+                        with contextlib.suppress(asyncio.CancelledError, Exception):
+                            await aufgabe
+                        # B12: Das Warten selbst lief ab (nur dieser Fall): bei großer Bibliothek normal, ``update`` ist bei MPD angekommen. Bei Dienstende kein Fehler.
+                        logge("sync", "INFO" if grund == "dienst_beendet" else "WARNING", "mpd_einlesen", "zeit_um",
+                              daten={"grund": grund, "warten_s": EINLESEN_BEENDEN_WARTEN_S})
+                    else:
+                        aufgabe.result()  # ein Fehler aus ``einlesen`` selbst (auch ein ``TimeoutError``) bleibt eine Warnung
                 else:
                     await self._einlesen()
             except (Exception, asyncio.TimeoutError) as fehler:  # noqa: BLE001
-                logge("sync", "WARNING", "mpd_einlesen", "fehler", daten={"detail": repr(fehler)})
+                logge("sync", "WARNING", "mpd_einlesen", "fehler", daten={"detail": repr(fehler), "grund": grund})
 
     def _pruefe_abbruch(self) -> None:
         if self._abbruch_grund is not None:

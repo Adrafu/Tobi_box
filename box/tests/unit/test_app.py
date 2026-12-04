@@ -6,6 +6,7 @@ import asyncio
 import dataclasses
 import json
 import logging
+import time
 
 import pytest
 from conftest import UID_S1, KernHarnisch
@@ -580,3 +581,113 @@ async def test_ohne_simulation_gilt_der_leser_wie_bisher(app):
         assert any(isinstance(b, ev.LeserPing) for b in befehle)  # Abweichung -> PING (Design 9.3)
     finally:
         await a.beende()
+
+
+# --- B14: Beenden während des Starts ---------------------------------------------------------------------------------
+
+
+def langsame_medien(app, monkeypatch, serien=20, folgen=10):
+    """Viele Dateien, jede Dauer braucht 20 ms: das Laden der Bibliothek dauert mehrere Sekunden."""
+    from fixtures.audio import erzeuge_serie
+    from tobibox import audiodauer
+
+    for i in range(serien):
+        erzeuge_serie(app.konfig.pfade.medien, f"l{i:02d}", [f"{j}.wav" for j in range(folgen)], serie_id=f"{i:012d}", dauer_s=0.1)
+    echt = audiodauer.dauer_s
+
+    def langsam(pfad, **kw):
+        time.sleep(0.02)
+        return echt(pfad, **kw)
+
+    monkeypatch.setattr(audiodauer, "dauer_s", langsam)
+
+
+async def test_beenden_waehrend_die_bibliothek_laedt_endet_schnell_ohne_schreiben(app, monkeypatch, protokoll):
+    langsame_medien(app, monkeypatch)
+    lauf = asyncio.create_task(app.laufe())
+    await asyncio.sleep(0.3)  # der Thread liest gerade die Bibliothek
+    assert not lauf.done() and not app.bereit.is_set()
+    t0 = time.monotonic()
+    app.anhalten()
+    await asyncio.wait_for(lauf, 3)
+    assert time.monotonic() - t0 < 1.0  # statt der vollen Ladezeit (mehrere Sekunden)
+    assert not (app.konfig.pfade.zustand / "dauern.json").exists()  # Abbruch schreibt nichts
+    assert "start" not in app.player.aufrufe and "stop" in app.player.aufrufe and "pause_hart" in app.player.aufrufe  # aufgeräumt
+    assert app.toene.gestoppt and app.leser.gestoppt
+    z = [x for x in protokoll.finde("start") if x["ergebnis"] == "abgebrochen"]
+    assert len(z) == 1 and z[0]["ebene"] == "INFO"
+    assert not [x for x in protokoll.zeilen() if x["ebene"] == "ERROR"]
+
+
+async def test_beenden_vor_dem_start_gilt_auch(app):
+    app.anhalten()
+    await asyncio.wait_for(app.laufe(), 3)
+    assert not app.bereit.is_set()
+
+
+async def test_laufe_ohne_beenden_im_start_bleibt_wie_bisher(app):
+    lauf = asyncio.create_task(app.laufe())
+    await asyncio.wait_for(app.bereit.wait(), 3)
+    app.anhalten()
+    await asyncio.wait_for(lauf, 5)
+    assert "pause_hart" in app.player.aufrufe
+
+
+async def test_start_schreibt_den_dauerspeicher_beim_ersten_mal_dann_nicht_mehr(app):
+    datei = app.konfig.pfade.zustand / "dauern.json"
+    await app.starte()
+    try:
+        assert datei.exists() and json.loads(datei.read_text())["schema_version"] == 1
+        inode = datei.stat().st_ino
+    finally:
+        await app.beende()
+    app2 = App(app.konfig, melde_bereit=False)
+    app2.player, app2.leser, app2.toene = FakePlayer(), FakeLeser(), FakeToene()
+    app2.player.app = app2
+    app2.gesehen = []
+    await app2.starte()
+    try:
+        assert datei.stat().st_ino == inode  # nichts geändert, nichts geschrieben
+    finally:
+        await app2.beende()
+
+
+async def test_beenden_nach_bereit_im_start_laeuft_den_normalen_weg(app, monkeypatch):
+    """Ab ``Bereit`` kann gespielt werden: das Beenden darf den Start nicht abbrechen, sondern muss durch ``beende``."""
+    echt = app._starte_stufe_3a
+
+    async def langsam():
+        await asyncio.sleep(0.4)
+        await echt()
+
+    app._starte_stufe_3a = langsam
+    beende = app.beende
+    gerufen = []
+
+    async def merke():
+        gerufen.append(True)
+        await beende()
+
+    app.beende = merke
+    lauf = asyncio.create_task(app.laufe())
+    while not app._bereit_gesendet:
+        await asyncio.sleep(0.01)
+    assert not app.bereit.is_set()  # der Start läuft noch
+    app.anhalten()
+    await asyncio.wait_for(lauf, 5)
+    assert gerufen == [True] and "pause_hart" in app.player.aufrufe
+
+
+async def test_aufraeumen_setzt_den_abbruch_fuer_das_laden(app):
+    await app.starte()
+    await app.beende()
+    assert app._abbruch_laden.is_set()
+
+
+async def test_abbruch_des_neuladens_laesst_alles_wie_es_war(app):
+    alt = app.bibliothek
+    app._abbruch_laden.set()
+    await app._bibliothek_neu_laden()
+    assert app.bibliothek is alt and app._bibliothek_laedt is False
+    assert app.ereignisse.empty()
+    assert not (app.konfig.pfade.zustand / "dauern.json").exists()

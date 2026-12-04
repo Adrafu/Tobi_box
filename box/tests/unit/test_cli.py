@@ -496,3 +496,25 @@ def test_sim_key_headphones_time_ohne_oder_mit_falschem_argument(box, argv):
     with pytest.raises(SystemExit) as e:
         cli.main(["sim", "--config", str(toml), *argv], io.StringIO())
     assert e.value.code == 2
+
+
+def test_status_nutzt_den_dauerspeicher_nur_lesend(box, monkeypatch):
+    """B13/B14: ``status`` öffnet keine Audiodatei, wenn ``var/dauern.json`` passt, und schreibt die Datei nie."""
+    from tobibox import audiodauer, library
+    from tobibox.dauerspeicher import DauerSpeicher
+
+    tmp, toml = box
+    datei = tmp / "var" / "dauern.json"
+    library.lade_bibliothek(tmp / "medien", leise=True, dauern=DauerSpeicher(datei))
+    assert datei.exists()
+    vorher = (datei.read_bytes(), datei.stat().st_ino)
+    monkeypatch.setattr(audiodauer, "dauer_s", lambda p, **kw: pytest.fail("Datei geöffnet"))
+    code, text = lauf("status", "--config", str(toml))
+    assert code == 0 and "Medien:    ok  3 Serien, 7 Folgen" in text
+    assert (datei.read_bytes(), datei.stat().st_ino) == vorher
+
+
+def test_status_ohne_dauerspeicher_schreibt_ihn_nicht(box):
+    tmp, toml = box
+    code, _ = lauf("status", "--config", str(toml))
+    assert code == 0 and not (tmp / "var" / "dauern.json").exists()

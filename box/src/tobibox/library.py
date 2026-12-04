@@ -19,6 +19,7 @@ from __future__ import annotations
 import contextvars
 import json
 import re
+import threading
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -26,6 +27,7 @@ from pathlib import Path
 from typing import Any
 
 from . import audiodauer
+from .dauerspeicher import DauerLauf, DauerSpeicher
 from . import events as ev
 from .eventlog import logge as _logge
 
@@ -207,9 +209,33 @@ def _folgen_ordner(ordner: Path) -> dict[str, tuple[str, ...]]:
     return aus
 
 
-def _dauern(ordner: Path, tracks: dict[str, tuple[str, ...]]) -> dict[str, tuple[float | None, ...]]:
-    """Dauer je Track aus den Kopfdaten der Dateien (Entscheidung I, 09.11.); unbekannt ist ``None``."""
-    return {f: tuple(audiodauer.dauer_s(ordner / t) for t in ts) for f, ts in tracks.items()}
+class LadenAbgebrochen(Exception):
+    """``lade_bibliothek`` wurde über ``abbruch`` beendet (Beenden des Dienstes); es wurde nichts geschrieben."""
+
+
+def _pruefe_abbruch(abbruch: threading.Event | None) -> None:
+    if abbruch is not None and abbruch.is_set():
+        raise LadenAbgebrochen()
+
+
+def _dauern(
+    ordner: Path, tracks: dict[str, tuple[str, ...]], rel: str = "", lauf: DauerLauf | None = None, abbruch: threading.Event | None = None,
+) -> dict[str, tuple[float | None, ...]]:
+    """Dauer je Track aus den Kopfdaten der Dateien (Entscheidung I, 09.11.); unbekannt ist ``None``.
+
+    Mit ``lauf`` (``var/dauern.json``, B14) wird eine Datei mit gleicher Größe und Änderungszeit nicht geöffnet; ``rel`` ist der Serien-Ordner relativ zum Medienordner.
+    ``abbruch`` wird je Track geprüft."""
+    aus: dict[str, tuple[float | None, ...]] = {}
+    for f, ts in tracks.items():
+        dauern: list[float | None] = []
+        for t in ts:
+            _pruefe_abbruch(abbruch)
+            if lauf is None:
+                dauern.append(audiodauer.dauer_s(ordner / t))
+            else:
+                dauern.append(lauf.dauer(ordner / t, f"{rel}/{t}" if rel else t))
+        aus[f] = tuple(dauern)
+    return aus
 
 
 def _lies_serie_json(pfad: Path, ordner_name: str) -> SerieJson | None:
@@ -227,7 +253,10 @@ def _lies_serie_json(pfad: Path, ordner_name: str) -> SerieJson | None:
         return None
 
 
-def _serie_aus_ordner(ordner: Path, medien: Path, folgen_ziele: Mapping[str, frozenset[str]] | None = None) -> tuple[ev.Serie, str] | None:
+def _serie_aus_ordner(
+    ordner: Path, medien: Path, folgen_ziele: Mapping[str, frozenset[str]] | None = None,
+    lauf: DauerLauf | None = None, abbruch: threading.Event | None = None,
+) -> tuple[ev.Serie, str] | None:
     """(Serie, angelegt_am) oder ``None``, wenn der Ordner nicht gespielt wird.
 
     ``folgen_ziele``: Serien-ID -> Folgen, die die Auswahl je Box für diese Serie holt (nur Serien, die **nur** über Folgen-Ziele in der Auswahl stehen)."""
@@ -246,7 +275,7 @@ def _serie_aus_ordner(ordner: Path, medien: Path, folgen_ziele: Mapping[str, fro
                 logge("library", "WARNING", "folge_leer", "uebersprungen", daten={"serie": ordner.name, "folge": n})
         folgen = tuple(sortiere_natuerlich(audio + mit_tracks))
         tracks = {f: (ordner_tracks[f] if f in ordner_tracks else (f,)) for f in folgen}
-        return ev.Serie(ordner.name, ordner.name, "normal", rel, folgen, tracks, _dauern(ordner, tracks)), ""
+        return ev.Serie(ordner.name, ordner.name, "normal", rel, folgen, tracks, _dauern(ordner, tracks, rel, lauf, abbruch)), ""
     gesehen: set[str] = set()
     fehlend: list[str] = []
     folgen_l: list[str] = []
@@ -278,7 +307,7 @@ def _serie_aus_ordner(ordner: Path, medien: Path, folgen_ziele: Mapping[str, fro
     elif fehlend:
         logge("library", "WARNING", "folge_fehlt", "uebersprungen",
               daten={"serie": sj.id, "anzahl": len(fehlend), "beispiele": " | ".join(fehlend[:3])})
-    return ev.Serie(sj.id, sj.name, sj.typ, rel, tuple(folgen_l), tracks, _dauern(ordner, tracks)), sj.angelegt_am  # type: ignore[arg-type]
+    return ev.Serie(sj.id, sj.name, sj.typ, rel, tuple(folgen_l), tracks, _dauern(ordner, tracks, rel, lauf, abbruch)), sj.angelegt_am  # type: ignore[arg-type]
 
 
 _JUENGSTE = datetime.max.replace(tzinfo=timezone.utc)
@@ -293,28 +322,39 @@ def _anlegezeit(text: str) -> datetime:
     return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt
 
 
-def lade_bibliothek(medien: str | Path, *, leise: bool = False, folgen_ziele: Mapping[str, frozenset[str]] | None = None) -> Bibliothek:
+def lade_bibliothek(
+    medien: str | Path, *, leise: bool = False, folgen_ziele: Mapping[str, frozenset[str]] | None = None,
+    dauern: DauerSpeicher | None = None, abbruch: threading.Event | None = None,
+) -> Bibliothek:
     """Alle Serien im Medienordner. Fehler einzelner Ordner stoppen die anderen nicht.
 
     ``leise``: keine Protokollzeilen (für ``tobibox status`` und die Prüfroutine, die nur lesen).
     ``folgen_ziele``: ``AuswahlSpeicher.folgen_ziele()``; fehlende Folgen außerhalb der Ziele sind gewollt weggelassen (B4).
+    ``dauern``: Zwischenspeicher ``var/dauern.json`` (B14); ohne Angabe wird jede Datei geöffnet. Geschrieben wird am Ende, nur bei Änderung und nie nach einem Abbruch.
+    ``abbruch``: wird je Ordner und Track geprüft; ist es gesetzt, endet das Laden mit ``LadenAbgebrochen`` (nichts wird geschrieben).
     """
     if leise:
         marke = _LEISE.set(True)
         try:
-            return lade_bibliothek(medien, folgen_ziele=folgen_ziele)
+            return lade_bibliothek(medien, folgen_ziele=folgen_ziele, dauern=dauern, abbruch=abbruch)
         finally:
             _LEISE.reset(marke)
     medien = Path(medien)
     if not medien.is_dir():
         logge("library", "ERROR", "medienordner_fehlt", "fehler", daten={"pfad": str(medien)})
         return Bibliothek((), "keine")
+    lauf = dauern.beginne(logge, abbruch) if dauern is not None else None
     kandidaten: list[tuple[ev.Serie, str]] = []
     for ordner in sorted((p for p in medien.iterdir() if _ist_ordner_kandidat(p)),
                          key=lambda p: natuerlicher_schluessel(p.name)):
+        _pruefe_abbruch(abbruch)
         try:
-            e = _serie_aus_ordner(ordner, medien, folgen_ziele)
+            e = _serie_aus_ordner(ordner, medien, folgen_ziele, lauf, abbruch)
+        except LadenAbgebrochen:
+            raise
         except Exception as ex:  # ein kaputter Ordner stoppt die anderen nicht
+            if lauf is not None:
+                lauf.uebernimm(ordner.relative_to(medien).as_posix())  # sein Stand im Zwischenspeicher bleibt
             logge("library", "ERROR", "ordner_fehler", "uebersprungen",
                   daten={"ordner": ascii(ordner.name), "detail": f"{type(ex).__name__}: {ex}"})
             continue
@@ -334,6 +374,9 @@ def lade_bibliothek(medien: str | Path, *, leise: bool = False, folgen_ziele: Ma
         serien.append(s)
     serien.sort(key=lambda s: natuerlicher_schluessel(s.ordner))
 
+    _pruefe_abbruch(abbruch)
+    if lauf is not None:
+        lauf.beende()  # nur bei Änderung (neu, geändert, weggefallen); ein Fehler beim Schreiben ist nie tödlich
     ergebnis = tuple(serien)
     status = ueberraschung_status(ergebnis)
     if status != "ok":

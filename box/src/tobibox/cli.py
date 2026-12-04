@@ -27,7 +27,7 @@ from typing import TextIO
 
 from . import __version__
 from . import config as konfig_modul
-from . import library, outbox, selftest, store
+from . import dauerspeicher, library, outbox, selftest, store
 from .protocol import PROTO_UNTERSTUETZT
 from .sim import SOCKET_NAME, SocketPfadZuLang, pruefe_socket_pfad
 
@@ -112,7 +112,8 @@ def frage_dienst(zustand: Path) -> dict | None:
 def sammle_status(kfg: konfig_modul.BoxKonfig) -> dict:
     """Prüfpunkte als Wörterbuch (auch für Tests)."""
     # Medien und Speicher misst ``selftest`` (eine Stelle für 12.3); das Lesen schreibt keine Protokollzeilen.
-    messung = selftest.messe(kfg.pfade.medien)
+    # B13/B14: die Dauern aus ``var/dauern.json`` nur lesen (``status`` schreibt nie, auch nicht als anderer Benutzer ohne Schreibrecht); ohne Zugriff wie bisher
+    messung = selftest.messe(kfg.pfade.medien, dauern=dauerspeicher.DauerSpeicher(kfg.pfade.zustand / dauerspeicher.NAME, nur_lesen=True))
     bib = messung.bibliothek or library.Bibliothek((), "keine")
 
     zustand = kfg.pfade.zustand

@@ -19,6 +19,7 @@ from pathlib import Path
 
 from . import events as ev
 from . import library
+from .dauerspeicher import DauerSpeicher
 
 SPEICHER_MIN_FREI_MB = 500
 PUNKTE = ("leser", "medien", "netz", "speicher")
@@ -114,10 +115,11 @@ class Messwerte:
         return None if self.bibliothek is None else tuple(self.bibliothek.serien)
 
 
-def messe(medien: str | Path, bibliothek: library.Bibliothek | None = None) -> Messwerte:
+def messe(medien: str | Path, bibliothek: library.Bibliothek | None = None, dauern: DauerSpeicher | None = None) -> Messwerte:
     """Medienordner und freien Platz messen, ohne Protokollzeilen und ohne Änderungen.
 
     ``bibliothek``: die schon geladene Bibliothek des Dienstes; ohne Angabe wird der Ordner gelesen.
+    ``dauern``: Zwischenspeicher der Dauern (B14); ``tobibox status`` gibt ihn nur lesend (``nur_lesen=True``), sonst öffnete es jede Datei.
     """
     medien = Path(medien)
     lesbar = medien.is_dir() and os.access(medien, os.R_OK | os.X_OK)
@@ -127,7 +129,7 @@ def messe(medien: str | Path, bibliothek: library.Bibliothek | None = None) -> M
         bib = bibliothek
     else:
         try:
-            bib = library.lade_bibliothek(medien, leise=True)
+            bib = library.lade_bibliothek(medien, leise=True, dauern=dauern)
         except OSError:
             bib = None
     return Messwerte(bib, freier_platz_mb(medien if medien.exists() else medien.parent))
