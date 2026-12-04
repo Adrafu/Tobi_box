@@ -126,8 +126,9 @@ Vor A3 bis A10 gilt immer zuerst, wie heute: Warten auf die Strom-Messung (HW8),
 | A6 | Zuordnung da, Bibliothek noch nicht geladen | `wartet_daten` | `pausiert` (wartet) |
 | A7 | Zuordnung da, Ziel spielbar | wie heute (spielt; bei `kein_selbststart` still mit Ziel; unter „stumm“ `gehalten`) | wie heute |
 | A8 | Ziel fehlt, nicht „stumm“, nicht `kein_selbststart` | Warten am Anfang wie W1; `medien_art`, bei `nur_lesezeichen` `k3_seit` setzen | Warten |
-| A9 | Ziel fehlt, „stumm“ | `TonSpielen("hinweis")`, `SyncBedarf` ohne Ziel (E8) | `gehalten`, Stillsein `fehlt` |
-| A10 | Ziel fehlt, `kein_selbststart` | kein Ton, `SyncBedarf("ziel_fehlt", ziel)` (P10) | Stillsein `fehlt` |
+| A9 | Ziel fehlt (Art `serie_fehlt` oder `folge_fehlt`), „stumm“ | `TonSpielen("hinweis")`, `SyncBedarf` ohne Ziel (E8) | `gehalten`, Stillsein `fehlt` |
+| A10 | Ziel fehlt (Art `serie_fehlt` oder `folge_fehlt`), `kein_selbststart` | kein Ton, `SyncBedarf("ziel_fehlt", ziel)` (P10) | Stillsein `fehlt` |
+| A10a | nur Lesezeichen fehlt (`nur_lesezeichen`), „stumm“ oder `kein_selbststart` | wie heute: nächste vorhandene Folge still setzen (`_ziel_still_vorbereiten`), nie Stillsein (P2) | `pausiert` mit Ziel (unter „stumm“ `gehalten`) |
 | A11 | Ende des Lernwartens, Tobie nicht gelernt | wie A4 bis A10, ohne zweite Meldung (der Tobie ist schon gemeldet) | je nach Fall |
 
 Leere Serie ohne `soll`: wie heute Fehlerton `serie_leer`.
@@ -160,7 +161,7 @@ sofort starten).
 | W7 | `ZielHolen(ende)`, Art `nur_lesezeichen` | nächste vorhandene Folge; Folgen-Tobie ohne weiteren Track: wie W8 | `spielt` |
 | W8 | `ZielHolen(ende)`, nichts spielbar (Serie fehlt, Folgen-Ziel fehlt, Folgen-Tobie ohne weiteren Track) | `holen` löschen; `TonSpielen("fehlt")`, wenn nicht `still_angesagt` | Stillsein `fehlt` |
 | W9 | 10 min ohne Fortschritt, Bezug `max(holen_seit, letzte_datei)` (Takt) | wie `ZielHolen(ende)` (W7 bzw. W8) | je nach Art |
-| W10 | `StummBeginnt`, `LernenGeaendert(True)`, `HerunterfahrenAngefordert`, `DienstEndet` | Warten beenden ohne Ton | Stillsein `fehlt` (unter „stumm“ `gehalten`) |
+| W10 | `StummBeginnt`, `LernenGeaendert(True)`, `HerunterfahrenAngefordert`, `DienstEndet` | Warten beenden ohne Ton; bei `nur_lesezeichen` nächste vorhandene Folge still setzen (wie A10a) | Stillsein `fehlt` bzw. `pausiert` mit Ziel (unter „stumm“ `gehalten`) |
 | W11 | `KonfigGeladen`, Zuordnung entfernt | `Melden("unbekannt")`; `TonSpielen("unbekannt")`, wenn nicht `still_angesagt` | Stillsein `ohne_zuordnung` |
 | W12 | `KonfigGeladen`, Zuordnung zeigt anders / gleich | wie W1 Rev. 3 | wie W1 |
 | W13 | `REMOVED`, Hauptknopf, Vor, Zurück | wie W1 Rev. 3 | wie W1 |
@@ -185,10 +186,10 @@ kommt nie ins Stillsein und behält seinen Zeiger. Unter „stumm“ wie W1 (kei
 | S9 | `fehlt` | `BibliothekGeladen`, Ziel jetzt spielbar, `selbststart_erlaubt` | `TonSpielen("holen")`, Abspielen ab Lesezeichen | `spielt` |
 | S10 | `fehlt` | `BibliothekGeladen`, Ziel jetzt spielbar, nicht erlaubt | `_ziel_still_vorbereiten`; der nächste Hauptknopf spielt | `pausiert` mit Ziel (unter „stumm“ `gehalten`) |
 | S11 | `fehlt` | `BibliothekGeladen`, Serie jetzt da, nur Lesezeichen fehlt, `selbststart_erlaubt` | wie A8 (`k3_seit` setzen), `aus_still` | Warten |
-| S12 | beliebig | Hauptknopf kurz, nicht Lernmodus | Ansage wiederholen (höchstens alle 10 s); bei `fehlt` zusätzlich `SyncBedarf("ziel_fehlt", ziel)`, unter „stumm“ Ton `hinweis` und `SyncBedarf` ohne Ziel | unverändert |
+| S12 | beliebig | Hauptknopf kurz, nicht Lernmodus | `kein_selbststart` löschen (der Druck zeigt: das Kind will hören); Ansage wiederholen (höchstens alle 10 s); bei `fehlt` zusätzlich `SyncBedarf("ziel_fehlt", ziel)`, unter „stumm“ Ton `hinweis` und `SyncBedarf` ohne Ziel | unverändert |
 | S13 | beliebig | Hauptknopf im Lernmodus, Vor, Zurück, `FolgeZuEnde`, `TrackWechsel`, `PlayerFehler`, Kopfhörer, Gute Nacht | nichts (Player-Ereignisse sind veraltet) | unverändert |
 | S14 | beliebig | `StummBeginnt` | Felder bleiben | `gehalten`, Stillsein |
-| S15 | beliebig | `StummEndet`, `LernenGeaendert(False)` | Ziel inzwischen spielbar: `_ziel_still_vorbereiten` (kein Selbststart); sonst Stillsein | `pausiert` |
+| S15 | beliebig | `StummEndet`, `LernenGeaendert(False)` | Ziel inzwischen spielbar: `_ziel_still_vorbereiten` (kein Selbststart); läuft gerade die Ziel-Phase für `still_ziel` und ist der Selbststart jetzt erlaubt: wie S5; sonst Stillsein | `pausiert` bzw. Warten |
 | S16 | beliebig | `LernenGeaendert(True)` | nichts | unverändert |
 | S17 | beliebig | `REMOVED` | alle Felder aus 5.1 löschen | `pausiert` |
 | S18 | `spielt`, `pausiert` mit Hörspiel | `KonfigGeladen`, Zuordnung entfernt | weiter wie bisher (P6) | unverändert |
@@ -297,6 +298,8 @@ Gleich nach dem Einspielen von HA (ein Zeitpunkt):
   - Neustart-Schutz: Dienst-Neustart mit liegendem Tobie, Konfiguration 10 s später, Zuordnung und Hörspiel da → spielt nicht. Dasselbe für Start durch
     Strom (R2-2). Neustart, Zuordnung kommt während er liegt → kein Start (Ü6).
   - S4-Warten endet nie im Stillsein; der Zeiger bleibt (R2-3).
+  - Nur Lesezeichen fehlt unter „stumm“, nach Neustart oder bei `StummBeginnt` im Warten: nächste Folge still gesetzt, nie Stillsein, nie Ton `fehlt` (A10a, W10).
+  - Hauptknopf im Stillsein nach Neustart löscht `kein_selbststart`; kommt das Hörspiel danach, startet es (S12).
   - Konfiguration zuerst ohne Zuordnung → Ansage sofort, nicht nach 15 s (R2-5).
 - **Ring:** `still` blau pulsierend, gedämpft, Vorrang (über Pause, unter `laedt` und „stumm“), Leerlauf mit liegendem Tobie, unter „stumm“ kein Pulsieren.
 - **`app`** mit echter `ZielVermittlung`: offenes Ziel überlebt `regel`, `offline`; Stillsein → Ziel-Phase → Warten → Start mit Ton `holen` (CUJ).
@@ -315,6 +318,7 @@ Gleich nach dem Einspielen von HA (ein Zeitpunkt):
 - **R4 Abnahme W1:** Die Schritte zum Rückfall (W1-4 Schritte 4 und 5) prüfen wir nach diesem Bau neu.
 - **R5 Vormerkung „nächster neuer Tobie“:** erst „kenne ich noch nicht“, Sekunden später das Hörspiel. Bleibt (OH14).
 - **R6 Selbststart unter Gute Nacht** (Ü7): Ein Hörspiel kann am Abend leise von selbst starten, wenn es während Gute Nacht ankommt. Gewollt.
+- **R7 Bibliothek langsamer als 15 s** (D4): Die Box sagt kurz „noch nicht auf der Box“, obwohl das Hörspiel da ist; mit `BibliothekGeladen` startet es von selbst (S9). Selten, hingenommen.
 
 ## 10. Arbeitspakete (Vorschlag)
 
