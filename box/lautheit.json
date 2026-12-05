@@ -99,12 +99,12 @@
       "lufs": -18.33
     },
     "sounds/sprache/fehlt.wav": {
-      "sha256": "f9923f9108d69a8f7eb01dbc7865fda7d628211788dd7efbbc0f177796bfa62e",
-      "lufs": -18.0
+      "sha256": "fb80b8be2a76a7a3ae3c65b7013d42f9ad2c41b364179928cc08f0eaa6850b65",
+      "lufs": -18.04
     },
     "sounds/sprache/gesperrt.wav": {
-      "sha256": "4c5860a80d2486d757e2fb3fc99b38a3033bd227c3b38eb475b7f4d2b025a2f9",
-      "lufs": -18.0
+      "sha256": "b90ef94fbd415582914420cab22b1aa1d3d45e374174f8529d606e44b929d65c",
+      "lufs": -18.39
     },
     "sounds/sprache/gute_nacht.wav": {
       "sha256": "225845c53b703c0e3fad7bcb4f84f949729549e1d067496f0f4ad8ca494b0493",
@@ -179,8 +179,8 @@
       "lufs": -18.17
     },
     "sounds/sprache/unbekannt.wav": {
-      "sha256": "bf0dd4fb40a79bd53a3a1b7782a173b657849f95baf502d677099c8e83cc9328",
-      "lufs": -18.0
+      "sha256": "4557ae6db8b90764682f6a3149695202910fc2dc2dbc7379e59510599549f071",
+      "lufs": -18.4
     },
     "sounds/start.wav": {
       "sha256": "01c2ea94f0f5d166847ae3fbe219f0d6bac158cc52e9665f6a3e37ebace66104",

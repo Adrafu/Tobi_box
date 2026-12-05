@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Erzeugt die gesprochenen Box-Töne und die gesprochenen Testmedien reproduzierbar.
 
-    python tools/make_sprache.py [--stimme PFAD.onnx | --engine espeak] [--nur toene|medien]
+    python tools/make_sprache.py [--stimme PFAD.onnx | --engine espeak] [--nur toene|medien] [--nur-ton NAME ...]
 
 Ergebnis (wird committet, nur freie Stimme, keine fremden Inhalte):
 
@@ -283,14 +283,17 @@ def serie_json(ordner: Path, key: str, folgen: list[str]) -> None:
     (ordner / "serie.json").write_text(json.dumps(daten, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
-def erzeuge_toene(stimme: Stimme, ziel: Path) -> list[Path]:
+def erzeuge_toene(stimme: Stimme, ziel: Path, nur: list[str] | None = None) -> list[Path]:
+    """Alle Töne schreiben; mit ``nur`` (Namen aus ``TOENE``) nur diese, alle anderen Dateien bleiben unberührt."""
     aus = []
-    for name in TOENE_OHNE_SPRACHE:
+    for name in TOENE_OHNE_SPRACHE if nur is None else ():
         p = ziel / f"{name}.wav"
         p.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(WURZEL / "sounds" / f"{name}.wav", p)
         aus.append(p)
     for name, text in TOENE.items():
+        if nur is not None and name not in nur:
+            continue
         p = ziel / f"{name}.wav"
         schreibe_wav(p, stille(VORLAUF_S) + stimme.sprich(text))  # Vorlauf: die Tonausgabe am Mac verschluckt den Anfang
         aus.append(p)
@@ -359,9 +362,18 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--stimme", type=Path, help="Piper-Modelldatei (.onnx); ohne Angabe Download nach --cache")
     p.add_argument("--cache", type=Path, default=Path.home() / ".cache" / "tobibox-piper")
     p.add_argument("--nur", choices=("toene", "medien"))
+    p.add_argument("--nur-ton", action="append", metavar="NAME",
+                   help="nur diesen Box-Ton neu erzeugen (mehrfach möglich, Namen aus TOENE); setzt --nur toene")
     p.add_argument("--toene-ziel", type=Path, default=WURZEL / "sounds" / "sprache")
     p.add_argument("--medien-ziel", type=Path, default=WURZEL / "medien-sprache")
     a = p.parse_args(argv)
+    if a.nur_ton:
+        unbekannt = [n for n in a.nur_ton if n not in TOENE]
+        if unbekannt:
+            p.error(f"unbekannter Ton: {', '.join(unbekannt)} (möglich: {', '.join(TOENE)})")
+        if a.nur not in (None, "toene"):
+            p.error("--nur-ton passt nur zu --nur toene")
+        a.nur = "toene"
     if shutil.which("ffmpeg") is None:
         p.error("ffmpeg fehlt")
     if a.engine == "espeak" and shutil.which("espeak-ng") is None:
@@ -373,7 +385,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"Stimme: {stimme.beschreibung()}")
     dateien: list[Path] = []
     if a.nur in (None, "toene"):
-        dateien += erzeuge_toene(stimme, a.toene_ziel)
+        dateien += erzeuge_toene(stimme, a.toene_ziel, a.nur_ton)
     if a.nur in (None, "medien"):
         dateien += erzeuge_medien(stimme, a.medien_ziel)
     for d in dateien:
