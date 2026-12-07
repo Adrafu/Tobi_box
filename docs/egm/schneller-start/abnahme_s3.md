@@ -1,0 +1,36 @@
+# Schneller Start: Abnahme S3 an Box 1
+
+Stand 07.12. · **Geplant** · Projektleitung · Grundlage: `docs/designs/schneller-start.md` Abschnitt 9 (Abnahme 1 bis 11), Betrieb `docs/betrieb/box-kopien.md`.
+
+Wir gehen die Schritte **gemeinsam im Chat** durch, einen nach dem anderen (CLAUDE.md). Jeder Schritt nennt Befehle und was Tobias sehen oder
+hören soll. Ergebnisse trägt die Projektleitung hier ein. Nichts wird nebenher im HA geändert.
+
+## Festlegungen der Projektleitung (PL, 07.12.)
+
+- **Reihenfolge ist Pflicht (Design 11):** erst Box 1, prüfen, dann HA. Zwischen beiden sieht die neue Box keine `kopien` und verhält sich wie bisher.
+- **Testfolgen:** zwei bis drei lange Einzeldateien aus der Bibliothek, die nicht den Kindern zugeordnet sind, dazu eine erzeugte Datei mit Kapiteln
+  (`box/tools/testkopie.py --erzeuge-quelle`, über die HA-Seite als Test-Serie hochgeladen). Für den Copy-Zweig eine Folge mit fester Bitrate höchstens 160 kbit/s,
+  falls es eine gibt; sonst eine erzeugte (P55). Test-Tobies sind freie NFC-Karten.
+- **Hotspot:** Profil `preconfigured` (`sudo nmcli connection up "preconfigured"`), zurück mit dem Heim-Profil.
+- **Protokolle:** Box `journalctl -u tobiboxd -f -o cat` (UTC, Ortszeit +1); HA über die Protokoll-Seite.
+
+## Schritte
+
+| Nr. | Schritt | Soll | Ergebnis |
+|---|---|---|---|
+| 0 | Vorbereitung (PL) | S0 bis S2 gebaut, Code-Reviews behoben, Tests grün, gepusht | Erledigt (07.12.): S0 `eca5733`, `8b19f94`; S2 HA `92c6033` (Python 2840 grün, 1 rot ogg, Umgebung; jsdom 1028); S1 Box `1d60754` (Unit-Tests grün, volle Reihe zuvor 4450 grün, 2 bekannte Echtzeit-Wackler) |
+| 1 | Box 1 aktualisieren | Zuhause. `cd ~/Tobi_box && git pull && sudo deploy/pi/install.sh`. Dienst „bereit“, kein ERROR. Status meldet `boxkopie` in `box_faehig` | |
+| 2 | HA einspielen und neu starten | Über das HA-Terminal von GitHub wie bisher; Neustart nur nach Tobias' Ja. HA-Protokoll zeigt die ffmpeg-Fähigkeiten (E7); Technik-Seite zeigt Schlange und keinen Grund (Abnahme 1) | |
+| 3 | Kopie entsteht | Testfolgen in der Bibliothek; HA baut (Bestandslauf oder Befehl 45 „neu erzeugen“). Folge zeigt „vorbereitet“; auf dem NAS liegt `.box/<folge>/` mit Stücken und `stuecke.json`; Rechenzeit festhalten (Abnahme 1). `rsgain` ändert `.box` nicht (10). `ffprobe` aller Stücke: nur ReplayGain-Tags, gleich (11). Rechte und QNAP-Index (2) | |
+| 4 | Zuhause, Folge fehlt | Test-Tobie auf eine fehlende Testfolge mit Kopie: Hörspiel **unter 10 s** (Abnahme 3) | |
+| 5 | Hotspot, Fall A | Neue Folge, Start bei Stück 1: **unter 30 s** (Abnahme 4) | |
+| 6 | Hotspot, Fall B | Lesezeichen mitten im Original (z. B. 40 min) einer Folge, die noch als Original auf der Box liegt; nach dem Umstieg an derselben Stelle (±3 s), **unter 30 s** (Abnahme 6) | |
+| 7 | Übergänge | Drei Stückgrenzen anhören, darunter ein Kapitelschnitt mitten im Ton und je ein Fall aus Neu-Kodieren und Copy-Zweig; keine hörbare Lücke, Lautstärke wie sonst (Abnahme 5) | |
+| 8 | Knöpfe | Alle drei Zeilen der Tabelle 6, „zurück“ auf allen vier Wegen und „zurück, zurück“; solange das Original spielt, wie heute (Abnahme 7) | |
+| 9 | Original gelöscht | Nach dem Umstieg ist das Original weg, auch wenn der Tobie liegt, ohne Bestätigung; Platz frei (Abnahme 8) | |
+| 10 | Original ersetzen | In HA das Original einer Testfolge ersetzen: sofort aus `kopien`, Box holt und spielt das Original, alte Kopie bleibt bis 24 h, neue Kopie kommt (Abnahme 9) | |
+
+## Befunde
+
+| Nr. | Befund | Stand |
+|---|---|---|
