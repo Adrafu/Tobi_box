@@ -1,12 +1,12 @@
 # Schneller Start bei langen Einzeldateien: Design
 
-Rev. 3 · 07.12. · **Angenommen (Tobias, 07.12.: „Ja, annehmen“), Vertragsänderungen aus Abschnitt 7 freigegeben (Tobias, 07.12.: „Ja, freigeben“)** · Entstehung: `docs/egm/schneller-start/` (Fakten, Concepts Brief, Entwurf Rev. 1 bis 3, drei Goldfisch-Reviews, `resolve.md`). Grundlage: `concepts_brief.md` (Vorgaben 1 bis 12), `fakten.md` (Verweise `Pfad:Zeile`),
+Rev. 3.1 · 07.12. · **Angenommen (Tobias, 07.12.: „Ja, annehmen“), Vertragsänderungen aus Abschnitt 7 freigegeben (Tobias, 07.12.: „Ja, freigeben“)** · Entstehung: `docs/egm/schneller-start/` (Fakten, Concepts Brief, Entwurf Rev. 1 bis 3, drei Goldfisch-Reviews, `resolve.md`). Grundlage: `concepts_brief.md` (Vorgaben 1 bis 12), `fakten.md` (Verweise `Pfad:Zeile`),
 `resolve.md` (Entscheidungen R1 bis R6 von Tobias, P1 bis P34 der Projektleitung), `review_goldfisch_rev2.md` (R2-1 bis R2-18).
 Kurzformen wie in `fakten.md`: `dm` = `docs/data-model.md`, `ci` = `docs/protocol/core-interface.md`, `mqtt` = `docs/protocol/mqtt-v1.md`,
 `ws` = `docs/protocol/ha-websocket-v1.md`, `bs` = `docs/designs/box-software.md`, `w1` = `docs/designs/spielen-waehrend-sync.md`,
 `aw` = `docs/designs/auswahl-je-box.md`.
 
-**Rev. 3.1 (07.12., nach S0: P35 bis P45):** Präzisierungen aus dem Bau der Verträge, keine neue Entscheidung von Tobias (`resolve.md`, letzter Abschnitt): Spiegelmodus ohne `.box/` (5.2, P35), Übertrag ohne Rücksprung (5.6, P36), Rückfall der Ziel-Phase nach Aufruf 1 (5.5, P37), Löscharten und „vollständig“ (5.4, P38), `box_faehig` immer (7, P41), nur HA rechnet `auswahl_id` (5.1, P42), HA-Seite (4.4, P44), Testdaten (11, P45). **Pfade (P43):** Die Angaben `ha/…` in diesem Design sind als `homeassistant/custom_components/tobibox/…` zu lesen; für den Bau gilt `docs/egm/schneller-start/fundstellen.md`.
+**Rev. 3.1 (07.12., nach S0: P35 bis P45; Vertragsprüfung P46 bis P53):** Präzisierungen aus dem Bau der Verträge, keine neue Entscheidung von Tobias (`resolve.md`, letzter Abschnitt): Spiegelmodus ohne `.box/` (5.2, P35), Übertrag ohne Rücksprung (5.6, P36), Rückfall der Ziel-Phase nach Aufruf 1 (5.5, P37), Löscharten und „vollständig“ (5.4, P38), `box_faehig` immer (7, P41), nur HA rechnet `auswahl_id` (5.1, P42), HA-Seite (4.4, P44), Testdaten (11, P45). **Pfade (P43):** Die Angaben `ha/…` in diesem Design sind als `homeassistant/custom_components/tobibox/…` zu lesen; für den Bau gilt `docs/egm/schneller-start/fundstellen.md`.
 
 **Rev. 3 gegenüber Rev. 2:** alle Befunde der Goldfisch-Review zur Rev. 2 nach `resolve.md` eingearbeitet (Liste am Ende, „Änderungen in Rev. 3“). Neu vor allem: Voraussetzungen nur fürs Neu-Anlegen und Sperre je Box (4.1),
 Kapitel-Schnitt und Copy-Zweig ohne harten Schnitt (4.2), Entfernen sofort und Löschen später (4.4), Löscharten je Folge mit Art `r` (5.4), kein Z0 und höchstens zwei Aufrufe (5.5),
@@ -174,8 +174,8 @@ Die Boxen melden die Revision nicht zurück; die Frist ist kurz, und der Filter 
 
 | Aktion in HA | Kopie |
 |---|---|
-| Original ersetzt oder geändert (`quelle` passt nicht; geprüft in `medien/pruefen` über `pruefung_signatur` und beim Start, HA7) | **zuerst** aus `kopien` nehmen (neue Auswahl sofort), nach einigen Sekunden `.box/<folge>/` löschen, dann neu bauen |
-| Folge löschen (Papierkorb), Folge verschieben, Serien zusammenführen, „Anders einsortieren“ | Folge aus `kopien` nehmen, nach einigen Sekunden `.box/<folge>/` löschen, Store-Eintrag `boxkopie` entfernen (`uebertrage_folge` nimmt ihn nicht mit) |
+| Original ersetzt oder geändert (`quelle` passt nicht; geprüft in `medien/pruefen` über `pruefung_signatur` und beim Start, HA7) | **zuerst** aus `kopien` nehmen (neue Auswahl sofort), 10 s nach dem Veröffentlichen `.box/<folge>/` löschen, dann neu bauen |
+| Folge löschen (Papierkorb), Folge verschieben, Serien zusammenführen, „Anders einsortieren“ | Folge aus `kopien` nehmen, 10 s nach dem Veröffentlichen `.box/<folge>/` löschen, Store-Eintrag `boxkopie` entfernen (`uebertrage_folge` nimmt ihn nicht mit) |
 | Zusammenführen | die Quell-Serie wird vor dem Papierkorb von `.box/` bereinigt |
 | Wiederherstellen aus dem Papierkorb | nur das Original kommt zurück. Die Platte gilt (P44): HA liest `stuecke.json`, prüft `quelle` gegen das Original und legt den Store-Eintrag neu an („wiedergefunden“); bis dahin ändert sich `kopien` nicht. Sonst Bau anstoßen (neben `self.hub.dauer.anstossen`, `media.py`, Folge und Serie) |
 | Serie ganz in den Papierkorb, Serie wiederherstellen (auch unter anderem Ordnernamen) | `.box/` geht mit dem Serien-Ordner; die Kopien bleiben gültig, weil sie nur vom Namen der Folge abhängen |
@@ -300,7 +300,7 @@ Der Zeiger bleibt (Folge, Track, Position im Track) (`dm:573-585`). Bei einer Fo
 3. **Ziel:** `Ziel` bekommt `lesezeichen_position_s`; das ist die **gespeicherte** Position im Original (P36); `lesezeichen_track` bleibt der wirksame Start (`ci` 3.8, BX3, R2-16).
    Die Ziel-Phase rechnet nach `stuecke.json` (Aufruf 1, 5.5) das Start-Stück aus und holt Stück k und k+1 zuerst. Ist das Lesezeichen abgelaufen (Entscheidung N), ist `lesezeichen_track = 0` und die Position wird nicht benutzt: Start bei Stück 1.
 4. **Fehlt das Stück noch** (Teilfolge), wartet die Sitzung wie heute (S4).
-5. **Rückweg:** Liegt `stuecke.json` lokal noch vor, wenn die Box wieder das Original nimmt (Kopie ungültig), rechnet sie zurück: Position = `start_s[k]` + Position im Stück.
+5. **Rückweg (P48):** Welche Fassung gilt, sagt allein `kopie_art` (Folge darin = Stücke). Die Bibliothek liefert `start_s` für jede Folge mit lokaler `stuecke.json`, auch für eine Kopie ohne Eintrag (sie bleibt 24 h liegen, P21). Zeigt der Zeiger auf Stück k > 0 und die Folge ist nicht in `kopie_art`: Position = `start_s[k]` + Position im Stück; ohne `start_s` beginnt die Folge von vorn.
    Sonst gilt die bestehende Regel (`ci:605-608`, Anfang) als bekannte Grenze.
 6. **Tests:** Position bei `start_s[k]` − 0,1 s, = `start_s[k]`, + 0,1 s, hinter dem Gesamtende; Lesezeichen abgelaufen; Serien- und Folgen-Zeiger; Rücksprung über eine Stückgrenze;
    **Restregel mit übertragenem Zeiger** (Rest 20 s und Rest 200 s); **Lesezeichen 1 s nach einer Stückgrenze** (der Rücksprung bleibt im Stück, bei 0 begrenzt; die Ziel-Phase holt Stück k und k+1).
@@ -339,7 +339,7 @@ Lage und `abschnitt_auto` als Eingabe; der Zustand `abschnitt_auto` liegt in der
 |---|---|
 | `docs/data-model.md` | 5: reservierter Name `.box`, Folge aus Stücken (5.3); neue Datei `stuecke.json` (3.1, mit `kapitel`); 5a: Feld `boxkopie` in `tobibox.medieninfo`, Verhalten von `uebertrage_folge`, `loesche_folge`, `bereinige`, Papierkorb-Größe mit `.box`; 3 `resume.json`: Übertrag (5.6); 1.6 und 10: `.box/` als Schreibbereich von HA in `medien/`; 11: Satz „die Box bekommt immer das Original“ ändern; **`var/teilfolgen.json`**: gilt nur für Ordner-Folgen, nicht für Kopien (5.3); **`var/auswahl.json`**: Feld `kopien` in der gespeicherten Auswahl, Prüfung beim Laden; `var/`: Zeitpunkt „nicht in `kopien` seit“ (5.4) |
 | `docs/protocol/mqtt-v1.md` | 3.9 Auswahl: Feld `kopien` (Prüfregel, Teilmenge), `bytes`, `auswahl_id`, Bündelung nur beim Hinzufügen; 3.3 Status `folge.track` (Stück); **3.3 Wert `boxkopie` in `box_faehig`** (einziger Weg, keine Versionsprüfung, R6, P31) |
-| `docs/protocol/core-interface.md` | 3.8 `Serie`: `kopie_art`, `start_s` je Folge; `Ziel.lesezeichen_position_s` (wirksame Position); 6.3 Übertrag im Zustand beim Laden; „spielende Folge behält ihre Fassung“; 9 Punkt 12 Knöpfe, Zustand `abschnitt_auto` |
+| `docs/protocol/core-interface.md` | 3.8 `Serie`: `kopie_art`, `start_s` je Folge; `Ziel.lesezeichen_position_s` (gespeicherte Position, P36; Vorgabe `None`); 6.3 Übertrag im Zustand beim Laden; „spielende Folge behält ihre Fassung“; 9 Punkt 12 Knöpfe, Zustand `abschnitt_auto` |
 | `docs/protocol/ha-websocket-v1.md` | 14.1/3.1 Fähigkeit `boxkopie`; 14.2/14.7 Folge-Objekt und Medieninfo `boxkopie`; 14.8 Satz zur Box und zu Papierkorb/Umbenennen; Befehl 45 für Box-Kopien; `hello.grenzen` mit Schlange |
 | `docs/designs/box-software.md` | F6 Knöpfe; D6 Lautheit der Stücke; Verweis auf dieses Design |
 | `docs/designs/spielen-waehrend-sync.md` | 5.2/5.3 Ziel-Schritte mit Kopie, kein Z0, höchstens zwei Aufrufe |
@@ -365,7 +365,7 @@ Kein eigener Knopf; „neu erzeugen“ über Befehl 45.
 ## 9. Messungen und Abnahme
 
 **E7 (PL):** Die Integration fragt beim Start ihr ffmpeg ab (`-encoders`, `-filters`, `-muxers`, Option `reservoir`) und schreibt das Ergebnis ins Protokoll. Ohne `libmp3lame`:
-nur schneiden. Ohne `silencedetect` oder `segment`: keine Kopien (Fähigkeit `boxkopie` fehlt), Grund in der Anzeige (F3; im HA-Terminal nicht prüfbar, Schutzmodus bleibt an, R5).
+nur schneiden. Ohne `ffprobe`, `segment` oder `silencedetect`: keine Kopien (Fähigkeit `boxkopie` fehlt), Grund in der Anzeige über `hello.grenzen.boxkopie_grund` (`kein_ffprobe`, `kein_segment`, `kein_silencedetect`, `nur_schneiden`, P51) (F3; im HA-Terminal nicht prüfbar, Schutzmodus bleibt an, R5).
 
 **F4 (vor dem Bau, Tobias am Pi über den Hotspot, P22):** Gemessen werden **beide** Wege des Zeitbudgets (5.5):
 1. **Ein Aufruf:** ein rsync-Aufruf mit drei kleinen Dateien und einem Stück von etwa 2 MB (Fall A).
@@ -432,7 +432,7 @@ Nach dem Resolve der Rev. 2 (`resolve.md`: R6 von Tobias, P20 bis P34 der Projek
 | 5.3 | Soll-Liste immer aus `stuecke.json`; `var/teilfolgen.json` nur für Ordner-Folgen | P23 |
 | 5.4 | Beide Löscharten je Folge, `fest` schützt nicht; Art `r`, zwei Summen, kein 24-h-Protokoll, 20 % gehören zu rsync; „Kopie ohne Eintrag“ erst nach 24 h | P20, P21, P28 |
 | 5.5 | Kein Z0 bei Kopien, höchstens zwei Aufrufe, Budget für beide Fälle; „Datei da“ erst mit gültiger `stuecke.json` | P22, P23 |
-| 5.6 | Übertrag im Zustand beim Laden; beim `Ziel` rechnet nur die Ziel-Phase; wirksame Position; weitere Tests | P24 |
+| 5.6 | Übertrag im Zustand beim Laden; beim `Ziel` rechnet nur die Ziel-Phase; gespeicherte Position (Rev. 3.1, P36); weitere Tests | P24, P36 |
 | 6 | `abschnitt_auto` und eine klare Regel nach Abspielposition; Satz zum Original; `kapitel` für die Knöpfe | P25, P26, P32 |
 | 7 | Tabelle um `var/teilfolgen.json`, `var/auswahl.json`, `box_faehig`, `gehoert.md`, Modulkopf `hoerkopie.py`, `technik.js` ergänzt | P31 |
 | 9 | F4 misst einen und zwei Aufrufe; Bestandslauf vor S3; Abnahme 2, 5, 6, 7, 8, 9 ergänzt, neu 10 und 11; kein Punkt zur alten Box | P22, P26, P27, P30, P32, P34, R6 |

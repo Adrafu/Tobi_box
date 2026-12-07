@@ -69,3 +69,38 @@ def test_cli_nur_ziel(tmp_path, capsys):
     assert (tmp_path / ".box" / "Testfolge.mp3" / "stuecke.json").is_file()
     with pytest.raises(SystemExit):
         tk.main([])
+
+
+def test_regeln_p49(tmp_path):
+    doc = _lies(tk.baue_testkopie(tmp_path, "F.mp3", None, kapitel=True, ohne_ffmpeg=True))
+    ok = json.loads(json.dumps(doc))
+    ok["stuecke"][0]["titel"] = None  # titel null ist auch bei kapitel erlaubt
+    ok["stuecke"][1]["kapitel"] = 1  # gleiche Nummer = weiter geteiltes Kapitel
+    ok["stuecke"][2]["kapitel"] = 5  # Lücken erlaubt (Zusammenlegen)
+    assert tk.pruefe_stuecke(ok) == []
+    schlecht = json.loads(json.dumps(ok))
+    schlecht["stuecke"][2]["kapitel"] = 0
+    assert any("kapitel" in f for f in tk.pruefe_stuecke(schlecht))
+    schlecht = json.loads(json.dumps(ok))
+    schlecht["stuecke"][1]["kapitel"] = 3
+    schlecht["stuecke"][2]["kapitel"] = 2  # fallend
+    assert any("kapitel" in f for f in tk.pruefe_stuecke(schlecht))
+    toleranz = json.loads(json.dumps(ok))
+    toleranz["stuecke"][1]["start_s"] += 0.4  # innerhalb ± 0,5 s
+    assert tk.pruefe_stuecke(toleranz) == []
+    toleranz["stuecke"][1]["start_s"] += 0.2  # 0,6 s daneben
+    assert any("start_s" in f for f in tk.pruefe_stuecke(toleranz))
+    leer = json.loads(json.dumps(ok))
+    leer["stuecke"] = []
+    assert "stuecke" in tk.pruefe_stuecke(leer)
+    erst = json.loads(json.dumps(ok))
+    erst["stuecke"][0]["start_s"] = 1.0
+    assert any("start_s" in f for f in tk.pruefe_stuecke(erst))
+
+
+def test_vierstellige_namen_ab_1000(tmp_path):
+    stuecke = [{"datei": f"{i:04d}.mp3", "start_s": float(i - 1), "dauer_s": 1.0, "bytes": 10, "titel": None} for i in range(1, 1001)]
+    doc = {"v": 1, "kopie_art": "abschnitte", "quelle": {"bytes": 1, "mtime_ns": 1, "dauer_s": 1000.0}, "kbit": 128, "stuecke": stuecke}
+    assert tk.pruefe_stuecke(doc) == []
+    doc["stuecke"][5]["datei"] = "006.mp3"
+    assert any("datei" in f for f in tk.pruefe_stuecke(doc))

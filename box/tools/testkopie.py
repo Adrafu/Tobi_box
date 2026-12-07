@@ -33,6 +33,7 @@ PLATZHALTER_DAUERN = (120.0, 300.0, 300.0)
 PLATZHALTER_BYTES = 2048
 ANZAHL = 3
 KBIT_PLATZHALTER = 128
+START_TOLERANZ_S = 0.5  # data-model.md 5 (P49)
 
 
 def stuecke_json(
@@ -70,34 +71,39 @@ def pruefe_stuecke(doc: Any) -> list[str]:
     st = doc.get("stuecke")
     if not isinstance(st, list) or not st:
         return f + ["stuecke"]
-    erwartet = 0.0
     letzte_nr = 0
+    breite = 4 if len(st) >= 1000 else 3
     for i, s in enumerate(st, 1):
         if not isinstance(s, dict):
             f.append(f"stueck {i}: kein Objekt")
             continue
-        if s.get("datei") != f"{i:03d}.mp3":
+        if s.get("datei") != f"{i:0{breite}d}.mp3":
             f.append(f"stueck {i}: datei")
         if not isinstance(s.get("dauer_s"), (int, float)) or s["dauer_s"] <= 0:
             f.append(f"stueck {i}: dauer_s")
         if not isinstance(s.get("bytes"), int) or s["bytes"] <= 0:
             f.append(f"stueck {i}: bytes")
-        if not isinstance(s.get("start_s"), (int, float)) or abs(s["start_s"] - erwartet) > 0.01:
+        sst = s.get("start_s")
+        if not isinstance(sst, (int, float)):
             f.append(f"stueck {i}: start_s")
+        elif i == 1:
+            if sst != 0:
+                f.append("stueck 1: start_s muss 0 sein")
+        else:
+            vor = st[i - 2]
+            if isinstance(vor, dict) and isinstance(vor.get("start_s"), (int, float)) and isinstance(vor.get("dauer_s"), (int, float)):
+                if abs(sst - (vor["start_s"] + vor["dauer_s"])) > START_TOLERANZ_S:
+                    f.append(f"stueck {i}: start_s")
         if "titel" not in s or not (s["titel"] is None or isinstance(s["titel"], str)):
-            f.append(f"stueck {i}: titel")
+            f.append(f"stueck {i}: titel")  # String oder null, auch bei kapitel
         if art == "kapitel":
             nr = s.get("kapitel")
-            if not isinstance(nr, int) or isinstance(nr, bool) or nr < letzte_nr or nr < 1:
-                f.append(f"stueck {i}: kapitel")
+            if not isinstance(nr, int) or isinstance(nr, bool) or nr < 1 or nr < letzte_nr:
+                f.append(f"stueck {i}: kapitel")  # aufsteigend (gleiche Nummer = weiter geteilt), Lücken erlaubt (Zusammenlegen)
             else:
                 letzte_nr = nr
-            if not isinstance(s.get("titel"), str):
-                f.append(f"stueck {i}: titel fehlt bei kapitel")
         elif "kapitel" in s:
             f.append(f"stueck {i}: kapitel nur bei kopie_art kapitel")
-        if isinstance(s.get("dauer_s"), (int, float)):
-            erwartet += s["dauer_s"]
     return f
 
 

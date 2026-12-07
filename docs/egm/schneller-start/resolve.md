@@ -87,3 +87,22 @@ Stand 07.12. · Projektleitung · Grundlage: Rückmeldung des Agents zu S0 und `
 | P43 | Pfade und Zeilen im Design | `fundstellen.md` gilt für den Bau; die Pfadangaben `ha/…` im Design sind als `homeassistant/custom_components/tobibox/…` zu lesen |
 | P44 | HA-Seite (S2) | „Entfernen sofort“ in `Auswahl._halten`/`_nachsenden`; „Anders einsortieren“ löscht die Kopie wie die übrigen Bewegungen (P15); Zurückholen aus dem Papierkorb: die Platte gilt (P19), HA liest `stuecke.json`, prüft `quelle` gegen das Original und legt den Store-Eintrag neu an („wiedergefunden“), bis dahin keine Änderung an `kopien`; „Original veraltet“ prüft `quelle` aus `stuecke.json` gegen `stat` des Originals (kein eigener Signatur-Speicher); ffprobe neben dem ffmpeg von HA suchen, sonst `shutil.which`, fehlt es: keine Fähigkeit `boxkopie` (E7); die Technik-Seite hört auf `serien_geaendert` |
 | P45 | Testdaten der Box (S1) | Box-Tests nehmen `dauer_s` aus `stuecke.json` (`box/tools/testkopie.py --ohne-ffmpeg`); echte mp3 nur im rsync- und im Abnahme-Test |
+
+---
+
+# Resolve der Vertragsprüfung S0 (`review_vertraege_s0.md`)
+
+Stand 07.12. · Projektleitung.
+
+| Nr. | Befund | Entscheidung (PL) |
+|---|---|---|
+| P46 | V-1 `kopie_art` | Je Folge: `Serie.kopie_art: Mapping[str, Literal["kapitel","abschnitte"]]`; eine Folge ohne Eintrag spielt als Original (oder Ordner). Ebenso `start_s` und `kapitel_nr` je Folge |
+| P47 | V-2 Position im Ziel | Überall „gespeicherte Position“ (P36), auch in Tabelle 7 des Designs und in `fundstellen.md`; Vorgabe `None` (kein Lesezeichen), nicht `0.0` |
+| P48 | V-3 Rückweg | Welche Fassung gilt, sagt allein `kopie_art` (Folge darin = Stücke). Die Bibliothek liefert `start_s` für jede Folge mit lokaler `stuecke.json`, auch für eine Kopie ohne Eintrag (bleibt 24 h liegen, P21). Rückweg: Zeiger auf Stück k > 0 und Folge nicht in `kopie_art` → Position = `start_s[k]` + Position; ohne `start_s` → Folge von vorn |
+| P49 | V-4 Gültigkeit `stuecke.json` | Die Regeln stehen im Vertrag (`dm` 5), das Skript folgt ihm: `titel` String oder `null` (auch bei `kapitel`); `kapitel` aufsteigend, Lücken erlaubt (Zusammenlegen); `start_s[0] = 0`, `start_s[i+1] = start_s[i] + dauer_s[i]` ± 0,5 s; `stuecke` nicht leer; Dateinamen dreistellig, ab 1000 vierstellig |
+| P50 | V-5 Größen im Plan | Der Plan rechnet mit den Größen aus `--list-only` (Design, `mqtt`). `stuecke.json` dient nur der Prüfung „vollständig“ (P38). `auswahl-je-box.md` angleichen |
+| P51 | V-6 Fähigkeit und Grund | `boxkopie` setzt ffmpeg mit `segment` und `silencedetect` **und** ffprobe voraus; ohne `libmp3lame` bleibt die Fähigkeit (nur schneiden). Grund in der Anzeige über `hello.grenzen.boxkopie_grund`: `null`, `kein_ffprobe`, `kein_segment`, `kein_silencedetect`, `nur_schneiden` |
+| P52 | V-8 bis V-12, V-15 | Verweise, Beispiele, Stand korrigieren; die Betriebsdoku heißt `docs/betrieb/box-kopien.md` (kein Namensstreit mit dem Schalter `--schneller-start`); `Serie.dauern` einer Folge aus Stücken = `dauer_s` der Stücke |
+| P53 | V-13 kleine Festlegungen | Bestätigt: `ohne_kopie_seit` nur mit gültiger Uhr (`zeit_ok`), `kopien: []` gleich fehlend, vierstellige Namen ab 1000 Stücken |
+| P54 | V-14 | P36 ändert einen Satz des angenommenen Designs (Rücksprung); Tobias wird informiert |
+| R7 | V-7 Commit-Adresse | **Tobias (07.12.): ab jetzt neutral.** Neue Commits mit der GitHub-noreply-Adresse; alte Commits bleiben unverändert (kein Umschreiben) |

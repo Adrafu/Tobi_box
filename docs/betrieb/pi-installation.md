@@ -215,7 +215,7 @@ sudo deploy/pi/install.sh
 
 Das Skript kopiert den neuen Code und startet den Dienst neu. Für den Download der Python-Pakete braucht es Netz.
 
-**Reihenfolge (Schneller Start, 07.12.):** Erst die Box aktualisieren, dann Home Assistant; eine neue Box bekommt vor ihrer Einrichtung in HA die aktuelle Software (`schneller-start.md`, Abschnitte 2 und 3).
+**Reihenfolge (Box-Kopien für lange Hörspiele, 07.12.):** Erst die Box aktualisieren, dann Home Assistant; eine neue Box bekommt vor ihrer Einrichtung in HA die aktuelle Software (`box-kopien.md`, Abschnitte 2 und 3).
 
 ## Wichtig zu wissen
 

@@ -1,6 +1,6 @@
-# Tobi Box: Schneller Start bei langen Einzeldateien (für den Administrator)
+# Tobi Box: Box-Kopien für lange Einzeldateien (für den Administrator)
 
-Was beim Einspielen und Einrichten zu beachten ist, damit lange Hörspiele, die aus einer einzigen Datei bestehen, nach dem Auflegen schnell anfangen. Grundlage: `docs/designs/schneller-start.md` (Rev. 3, angenommen am 07.12.). Stand: Verträge (S0) sind geschrieben; Box (S1) und Home Assistant (S2) sind noch nicht gebaut.
+Was beim Einspielen und Einrichten zu beachten ist, damit lange Hörspiele, die aus einer einzigen Datei bestehen, nach dem Auflegen schnell anfangen. Grundlage: `docs/designs/schneller-start.md` (Rev. 3.1, angenommen am 07.12.; nicht zu verwechseln mit dem Schalter `--schneller-start` für die Startzeit der Box in `pi-installation.md`). Stand: Verträge (S0) sind geschrieben; Box (S1) und Home Assistant (S2) sind noch nicht gebaut.
 
 ## 1. Worum es geht
 
@@ -21,7 +21,7 @@ Home Assistant baut Box-Kopien und meldet sie den Boxen erst, wenn **mindestens 
 
 ## 4. Rechte der Freigabe für `.box`
 
-Die Box holt die Medien über den rsync-Dienst des NAS (`tailscale-nas.md`, Abschnitt 3) und braucht nur **Lesen**. Zu prüfen (einmal, beim ersten Test, Abnahme S3):
+Die Box holt die Medien über den rsync-Dienst des NAS (`tailscale-nas.md`, Abschnitt 4) und braucht nur **Lesen**. Zu prüfen (einmal, beim ersten Test, Abnahme S3):
 
 - Der rsync-Dienst liefert den **versteckten Ordner** `.box/` im Serien-Ordner aus. Probe vom Pi aus: `rsync --list-only` auf `…/medien/<Serie>/.box/` (Adresse und Konto wie in der Konfiguration der Box, nie ins Repo schreiben).
 - Home Assistant darf in `medien/<Serie>/` einen Ordner `.box/` **anlegen und beschreiben** (die SMB-Freigabe, über die HA schreibt, hat Schreibrecht auf `medien/`; `.box/` ist nach `serie.json` und dem Cover der zweite Schreibbereich von HA dort).
