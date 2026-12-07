@@ -1,12 +1,17 @@
 # Spielen während des Syncs (W1): Design
 
-Rev. 4: **angepasst nach `ohne-ueberraschung.md` (angenommen 04.12.)** · Geschichte: Rev. 3 angenommen (Tobias, 04.12.: „Ja, freigeben“, mit den Vertragsänderungen aus Abschnitt 10) · Entstehung: `docs/egm/spielen-waehrend-sync/`
+Rev. 5 (07.12., Nachtrag Ü-3, siehe unten) · Rev. 4: **angepasst nach `ohne-ueberraschung.md` (angenommen 04.12.)** · Geschichte: Rev. 3 angenommen (Tobias, 04.12.: „Ja, freigeben“, mit den Vertragsänderungen aus Abschnitt 10) · Entstehung: `docs/egm/spielen-waehrend-sync/`
 (Concepts Brief, Fakten, Entwurf Rev. 1 bis 3, drei Goldfisch-Reviews, `resolve.md`).
 
 Grundlage: `concepts_brief.md` (W1-S1 bis W1-S8, Tobias 04.12.; P1 bis P7, PL),
 `fakten.md` (Bestand mit Datei:Zeile, 04.12.), `resolve.md` (Befunde G1 bis G14, K1 bis K22, R2-1 bis R2-17; Entscheidungen K3, K14, K7, K9, K18 von Tobias).
 Bezüge: `docs/designs/box-software.md`, `docs/designs/auswahl-je-box.md` (Rev. 3, mit B9), `docs/protocol/core-interface.md`,
 `docs/protocol/mqtt-v1.md`, `docs/data-model.md`.
+
+**Rev. 5 gegenüber Rev. 4 (Nachtrag 07.12., Abnahme Ü-3; Ü3-B4, Ü3-B9, Ü3-B10; Festlegung PL und Tobias, 07.12.):** Ein Ziel, das nicht in der gültigen
+Auswahl steht, wartet in `app` höchstens 10 s auf eine neuere Auswahl (Ü3-B4; 5.4, 5.5, 6.1). Ein von `idle` abgelehntes Ziel (`offline`, `regel`, `zu_frueh`)
+bleibt offenes Ziel und beginnt den nächsten erlaubten Lauf mit der Ziel-Phase (Ü3-B9; 5.5, 6.3). Der Ton `holen` kommt beim Beginn des Holens auch aus dem
+Stillsein, genau einmal je Warten (Ü3-B10; E7). Die Stellen sind mit „(07.12., Ü3-Bn)“ markiert.
 
 **Rev. 2 gegenüber Rev. 1:** Track statt ganzer Folge (K14), dafür Soll-Trackliste `var/teilfolgen.json` und kein `--delay-updates` (G2).
 `idle` ändert sich (G1, K1). `app` hält ein offenes Ziel und meldet jedes Ende (G3, K7). Reihenfolge aus `serie.json` (`Serie.soll`, K2).
@@ -69,8 +74,8 @@ Nicht Ziel: Streamen vom NAS; paralleles Holen; Anzeige in HA (W1-S8); Änderung
 - **E5 Ein Ereignis für das Holen:** `ZielHolen(stand="laeuft" | "ende", grund)`. „Track da“ erfährt die Sitzung über `BibliothekGeladen`.
 - **E6 Tasten im Warten:** Hauptknopf kurz: Ton `holen` als Rückmeldung (höchstens alle 10 s; Tobias 04.12.). Vor: nichts.
   Zurück: im W1-S4-Warten wie heute in `beendet` (eben gehörte Folge noch einmal). Abnehmen beendet das Warten (P3); geholt wird weiter.
-- **E7 Ein Ton für Warten:** neuer Ton `holen` (kurz, freundlich, Pegel nach Entscheidung J): bei Beginn des Wartens, beim Start aus dem Stillsein, wenn das
-  Hörspiel kommt (`ohne-ueberraschung.md`, `aus_still`), und bei der Pause am Folgen- oder Track-Ende (W1-S4). Das Umschalten aus der Überraschung entfällt
+- **E7 Ein Ton für Warten:** neuer Ton `holen` (kurz, freundlich, Pegel nach Entscheidung J): bei Beginn des Wartens, beim Beginn des Holens auch aus dem Stillsein (`ohne-ueberraschung.md`, `aus_still`; 07.12., Ü3-B10: genau einmal je Warten,
+  sonst beim Start), wenn das Hörspiel kommt, und bei der Pause am Folgen- oder Track-Ende (W1-S4). Das Umschalten aus der Überraschung entfällt
   (Ohne Überraschung, 04.12.).
 - **E8 „stumm“:** Unter „stumm“ wartet die Box nicht, startet nie von selbst und holt ohne Vorrang (wie heute, keine Ziel-Phase, keine Akku-Ausnahme).
 
@@ -167,6 +172,8 @@ Nach Schritt 0 (Vorarbeit, `auswahl-je-box.md` 5.3) und vor Schritt 1:
   Protokoll (G11). Der Takt versucht es später wie heute.
 - Akku-Tiefstand (5 %) bricht auch die Ziel-Phase ab (wie heute). Ein Lauf, der bei 12 % beginnt, darf bis 5 % laufen (Folge von W1-S6).
 - **Revision:** Die Ziel-Phase prüft das Ziel beim Start gegen die gültige Auswahl (P5, P6). Eine neue Revision während der Ziel-Phase bricht nicht ab.
+  Fehlt das Ziel in der gültigen Auswahl, wartet `app` höchstens 10 s auf eine **neuere** Auswahl (6.1, 07.12., Ü3-B4). Enthält sie das Ziel, beginnt die
+  Ziel-Phase auch im Lauf `auswahl_neu` (W1-Regel für laufende Läufe).
 - **Schutz im Hauptteil (G6):** Das Ziel eines liegenden Tobies und das offene Ziel gelten beim Vorab-Löschen und Aufräumen als **fest**, wie die spielende
   Serie und die Warteschlange heute (`_fest_ordner`). Ist das Ziel nicht mehr in der Auswahl, wird es gelöscht, sobald es nicht mehr fest ist.
 
@@ -174,9 +181,10 @@ Nach Schritt 0 (Vorarbeit, `auswahl-je-box.md` 5.3) und vor Schritt 1:
 
 | Fall | `ZielHolen` | Lauf |
 |---|---|---|
-| Ziel nicht in der gültigen Auswahl (P5) | `ende("nicht_in_auswahl")` | kein Lauf für das Ziel |
+| Ziel nicht in der gültigen Auswahl (P5) | `vorgemerkt`; ohne neuere Auswahl mit dem Ziel nach höchstens 10 s `ende("nicht_in_auswahl")`, sonst Ziel-Phase (07.12., Ü3-B4) | kein Lauf für das Ziel, bis die Frist um ist oder die Auswahl da ist |
+| Wartend auf die Auswahl: Abheben bzw. anderes Ziel (07.12., Ü3-B4) | `ende("abgehoben")` bzw. `ende("ersetzt")` für das wartende Ziel | kein Lauf für das Ziel |
 | Ziel weggelassen (P6) | `ende("weggelassen")` | kein Lauf für das Ziel |
-| Regel, offline, Herunterfahren, Update (`idle`) | `ende("regel" \| "offline" \| "beschaeftigt")` | kein Lauf |
+| Regel, offline, `zu_frueh`, Herunterfahren, Update (`idle`) | `ende("regel" \| "offline" \| "zu_frueh" \| "beschaeftigt")`; bei `regel`, `offline`, `zu_frueh` bleibt das Ziel offen (6.3, 07.12., Ü3-B9) | kein Lauf |
 | `Sync.start` lehnt ab (`regel`, `nicht_eingerichtet`, `nichts_zu_holen`) | `ende(grund)` von `app` | kein Lauf |
 | Abbruch gerade nicht erlaubt (Löschen, Aufräumen, Einlesen) | `vorgemerkt` | Ziel-Phase im nächsten Lauf, gleich danach |
 | Z0 leer oder Ordner fehlt (K13) | `ende("nicht_auf_nas")` | Hauptteil, wenn dran (5.1) |
@@ -198,8 +206,11 @@ Schon geholte Tracks bleiben immer. `app` lädt danach die Bibliothek neu (6.2).
 - **`ende`:** **genau eins** beim Verlassen der Ziel-Phase, aus jedem Grund (fertig, Fehler, Abbruch, ersetzt), danach `lauf_ziel = None`. Läuft danach der
   Hauptteil, ist das Holen des Ziels für die Sitzung trotzdem vorbei. `ersetzt` ist der Grund dieses einen Endes und kommt erst, wenn die alte Ziel-Phase
   wirklich aufgehört hat; das neue Ziel bekommt sein eigenes `laeuft`.
-- **Ohne Lauf:** Lehnt `Sync.start` ab (`regel`, `nicht_eingerichtet`, `nichts_zu_holen`), oder steht das Ziel nicht in der Auswahl, antwortet `app` selbst mit
-  `ende(grund)`. Liefert `Sync.start` `False`, weil inzwischen ein Lauf begann, gilt der Weg „Lauf aktiv“ (5.1).
+- **Ohne Lauf:** Lehnt `Sync.start` ab (`regel`, `nicht_eingerichtet`, `nichts_zu_holen`), antwortet `app` selbst mit `ende(grund)`. Liefert `Sync.start` `False`, weil inzwischen ein Lauf begann, gilt der Weg „Lauf aktiv“ (5.1).
+- **Warten auf eine neuere Auswahl (07.12., Ü3-B4):** Steht das Ziel nicht in der gültigen Auswahl (`nicht_in_auswahl`), antwortet `app` mit `vorgemerkt`
+  und wartet höchstens `ZIEL_AUSWAHL_WARTEN_S` = 10 s auf eine **neuere** Auswahl. Die Konfiguration kommt bei einem neu zugeordneten Tobie oft etwa 250 ms
+  vor der Auswahl. Enthält die neue Auswahl das Ziel, beginnt die Ziel-Phase (auch im Lauf `auswahl_neu`). Sonst, oder wenn die 10 s um sind,
+  `ende("nicht_in_auswahl")`. Abheben während des Wartens: `ende("abgehoben")`; ein anderes Ziel: `ende("ersetzt")` für das wartende Ziel. Je Ziel genau ein `ende`.
 - Jede Anfrage bekommt innerhalb von 5 s eine Antwort. Ablehnungen von `idle` (5.5) gehen ohne `app` direkt an die Sitzung, mit demselben Ereignis.
 
 ### 6.2 Bibliothek nachziehen
@@ -221,7 +232,13 @@ Schon geholte Tracks bleiben immer. `app` lädt danach die Bibliothek neu (6.2).
 - Nach `regel`, `offline`, Netz weg, Akku-Tiefstand bleibt es: Der nächste Lauf (Takt, Netz wieder da) beginnt mit seiner Ziel-Phase. So greift W1-S3 nach einem
   Netzverlust früh, und eine abgebrochene Teil-Serie wird zuerst fertig (G9).
 - Nach `kein_platz` ruht es, bis ein Hauptteil gelaufen ist (der Platz schaffen kann); dann gilt es wieder (R2-15).
-- Abnehmen des Tobies ändert es nicht (P3). Es wird nicht gespeichert; nach einem Neustart ist es weg (K19).
+- **Von `idle` abgelehnt (07.12., Ü3-B9):** Lehnt `idle` eine Ziel-Anfrage selbst ab (`offline`, `regel`, `zu_frueh`), bekommt die Sitzung `ende(grund)` wie
+  bisher, ohne zweites `ende`. `idle` hält die Ablehnung in seinem Zustand fest (`abgelehnt`, `abgelehnt_nr`). `app` liest das nach jedem Schritt und merkt
+  das Ziel als offenes Ziel vor (`ZielVermittlung.merke`), wenn es in der gültigen Auswahl steht. Der nächste erlaubte Lauf (Netz zurück, Takt, Regel
+  erfüllt) beginnt dann mit der Ziel-Phase.
+- **Abweichung von P3 nur für dieses vorgemerkte Ziel (07.12., Ü3-B9):** Wird der Tobie abgehoben, ein anderer Tobie aufgelegt oder ein gesperrter Tonie aufgelegt (`Gesperrt`, 07.12., Entscheidung PL), fällt es weg. Ein
+  Wiederauflegen derselben Kennung lässt es stehen. Ein offenes Ziel aus einer angenommenen Anfrage bleibt auch beim Abheben.
+- Abnehmen des Tobies ändert es sonst nicht (P3). Es wird nicht gespeichert; nach einem Neustart ist es weg (K19).
 
 ## 7. Kern
 

@@ -3,6 +3,13 @@
 Rev. 3 · 04.12. · **Angenommen (Tobias, 04.12.: „Ja, freigeben“, mit den Vertragsänderungen aus Abschnitt 7)** · Entstehung: `docs/egm/ohne-ueberraschung/`
 (Fakten, Concepts Brief, Entwurf Rev. 1 bis 3, drei Goldfisch-Reviews, `resolve.md`).
 
+**Rev. 3.2 (07.12., Nachtrag aus der Abnahme Ü-3; Ü3-B9 und Ü3-B10):** Ü3-B9: Ein von `idle` abgelehntes Ziel (`offline`, `regel`, `zu_frueh`) bleibt offenes
+Ziel (W1 6.3) und beginnt den nächsten erlaubten Lauf mit der Ziel-Phase; Abheben oder ein anderer Tobie löscht es. Ü3-B10 (Entscheidung Tobias, Variante A):
+Der Ton `holen` kommt beim Beginn des Holens, auch wenn das Warten aus dem Stillsein kommt (`aus_still`), genau einmal je Warten. Kam er dort nicht (10-s-Grenze,
+Serie über einen normalen Lauf, Selbststart S9, K3-Fall S11), kommt er beim Start. Damit gilt die Angabe „Start der nächsten Folge nach K3 aus dem Stillsein mit
+Ton `holen`“ unten nur für diesen Fall. Geändert: Punkt 6, Feld `aus_still`, Tabellen W1, W4, S5, S11, S15 und Abschnitt 8. Die Ablehnung von `idle` (B9)
+steht in `spielen-waehrend-sync.md` Rev. 5 (6.3).
+
 **Rev. 3.1 (04.12., PL, Klarstellungen aus Ü-0, kein neues Verhalten):** Absatz „Namen“ in 5.2 (Präfix „OÜ-“ in anderen Dokumenten); A11 bei Ablehnung im
 Lernwarten: neue Meldung wie im Vertrag `mqtt-v1.md` 4.2 (die Ablehnung löscht den Eintrag); Prüfpunkt `medien` nur „lesbar“; Ziel `serie` ohne Folge: `folge` ist `null`;
 alte Überraschungs-Serie bis Ü3: Häkchen „Auf die Boxen“ erlaubt wie bei jeder Serie. Aus dem Code-Review Ü-1 (CB4, CB5, CB7, CB8): A1 gilt auch im Warten am Anfang; jeder kurze Hauptknopf löscht `kein_selbststart`;
@@ -78,7 +85,7 @@ Nicht Ziel: Änderungen an Lernmodus, Vormerkung „nächster neuer Tobie“ und
 4. Zuordnung da, Hörspiel fehlt, nicht „stumm“: Warten wie W1 (Antwortfrist 5 s still; bei `laeuft` Ton `holen`, Komet `laedt`). Gewartet wird, solange die
    Ziel-Phase läuft (Sicherheitsnetz 10 min ohne Fortschritt). Der erste Track da: spielt.
 5. Holen geht nicht oder endet, ohne dass etwas spielbar ist: Ton `fehlt` (einmal je Auflegen), blau pulsierend, Stillsein `fehlt`. `app` behält das offene Ziel (W1 6.3).
-6. Startet später eine Ziel-Phase für dieses Ziel (`ZielHolen(laeuft)`): wieder Warten (Komet, kein Ton). Kommt das Hörspiel: Ton `holen`, spielt.
+6. Startet später eine Ziel-Phase für dieses Ziel (`ZielHolen(laeuft)`): wieder Warten mit Komet und Ton `holen` beim Beginn des Holens (07.12., Ü3-B10, genau einmal je Warten). Kommt das Hörspiel: spielt, ohne zweiten Ton (kam der Ton beim Beginn nicht, beim Start).
 7. Nach Neustart oder Start durch Strom, unter „stumm“ und im Lernmodus startet nichts von selbst; ist das Hörspiel inzwischen da, spielt der Hauptknopf.
 8. Das gilt nur, solange die Box an ist: Das Stillsein zählt im Leerlauf wie `pausiert`, die Box schaltet nach der Leerlaufzeit ab.
 
@@ -94,7 +101,7 @@ Neue Felder im Zustand der Sitzung:
 | `still_ziel` | Ziel \| `None` | das fehlende Ziel bei `fehlt` | wie `still_grund` |
 | `still_angesagt` | bool | Ton `fehlt` oder `unbekannt` schon gespielt (P9) | Abheben, anderer Tobie (nicht bei „wie Auflegen“ desselben Tobies) |
 | `still_ton_zuletzt` | Zeit \| `None` | letzte Ansage, für die 10-s-Sperre des Hauptknopfs (P3) | Abheben, anderer Tobie |
-| `aus_still` | bool | dieses Warten kam aus dem Stillsein; beim Start Ton `holen` (R2-8) | Ende des Wartens |
+| `aus_still` | bool | dieses Warten kam aus dem Stillsein; Ton `holen` beim Beginn des Holens, sonst beim Start, genau einmal (R2-8; 07.12., Ü3-B10) | Ende des Wartens; nach dem Ton `holen` aus |
 | `kein_selbststart` | bool | Tobie vom Dienst-Neustart oder Start durch Strom (P10) | Abheben, anderer Tobie |
 | `wartet_daten` | Zeit \| `None` | Auflegen, Konfiguration oder Bibliothek fehlt noch (seit) | Entscheidung, Abheben, anderer Tobie |
 | `medien_art` | `serie_fehlt` \| `folge_fehlt` \| `nur_lesezeichen` \| `None` | Art des fehlenden Ziels im Warten am Anfang | Ende des Wartens |
@@ -160,10 +167,10 @@ sofort starten).
 
 | Nr. | Ereignis | Aktion | neuer Zustand |
 |---|---|---|---|
-| W1 | `ZielHolen(laeuft)` für das Ziel | `holen_seit` setzen; Ton `holen` und Komet wie W1; kam das Warten aus dem Stillsein (`aus_still`): nur Komet, kein Ton | Warten |
+| W1 | `ZielHolen(laeuft)` für das Ziel | `holen_seit` setzen; Ton `holen` (höchstens alle 10 s) und Komet, auch wenn das Warten aus dem Stillsein kommt (07.12., Ü3-B10); bei `aus_still` danach `aus_still` aus, wenn der Ton kam | Warten |
 | W2 | Antwortfrist 5 s ohne `laeuft`, Art `nur_lesezeichen` | wie heute: nächste vorhandene Folge | `spielt` |
 | W3 | Antwortfrist 5 s ohne `laeuft`, sonst | `holen` löschen; `TonSpielen("fehlt")`, wenn nicht `still_angesagt` | Stillsein `fehlt` |
-| W4 | `BibliothekGeladen`, Ziel jetzt spielbar | Abspielen wie W1; bei `aus_still` zuerst `TonSpielen("holen")` | `spielt` |
+| W4 | `BibliothekGeladen`, Ziel jetzt spielbar | Abspielen wie W1; bei `aus_still` zuerst `TonSpielen("holen")`, nur wenn der Ton in diesem Warten noch nicht kam (07.12., Ü3-B10) | `spielt` |
 | W5 | `BibliothekGeladen`, Art wechselt zu `nur_lesezeichen` | `k3_seit` setzen (nur beim ersten Wechsel) | Warten |
 | W6 | `k3_seit` + 2 min (Takt) | nächste vorhandene Folge; Folgen-Tobie ohne weiteren Track: wie W8 | `spielt` |
 | W7 | `ZielHolen(ende)`, Art `nur_lesezeichen` | nächste vorhandene Folge; Folgen-Tobie ohne weiteren Track: wie W8 | `spielt` |
@@ -187,17 +194,17 @@ kommt nie ins Stillsein und behält seinen Zeiger. Unter „stumm“ wie W1 (kei
 | S2 | beliebig | `KonfigGeladen` ohne Änderung für diesen Tobie | nichts | unverändert |
 | S3 | `fehlt` | `KonfigGeladen`, Zuordnung zeigt anders | wie S1 mit der neuen Zuordnung | je nach Ziel |
 | S4 | `fehlt` | `KonfigGeladen`, Zuordnung entfernt | `Melden("unbekannt")`; Ton `unbekannt` nur bei `selbststart_erlaubt` | Stillsein `ohne_zuordnung` |
-| S5 | `fehlt` | `ZielHolen(laeuft)` für `still_ziel`, `selbststart_erlaubt` | `aus_still`, Komet, kein Ton; sofort prüfen, ob schon spielbar (dann W4) | Warten |
+| S5 | `fehlt` | `ZielHolen(laeuft)` für `still_ziel`, `selbststart_erlaubt` | `aus_still`, Ton `holen` und Komet (07.12., Ü3-B10); sofort prüfen, ob schon spielbar (dann W4, ohne zweiten Ton) | Warten |
 | S6 | `fehlt` | `ZielHolen(laeuft)` für `still_ziel`, nicht erlaubt | `holen` merken, Ring bleibt blau pulsierend | unverändert |
 | S7 | `fehlt` | `ZielHolen(ende)` für `still_ziel` | `holen` löschen | unverändert |
 | S8 | `fehlt` | `ZielHolen` für ein anderes Ziel, `ZielHolen(vorgemerkt)` | nichts | unverändert |
 | S9 | `fehlt` | `BibliothekGeladen`, Ziel jetzt spielbar, `selbststart_erlaubt` | `TonSpielen("holen")`, Abspielen ab Lesezeichen | `spielt` |
 | S10 | `fehlt` | `BibliothekGeladen`, Ziel jetzt spielbar, nicht erlaubt | `_ziel_still_vorbereiten`; der nächste Hauptknopf spielt | `pausiert` mit Ziel (unter „stumm“ `gehalten`) |
-| S11 | `fehlt` | `BibliothekGeladen`, Serie jetzt da, nur Lesezeichen fehlt, `selbststart_erlaubt` | wie A8 (`k3_seit` setzen), `aus_still` | Warten |
+| S11 | `fehlt` | `BibliothekGeladen`, Serie jetzt da, nur Lesezeichen fehlt, `selbststart_erlaubt` | wie A8 (`k3_seit` setzen), `aus_still` (Ton `holen` kommt beim Start, 07.12., Ü3-B10) | Warten |
 | S12 | beliebig | Hauptknopf kurz, nicht Lernmodus | `kein_selbststart` löschen (der Druck zeigt: das Kind will hören); Ansage wiederholen (höchstens alle 10 s); bei `fehlt` zusätzlich `SyncBedarf("ziel_fehlt", ziel)`, unter „stumm“ Ton `hinweis` und `SyncBedarf` ohne Ziel | unverändert |
 | S13 | beliebig | Hauptknopf im Lernmodus, Vor, Zurück, `FolgeZuEnde`, `TrackWechsel`, `PlayerFehler`, Kopfhörer, Gute Nacht | nichts (Player-Ereignisse sind veraltet) | unverändert |
 | S14 | beliebig | `StummBeginnt` | Felder bleiben | `gehalten`, Stillsein |
-| S15 | beliebig | `StummEndet`, `LernenGeaendert(False)` | Ziel inzwischen spielbar: `_ziel_still_vorbereiten` (kein Selbststart); läuft gerade die Ziel-Phase für `still_ziel` und ist der Selbststart jetzt erlaubt: wie S5; sonst Stillsein | `pausiert` bzw. Warten |
+| S15 | beliebig | `StummEndet`, `LernenGeaendert(False)` | Ziel inzwischen spielbar: `_ziel_still_vorbereiten` (kein Selbststart); läuft gerade die Ziel-Phase für `still_ziel` und ist der Selbststart jetzt erlaubt: wie S5 (mit Ton `holen`, 07.12., Ü3-B10); sonst Stillsein | `pausiert` bzw. Warten |
 | S16 | beliebig | `LernenGeaendert(True)` | nichts | unverändert |
 | S17 | beliebig | `REMOVED` | alle Felder aus 5.1 löschen | `pausiert` |
 | S18 | `spielt`, `pausiert` mit Hörspiel | `KonfigGeladen`, Zuordnung entfernt | weiter wie bisher (P6) | unverändert |
@@ -310,13 +317,16 @@ Gleich nach dem Einspielen von HA (ein Zeitpunkt):
   - Hauptknopf im Stillsein nach Neustart löscht `kein_selbststart`; kommt das Hörspiel danach, startet es (S12).
   - Konfiguration zuerst ohne Zuordnung → Ansage sofort, nicht nach 15 s (R2-5).
 - **Ring:** `still` blau pulsierend, gedämpft, Vorrang (über Pause, unter `laedt` und „stumm“), Leerlauf mit liegendem Tobie, unter „stumm“ kein Pulsieren.
-- **`app`** mit echter `ZielVermittlung`: offenes Ziel überlebt `regel`, `offline`; Stillsein → Ziel-Phase → Warten → Start mit Ton `holen` (CUJ).
+- **`app`** mit echter `ZielVermittlung`: offenes Ziel überlebt `regel`, `offline`, `zu_frueh` (07.12., Ü3-B9: `idle` hält die Ablehnung in `abgelehnt` fest,
+  `app` merkt das Ziel vor; Abheben oder ein anderer Tobie löscht es, `tobie_weg`); Stillsein → Ziel-Phase → Warten mit Ton `holen` beim Beginn → Start ohne zweiten Ton (CUJ).
+- **Ton `holen` einmal je Warten (07.12., Ü3-B10):** Stillsein → `ZielHolen(laeuft)`: Ton beim Beginn, Start ohne Ton. Sperrt die 10-s-Grenze den Ton beim
+  Beginn, kommt er beim Start. Nach dem Ton ist `aus_still` aus.
 - **Bibliothek, Auswahl:** `typ = "ueberraschung"` wie `normal`; Grund `immer` wie `tobie`.
 - **HA:** Auswahl ohne `immer`; leere Rechnung; `serie/create` nur `normal`; alte `ueberraschung`-Serie wird von den Prüfungen in 6.2 nicht abgelehnt;
   Statuszeile (jsdom); keine Überraschungs-Sonderfälle in der Seite.
 - **Suchtest:** `ueberraschung` kommt in `box/src` und `homeassistant/custom_components` nur noch an den Stellen aus 7.1 vor.
 - **CUJ:** neuer Tobie: auflegen, zuordnen, während er liegt: Ansage, Pulsieren, dann Hörspiel (ggf. Warten). Hörspiel fehlt offline: Ansage `fehlt`, Pulsieren;
-  Netz zurück: Ziel-Phase, Komet, Start mit Ton `holen`.
+  Netz zurück: Ziel-Phase, Ton `holen` und Komet beim Beginn des Holens, Start ohne zweiten Ton (07.12., Ü3-B10).
 
 ## 9. Risiken und offene Punkte
 
