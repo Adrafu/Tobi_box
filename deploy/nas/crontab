@@ -1,6 +1,0 @@
-# Zeitplan im Container (D6): alle 15 Minuten. Kein Ausloeser aus HA.
-# /etc/cron.d-Format (mit Benutzer). Cron gibt keine Umgebung weiter, darum stehen die Werte hier.
-# Die Werte MEDIEN, MIN_ALTER_MIN, MAX_DATEIEN, PROBE setzt compose.yaml in /etc/lautheit.env,
-# das der Aufruf einliest.
-SHELL=/bin/bash
-*/15 * * * * root [ -f /etc/lautheit.env ] && . /etc/lautheit.env; /usr/local/bin/lautheit.sh >> /proc/1/fd/1 2>&1

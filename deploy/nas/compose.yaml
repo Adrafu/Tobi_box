@@ -1,15 +1,39 @@
 # Lautheits-Container (AP 3.9, D6). Einrichtung: docs/betrieb/lautheit.md.
 # <freigabe> = Name der Freigabe auf dem NAS (Ordner "tobibox" darin). Nur "medien" wird eingebunden.
+# Sichere Voreinstellung: PROBE "1" schreibt NICHTS. Erst nach dem Trockenlauf auf "0" stellen.
 services:
   lautheit:
     build: .
     image: tobibox-lautheit:3.8
     container_name: tobibox-lautheit
     restart: unless-stopped
+    stop_grace_period: 15m   # ein Stapel von 5 Dateien muss fertig werden koennen
+    security_opt:
+      - no-new-privileges:true
     environment:
+      PUID: "1000"           # Konto mit Schreibrecht auf medien/ (Anleitung lautheit.md, Abschnitt 2)
+      PGID: "1000"
+      PROBE: "1"             # "1" = nur messen; "0" = ReplayGain-Tags schreiben
       MEDIEN: /medien
-      MIN_ALTER_MIN: "30"
-      MAX_DATEIEN: "20"   # Stufenlauf; auf "0" setzen, wenn alles getaggt werden darf
-      PROBE: "0"          # "1" = nur messen, nichts schreiben
+      MIN_ALTER_MIN: "30"    # Mindestalter (Aenderungszeit und ctime)
+      MAX_DATEIEN: "5"       # je Lauf, nach dem Tag-Filter; "0" = alle
+      MAX_BYTES: "2147483648" # je Lauf, 2 GiB; "0" = unbegrenzt
+      INTERVALL_S: "900"
     volumes:
-      - /share/<freigabe>/tobibox/medien:/medien
+      - type: bind
+        source: /share/<freigabe>/tobibox/medien
+        target: /medien
+        bind:
+          create_host_path: false
+      - type: volume
+        source: lautheit_state
+        target: /state
+    # Zustand (getaggt/fehler je Datei): benanntes Volume, NICHT auf der Freigabe
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  lautheit_state:

@@ -46,12 +46,15 @@ def test_mpd_replaygain_zeilen(pfad: Path) -> None:
 
 def test_skript_text() -> None:
     text = SKRIPT.read_text(encoding="utf-8")
-    assert " -S " in text  # getaggte Dateien überspringen
+    assert " -S " in text  # getaggte Dateien überspringen (zweite Sicherung)
     assert 'ZIEL_LUFS="-18"' in text and '-l "$ZIEL_LUFS"' in text
     assert " -a " not in text  # Track-Modus, kein Album
-    for ausschluss in ("-name '.*'", "-name '.box'", "-name '_*'", "-iname 'eingang'"):
+    for ausschluss in ("-type d", "-name '.*'", "-name '_*'", "-iname 'eingang'", "-name '@*'", "-name '#*'", "-name '$*'"):
         assert ausschluss in text, ausschluss
-    assert "-mmin" in text
+    assert '-mmin "+$MIN_ALTER_MIN"' in text and '-cmin "+$MIN_ALTER_MIN"' in text
+    assert 'PROBE="${PROBE-1}"' in text  # sichere Voreinstellung: schreibt nichts
+    assert "trap " in text and "TERM" in text
+    assert "replaygain_track_gain" in text and "1048576" in text and "262144" in text
 
 
 def test_dockerfile_fest_und_amd64() -> None:
@@ -59,19 +62,28 @@ def test_dockerfile_fest_und_amd64() -> None:
     assert "ARG RSGAIN_VERSION=3.8" in text
     assert "amd64" in text and "sha256sum -c" in text
     assert "latest" not in text.lower()
+    assert "FROM debian:trixie-slim@sha256:" in text
+    assert "TS-464" not in text
 
 
-def test_crontab_und_compose() -> None:
-    cron = (NAS / "crontab").read_text(encoding="utf-8")
-    assert any(z.startswith("*/15 * * * *") for z in cron.splitlines())
+def test_entrypoint_und_compose() -> None:
+    ep = (NAS / "entrypoint.sh").read_text(encoding="utf-8")
+    assert "setpriv" in ep and "INTERVALL_S:-900" in ep and "kill -TERM" in ep
     compose = (NAS / "compose.yaml").read_text(encoding="utf-8")
-    assert ":/medien" in compose and "eingang" not in compose
+    assert ":/medien" in compose or "target: /medien" in compose
+    for verboten in ("eingang", "hoerkopien"):
+        assert verboten not in compose.replace("# ", "")  # nur medien/ wird eingebunden
+    assert 'PROBE: "1"' in compose
+    assert "stop_grace_period: 15m" in compose
+    assert "MAX_BYTES" in compose and "MAX_DATEIEN" in compose
+    assert "max-size" in compose and "PUID" in compose and "PGID" in compose
+    assert "create_host_path: false" in compose
 
 
 def test_keine_privaten_daten() -> None:
     import re
 
-    for pfad in [SKRIPT, NAS / "Dockerfile", NAS / "crontab", NAS / "compose.yaml", REPO / "docs" / "betrieb" / "lautheit.md"]:
+    for pfad in [SKRIPT, NAS / "Dockerfile", NAS / "entrypoint.sh", NAS / "compose.yaml", REPO / "docs" / "betrieb" / "lautheit.md"]:
         text = pfad.read_text(encoding="utf-8")
         assert not re.search(r"\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}", text), pfad
         assert ".ts.net" not in text, pfad
@@ -80,54 +92,97 @@ def test_keine_privaten_daten() -> None:
 # --- Auswahl der Dateien, mit falschem rsgain ---------------------------------------------------------------------
 
 
+def _datei(medien: Path, rel: str, zeit: float | None = None, inhalt: bytes = b"x") -> Path:
+    p = medien / rel
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_bytes(inhalt)
+    t = zeit if zeit is not None else time.time() - 3 * 3600
+    os.utime(p, (t, t))
+    return p
+
+
 @pytest.fixture
 def baum(tmp_path: Path) -> Path:
     medien = tmp_path / "medien"
-    alt = time.time() - 3 * 3600
-    neu = time.time() - 120  # vor zwei Minuten
-
-    def datei(rel: str, zeit: float = alt) -> None:
-        p = medien / rel
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_bytes(b"x")
-        os.utime(p, (zeit, zeit))
-
-    datei("serie-a/folge-01.mp3")
-    datei("serie-a/folge-02.MP3")
-    datei("serie-a/Folge 03.m4a")
-    datei("serie-a/cd/01.flac")
-    datei("serie-a/neu.mp3", neu)  # zu jung
-    datei("serie-a/cover.jpg")  # kein Ton
-    datei("serie-a/serie.json")
-    datei("serie-a/buch.m4b")  # rsgain kennt m4b nicht
-    datei("serie-a/halb.mp3.part")
-    datei("serie-a/.box/folge-01.mp3/001.mp3")
-    datei("serie-a/.box/folge-01.mp3@ab12cd34/001.mp3")
-    datei("serie-a/.versteckt.mp3")
-    datei("serie-a/._folge-01.mp3")
-    datei("_upload/abc/x.mp3")
-    datei("_papierkorb/id/folge.mp3")
-    datei("Eingang/x.mp3")
-    datei("eingang/y.mp3")
-    datei("serie-b/@eaDir/z.mp3")
-    datei("serie-b/#recycle/z.mp3")
-    datei("serie-b/folge.ogg")
-    datei("serie-b/folge.opus")
+    zukunft = time.time() + 3600
+    _datei(medien, "serie-a/folge-01.mp3")
+    _datei(medien, "serie-a/folge-02.MP3")
+    _datei(medien, "serie-a/Folge 03 äöü $x 'q'.m4a")
+    _datei(medien, "serie-a/-anfang.mp3")
+    _datei(medien, "serie-a/_Intro.mp3")  # normale Datei mit _ am Anfang zählt mit
+    _datei(medien, "serie-a/cd/01.flac")
+    _datei(medien, "serie-a/neu.mp3", zukunft)  # Änderungszeit jung/in der Zukunft: auslassen
+    _datei(medien, "serie-a/cover.jpg")
+    _datei(medien, "serie-a/serie.json")
+    _datei(medien, "serie-a/buch.m4b")
+    _datei(medien, "serie-a/halb.mp3.part")
+    _datei(medien, "serie-a/.box/folge-01.mp3/001.mp3")
+    _datei(medien, "serie-a/.box/folge-01.mp3@ab12cd34/001.mp3")
+    _datei(medien, "serie-a/.versteckt.mp3")
+    _datei(medien, "serie-a/._folge-01.mp3")
+    _datei(medien, "_upload/abc/x.mp3")
+    _datei(medien, "_papierkorb/id/folge.mp3")
+    _datei(medien, "Eingang/x.mp3")
+    _datei(medien, "eingang/y.mp3")
+    _datei(medien, "serie-b/@eaDir/z.mp3")
+    _datei(medien, "serie-b/#recycle/z.mp3")
+    _datei(medien, "serie-b/$RECYCLE.BIN/z.mp3")
+    _datei(medien, "serie-b/folge.ogg")
+    _datei(medien, "serie-b/folge.opus")
+    _datei(medien, "serie-c/schon.mp3", inhalt=b"ID3\x00REPLAYGAIN_TRACK_GAIN\x00-3 dB")  # schon getaggt
+    time.sleep(2.1)  # ctime ist jetzt: damit MIN_ALTER_MIN=0 sie als "älter als 0 min" sieht
     return medien
+
+
+ERWARTET = sorted(
+    [
+        "serie-a/folge-01.mp3",
+        "serie-a/folge-02.MP3",
+        "serie-a/Folge 03 äöü $x 'q'.m4a",
+        "serie-a/-anfang.mp3",
+        "serie-a/_Intro.mp3",
+        "serie-a/cd/01.flac",
+        "serie-b/folge.ogg",
+        "serie-b/folge.opus",
+    ]
+)
 
 
 @pytest.fixture
 def falsches_rsgain(tmp_path: Path) -> Path:
+    """Schreibt ``REPLAYGAIN_TRACK_GAIN`` in jede Datei unter ``/`` (außer bei ``FAKE_NICHT_TAGGEN=1``); ``FAKE_PAUSE`` Sekunden je Aufruf."""
     prog = tmp_path / "rsgain"
-    prog.write_text('#!/usr/bin/env bash\nprintf "ARGS %s\\n" "$*" >> "$FAKE_LOG"\nfor a in "$@"; do case "$a" in /*) echo "DATEI $a" >> "$FAKE_LOG";; esac; done\nexit "${FAKE_RC:-0}"\n')
+    prog.write_text(
+        "#!/usr/bin/env bash\n"
+        'printf "ARGS %s\\n" "$*" >> "$FAKE_LOG"\n'
+        '[ -n "${FAKE_PAUSE:-}" ] && sleep "$FAKE_PAUSE"\n'
+        'for a in "$@"; do case "$a" in /*)\n'
+        '  echo "DATEI $a" >> "$FAKE_LOG"\n'
+        '  [ "${FAKE_NICHT_TAGGEN:-0}" = 1 ] || [ "$SCHREIBEN_ERWARTET" = s ] || echo REPLAYGAIN_TRACK_GAIN=-3 >> "$a";;\n'
+        "esac; done\n"
+        'exit "${FAKE_RC:-0}"\n'
+    )
     prog.chmod(prog.stat().st_mode | stat.S_IEXEC)
     return prog
 
 
 def _lauf(baum: Path, prog: Path, log: Path, **env: str) -> tuple[subprocess.CompletedProcess[str], list[str]]:
-    umgebung = {**os.environ, "MEDIEN": str(baum), "RSGAIN": str(prog), "FAKE_LOG": str(log), "LOCKDATEI": str(log) + ".lock", **env}
+    umgebung = {
+        **os.environ,
+        "MEDIEN": str(baum),
+        "RSGAIN": str(prog),
+        "FAKE_LOG": str(log),
+        "LOCKDATEI": str(log) + ".lock",
+        "STATE_DIR": str(baum.parent / "state"),
+        "PROBE": "0",
+        "MIN_ALTER_MIN": "0",
+        "MAX_DATEIEN": "0",
+        "MAX_BYTES": "0",
+        **env,
+    }
+    umgebung["SCHREIBEN_ERWARTET"] = "s" if umgebung["PROBE"] == "1" else "i"
     r = subprocess.run([BASH, str(SKRIPT)], env=umgebung, capture_output=True, text=True, timeout=60, check=False)
-    dateien = [z[len("DATEI "):] for z in (log.read_text().splitlines() if log.exists() else []) if z.startswith("DATEI ")]
+    dateien = [z[len("DATEI ") :] for z in (log.read_text().splitlines() if log.exists() else []) if z.startswith("DATEI ")]
     return r, sorted(os.path.relpath(d, baum) for d in dateien)
 
 
@@ -135,29 +190,91 @@ def _lauf(baum: Path, prog: Path, log: Path, **env: str) -> tuple[subprocess.Com
 def test_auswahl_und_ausschluesse(baum: Path, falsches_rsgain: Path, tmp_path: Path) -> None:
     r, dateien = _lauf(baum, falsches_rsgain, tmp_path / "log")
     assert r.returncode == 0, r.stdout + r.stderr
-    assert dateien == sorted(
-        ["serie-a/folge-01.mp3", "serie-a/folge-02.MP3", "serie-a/Folge 03.m4a", "serie-a/cd/01.flac", "serie-b/folge.ogg", "serie-b/folge.opus"]
-    )
+    assert dateien == ERWARTET
     args = (tmp_path / "log").read_text()
-    assert "custom -q -S -s i -l -18" in args
+    assert "custom -q -S -s i -l -18 -c p -I keep -O" in args
     assert " -a " not in args
-    assert "Kandidaten=6" in r.stdout and "Lauf Ende: OK" in r.stdout
+    assert "Lauf Ende: OK" in r.stdout
 
 
 @pytest.mark.skipif(BASH is None, reason="bash fehlt")
-def test_mindestalter_wirkt(baum: Path, falsches_rsgain: Path, tmp_path: Path) -> None:
-    _, dateien = _lauf(baum, falsches_rsgain, tmp_path / "log", MIN_ALTER_MIN="5")
-    assert "serie-a/neu.mp3" not in dateien
-    _, dateien = _lauf(baum, falsches_rsgain, tmp_path / "log2", MIN_ALTER_MIN="1")
-    assert "serie-a/neu.mp3" in dateien
+def test_schon_getaggte_werden_vor_dem_deckel_ausgefiltert(baum: Path, falsches_rsgain: Path, tmp_path: Path) -> None:
+    r, dateien = _lauf(baum, falsches_rsgain, tmp_path / "log")
+    assert "serie-c/schon.mp3" not in dateien
+    assert f"Kandidaten={len(ERWARTET) + 1} Tagtest={len(ERWARTET) + 1} gewaehlt={len(ERWARTET)}" in r.stdout
 
 
 @pytest.mark.skipif(BASH is None, reason="bash fehlt")
-def test_deckel_und_trockenlauf(baum: Path, falsches_rsgain: Path, tmp_path: Path) -> None:
+def test_tag_am_ende_der_datei_wird_erkannt(tmp_path: Path, falsches_rsgain: Path) -> None:
+    medien = tmp_path / "medien"
+    _datei(medien, "s/gross.m4a", inhalt=b"\0" * (2 * 1024 * 1024) + b"----:com.apple.iTunes:replaygain_track_gain")
+    _datei(medien, "s/mitte.mp3", inhalt=b"\0" * (3 * 1024 * 1024))
+    time.sleep(2.1)
+    _, dateien = _lauf(medien, falsches_rsgain, tmp_path / "log")
+    assert dateien == ["s/mitte.mp3"]
+
+
+@pytest.mark.skipif(BASH is None, reason="bash fehlt")
+def test_deckel_kommt_in_drei_laeufen_weiter(tmp_path: Path, falsches_rsgain: Path) -> None:
+    medien = tmp_path / "medien"
+    for n in range(1, 6):
+        _datei(medien, f"s/f{n}.mp3")
+    time.sleep(2.1)
+    gesehen: list[list[str]] = []
+    for i in range(4):
+        r, dateien = _lauf(medien, falsches_rsgain, tmp_path / f"log{i}", MAX_DATEIEN="2")
+        assert r.returncode == 0, r.stdout
+        gesehen.append(dateien)
+    assert gesehen == [["s/f1.mp3", "s/f2.mp3"], ["s/f3.mp3", "s/f4.mp3"], ["s/f5.mp3"], []]
+
+
+@pytest.mark.skipif(BASH is None, reason="bash fehlt")
+def test_byte_deckel(tmp_path: Path, falsches_rsgain: Path) -> None:
+    medien = tmp_path / "medien"
+    _datei(medien, "s/a.mp3", inhalt=b"a" * 600)
+    _datei(medien, "s/b.mp3", inhalt=b"b" * 600)
+    _datei(medien, "s/c.mp3", inhalt=b"c" * 5000)  # größer als der Deckel: kommt allein dran, wenn sie vorn steht
+    time.sleep(2.1)
+    _, dateien = _lauf(medien, falsches_rsgain, tmp_path / "log", MAX_BYTES="1000")
+    assert dateien == ["s/a.mp3"]
+    _, dateien = _lauf(medien, falsches_rsgain, tmp_path / "log2", MAX_BYTES="1000")
+    assert dateien == ["s/b.mp3"]
+    _, dateien = _lauf(medien, falsches_rsgain, tmp_path / "log3", MAX_BYTES="1000")
+    assert dateien == ["s/c.mp3"]  # mindestens eine Datei je Lauf
+
+
+@pytest.mark.skipif(BASH is None, reason="bash fehlt")
+def test_mindestalter_prueft_ctime_und_mtime(baum: Path, falsches_rsgain: Path, tmp_path: Path) -> None:
+    # Änderungszeit überall alt, ctime ist von eben (utime setzt sie): bei 1 min darf nichts drankommen
+    r, dateien = _lauf(baum, falsches_rsgain, tmp_path / "log", MIN_ALTER_MIN="1")
+    assert dateien == [] and "gewaehlt=0" in r.stdout
+    # mit 0 min: nur die Datei mit Änderungszeit in der Zukunft bleibt draußen
+    _, dateien = _lauf(baum, falsches_rsgain, tmp_path / "log2", MIN_ALTER_MIN="0")
+    assert "serie-a/neu.mp3" not in dateien and dateien == ERWARTET
+
+
+@pytest.mark.skipif(BASH is None, reason="bash fehlt")
+def test_probe_schreibt_nicht_und_deckel_wirkt(baum: Path, falsches_rsgain: Path, tmp_path: Path) -> None:
     r, dateien = _lauf(baum, falsches_rsgain, tmp_path / "log", MAX_DATEIEN="2", PROBE="1")
-    assert len(dateien) == 2 and "Kandidaten=2" in r.stdout
-    assert "-s s" in (tmp_path / "log").read_text()
-    assert "-s i" not in (tmp_path / "log").read_text()
+    assert len(dateien) == 2 and "gewaehlt=2" in r.stdout
+    assert "-s s" in (tmp_path / "log").read_text() and "-s i" not in (tmp_path / "log").read_text()
+    for d in dateien:
+        assert b"REPLAYGAIN" not in (baum / d).read_bytes()
+
+
+@pytest.mark.skipif(BASH is None, reason="bash fehlt")
+def test_probe_ist_voreinstellung(baum: Path, falsches_rsgain: Path, tmp_path: Path) -> None:
+    env = {k: v for k, v in os.environ.items() if k != "PROBE"}
+    env.update(MEDIEN=str(baum), RSGAIN=str(falsches_rsgain), FAKE_LOG=str(tmp_path / "log"), LOCKDATEI=str(tmp_path / "lock"), STATE_DIR=str(tmp_path / "state"), MIN_ALTER_MIN="0", SCHREIBEN_ERWARTET="s")
+    r = subprocess.run([BASH, str(SKRIPT)], env=env, capture_output=True, text=True, timeout=60, check=False)
+    assert "Probe=1" in r.stdout and "-s i" not in (tmp_path / "log").read_text()
+
+
+@pytest.mark.skipif(BASH is None, reason="bash fehlt")
+@pytest.mark.parametrize("name,wert", [("MAX_DATEIEN", ""), ("MAX_DATEIEN", "zwanzig"), ("MAX_BYTES", "-1"), ("MIN_ALTER_MIN", "x"), ("PROBE", "2")])
+def test_ungueltige_werte_schreiben_nichts(baum: Path, falsches_rsgain: Path, tmp_path: Path, name: str, wert: str) -> None:
+    r, dateien = _lauf(baum, falsches_rsgain, tmp_path / "log", **{name: wert})
+    assert r.returncode == 2 and not dateien and "FEHLER" in r.stdout
 
 
 @pytest.mark.skipif(BASH is None, reason="bash fehlt")
@@ -170,3 +287,96 @@ def test_fehlercode_wird_gemeldet(baum: Path, falsches_rsgain: Path, tmp_path: P
 def test_fehlende_freigabe_ruft_rsgain_nicht(tmp_path: Path, falsches_rsgain: Path) -> None:
     r, dateien = _lauf(tmp_path / "gibt-es-nicht", falsches_rsgain, tmp_path / "log")
     assert r.returncode != 0 and not dateien and "FEHLER" in r.stdout
+
+
+@pytest.mark.skipif(BASH is None or shutil.which("flock") is None, reason="flock fehlt (am Mac nicht da)")
+def test_sperre_ueberspringt_zweiten_lauf(baum: Path, falsches_rsgain: Path, tmp_path: Path) -> None:
+    log = tmp_path / "log"
+    env = {**os.environ, "MEDIEN": str(baum), "RSGAIN": str(falsches_rsgain), "FAKE_LOG": str(log), "LOCKDATEI": str(log) + ".lock", "STATE_DIR": str(tmp_path / "state"), "PROBE": "0", "MIN_ALTER_MIN": "0", "FAKE_PAUSE": "2", "SCHREIBEN_ERWARTET": "i"}
+    erster = subprocess.Popen([BASH, str(SKRIPT)], env=env, stdout=subprocess.PIPE, text=True)
+    time.sleep(1)
+    zweiter = subprocess.run([BASH, str(SKRIPT)], env=env, capture_output=True, text=True, timeout=30, check=False)
+    erster.communicate(timeout=60)
+    assert "uebersprungen" in zweiter.stdout
+
+
+@pytest.mark.skipif(BASH is None, reason="bash fehlt")
+def test_stopp_beendet_den_laufenden_stapel_und_beginnt_keinen_neuen(tmp_path: Path, falsches_rsgain: Path) -> None:
+    import signal
+
+    medien = tmp_path / "medien"
+    for n in range(1, 13):  # 12 Dateien = 3 Stapel zu 5
+        _datei(medien, f"s/f{n:02d}.mp3")
+    time.sleep(2.1)
+    log = tmp_path / "log"
+    env = {**os.environ, "MEDIEN": str(medien), "RSGAIN": str(falsches_rsgain), "FAKE_LOG": str(log), "LOCKDATEI": str(log) + ".lock", "STATE_DIR": str(tmp_path / "state"),
+           "PROBE": "0", "MIN_ALTER_MIN": "0", "MAX_DATEIEN": "0", "MAX_BYTES": "0", "FAKE_PAUSE": "2", "SCHREIBEN_ERWARTET": "i"}
+    p = subprocess.Popen([BASH, str(SKRIPT)], env=env, stdout=subprocess.PIPE, text=True)
+    time.sleep(1)  # der erste Stapel läuft
+    p.send_signal(signal.SIGTERM)
+    aus, _ = p.communicate(timeout=60)
+    assert "Stopp angefordert" in aus and "GESTOPPT nach 5 von 12" in aus
+    getaggt = [d for d in medien.rglob("*.mp3") if b"REPLAYGAIN" in d.read_bytes()]
+    assert len(getaggt) == 5  # der laufende Stapel wurde zu Ende geschrieben, kein zweiter begonnen
+    zustand = (tmp_path / "state" / "lautheit.state").read_text().splitlines()
+    assert len([z for z in zustand if z.endswith("\tgetaggt")]) == 5  # der Zustand überlebt den Stopp
+    env["FAKE_PAUSE"] = ""
+    r2 = subprocess.run([BASH, str(SKRIPT)], env=env, capture_output=True, text=True, timeout=60, check=False)
+    assert "Tagtest=7" in r2.stdout and "gewaehlt=7" in r2.stdout  # die 5 getaggten werden nicht mehr gelesen
+
+
+def _zustand(tmp_path: Path) -> list[list[str]]:
+    return [z.split("\t") for z in (tmp_path / "state" / "lautheit.state").read_text().splitlines()]
+
+
+@pytest.mark.skipif(BASH is None, reason="bash fehlt")
+def test_zustand_zweiter_lauf_liest_nichts_und_geaenderte_mtime_prueft_neu(tmp_path: Path, falsches_rsgain: Path) -> None:
+    medien = tmp_path / "medien"
+    for n in range(1, 4):
+        _datei(medien, f"s/f{n}.mp3")
+    time.sleep(2.1)
+    r1, d1 = _lauf(medien, falsches_rsgain, tmp_path / "log1")
+    assert len(d1) == 3 and "Tagtest=3" in r1.stdout
+    assert sorted(z[3] for z in _zustand(tmp_path)) == ["getaggt"] * 3
+    time.sleep(2.1)  # die frisch getaggten Dateien müssen wieder "alt" (ctime) sein
+    r2, d2 = _lauf(medien, falsches_rsgain, tmp_path / "log2")
+    assert d2 == [] and "Tagtest=0" in r2.stdout and "getaggt(Merker)=3" in r2.stdout
+    # HA ersetzt eine Datei: neue Zeit (und Größe) -> wird neu geprüft, ist ungetaggt -> kommt dran
+    ersetzt = medien / "s/f2.mp3"
+    ersetzt.write_bytes(b"neu")
+    t = time.time() - 3600
+    os.utime(ersetzt, (t, t))
+    time.sleep(2.1)
+    r3, d3 = _lauf(medien, falsches_rsgain, tmp_path / "log3")
+    assert "Tagtest=1" in r3.stdout and d3 == ["s/f2.mp3"]
+
+
+@pytest.mark.skipif(BASH is None, reason="bash fehlt")
+def test_zustand_fehlerzaehler_stoppt_nach_drei(tmp_path: Path, falsches_rsgain: Path) -> None:
+    medien = tmp_path / "medien"
+    _datei(medien, "s/kaputt.mp3")
+    _datei(medien, "s/gut.mp3")
+    time.sleep(2.1)
+    for i in (1, 2, 3):
+        r, dateien = _lauf(medien, falsches_rsgain, tmp_path / f"log{i}", FAKE_NICHT_TAGGEN="1", FAKE_RC="1")
+        assert "kaputt.mp3" in " ".join(dateien) and r.returncode != 0
+        assert ["fehler:%d" % i] == [z[3] for z in _zustand(tmp_path) if z[0].endswith("kaputt.mp3")]
+    r4, d4 = _lauf(medien, falsches_rsgain, tmp_path / "log4", FAKE_NICHT_TAGGEN="1", FAKE_RC="1")
+    assert d4 == [] and "fehler>=3(uebersprungen)=2" in r4.stdout and "uebersprungen nach Fehlern" in r4.stdout and "Tagtest=0" in r4.stdout
+    # Größe/Zeit ändern sich: neuer Versuch
+    kaputt = medien / "s/kaputt.mp3"
+    kaputt.write_bytes(b"anders")
+    time.sleep(2.1)
+    _, d5 = _lauf(medien, falsches_rsgain, tmp_path / "log5", FAKE_NICHT_TAGGEN="1", FAKE_RC="1")
+    assert any("kaputt.mp3" in d for d in d5)
+
+
+@pytest.mark.skipif(BASH is None, reason="bash fehlt")
+def test_probe_traegt_nichts_als_getaggt_ein(tmp_path: Path, falsches_rsgain: Path) -> None:
+    medien = tmp_path / "medien"
+    _datei(medien, "s/a.mp3")
+    _datei(medien, "s/schon.mp3", inhalt=b"REPLAYGAIN_TRACK_GAIN=-1")
+    time.sleep(2.1)
+    _lauf(medien, falsches_rsgain, tmp_path / "log", PROBE="1")
+    zeilen = _zustand(tmp_path)
+    assert [z[0].rsplit("/", 1)[1] for z in zeilen] == ["schon.mp3"]  # nur, was wirklich schon getaggt war

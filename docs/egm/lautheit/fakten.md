@@ -22,7 +22,7 @@ Innerhalb von `medien/` gilt:
 
 Dateien, die der Lauf **nicht ganz neu** anfassen darf: Dateien, die noch geschrieben werden (PC kopiert von Hand per SMB nach `medien/`). HA verschiebt
 aus dem Eingang mit Umbenennen (`dateien.verschiebe_ohne_ueberschreiben`, `eingang.py:1379-1392`), da ist die Datei sofort fertig. Handkopien sind nicht atomar:
-darum Mindestalter (Entwurf).
+darum Mindestalter, geprüft an Änderungszeit **und** ctime (SMB-Kopien behalten oft die alte Änderungszeit des Originals; die ctime setzt das Dateisystem beim Anlegen).
 
 ## b) Was passiert, wenn rsgain Bytes oder mtime des Originals ändert
 
@@ -43,7 +43,7 @@ Bytes ändern sich in jedem Fall (ID3v2-Rahmen kommt dazu, oft einige hundert By
 | **Auswahl, Größe, 25 %, `kein_platz`** | (1) Die Auswahl rechnet `bytes` aus `stat`; ein paar KB Unterschied je Datei sind Rauschen. (2) **Der Trockenlauf zählt „Total transferred file size“ = die volle Größe aller geänderten Dateien**; er rechnet die ersetzten alten Versionen nicht ab. Liegen also viele Originale auf der Box, kann `bytes_noetig` über `frei + geplantes_Löschen − Reserve (200 MB)` liegen: Abbruch mit `kein_platz`, obwohl nach dem Ersetzen genau gleich viel belegt wäre. (3) Die 25-%-Grenze gilt für **Löschungen**; geänderte Dateien sind keine. Fällt die Kopie weg (siehe oben), löscht die Box die Stücke (`.box/…`); ob das in die 25 % zählt, hängt an `loesch_bytes_grenze` (ohne Art `r`). **Ungeprüft**, im Stufenlauf beobachten. | `sync.py:802-808`, `:1144-1161`, `:968-985`; `auswahl.py:419`, `:758` |
 | **Datei wird gerade gespielt** | Der Sync nimmt die von MPD gemeldete spielende Datei aus (`--exclude`); ohne Auskunft von MPD wird nichts gelöscht. Sie wird beim nächsten Lauf nachgezogen. | `sync.py:787-812`, `:1553` |
 | **Datei wird gerade geholt, rsgain schreibt** | rsync liest eine sich ändernde Datei: Übertragung kann mit Prüfsummen-Fehler (rsync wiederholt automatisch) oder als unvollständig enden; beim nächsten Lauf passen Größe/mtime nicht, sie wird noch einmal geholt. Kein Dauerschaden (rsync schreibt über `--temp-dir`). **Ungeprüft** am echten NAS. | `sync.py:820` |
-| **HA liest, rsgain schreibt** | HA liest über SMB (`ffprobe`, ffmpeg). In-place-Schreiben ist nicht atomar: ein Lesen mittendrin kann einen Fehlversuch geben (`ffprobe` Fehler, `kodieren_fehlgeschlagen`); Wiederholung nach 6 h oder neue Prüfung. Darum Mindestalter und Lauf nur einer. | `schneller-start.md:197` |
+| **HA liest, rsgain schreibt** | HA liest über SMB (`ffprobe`, ffmpeg). In-place-Schreiben ist nicht atomar: ein Lesen mittendrin kann einen Fehlversuch geben (`ffprobe` Fehler, `kodieren_fehlgeschlagen`); Wiederholung nach 6 h oder neue Prüfung. Das Mindestalter hilft dagegen **nicht**: HA kann eine alte Datei jederzeit lesen. Es gibt nur die Verwerfung durch `VERALTET` und die Wiederholung. Dass nur ein Lauf gleichzeitig schreibt, verhindert `flock`. | `schneller-start.md:197` |
 | **Rückfall der Box ohne Kopie** | Während des Neubaus (Minuten bis Stunden, je Folge) spielt die Box das Original. Ist es lokal ersetzt (Art `r`), muss sie es **erst holen** (bis etwa 180 MB je Folge). | `schneller-start.md:260`, `:179-185` |
 
 ## c) rsgain, aus den Quellen
@@ -64,5 +64,5 @@ Quelle: `github.com/complexlogic/rsgain` (**nicht** `complex-sw`; die gibt es ni
 
 ## d) Audioformate der Bibliothek
 
-`mp3, m4a, m4b, aac, flac, ogg, opus, wav` (`docs/data-model.md:755`; `const.ENDUNGEN`). Die 1425 langen Originale sind mp3 (Box-Kopie nur für mp3, `schneller-start.md:129`).
+`mp3, m4a, m4b, aac, flac, ogg, opus, wav` (`docs/data-model.md:755`; `const.ENDUNGEN`). Die rund 1425 langen Originale sind mp3. Eine Box-Kopie haben bisher nur etwa 89 Einzeldatei-Folgen (mp3, ab `BOXKOPIE_AB_BYTES`, `schneller-start.md:129`); nur diese werden beim Taggen neu gebaut.
 rsgain kann davon mp3, m4a, flac, ogg, opus, wav; nicht m4b und aac. Der Entwurf taggt `mp3 m4a flac ogg opus`.

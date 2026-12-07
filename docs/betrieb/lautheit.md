@@ -2,65 +2,80 @@
 
 *   **Status:** Entwurf, noch nicht am NAS durchgegangen.
 *   **Zielgruppe:** Tobias. Die Schritte am NAS kann nur er ausführen.
-*   **Gehört zu:** `docs/designs/box-software.md` (D6, AP 3.9), `docs/egm/lautheit/design_draft.md` (Änderungen, Kosten), `docs/egm/lautheit/fakten.md`.
-*   **Dateien:** `deploy/nas/Dockerfile`, `lautheit.sh`, `crontab`, `compose.yaml`.
+*   **Gehört zu:** `docs/designs/box-software.md` (D6, AP 3.9), `docs/egm/lautheit/design_draft.md` (Änderungen, Kosten, Fragen), `docs/egm/lautheit/fakten.md`.
+*   **Dateien:** `deploy/nas/Dockerfile`, `lautheit.sh`, `entrypoint.sh`, `compose.yaml` (mit dem Volume `lautheit_state`).
 
 Wo eine Angabe nicht sicher ist, steht **„bitte am Gerät prüfen“**.
 
 ## 1. Was der Container tut
 
-Alle 15 Minuten sucht er in der Freigabe `medien/` nach Tondateien (`mp3`, `m4a`, `flac`, `ogg`, `opus`), die **älter als 30 Minuten** sind,
-und schreibt ReplayGain-Tags hinein (Ziel −18 LUFS, je Titel, nicht je Album). Dateien, die schon Tags haben, lässt `rsgain` aus (`-S`).
+Alle 15 Minuten sucht er in der Freigabe `medien/` nach Tondateien (`mp3`, `m4a`, `flac`, `ogg`, `opus`), die **älter als 30 Minuten** sind (Änderungszeit **und** ctime),
+und noch **keinen** ReplayGain-Tag haben. Davon nimmt er je Lauf höchstens `MAX_DATEIEN` Dateien und `MAX_BYTES` Bytes und schreibt den Tag (Ziel −18 LUFS, je Titel, nicht je Album) in Stapeln zu 5 Dateien.
 
-Er fasst **nie** an: `.box/` (Box-Kopien), `_upload/`, `_papierkorb/`, `eingang`, alles mit `.`, `_`, `@`, `#` oder `$` am Anfang.
+Er fasst **nie** an: Ordner mit `.`, `_`, `@`, `#` oder `$` am Anfang (`.box` mit den Box-Kopien, `_upload`, `_papierkorb`, `@eaDir`, `#recycle`), den Ordner `eingang`, Punkt-Dateien.
 Den Eingang und `hoerkopien/` bindet er gar nicht erst ein.
 
-**Achtung, Folgen:** Eine getaggte Datei ändert Größe und Änderungszeit. Darum baut HA ihre Box-Kopie neu, und die Boxen holen
-die Datei noch einmal. Darum läuft der erste Durchgang in Stufen (Abschnitt 5). Einzelheiten: `docs/egm/lautheit/design_draft.md`, Abschnitt 4.
+**Zustand:** Damit er nicht jede Datei alle 15 Minuten neu liest, merkt er sich in einem Docker-Volume (`lautheit_state`, eingehängt als `/state`, **nicht** auf der Freigabe) je Datei Größe, Änderungszeit und Ergebnis (`getaggt` oder `fehler:<n>`).
+Ändert HA eine Datei, gilt sie als neu und wird wieder geprüft. Eine Datei, die dreimal nicht getaggt werden konnte, wird übersprungen, bis sie sich ändert; das Protokoll zeigt das je Lauf in der Zeile `Zustand:`.
+Löschst du das Volume, liest der nächste Lauf einmal alle Dateien (Tag-Test), sonst passiert nichts Schlimmes.
 
-## 2. Voraussetzungen
+**Sicher ab Werk:** `PROBE: "1"` schreibt **nichts**. Erst wenn du es in Abschnitt 5 auf `"0"` stellst, schreibt er.
 
-1.  Container Station ist auf dem QNAP installiert (bitte am Gerät prüfen: App Center, „Container Station“). Fehlt sie, dort installieren.
+**Folgen jeder Taggung:** Die Datei ändert Größe und Änderungszeit. HA baut ihre Box-Kopie neu (etwa 89 Folgen haben heute eine), und Box 1 holt die Datei noch einmal.
+Darum läuft der erste Durchgang in Stufen. Einzelheiten und Kosten: `docs/egm/lautheit/design_draft.md`, Abschnitt 5.
+
+## 2. Voraussetzungen und Vorprüfungen
+
+1.  Container Station ist auf dem QNAP installiert (bitte am Gerät prüfen: App Center, „Container Station“).
 2.  Das NAS hat Internet (der Bau lädt `rsgain` von GitHub und Pakete von Debian).
-3.  Du kennst den Pfad der Freigabe auf dem NAS, z. B. `/share/<freigabe>/tobibox/medien` (bitte am Gerät prüfen: Dateistation, Eigenschaften des Ordners).
-4.  Der Container läuft als Konto mit Schreibrecht auf `medien/`. Container Station läuft meist als Administrator; die Rechte der Dateien bleiben beim Taggen erhalten.
-    Ob der QNAP-Konto-Rechtemodell hier etwas verlangt, bitte am Gerät prüfen.
+3.  Du kennst den Pfad der Freigabe, z. B. `/share/<freigabe>/tobibox/medien` (bitte am Gerät prüfen: Dateistation, Eigenschaften des Ordners).
+4.  **Sicherung:** Vor dem ersten Schreiblauf ein Snapshot oder eine Sicherung von `medien/` (Frage an Tobias 4 im Entwurf). Taggen hat keinen Rückweg.
+5.  **PUID und PGID:** Der Container läuft nicht als root, sondern als ein Konto, das auf `medien/` schreiben darf. Die Zahlen findest du am NAS-Terminal (SSH, bitte am Gerät prüfen):
+    `id <konto>` zeigt `uid=…` und `gid=…`. Welches Konto die Dateien in `medien/` besitzt oder schreiben darf, siehst du mit `ls -ln <pfad-zu-medien>`.
+    Trage beide Zahlen in `compose.yaml` bei `PUID` und `PGID` ein (nicht 0).
+6.  **Schreibtest:** Lege in einem Wegwerf-Ordner unter `medien/` (z. B. `medien/_test`) mit demselben Konto eine Datei an (`touch`). Klappt das nicht, stimmen PUID/PGID oder die Rechte nicht. Ordner danach löschen.
+7.  **Bau-Test:** Ob Container Station `build:` aus einer Compose-Datei akzeptiert, bitte am Gerät prüfen. Sonst im NAS-Terminal im Ordner mit den Dateien `docker build -t tobibox-lautheit:3.8 .` ausführen und in `compose.yaml` die Zeile `build: .` entfernen.
 
 ## 3. Dateien aufs NAS bringen
 
-1.  Den Ordner `deploy/nas/` aus dem Repo (nur diese vier Dateien: `Dockerfile`, `lautheit.sh`, `crontab`, `compose.yaml`) in einen eigenen Ordner auf dem NAS legen,
-    z. B. in einen Ordner `lautheit` außerhalb von `medien/` (**nicht** in die Freigabe `medien/`).
-2.  In `compose.yaml` die Zeile unter `volumes:` anpassen: `<freigabe>` durch den echten Namen ersetzen. Es bleibt genau eine Einbindung, nur `medien`.
+1.  Die vier Dateien aus `deploy/nas/` (`Dockerfile`, `lautheit.sh`, `entrypoint.sh`, `compose.yaml`) in einen eigenen Ordner auf dem NAS legen, z. B. `lautheit`, **außerhalb** von `medien/`.
+2.  In `compose.yaml` `<freigabe>` im Pfad ersetzen, `PUID` und `PGID` eintragen. Es bleibt genau eine Einbindung: `medien`.
 
 ## 4. Container anlegen
 
-1.  Container Station öffnen, Anwendungen, „Erstellen“, den Ordner mit `compose.yaml` wählen (bitte am Gerät prüfen: Menü „Applications“ und „Create“).
-    Der Name ist `tobibox-lautheit`.
-2.  Container Station baut das Bild (Dockerfile) und startet es. Beim Bau prüft `sha256sum`, dass das `rsgain`-Paket das erwartete ist; schlägt das fehl, **nicht** umgehen, sondern melden.
-3.  Zwischen Bau und Start: Zeile `MAX_DATEIEN` in `compose.yaml` steht auf **20**. Das ist Absicht (Abschnitt 5).
+1.  Container Station öffnen, Anwendungen, „Erstellen“, den Ordner mit `compose.yaml` wählen (bitte am Gerät prüfen). Name: `tobibox-lautheit`.
+2.  Beim Bau prüft `sha256sum`, dass das `rsgain`-Paket das erwartete ist. Schlägt das fehl: **nicht umgehen**, melden.
+3.  Der Container startet mit `PROBE: "1"` und `MAX_DATEIEN: "5"`. Im Protokoll steht `Lautheits-Container gestartet` und alle 15 Minuten `Lauf Start … Probe=1` und `Lauf Ende`. **Es wird nichts geschrieben.**
+
+**Wichtig: Container nur stoppen oder neu erstellen, wenn im Protokoll „Lauf Ende“ steht.** Ein harter Abbruch mitten im Schreiben kann eine Datei beschädigen.
+Ein normaler Stopp wartet bis zu 15 Minuten, bis der laufende Stapel fertig ist (`stop_grace_period`); im Protokoll erscheint `Stopp angefordert` und dann `Lauf Ende: GESTOPPT`.
+Auch bei Stromausfall oder hartem Neustart des NAS ist das ein Restrisiko: darum die Sicherung (Abschnitt 2).
 
 ## 5. Erster Durchgang in Stufen
 
-Vorher: Nimm dir einen Tag, an dem die Box nicht gebraucht wird. HA und Box 1 sollen laufen, damit du die Wirkung siehst.
+Vorher: einen Tag wählen, an dem die Box nicht gebraucht wird (nachts, Box am Strom). HA und Box 1 sollen laufen, damit du die Wirkung siehst. Den HA-Bestandslauf der Box-Kopien möglichst ruhen lassen, bis das Taggen durch ist (sonst doppelte Arbeit).
 
-1.  **Nur messen (Trockenlauf).** In `compose.yaml` `PROBE: "1"` und `MAX_DATEIEN: "5"`, Container neu erstellen. Im Protokoll (Container, „Protokoll“) steht eine Zeile
-    `Lauf Start: Kandidaten=…` und die Messwerte von `rsgain`. Es wird **nichts** geschrieben.
-    Prüfen, ob schon getaggte Dateien nicht erneut auftauchen (**bitte am Gerät prüfen**, ob `-S` das im Messmodus tut).
-    Notiere die Dauer (`Lauf Ende … (…s)`): So lange brauchen 5 Dateien.
-2.  **Fünf Dateien schreiben.** `PROBE: "0"`, `MAX_DATEIEN: "5"`. Nach dem ersten Lauf:
+1.  **Nur messen (Trockenlauf).** `PROBE: "1"`, `MAX_DATEIEN: "5"`. Im Protokoll: `Lauf Start: Kandidaten=… gewaehlt=5 Bytes=…` und die Messwerte von `rsgain`. Es wird **nichts** geschrieben.
+    Notiere die Dauer (`Lauf Ende … (…s)`): So lange brauchen 5 Dateien. Prüfe außerdem:
+    *   Taucht keine schon getaggte Datei auf (`gewaehlt` zählt nur Dateien ohne Tag)?
+    *   Welchen Ausgangscode meldet `rsgain`, wenn alle Dateien schon Tags haben? (bitte am Gerät prüfen; nur zur Kenntnis)
+    *   Freier Platz je Box in HA ablesen: eine Stufe darf höchstens so groß sein wie der freie Platz minus 200 MB.
+2.  **Umschalten auf Schreiben (erst nach dem Trockenlauf).** `PROBE: "0"`, `MAX_DATEIEN: "5"`, `MAX_BYTES` klein lassen (2 GiB). Container neu erstellen (**nur nach „Lauf Ende“**). Nach dem ersten Lauf:
     *   Am Mac: `ffprobe -hide_banner -show_entries format_tags <datei>` zeigt `REPLAYGAIN_TRACK_GAIN` und `REPLAYGAIN_TRACK_PEAK`.
-    *   Zweiter Lauf in 15 Minuten: dieselben Dateien bleiben unverändert (Änderungszeit gleich), die nächsten fünf kommen dran.
-    *   In HA, Technik-Seite: die Folgen mit Box-Kopie erscheinen kurz als „veraltet“ und werden neu gebaut. Das ist erwartet.
-    *   An Box 1 den Sync beobachten: kein `kein_platz`.
-3.  **Mehr.** `MAX_DATEIEN: "20"`, dann „50“, jeweils über Nacht. Das Protokoll sagt die Dauer je Lauf; ist sie länger als 15 Minuten, überspringt der nächste Lauf (`Lauf uebersprungen`), das ist in Ordnung.
-4.  **Alles.** Wenn nichts schief ging: `MAX_DATEIEN: "0"`. Danach ist der Container im Dauerbetrieb und taggt nur noch neue Dateien.
+    *   Nächster Lauf (15 min später): `gewaehlt` sind die **nächsten** Dateien, die ersten bleiben unverändert (Änderungszeit gleich).
+3.  **Eine Folge mit Box-Kopie.** Taggen lassen, in HA die Technik-Seite beobachten („veraltet“, neu gebaut), an Box 1 den Sync (kein `kein_platz`, keine Warnung zur 25-%-Grenze). Nicht während die Kinder die Box nutzen. Einmal **während der Wiedergabe** dieser Folge beobachten, was die Box tut (Position, Pause, Meldung).
+4.  **Pegel prüfen (am Pi).** Eine getaggte Datei auf der Box mit MPD spielen und prüfen, ob MPD den Tag anwendet (MPD-Protokoll, `replay_gain_status`); den Pegel mit einer ungetaggten Datei vergleichen (Messung D6, `box/lautheit.json`). Bitte am Gerät prüfen.
+5.  **Mehr.** `MAX_DATEIEN: "20"`, `MAX_BYTES` nach freiem Platz auf der Box, dann höher, jeweils über Nacht. Während der Stufen springt die Lautstärke zwischen getaggten und noch ungetaggten Dateien (−6 dB).
+6.  **Alles.** Wenn nichts schief ging: `MAX_DATEIEN: "0"` und `MAX_BYTES: "0"` (keine Deckel). Danach taggt der Container im Dauerbetrieb nur noch neue Dateien.
 
-Die Werte stehen in `compose.yaml` unter `environment:`. Nach jeder Änderung den Container neu erstellen (Container Station: „Neu erstellen“ bzw. `docker compose up -d`, bitte am Gerät prüfen).
+Die Werte stehen in `compose.yaml` unter `environment:`. Ungültige Zahlen (leer, Buchstaben) lassen den Lauf **ohne Schreiben** mit `FEHLER` abbrechen.
 
 ## 6. Woran du siehst, dass es läuft
 
-*   Im Protokoll alle 15 Minuten zwei Zeilen: `Lauf Start: Kandidaten=…` und `Lauf Ende: OK (…s)`.
-*   `Lauf Ende: FEHLER Code=…`: ein Teil der Dateien ging nicht (kaputte Datei, kein Schreibrecht). Die rsgain-Zeilen darüber nennen die Datei. Der Lauf macht mit den übrigen weiter.
+*   Im Protokoll alle 15 Minuten: `Lauf Start: Kandidaten=… gewaehlt=…` und `Lauf Ende: OK (…s)`.
+*   `Lauf Ende: FEHLER`: ein Teil ging nicht (kaputte Datei, kein Schreibrecht) oder `FEHLER bei der Suche` (Zugriffsfehler beim Durchsuchen). Die Zeilen darüber nennen den Grund. Der Lauf macht mit den übrigen Stapeln weiter.
+*   `Zustand: getaggt(Merker)=… fehler>=3(uebersprungen)=…`: wie viele Dateien übersprungen werden. Bei `fehler>=3` stehen darunter bis zu 5 Dateinamen; prüfe sie (kaputt oder nicht beschreibbar?). `Tagtest=…` in der Startzeile zeigt, wie viele Dateien der Lauf wirklich gelesen hat; im Dauerbetrieb sollte es klein sein.
+*   `Lauf uebersprungen: der vorige laeuft noch`: in Ordnung, wenn ein Stapel länger als 15 Minuten dauert.
 *   Eine Datei prüfen: `ffprobe` wie oben.
 
 ## 7. Zusammenspiel mit MPD und der Lautstärke
@@ -74,6 +89,8 @@ Die Werte stehen in `compose.yaml` unter `environment:`. Nach jeder Änderung de
 
 ## 8. Zurück und Abbruch
 
-*   Container anhalten: Container Station, `tobibox-lautheit`, „Stoppen“. Schon getaggte Dateien bleiben getaggt (nichts wird zurückgenommen).
-*   Tags wieder entfernen gibt es hier nicht. (`rsgain custom -s d <Datei>` würde sie löschen; nur nach Rücksprache.)
+*   Container anhalten: Container Station, `tobibox-lautheit`, „Stoppen“, **nach „Lauf Ende“**. Schon getaggte Dateien bleiben getaggt.
+*   Sofort aufhören zu schreiben, ohne den Container zu stoppen: `PROBE` auf `"1"` setzen geht nur mit Neu-Erstellen; also lieber warten, bis „Lauf Ende“ im Protokoll steht.
+*   Tags entfernen gibt es hier nicht (`rsgain custom -s d <Datei>` würde sie löschen; nur nach Rücksprache). Eine beschädigte Datei stellst du aus der Sicherung wieder her.
 *   Die Version von `rsgain` steht im Dockerfile (`RSGAIN_VERSION`, `RSGAIN_SHA256`). Ein Update ist eine bewusste Änderung; die Prüfsumme gibt die GitHub-Seite des Pakets an.
+*   Das Basisbild ist mit Digest festgenagelt; die `apt`-Pakete nicht. Ein neuer Bau kann andere Paketstände holen.
