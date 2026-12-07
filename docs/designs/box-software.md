@@ -2,6 +2,7 @@
 
 *   **Autor:** Tobias (Projektleitung: Claude)
 *   **Status:** Approved (05.11.2026, nach EGM-Review Stufen 5–9)
+*   **Änderung 07.12. (Schneller Start, Paket S0, Tobias freigegeben am 07.12.):** Lange Einzeldateien bekommen auf dem NAS eine Box-Kopie (`.box/<folge>/`, Stücke und `stuecke.json`); die Box spielt sie als Folge aus Stücken (`docs/designs/schneller-start.md`, Rev. 3). Berührt: F6 (Tasten bei Kapiteln und Abschnitten), D6 (Lautheit der Stücke) und Baustein Sync (Filter, Ziel-Phase, Löschen). Verträge: `data-model.md` (Abschnitt 5), `mqtt-v1.md` (3.3, 3.9), `core-interface.md` (3.8, 6.3, 9).
 
 *   **Datum:** 2026-11-05
 *   **Änderung 05.11.:** Entscheidung F eingearbeitet (Tobies: Folge oder Serie, Folgen mit mehreren Tracks). Alle Änderungen sind mit „(Entscheidung F, 05.11.)“ markiert.
@@ -286,7 +287,7 @@ Alternativen“.
     meldet `ffprobe` den Codec `drms` oder scheitert eine Probedekodierung
     von 1 s, warnt sie. Die Box meldet ihren freien Platz mit dem Status; die HA-Seite
     zeigt ihn je Box (FLAC ist etwa 5× größer als mp3).
-*   **D6 — Lautheitsangleich (Projektplan `docs/plan/`, Abschnitt 7.2):** Die Lautstärke aller Titel wird
+*   **D6 — Lautheitsangleich (Projektplan `docs/plan/`, Abschnitt 7.2) (07.12., Schneller Start: Die Stücke einer Box-Kopie tragen die ReplayGain-Tags des Originals, von HA beim Bauen ausdrücklich in jedes Stück geschrieben; `rsgain -S` überspringt getaggte Dateien. HA baut eine Kopie erst, wenn das Original getaggt ist, `schneller-start.md` 4.3):** Die Lautstärke aller Titel wird
     angeglichen. Gemessen wird **auf dem NAS** von einem kleinen Container
     (Werkzeug `rsgain`), der ReplayGain-Werte in neue Dateien schreibt.
     Auslöser
@@ -369,6 +370,7 @@ Alternativen“.
         kurz in `beendet`: `serie` → nächste Folge, `folge` → dieselbe Folge von
         vorn. Zurück in `beendet`: spielt die eben beendete Folge von vorn
         (beide Typen). Die Regeln unter „stumm“ bleiben (nichts startet).
+        **(07.12., Schneller Start, `schneller-start.md` 6)** Bei einer Folge aus Stücken (Box-Kopie) springen die Tasten nach **Kapitel** (`kopie_art = kapitel`, immer) bzw. nach **Abschnitt** (`kopie_art = abschnitte`, nur wenn die Serie eine Folge hat oder der Tobie auf genau eine Folge zeigt; sonst „vor“ = nächste Folge, „zurück“ = Folge von vorn). „Zurück“ bei Abschnitten geht in den ersten 3 s der **Abspielposition** zum vorigen Abschnitt, **nicht** nach einem automatischen Wechsel (Zustand `abschnitt_auto`); solange das Original spielt, gilt F6 wie bisher.
     *   **F7 — Überraschungs-Serie:** verhält sich wie ein Ziel `serie`. (Überholt: Die Überraschungs-Serie entfällt, Ohne Überraschung, 04.12.)
 *   **Entscheidung H — Lernmodus wartet still (07.11.):** Bisher startete ein im
     Lernmodus aufgelegter unbekannter Tobie sofort die Überraschungs-Serie mit dem

@@ -67,3 +67,23 @@ Stand 07.12. · Projektleitung · Grundlage: `review_goldfisch_rev2.md` (R2-1 bi
 | P32 | R2-17 Knöpfe beim Original | Satz in 6: Solange das Original spielt, gilt das Verhalten wie heute; die Abschnitte gelten ab dem nächsten `Abspielen` |
 | P33 | R2-18 Kleinigkeiten | Kontingent `.box` 30 GB als Konstante; Papierkorb rechnet `.box` in `groesse_bytes` mit; Test, dass `.box` nie Cover-Pfad wird; 4.4 nennt, wie oft `medien/pruefen` läuft; zwischen zwei Prüfungen spielt die Box höchstens eine veraltete Kopie (hingenommen) |
 | P34 | Teil 3 Baubarkeit | S0 enthält ein kleines Skript, das aus einer mp3 ein `.box/<folge>/` mit 3 Stücken baut (mit und ohne Kapitel), für die Tests von S1. Vor S3 ist der Bestandslauf mindestens für die Testfolgen gelaufen. Abnahme 9 folgt „Entfernen sofort, Löschen später“ |
+
+---
+
+# Resolve der offenen Punkte aus S0 (Verträge)
+
+Stand 07.12. · Projektleitung · Grundlage: Rückmeldung des Agents zu S0 und `fundstellen.md`. Alle Punkte liegen im Rahmen des angenommenen Designs (Präzisierungen), keine neue Entscheidung von Tobias nötig.
+
+| Nr. | Punkt | Entscheidung (PL) |
+|---|---|---|
+| P35 | Spiegelmodus (keine gespeicherte Auswahl) | Im Spiegelmodus schließt der Filter `.box/` **ganz** aus; die Box holt und spielt nur Originale |
+| P36 | Rücksprung und Übertrag (5.6, P24) | Der Übertrag rechnet den **gespeicherten** Zeiger (Position im Original, ohne Rücksprung) in (Stück k, Position in k) um, k = Stück, in dem die Position liegt. Der Rücksprung bleibt, wo er heute ist (`pointer._track_und_position`), wirkt einmal und **innerhalb des Stücks** (bei 0 begrenzt; Stücke beginnen an Pausen oder Kapiteln). Die Restregel misst wie heute vor dem Rücksprung (`test_session_restregel.py`). `lesezeichen_position_s` im `Ziel` ist damit die gespeicherte Position, die Ziel-Phase holt Stück k und k+1. Ersetzt in P24 „erst Rücksprung, dann Übertrag“ und „wirksame Position“ |
+| P37 | Rückfall ohne Z0 (P22, P29) | Die Ziel-Phase erkennt den Rückfall nach Aufruf 1: Liegt danach `.box/<folge>/stuecke.json` für die Start-Folge nicht lokal vor, holt sie die Folge als Original wie heute (ein weiterer Aufruf, selten). Die Bedingung `quelle.dateien` (P29) gilt nur im Hauptteil, der die Quellenliste hat |
+| P38 | Löscharten `r` und `k`, „vollständig“ | Eigene Einheiten je Folge neben den Ordner-Einheiten; `weicht_ab` zählt eine Folge mit vollständiger lokaler Kopie als vorhanden. „Vollständig“ prüft die Box mit der lokalen `stuecke.json` (klein, beim Scan gelesen) gegen die Größen der Stücke |
+| P39 | Zeitpunkt „nicht in `kopien` seit“ | `stand.ohne_kopie_seit` in `var/auswahl.json` (keine neue Datei) |
+| P40 | Minima aus S0 | Bestätigt: Befehl 45 mit optionaler Eingabe `kopie` (`hoer` Vorgabe, `box`), hinter der Fähigkeit `boxkopie`; `hello.grenzen.boxkopie_schlange` als `{dateien, bytes}` ohne Höchstwerte; `Serie.kapitel_nr`; `boxkopie.zustand` (`wartet`, `wartet_auf_lautheit`, `fertig`, `fehler`) mit `grund` `ohne_lautheit` |
+| P41 | `box_faehig` | Die Box meldet `boxkopie` **immer** (unabhängig von „Gehört“); die Werte von „Gehört“ wie heute. Die Tests `test_gehoert_ha.py` werden in S1 angepasst |
+| P42 | `auswahl_id` | Nur HA rechnet sie; die Box vergleicht den Wert, sie rechnet ihn nicht |
+| P43 | Pfade und Zeilen im Design | `fundstellen.md` gilt für den Bau; die Pfadangaben `ha/…` im Design sind als `homeassistant/custom_components/tobibox/…` zu lesen |
+| P44 | HA-Seite (S2) | „Entfernen sofort“ in `Auswahl._halten`/`_nachsenden`; „Anders einsortieren“ löscht die Kopie wie die übrigen Bewegungen (P15); Zurückholen aus dem Papierkorb: die Platte gilt (P19), HA liest `stuecke.json`, prüft `quelle` gegen das Original und legt den Store-Eintrag neu an („wiedergefunden“), bis dahin keine Änderung an `kopien`; „Original veraltet“ prüft `quelle` aus `stuecke.json` gegen `stat` des Originals (kein eigener Signatur-Speicher); ffprobe neben dem ffmpeg von HA suchen, sonst `shutil.which`, fehlt es: keine Fähigkeit `boxkopie` (E7); die Technik-Seite hört auf `serien_geaendert` |
+| P45 | Testdaten der Box (S1) | Box-Tests nehmen `dauer_s` aus `stuecke.json` (`box/tools/testkopie.py --ohne-ffmpeg`); echte mp3 nur im rsync- und im Abnahme-Test |

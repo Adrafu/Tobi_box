@@ -6,6 +6,8 @@ Kurzformen wie in `fakten.md`: `dm` = `docs/data-model.md`, `ci` = `docs/protoco
 `ws` = `docs/protocol/ha-websocket-v1.md`, `bs` = `docs/designs/box-software.md`, `w1` = `docs/designs/spielen-waehrend-sync.md`,
 `aw` = `docs/designs/auswahl-je-box.md`.
 
+**Rev. 3.1 (07.12., nach S0: P35 bis P45):** Präzisierungen aus dem Bau der Verträge, keine neue Entscheidung von Tobias (`resolve.md`, letzter Abschnitt): Spiegelmodus ohne `.box/` (5.2, P35), Übertrag ohne Rücksprung (5.6, P36), Rückfall der Ziel-Phase nach Aufruf 1 (5.5, P37), Löscharten und „vollständig“ (5.4, P38), `box_faehig` immer (7, P41), nur HA rechnet `auswahl_id` (5.1, P42), HA-Seite (4.4, P44), Testdaten (11, P45). **Pfade (P43):** Die Angaben `ha/…` in diesem Design sind als `homeassistant/custom_components/tobibox/…` zu lesen; für den Bau gilt `docs/egm/schneller-start/fundstellen.md`.
+
 **Rev. 3 gegenüber Rev. 2:** alle Befunde der Goldfisch-Review zur Rev. 2 nach `resolve.md` eingearbeitet (Liste am Ende, „Änderungen in Rev. 3“). Neu vor allem: Voraussetzungen nur fürs Neu-Anlegen und Sperre je Box (4.1),
 Kapitel-Schnitt und Copy-Zweig ohne harten Schnitt (4.2), Entfernen sofort und Löschen später (4.4), Löscharten je Folge mit Art `r` (5.4), kein Z0 und höchstens zwei Aufrufe (5.5),
 Übertrag im Zustand beim Laden (5.6), `abschnitt_auto` für „zurück“ (6).
@@ -175,9 +177,11 @@ Die Boxen melden die Revision nicht zurück; die Frist ist kurz, und der Filter 
 | Original ersetzt oder geändert (`quelle` passt nicht; geprüft in `medien/pruefen` über `pruefung_signatur` und beim Start, HA7) | **zuerst** aus `kopien` nehmen (neue Auswahl sofort), nach einigen Sekunden `.box/<folge>/` löschen, dann neu bauen |
 | Folge löschen (Papierkorb), Folge verschieben, Serien zusammenführen, „Anders einsortieren“ | Folge aus `kopien` nehmen, nach einigen Sekunden `.box/<folge>/` löschen, Store-Eintrag `boxkopie` entfernen (`uebertrage_folge` nimmt ihn nicht mit) |
 | Zusammenführen | die Quell-Serie wird vor dem Papierkorb von `.box/` bereinigt |
-| Wiederherstellen aus dem Papierkorb | nur das Original kommt zurück; danach Bau anstoßen (neben `self.hub.dauer.anstossen`, `ha/media.py:1835`) |
+| Wiederherstellen aus dem Papierkorb | nur das Original kommt zurück. Die Platte gilt (P44): HA liest `stuecke.json`, prüft `quelle` gegen das Original und legt den Store-Eintrag neu an („wiedergefunden“); bis dahin ändert sich `kopien` nicht. Sonst Bau anstoßen (neben `self.hub.dauer.anstossen`, `media.py`, Folge und Serie) |
 | Serie ganz in den Papierkorb, Serie wiederherstellen (auch unter anderem Ordnernamen) | `.box/` geht mit dem Serien-Ordner; die Kopien bleiben gültig, weil sie nur vom Namen der Folge abhängen |
 | Waise (Kopie ohne Folge), `@…`-Reste | Aufräumen beim Start und nach dem Bestandslauf, nur nach gelungener Freigabeprüfung (`geprueft_am`), nie bei fehlendem NAS (HA4) |
+
+**HA-Seite (P44):** „Original veraltet“ prüft `quelle` aus `stuecke.json` gegen `stat` des Originals (kein eigener Signatur-Speicher). „Anders einsortieren“ löscht die Kopie wie die übrigen Bewegungen (E8). ffprobe wird neben dem ffmpeg von HA gesucht, sonst `shutil.which`; fehlt es, gibt es keine Fähigkeit `boxkopie` (E7). Die Technik-Seite hört auf `serien_geaendert`. „Entfernen sofort“ sitzt in `Auswahl._halten` und `_nachsenden`.
 
 **Wie oft `medien/pruefen` läuft (P33):** alle 10 min (`PRUEF_INTERVALL_S` = 600, Timer `_timer_pruefung` in `hub.py`), beim Start der Integration und wenn die Seite geöffnet wird. Zwischen zwei Prüfungen kann die Box höchstens eine **veraltete Kopie** spielen,
 weil das Original schon ersetzt ist. Das wird hingenommen (10).
@@ -205,7 +209,7 @@ Das Kontingent für `.box` ist die Konstante `BOXKOPIE_KONTINGENT_BYTES` (30 GB,
 - `kopien`: Namen der Folgen dieses Eintrags mit fertiger, zum Original passender Kopie (Store). Fehlt das Feld, gibt es keine. Prüfregel wie `folgen`
   (Dateinamen, keine Muster); bei einem Folgen-Ziel ist `kopien` eine Teilmenge von `folgen`, sonst ist der Eintrag ungültig (HA6.5, HA11).
 - `bytes` rechnet für diese Folgen mit den Stücken plus 4096 je Stück plus `stuecke.json` (HA6.6).
-- `auswahl_id` rechnet `kopien` mit ein, **nur wenn vorhanden** (alte Hashes bleiben gleich); `_eintrag_ok` prüft das Feld (HA6.5).
+- `auswahl_id` rechnet `kopien` mit ein, **nur wenn vorhanden** (alte Hashes bleiben gleich); nur HA rechnet sie, die Box vergleicht den Wert (P42); `_eintrag_ok` prüft das Feld (HA6.5).
 - **Bündeln nur fürs Hinzufügen (P9, P29):** Neue Folgen in `kopien` aus dem Bestandslauf führen höchstens alle 15 min zu einer neuen Revision. Wird eine Folge gerade von einem Tobie gebraucht
   (Auslöser 1 in 4.1), sofort. **Entfernen aus `kopien` wird nie gebündelt**, sondern sofort veröffentlicht (4.4).
 - **Wegfall einer Voraussetzung (P21):** Die Voraussetzungen aus 4.1 gelten nur fürs Neu-Anlegen. Eine Folge fällt nur aus fachlichem Grund aus `kopien` (Original veraltet oder gelöscht, Kopie weg oder kaputt, Folge oder Serie abgewählt), nie, weil z. B. eine Box kurz keinen Status meldet.
@@ -226,6 +230,7 @@ Löschen nach 4.4). Reihenfolge je Serien-Ordner (BX10, mit rsync geprüft im Re
 
 Diese Zeilen stehen **nach** den festen Ausschlüssen und **vor** den Includes der Serie. Haben mehrere Einträge denselben `ordner`, ist `kopien` die Vereinigung (`fasse_zusammen`).
 Ausschlüsse schützen auf der Box vor `--delete`; gelöscht wird über den Plan (5.4).
+**Spiegelmodus (P35):** Hat die Box nie eine Auswahl gesehen, spiegelt sie wie bisher alles, aber der Filter schließt `.box/` **ganz** aus; sie holt und spielt nur Originale.
 
 ### 5.3 Bibliothek und Platzplan
 
@@ -271,7 +276,7 @@ Die Ziel-Phase (`box/sync.py:1263-1385`) behandelt eine Folge in `kopien` wie ei
   - Danach die weiteren Stücke einzeln, dann der Rest.
 - **Soll-Liste und „Datei da“ (P23):** Die Bibliothek liest die Soll-Liste einer Kopie **immer aus `stuecke.json`** (Pfade `.box/<folge>/<datei>`, 5.3); `var/teilfolgen.json` bleibt für Ordner-Folgen. Die Ziel-Phase meldet „Datei da“ für ein Stück **erst, wenn `stuecke.json` lokal gültig ist**
   (rsync sendet sortiert, `001.mp3` käme sonst vor `stuecke.json`; bei Fall B ist das von selbst erfüllt).
-- Steht die Folge in `kopien`, aber auf dem NAS fehlt `stuecke.json` (HA baut gerade neu): Rückfall auf das Original (BX8.3; im Hauptteil durch 5.2).
+- Steht die Folge in `kopien`, aber auf dem NAS fehlt `stuecke.json` (HA baut gerade neu): Rückfall auf das Original (BX8.3; im Hauptteil durch 5.2). **In der Ziel-Phase (P37)** gibt es ohne Z0 keine Quellenliste: Sie erkennt den Rückfall nach Aufruf 1; liegt danach `.box/<folge>/stuecke.json` der Start-Folge nicht lokal vor, holt sie die Folge als Original wie heute (ein weiterer Aufruf, selten). Die Bedingung `quelle.dateien` gilt nur im Hauptteil.
 
 **Zeitbudget über das Relais (Schätzung, gemessen in F4 und der Abnahme).** Rechengrundlage: Verbindung und Anmeldung je Aufruf 5 bis 8 s (BX12), Relais 0,75 MiB/s, Stück von 2 min bei 128 kbit/s etwa 1,9 MB (etwa 2,4 s), Stück von 5 min etwa 4,8 MB (etwa 6 s), Abfrage 2 s, Teilladen und MPD-Update etwa 1 s.
 
@@ -291,14 +296,14 @@ Der Zeiger bleibt (Folge, Track, Position im Track) (`dm:573-585`). Bei einer Fo
 **Übertrag (E6, P4, BX14, P24):** Zeigt ein Zeiger auf **Track 0** mit einer Position **ab `start_s` von Stück 2**, gehört er zum Original und wird umgerechnet:
 1. **Wer und wann:** Der Übertrag ersetzt den Zeiger **im Zustand beim Laden der Folge** (Sitzung), **vor** `_lesezeichen` und `_rest_regel`, denn beide lesen den Zeiger aus dem Zustand (`session.py:371`, `:416`).
    Gespeichert wird wie heute bei der nächsten regulären Speicherung; `zaehler` und `benutzt_am` ändern sich durch den Übertrag nicht. **Beim Bilden des `Ziel`** ist die Folge noch nicht lokal: Dort rechnet der Kern nicht um, sondern nur die Ziel-Phase (Punkt 3).
-2. **Reihenfolge:** erst der Rücksprung von 3 s auf die Position im Original, dann Übertrag (Stück = das letzte mit `start_s` ≤ Position, Position − `start_s`), dann die Restregel, die jetzt mit dem übertragenen Zeiger gegen die Dauer des Stücks rechnet.
-3. **Ziel:** `Ziel` bekommt `lesezeichen_position_s`; das ist die **wirksame** Position (nach Rücksprung und Ablauf), wie `lesezeichen_track` der wirksame Start ist (`ci` 3.8, BX3, R2-16).
-   Die Ziel-Phase rechnet nach `stuecke.json` (Aufruf 1, 5.5) das Start-Stück aus und holt es zuerst. Ist das Lesezeichen abgelaufen (Entscheidung N), ist `lesezeichen_track = 0` und die Position wird nicht benutzt: Start bei Stück 1.
+2. **Reihenfolge (P36):** Der Übertrag rechnet den **gespeicherten** Zeiger (Position im Original, ohne Rücksprung) um: Stück k = das letzte mit `start_s` ≤ Position, Position − `start_s[k]`. Die Restregel misst wie heute vor dem Rücksprung (mit dem übertragenen Zeiger gegen die Dauer des Stücks). Der Rücksprung bleibt in `pointer._track_und_position`, wirkt einmal und **innerhalb des Stücks** (bei 0 begrenzt; Stücke beginnen an Pausen oder Kapiteln).
+3. **Ziel:** `Ziel` bekommt `lesezeichen_position_s`; das ist die **gespeicherte** Position im Original (P36); `lesezeichen_track` bleibt der wirksame Start (`ci` 3.8, BX3, R2-16).
+   Die Ziel-Phase rechnet nach `stuecke.json` (Aufruf 1, 5.5) das Start-Stück aus und holt Stück k und k+1 zuerst. Ist das Lesezeichen abgelaufen (Entscheidung N), ist `lesezeichen_track = 0` und die Position wird nicht benutzt: Start bei Stück 1.
 4. **Fehlt das Stück noch** (Teilfolge), wartet die Sitzung wie heute (S4).
 5. **Rückweg:** Liegt `stuecke.json` lokal noch vor, wenn die Box wieder das Original nimmt (Kopie ungültig), rechnet sie zurück: Position = `start_s[k]` + Position im Stück.
    Sonst gilt die bestehende Regel (`ci:605-608`, Anfang) als bekannte Grenze.
 6. **Tests:** Position bei `start_s[k]` − 0,1 s, = `start_s[k]`, + 0,1 s, hinter dem Gesamtende; Lesezeichen abgelaufen; Serien- und Folgen-Zeiger; Rücksprung über eine Stückgrenze;
-   **Restregel mit übertragenem Zeiger** (Rest 20 s und Rest 200 s); **Lesezeichen 1 s nach einer Stückgrenze** (die wirksame Position liegt nach dem Rücksprung im Stück davor, die Ziel-Phase holt dieses).
+   **Restregel mit übertragenem Zeiger** (Rest 20 s und Rest 200 s); **Lesezeichen 1 s nach einer Stückgrenze** (der Rücksprung bleibt im Stück, bei 0 begrenzt; die Ziel-Phase holt Stück k und k+1).
 
 ### 5.7 Was HA von der Box sieht
 
@@ -405,6 +410,7 @@ Eine alte Box ohne die Fähigkeit gibt es nicht (R6), dafür gibt es keinen Abna
 ## 11. Bau und Einführung
 
 - **S0 Verträge** (`dm`, `mqtt`, `ci`, `ws`, `gehoert`, Designs, Modulkopf, Technik-Seite nach 7). S0 ist erst fertig, wenn **alle** Zeilen aus 7 stehen (P31). Dazu ein **Testkopien-Skript** (P34): baut aus einer mp3 ein `.box/<folge>/` mit 3 Stücken und `stuecke.json`, mit und ohne Kapitel, für die Tests von S1. Damit hängt S1 nicht an S2.
+- **Testdaten (P45):** Box-Tests nehmen `dauer_s` aus `stuecke.json` (`box/tools/testkopie.py --ohne-ffmpeg`); echte mp3 nur im rsync- und im Abnahme-Test.
 - **S1 Box:** Filter (5.2), Bibliothek und Plan (5.3), Löscharten (5.4), Ziel-Phase (5.5), Übertrag und `Ziel` (5.6), Knöpfe (6). Meldet `boxkopie` in `box_faehig`. Dazu ein **automatischer Test mit echtem rsync** für die Reihenfolge der Filterzeilen (P30, P3). Die Tests nutzen die Testkopien aus S0.
 - **S2 HA:** Selbstprüfung ffmpeg (9), Schlange und Bau (4.1 bis 4.3), Änderungen (4.4), Zustand (4.5), Auswahl mit `kopien` (5.1), Anzeige (8).
 - **S3 Abnahme** (9) **nur an Box 1**, vorher F4 und der Bestandslauf für die Testfolgen.

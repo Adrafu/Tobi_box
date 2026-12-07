@@ -1,5 +1,7 @@
 # Stufe B „Gehört“: Design (angenommen 17.11.)
 
+**Änderung 07.12. (Schneller Start, Paket S0, Tobias freigegeben am 07.12.; `docs/designs/schneller-start.md` 5.7):** Bei einer Folge aus den Stücken einer Box-Kopie ist `folge.track` die Nummer des **Stücks**, und `folge_dauer_s` der Box ist die Summe der Stücke (bei `kbit: null` und wechselnder Bitrate ohne Xing-Kopf `None`). HA nimmt für `folge_dauer_s` lieber die Medieninfo des **Originals** (4.2, wie bisher „Wert aus der Medieninfo von HA, sonst der der Box“). Hörstellen und „Gehört“ bleiben auf Serie und Folge (Name des Originals); der Track einer Einzeldatei wird in HA nicht angezeigt. Sonst ändert sich nichts.
+
 **Änderung 04.12. (W1 Spielen während des Syncs, Tobias freigegeben, `docs/designs/spielen-waehrend-sync.md`):** `FolgeZuEnde(teil=True)` ist kein Folgenende (3.2, letzter Absatz).
 
 Angenommen von Tobias am 17.11. mit der Freigabe der Verträge B0 (Entstehung, Reviews und Resolve: `docs/egm/stufe-b/`). Stand 16.11., **Rev. 3.1** (Auflagen der Kurzprüfung in Abschnitt 11; Rev. 3: Runde 2 der Goldfische eingearbeitet, `resolve.md`). Rev. 2: Entscheidungen R1 bis R4.
@@ -119,7 +121,7 @@ HA bestimmt den Beginn so:
 
 ### 3.6 Vertrag `mqtt-v1.md` (Entwurf)
 
-**3.3 `status`, neue Felder:** `box_faehig` (Liste von Zeichenketten, hier `["gehoert"]`; nicht zu verwechseln mit den
+**3.3 `status`, neue Felder:** `box_faehig` (Liste von Zeichenketten, hier `["gehoert"]`; seit 07.12. (Schneller Start, P41) meldet die Box zusätzlich `"boxkopie"` immer, unabhängig von „Gehört"; nicht zu verwechseln mit den
 Fähigkeiten von `hello` in HA), `gehoert_wartet` (bool), `gehoert_verworfen` (int, Gesamtzahl aus 3.4).
 
 **3.4 neue `art` `gespielt`**, `daten`:
@@ -174,7 +176,7 @@ Zeilen betreffen nur ihre Gruppe. Verwaiste `teilweise` schließt HA als `verwai
 
 - **Box:** `gespielt` wird in `mqtt.py` **vor** `box_ereignis_hinzu` abgenommen, je Nachricht ein `COMMIT`, dann die
   Quittung (3.5). Nur bekannte Boxen. `folge_dauer_s`: Wert aus der Medieninfo von HA, sonst der der Box. `gehoert_s`
-  wird auf die Schranke aus 3.6 gekappt (Protokoll).
+  wird auf die Schranke aus 3.6 gekappt (Protokoll). **(07.12., Schneller Start)** Bei einer Box-Kopie meldet die Box `track` als Nummer des Stücks; das ist für „Gehört“ unerheblich (Schlüssel sind Serie und Folge, nicht der Track), und `folge_dauer_s` kommt bevorzugt aus der Medieninfo des Originals.
 - **Technik:** eine Zeile bei **echtem Wechsel** gegen die letzte gespeicherte Zeile je Box (`lader`, `online`,
   Sync-Ergebnis über `sync.letzter_ende`, Ereignis `fehler`, Anstieg von `gehoert_verworfen`); der erste `status` nach
   einem HA-Start wird nur verglichen. Zeit: `ts` der Box bei `zeit_ok`, sonst Empfangszeit.

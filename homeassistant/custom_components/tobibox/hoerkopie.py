@@ -2,7 +2,7 @@
 
 Ein Track, den nicht jeder Browser spielt (OGG, Opus, FLAC, ALAC, WAV, alles Unbekannte), bekommt **einmal** eine Kopie: AAC in M4A, 96 kbit/s, Stereo,
 mit ``ffmpeg``, auf der NAS-Freigabe unter ``hoerkopien/<serie_id>/<kennung>.m4a`` **neben** ``medien/``. Abgespielt wird immer eine fertige Datei
-(Springen per Range wie beim Original); die **Box bekommt immer das Original** und kennt den Ordner nicht.
+(Springen per Range wie beim Original); die **Box bekommt das Original** und kennt den Ordner nicht. **Ausnahme (Schneller Start, 07.12.):** Für lange Einzeldateien baut ein eigener Lauf **Box-Kopien** (`.box/<folge>/` im Serien-Ordner unter `medien/`, Schlange `boxkopie`, nicht diese Schlange und nicht dieser Ordner; `docs/designs/schneller-start.md`). Eine Hörkopie ist nie eine Box-Kopie.
 
 * **Wann:** neu Einsortiertes sofort im Hintergrund (``neu_einsortiert``); der Bestand erst, wenn jemand ihn hören will (``anfordern``, aufgerufen von
   ``audio/bereit``). **Kein** Hintergrundlauf über den Bestand.

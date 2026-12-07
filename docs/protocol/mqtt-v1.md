@@ -6,6 +6,8 @@
 *   **Gilt für:** Modul `ha` des Box-Dienstes und `mqtt.py` der
     HA-Integration `tobibox`. Schemas der Inhalte: `data-model.md`. Ereignisse
     und Befehle im Kern: `core-interface.md`.
+*   **Änderung 07.12. (Schneller Start, Paket S0; Grundlage `docs/designs/schneller-start.md` Rev. 3, Abschnitte 5.1, 5.7, 7; von Tobias freigegeben am 07.12.; additiv, `v` bleibt 1):**
+    Neu sind: das optionale Feld `kopien` je Eintrag von `tobibox/auswahl` (3.9) mit Prüfregel, `bytes`, `auswahl_id` und der Regel zum Bündeln; der Wert `boxkopie` in `status.box_faehig` (3.3; **einziger Weg**, die Fähigkeit zu erkennen, keine Versionsprüfung); `status.folge.track` ist bei einer Folge aus Stücken die Nummer des Stücks (3.3). Eine Box ohne diese Änderung kennt `kopien` nicht und ignoriert es (Abschnitt 8): Sie holt dann das Original und die `.box`-Ordner, deshalb sendet HA `kopien` erst, wenn mindestens eine Box `boxkopie` meldet (Betriebsregel: `docs/betrieb/schneller-start.md`).
 *   **Änderung 04.12. (Ohne Überraschung, Ü-0; Grundlage `docs/designs/ohne-ueberraschung.md` Rev. 3.1, Abschnitte 6 und 7; von Tobias freigegeben am 04.12.; additiv, `v` bleibt 1):**
     Neu ist das optionale Status-Feld `still` (Tobie liegt still: `ohne_zuordnung`, `gesperrt`, `fehlt`); eine ältere HA ignoriert es (Abschnitt 8, Versionsregel). Ablauf 4.1 (Unbekannter Tobie): Stillsein statt Überraschungs-Serie. Zuordnung auf eine fehlende Serie oder Folge: Die Box holt nach und wartet, geht das nicht, bleibt sie still. Die Stufe `immer` sendet HA nicht mehr, die Box liest sie wie `tobie` (P7). `typ="ueberraschung"` in `serie.json` ist Altbestand und wird wie `normal` gelesen. Alle Stellen sind mit „Ohne Überraschung, 04.12.“ markiert.
 *   **Änderung 02.12. (Ladeschutz, LS0; Grundlage `docs/designs/akku-ladeschutz.md` Rev. 2.2, Abschnitte 4.2, 4.4, 4.6, 5 und 7; Vertragsänderungen von Tobias am 02.12. freigegeben; alles additiv, `v` bleibt 1):**
@@ -185,7 +187,7 @@ und woher jedes Feld stammt (einschließlich der Abbildung von `leser`), steht i
 | `zustand` | string | Zustand der Wiedergabe-Sitzung: `leer`, `spielt`, `pausiert`, `beendet`, `gehalten`, `unbekannt`; während des Herunterfahrens `herunterfahren` |
 | `lernmodus` | bool | Lernmodus aktiv |
 | `serie` | object oder `null` | aktuelle Serie `{"id": …, "name": …}`; `null`, wenn keine |
-| `folge` (optional) | object | aktuelle Folge `{"name": <Name der Folge>, "track": <int ab 0>}` (Entscheidung F, 05.11.); fehlt oder `null`, wenn keine Folge gewählt ist. Optionales Feld, `v` bleibt `1` |
+| `folge` (optional) | object | aktuelle Folge `{"name": <Name der Folge>, "track": <int ab 0>}` (Entscheidung F, 05.11.); fehlt oder `null`, wenn keine Folge gewählt ist. Optionales Feld, `v` bleibt `1`. **(Schneller Start, 07.12.)** Bei einer Folge aus den Stücken einer Box-Kopie ist `track` die Nummer des **Stücks** (ab 0); `name` bleibt der Name der Folge (des Originals). HA zeigt den Track bei Einzeldateien nicht an |
 | `akku_prozent` | int 0–100 oder `null` | `null`, wenn unbekannt (z. B. am Mac ohne Simulation) |
 | `lader` | bool oder `null` | Strom am Eingang der Box, aus jeder Quelle (Netzteil, Sockel, Kabel, Powerbank; Ein/Aus, 10.11.); `null`, solange keine Quelle einen Wert geliefert hat |
 | `netz` | string | `home`, `hotspot` oder `offline` |
@@ -201,7 +203,7 @@ und woher jedes Feld stammt (einschließlich der Abbildung von `leser`), steht i
 | `zeit_ok` | bool | Uhrzeit vertrauenswürdig (sonst gelten Leise-Zeiten vorsichtig, siehe Design) |
 | `konfig` | object | die gespeicherte Konfiguration `{"revision": <int>, "liste_id": <string>}`; `{"revision": 0, "liste_id": ""}`, wenn keine |
 | `update` | object | `{"zustand": "ok"\|"testing"\|"failed", "version": <string>, "grund": <Text oder null>}` |
-| `box_faehig` (optional, seit 16.11.) | Liste von string | Fähigkeiten der Box-Software für diesen Vertrag; ab Stufe B `["gehoert"]`. Fehlt bei einer Box ohne Stufe B. **Nicht zu verwechseln** mit `hello.faehigkeiten` (die sagt das HA-Backend der Seite zu, `ha-websocket-v1.md`). Empfänger ignorieren unbekannte Werte (8) |
+| `box_faehig` (optional, seit 16.11.) | Liste von string | Fähigkeiten der Box-Software für diesen Vertrag; ab Stufe B `["gehoert"]`; **(Schneller Start, 07.12.)** dazu `"boxkopie"` (P41: die Box meldet es **immer**, unabhängig von „Gehört“; die Werte von „Gehört“ wie bisher): die Box kann Folgen aus Box-Kopien (`.box/`, `data-model.md`, Abschnitt 5) holen und spielen. **Einziger Weg**, diese Fähigkeit zu erkennen: HA prüft **keine** Versionsnummer der Box. HA baut Box-Kopien und sendet `kopien` erst, wenn **mindestens eine** Box `boxkopie` meldet (Sperre je Box, nicht für alle). Fehlt bei einer Box ohne Stufe B. **Nicht zu verwechseln** mit `hello.faehigkeiten` (die sagt das HA-Backend der Seite zu, `ha-websocket-v1.md`). Empfänger ignorieren unbekannte Werte (8) |
 | `gehoert_wartet` (optional, seit 16.11.) | bool | `true` ab jedem Verbinden und bei jedem `homeassistant/status` `online`, bis eine Quittung von HA (3.7) eingetroffen ist; solange sendet die Box kein `gespielt` (4.5). Fehlt bei einer Box ohne Stufe B |
 | `auswahl` (optional, seit 01.12.) | object oder `null` | Stand der Umsetzung der Auswahl (3.9), siehe unter der Tabelle. `null` nur, wenn nie eine Auswahl umgesetzt wurde. Fehlt bei einer Box ohne Auswahl je Box |
 | `gehoert_verworfen` (optional, seit 16.11.) | int ≥ 0 | Gesamtzahl der gespielten Sitzungen, die die Box beim Überlauf ihres Puffers (500 Zeilen) verworfen hat (`data-model.md`, 1.6); wächst nur, geht mit dem Verlust der Puffer-Datei auf 0 zurück |
@@ -608,7 +610,7 @@ Kompaktes JSON (UTF-8, ohne `ensure_ascii`):
   "eintraege": [
     { "serie": "5e1a0c7d9b31", "ordner": "test-serie",    "grund": "tobie", "bytes": 734003200 },
     { "serie": "8c21d5e9a0b7", "ordner": "irgendwas",     "grund": "tobie", "bytes": 41943040,
-      "folgen": ["folge-03.mp3", "folge-07.mp3"] },
+      "folgen": ["folge-03.mp3", "folge-07.mp3"], "kopien": ["folge-03.mp3"] },
     { "serie": "7b3f2a6e8c14", "ordner": "lange-serie",   "grund": "neu",   "bytes": 2147483648 }
   ]
 }
@@ -619,7 +621,7 @@ Kompaktes JSON (UTF-8, ohne `ensure_ascii`):
 | `v` | int | `1` |
 | `revision` | int | **Unix-Zeit in Sekunden** der Veröffentlichung, mindestens die zuletzt veröffentlichte Revision + 1 (5.4). HA vergibt sie nur bei echter Änderung der Auswahl |
 | `liste_id` | string | die Listen-ID der Konfiguration (5.1); die Box setzt eine Auswahl nur um, wenn sie der ihrer gespeicherten Konfiguration entspricht (5.4) |
-| `auswahl_id` | string | Hash über Reihenfolge, Serien, Gründe, Ordner und Folgen (ohne `bytes`); Box und HA erkennen damit Gleichheit |
+| `auswahl_id` | string | Hash über Reihenfolge, Serien, Gründe, Ordner und Folgen (ohne `bytes`); Box und HA erkennen damit Gleichheit; **nur HA rechnet** den Wert, die Box vergleicht ihn (P42). **(Schneller Start, 07.12.)** `kopien` zählt mit, **nur wenn das Feld vorhanden ist** (Einträge ohne `kopien` hashen wie bisher, alte `auswahl_id` bleiben gleich) |
 | `gekuerzt` | bool | `true`, wenn HA am Ende der Reihenfolge (niedrigster Vorrang) gekürzt hat, auch wenn es Namen weggelassen hat, die JSON nicht trägt (ungültiges UTF-8). Dann behandelt die Box lokale Ordner, die nicht in der Liste stehen, als Weggelassenes, nicht als Abgewähltes |
 | `eintraege` | Liste | **Reihenfolge = Vorrang** (höchster zuerst) |
 | ↳ `serie` | string | Serien-ID |
@@ -627,6 +629,9 @@ Kompaktes JSON (UTF-8, ohne `ensure_ascii`):
 | ↳ `grund` | string | `tobie`, `haekchen`, `alter`, `neu`. `immer` sendet HA nicht mehr; die Box liest ihn weiter wie `tobie` (Übergang P7, Ohne Überraschung, 04.12.) |
 | ↳ `bytes` | int | Schätzung von HA, nur zur Anzeige; die Box rechnet mit den echten Größen aus ihrem `--list-only`-Lauf |
 | ↳ `folgen` (optional) | Liste von string | nur bei einem Folgen-Ziel: die Dateinamen der Folgen, die die Box holt (plus `serie.json`) |
+| ↳ `kopien` (optional, seit 07.12., Schneller Start) | Liste von string | Namen der Folgen dieses Eintrags mit fertiger, zum Original passender Box-Kopie (`.box/<folge>/`, `data-model.md`, Abschnitt 5). Auch bei ganzen Serien. **Fehlt das Feld, gibt es keine Kopien** (HA hängt es nur an, wenn es Einträge hat). Prüfregel wie `folgen` (Dateinamen, keine Muster); bei einem Folgen-Ziel muss `kopien` eine Teilmenge von `folgen` sein, sonst ist der **Eintrag** ungültig (wird übersprungen und gemeldet, wie oben) |
+
+**`bytes` und `kopien` (Schneller Start, 07.12.):** `bytes` eines Eintrags rechnet für Folgen in `kopien` mit den Stücken plus 4096 je Stück plus `stuecke.json` statt mit dem Original. **Bündeln:** Neue Folgen in `kopien` aus dem Bestandslauf führen höchstens alle 15 min zu einer neuen Revision; eine Folge, die gerade ein Tobie braucht, sofort. **Entfernen aus `kopien` wird nie gebündelt**, sondern sofort veröffentlicht; erst 10 s danach löscht HA `.box/<folge>/`. Eine Folge fällt nur aus fachlichem Grund aus `kopien` (Original veraltet oder gelöscht, Kopie weg oder kaputt, Folge oder Serie abgewählt), nie wegen einer kurz fehlenden Voraussetzung (`schneller-start.md` 4.1, 5.1).
 
 **`ordner` und `folgen` sind Dateinamen, keine Muster.** Die Box vergleicht alle Namen unverändert (kein `casefold`, keine Normalisierung) und maskiert sie im rsync-Filter.
 Ein `ordner` ist gültig, wenn er nichtleer ist, höchstens 255 Bytes hat, kein `/` und kein `\` enthält, nicht `.` oder `..` heißt, kein Steuerzeichen enthält, nicht mit `.`, `@`, `#`,
@@ -638,7 +643,7 @@ veröffentlichten (kompakten) Bytes, kürzt am Ende der Reihenfolge und setzt `g
 **Prüfung auf der Box:** getrennt von `config` (eine eigene Funktion `parse_auswahl`; ein Fehler darin kann die Zuordnungen nicht verwerfen). Ungültige Einträge werden einzeln
 übersprungen und gemeldet; sie schützen ihren lokalen Ordner vor dem Löschen. Sind **mehr als 1 %** der Einträge ungültig **und mindestens 3**, oder bleibt kein gültiger Eintrag,
 ist die ganze Nachricht ungültig: Die Box verwirft sie, **überschreibt nie den gespeicherten Stand**, arbeitet mit dem gespeicherten Stand weiter und meldet `auswahl_ungueltig`
-(`core-interface.md`, 3.6). Eine leere oder fehlende Nachricht ändert nichts. Eine Box, die nie eine Auswahl gesehen hat, spiegelt weiter alles; hat sie einmal eine umgesetzt, behält
+(`core-interface.md`, 3.6). Eine leere oder fehlende Nachricht ändert nichts. Eine Box, die nie eine Auswahl gesehen hat, spiegelt weiter alles (Schneller Start, P35: im Spiegelmodus schließt der Filter `.box/` **ganz** aus, die Box holt und spielt nur Originale); hat sie einmal eine umgesetzt, behält
 sie deren Stand, auch wenn das Thema fehlt oder leer ist.
 
 Die Revisionsregel steht in 5.4, die Rechte in Abschnitt 7.

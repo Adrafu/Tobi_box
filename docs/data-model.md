@@ -7,6 +7,10 @@
     `guard.py`, seit 16.11. der Beobachter `gehoert`) und die HA-Integration (`media.py`, `store.py`, `mqtt.py`, seit 16.11. der Speicher für „Gehört“, seit 18.11. der Speicher der Online-Suche).
 *   Ein AP, das ein Schema einführt oder ändert, ergänzt dieses Dokument
     (siehe Umsetzungsplan).
+*   **Änderung 07.12. (Schneller Start bei langen Einzeldateien, Paket S0; von Tobias freigegeben am 07.12.: „Ja, freigeben“; alles additiv, `schema_version` bleibt):** Grundlage `docs/designs/schneller-start.md` (Rev. 3, Abschnitte 3, 4.4, 4.5, 5.1 bis 5.6, 7).
+    **NAS:** neuer reservierter Name `.box` im Serien-Ordner: `medien/<serie-ordner>/.box/<folge>/` mit den Stücken (`001.mp3` …) und der Beschreibung `stuecke.json` (Box-Kopie, Abschnitt 5; zweiter Schreibbereich von HA in `medien/`, 1.6 und 10).
+    **HA:** Feld `boxkopie` im Store `tobibox.medieninfo` (5a); `uebertrage_folge` nimmt es nicht mit, `loesche_folge` und `bereinige` räumen es; der Papierkorb rechnet `.box` in `groesse_bytes` mit (9). **Box:** `kopien` je Eintrag in `var/auswahl.json` (1.6), der Zeitpunkt „nicht in `kopien` seit“ in `var/auswahl.json` (1.6), `var/teilfolgen.json` gilt nur für Ordner-Folgen (1.6), der Übertrag des Zeigers beim Laden einer Folge mit Kopie (3).
+    Der Satz „die Box bekommt immer das Original“ (11) gilt nicht mehr für Folgen mit fertiger Box-Kopie. Ein Feld einer bestehenden Datei ändert sich nicht; neue Felder sind optional und werden nur geschrieben, wenn sie einen Wert haben. Alle Stellen sind mit „Schneller Start, 07.12.“ markiert.
 *   **Änderung 04.12. (Ohne Überraschung, Ü-0; Grundlage `docs/designs/ohne-ueberraschung.md` Rev. 3.1, Abschnitte 6 und 7; von Tobias freigegeben am 04.12.; additiv, `schema_version` bleibt):** Die Überraschungs-Serie entfällt. `typ="ueberraschung"` in `serie.json` ist Altbestand bis zum Löschen (Ü3) und wird von Box und HA wie `normal` gelesen (P7). Die Box prüft keine Anzahl von Überraschungs-Serien mehr. Regel 14 und 25 (fehlende Serie, Folge): Warten, dann Stillsein. Die Stufe `immer` sendet HA nicht mehr, die Box liest sie wie `tobie`. Das Häkchen „Auf die Boxen“ ist auch für die alte Überraschungs-Serie erlaubt. Alle Stellen sind mit „Ohne Überraschung, 04.12.“ markiert.
 *   **Änderung 04.12. (W1 Spielen während des Syncs, Tobias freigegeben, `docs/designs/spielen-waehrend-sync.md`; additiv, `schema_version` der anderen Dateien bleibt):** Abschnitt 10 des Designs.
     **Box:** neue Zustandsdateien `var/teilfolgen.json` (Soll-Tracks der Teilfolgen; 1.6 und 1.7) und `var/ziel.filter` (rsync-Filter des Ziels), Schreibbudget (1.7). Keine Änderung an HA, an `serie.json` oder an anderen Dateien.
@@ -206,6 +210,7 @@ Beim Start (und bei jedem Lesen) in dieser Reihenfolge:
 | `var/dauern.json` (B14, 04.12.) | Box, Zustandsverzeichnis (`var/`) | Box: `app` nach dem Laden der Bibliothek (atomar nach 1.2, ohne `.bak`, nur bei Änderung) | Box: `library` (über `app`, beim Start und bei jedem Neuladen nach einem Sync) | **nie**; **nicht** in der Rückfall-Sicherung des Updates (Abschnitt 7; lässt sich jederzeit neu rechnen); Beschreibung unten |
 | `var/teilfolgen.json` (W1, 04.12.) | Box, Zustandsverzeichnis (`var/`) | Box: `sync` (nach Z0 und nach der Quellen-Liste des Hauptteils; atomar nach 1.2, ohne `.bak`, nur bei Änderung) | Box: `library` (über `app`, nur lesen) | **nie**; Beschreibung unten |
 | `var/ziel.filter` (W1, 04.12.) | Box, Zustandsverzeichnis (`var/`) | Box: `sync` (Rechte 600, atomar), vor **jedem** Ziel-Schritt neu | rsync (`--include-from`) | **nie** |
+| `.box/<folge>/stuecke.json` und `.box/<folge>/001.mp3` … (Schneller Start, 07.12.) | NAS, `medien/<serie-ordner>/.box/<folge>/` | HA-Integration (Box-Kopie, `stuecke.json` als **letzte** Datei; gebaut im HA-Temp-Verzeichnis, fertig auf das NAS, unter der Serien-Sperre) | Box: `library` (nur lesen, über `stuecke.json`), `sync`; HA | `rsync` NAS → Box, **nur** für Folgen in `kopien` mit gültiger `stuecke.json` (Filter, `schneller-start.md` 5.2); sonst nie. Beschreibung: Abschnitt 5 |
 | `auswahl.json` (01.12.) | HA, `<config>/tobibox/` (wie `gehoert.sqlite`) | HA-Integration | HA-Integration | **nie**; nicht im Export (`export/config.json`) und nicht in früheren Ständen; Beschreibung unten |
 | `tonies.json` (18.11.) | HA, `<config>/tobibox/` (nicht `.storage/`, nicht auf dem NAS) | HA-Integration (Online-Suche, Abruf der Tonie-Liste) | HA-Integration | **nie**; darf fehlen (Abschnitt 13) |
 
@@ -339,6 +344,7 @@ Datei bedeutet Einschalten (CUJ 20). Kein `schema_version`, nicht im Sync, nicht
 *   **Entfallen:** Ein Eintrag fällt weg, sobald alle seine Tracks da sind oder seine Serie nicht mehr auf der Box ist. Das wird am Ende jedes Schritts und jedes Laufs geprüft.
 *   **Lesen:** Die Bibliothek liest die Datei nur. Für eine Ordner-Folge mit Eintrag ist `Serie.tracks[folge]` die Soll-Liste; `Serie.fehlende_tracks[folge]` nennt die Tracks, die noch nicht da sind. Ohne Eintrag gilt wie bisher: Tracks ist, was im Ordner liegt.
 *   **Fehlt die Datei**, gilt sie als leer (Normalfall, kein Eintrag im Protokoll). **Ist sie kaputt oder hat sie eine neuere `schema_version`** (1.5), gilt sie ebenfalls als leer, mit WARNING im Protokoll; die Bibliothek liest nur und verschiebt nichts, der nächste Schreibvorgang von `sync` ersetzt die Datei. Die Bibliothek sieht Ordner-Folgen dann wie bisher. Kein `.bak` und keine Rückfall-Sicherung beim Update: Die nächste Quellen-Liste (Z0 oder Hauptteil) schreibt die Einträge neu (PL, 04.12.).
+*   **Nur für Ordner-Folgen (Schneller Start, 07.12.):** Die Datei gilt **nicht** für Box-Kopien. Die Soll-Liste einer Kopie liest die Bibliothek immer aus `stuecke.json` (Abschnitt 5; Pfade `.box/<folge>/<datei>`); für sie gibt es keinen Eintrag in `var/teilfolgen.json` (`schneller-start.md` 5.3, P23).
 
 **Auswahl je Box (01.12.; `docs/designs/auswahl-je-box.md`, 4.5, 4.6, 5.1, 5.3, 5.4, 5.6):**
 
@@ -393,6 +399,9 @@ Datei bedeutet Einschalten (CUJ 20). Kein `schema_version`, nicht im Sync, nicht
     | `abgelehnt` | beim Schreiben **immer `null`**; die Ablehnung einer Auswahl steht nur im Arbeitsspeicher (`status.auswahl.abgelehnt`) und gilt für die laufende Verbindung |
 
     Die Felder von `stand` außer `ignoriert` und `wartet_ordner` sind die von `status.auswahl` (`mqtt-v1.md`, 3.3).
+    **Schneller Start (07.12.), additiv:**
+    *   **`auswahl.eintraege[].kopien`:** wie in der Nachricht (`mqtt-v1.md`, 3.9): optionale Liste der Folgen des Eintrags mit fertiger Box-Kopie. Fehlt das Feld, gibt es keine. Beim Laden gilt dieselbe Prüfung wie beim Annehmen (Dateinamen, keine Muster; bei einem Folgen-Ziel eine Teilmenge von `folgen`); ein Eintrag mit ungültigem `kopien` ist ungültig (wie ein Eintrag mit ungültigem `folgen`). Die Box schreibt `kopien` nur, wenn es in der Nachricht stand.
+    *   **`stand.ohne_kopie_seit`** (optional): Objekt `{"<ordner>/<folge>": "<ISO-Zeit UTC>"}`. Zeitpunkt, seit dem eine Folge, deren Kopie auf der Box liegt, **nicht mehr** in `kopien` steht (für die Löschart „Kopie ohne Eintrag“, die erst nach 24 Stunden löscht, `schneller-start.md` 5.4, P21). Geführt nur bei `zeit_ok`; ein Eintrag fällt weg, sobald die Folge wieder in `kopien` steht oder die Kopie weg ist. Fehlt das Feld oder die Datei, beginnt die Frist neu. **Ablageort:** Das Design sagt nur „in `var/`“; hier das Feld in `var/auswahl.json` (kein neuer Dateiname; derselbe einzige Schreiber `sync`, dasselbe Schreibbudget). Nicht im `status.auswahl`.
     `bestaetigung` und `bestaetigung_rsync` haben dieselben Felder: `revision`, `bytes_max` (= bestätigte `bytes` + 2 %, eine **Obergrenze**), `ordner` (die **Menge der Namen** der zu löschenden Ordner bzw. Folgen), `grund` (`auswahl` oder `rsync`) und `anzahl` (Zahl der Namen). Sie entstehen mit dem Befehl `loeschen_bestaetigen`; der nächste Lauf holt sie ab und verbraucht sie. Ein Lauf, der wartet, löscht die Bestätigung seines Grundes (nur die, die nicht gereicht hat).
     Die Feldnamen sind ein Entwurf der Projektleitung (01.12.), am 02.12. (Runde 4) auf den Stand des Codes gebracht.
     Rechte 600. Sie wird **nur bei Annahme einer Auswahl, am Ende eines Syncs, beim Warten auf Bestätigung, bei der Bestätigung und nach jedem gelöschten Ordner** geschrieben (1.7). Beim Start liest die Box die Datei, auch ohne Netz; vor dem
@@ -602,6 +611,7 @@ gibt, bleibt stehen und schadet nicht.
     05.11.): Nach einem Neustart des Dienstes gibt es keine „eben beendete Folge“;
     die Sitzung beginnt ohne Wiedergabe mit dem gespeicherten Zeiger
     (`core-interface.md`, 9.12).
+*   **Übertrag bei einer Folge mit Box-Kopie (Schneller Start, 07.12.; `schneller-start.md` 5.6, P24):** `resume.json` ändert sich **nicht** (kein neues Feld, `schema_version` bleibt 2). Bei einer Folge aus den Stücken einer Box-Kopie ist `track` die Nummer des Stücks (ab 0) und `position_s` die Position **im Stück**. Ein vorhandener Zeiger aus der Zeit des Originals (`track` 0, `position_s` ab dem `start_s` von Stück 2) wird **beim Laden der Folge** im Zustand umgerechnet, **ohne Rücksprung** (der Rücksprung von 3 s bleibt in `pointer._track_und_position`, wirkt einmal und innerhalb des Stücks, bei 0 begrenzt; P36): Stück = das letzte mit `start_s` ≤ Position, Position − `start_s`; gespeichert wird die umgerechnete Stelle wie heute bei der nächsten regulären Speicherung, `zaehler` und `benutzt_am` ändern sich durch den Übertrag nicht. Rückweg, wenn die Box wieder das Original nimmt und `stuecke.json` lokal noch vorliegt: Position = `start_s[k]` + Position im Stück. Regeln und Reihenfolge (Restregel, Übertrag, Rücksprung): `core-interface.md`, 6.3.
 
 Beispiel:
 
@@ -800,6 +810,48 @@ Regeln (aus dem Design, hier zusammengefasst):
     auf dem NAS genügen `.tmp`, `fsync`, umbenennen) und behält unbekannte
     Felder (1.4).
 
+**Box-Kopie `.box/` und `stuecke.json` (Schneller Start, 07.12.; `schneller-start.md` 3, 3.1; additiv):**
+
+*   **Reservierter Name:** `.box` im Serien-Ordner (`medien/<serie-ordner>/.box/`) ist **keine Folge** und keine Serie. HA legt dort Box-Kopien ab, **eine je Folge**, im Ordner `.box/<folge>/` mit dem Namen der Folge (Dateiname mit Endung, z. B. `.box/Madagascar.MP3/`). Halbfertige Kopien liegen als `.box/<folge>@<kennung>/` und werden von der Box nie geholt. Wie alle Ordner mit `.` am Anfang liest HA `.box` an keiner Stelle als Folge, zählt und misst ihn nicht (`liste_auf_platte`, `ordner_groesse` und die übrigen Stellen, `schneller-start.md` 3). Die Box-Bibliothek liest `.box/` **nur** über `stuecke.json` einer Folge in `kopien` (**Ausnahme** von der Regel oben, dass Ordner mit `.` nie eingelesen werden); der Dateifilter für Tracks gilt für die Stücke nicht. MPD liest Ordner mit `.` ein (am Pi geprüft, 07.12.).
+*   **Folge aus Stücken:** Hat eine Folge eine Kopie und steht sie in `kopien` (`mqtt-v1.md`, 3.9), ist sie für die Box eine **Folge aus mehreren Tracks**: Die Tracks sind die Stücke, in der Reihenfolge von `stuecke.json`. Die Kopie gilt, wenn sie **vollständig** ist (gültige `stuecke.json` und alle Stücke daraus lokal mit der Größe aus `stuecke.json`) oder das Original lokal fehlt; sonst gilt das Original (`schneller-start.md` 5.3). Der Name der Folge in `serie.json`, in Zeigern, Zuordnungen und „Gehört“ bleibt der des Originals.
+*   **Sync:** Die Box holt `.box/<folge>/` nur für Folgen in `kopien`, deren `stuecke.json` in der Quellenliste des Laufs steht; sonst nie (`- /<ordner>/.box/***`, `schneller-start.md` 5.2). Andere Ordner mit `.` am Anfang bleiben ausgenommen.
+*   **`stuecke.json`** (Schreiber: HA, **letzte** Datei der Kopie; ohne gültige `stuecke.json` gilt die Kopie als nicht vorhanden). Kein `schema_version`, sondern `v`:
+
+    ```json
+    {
+      "v": 1,
+      "kopie_art": "abschnitte",
+      "quelle": { "bytes": 179306496, "mtime_ns": 1733400000000000000, "dauer_s": 4501.3 },
+      "kbit": 128,
+      "stuecke": [
+        { "datei": "001.mp3", "start_s": 0.0,   "dauer_s": 118.4, "bytes": 1894400, "titel": null },
+        { "datei": "002.mp3", "start_s": 118.4, "dauer_s": 301.7, "bytes": 4827392, "titel": null }
+      ]
+    }
+    ```
+
+    Bei `kopie_art` = `kapitel` tragen die Stücke zusätzlich `kapitel`:
+
+    ```json
+    { "datei": "003.mp3", "start_s": 419.0, "dauer_s": 290.2, "bytes": 4643200, "titel": "Der Besuch", "kapitel": 2 }
+    ```
+
+    | Feld | Typ | Pflicht | Bedeutung |
+    |---|---|---|---|
+    | `v` | int | ja | `1` |
+    | `kopie_art` | `"kapitel"` oder `"abschnitte"` | ja | `kapitel`: an Kapiteln der Datei geschnitten; `abschnitte`: an Pausen. Eigener Name, weil `art` in `pointer.py` die Zeigerart `serie`/`folge` ist |
+    | `quelle` | object | ja | `bytes` (int), `mtime_ns` (int, Änderungszeit in ns) und `dauer_s` (Zahl) des Originals, aus dem die Kopie gebaut ist |
+    | `kbit` | int oder `null` | ja | Bitrate der Stücke; `null`, wenn nur geschnitten und nicht neu kodiert wurde |
+    | `stuecke` | array | ja (mindestens ein Eintrag) | in Spielreihenfolge |
+    | `stuecke[].datei` | string | ja | `001.mp3`, `002.mp3` … (drei Stellen, ab 1000 Stücken vier) |
+    | `stuecke[].start_s` | Zahl | ja | Summe der **gemessenen** Dauern der Stücke davor (nicht die geplante Schnittstelle) |
+    | `stuecke[].dauer_s` | Zahl | ja | gemessen mit `ffprobe` |
+    | `stuecke[].bytes` | int | ja | echte Größe der Datei |
+    | `stuecke[].titel` | string oder `null` | ja | bei `kapitel` der Kapiteltitel, sonst `null` |
+    | `stuecke[].kapitel` | int | nur bei `kopie_art` = `kapitel` | Nummer des Kapitels. Stücke mit gleicher Nummer sind ein Kapitel (weiter geteilte Kapitel); ein zusammengelegtes Stück trägt die Nummer des ersten Kapitels (P26) |
+
+    Die Box prüft beim Lesen: gültiges JSON, `v` = 1, bekannte `kopie_art`, `quelle` und `stuecke` wie oben, `datei` fortlaufend, `kapitel` nur bei `kapitel`. Unbekannte Felder werden ignoriert (1.4). Ein Fehler macht die Kopie ungültig (es gilt das Original). Platte gilt: `stuecke.json` ist die Wahrheit, der Store in HA (5a) ein Zwischenspeicher.
+
 Beispiel (normale Serie):
 
 ```json
@@ -862,6 +914,7 @@ Abgeleitete Werte, die ein Hintergrundlauf berechnet und jederzeit neu berechnen
 | `….codecs` | Liste von Strings, **je Track** | Audiocodec aus `ffprobe` (`mp3`, `aac`, `vorbis`, `opus`, `flac`, `alac`, `pcm_s16le` …); `braucht_hoerkopie(codec)` entscheidet je Track |
 | `….hoerkopie` | object `{"zustand", "zeit", "grund"?}` | `zustand`: `"nicht_angelegt"`, `"wartet"`, `"fertig"`, `"fehler"`; fehlt = nicht nötig oder noch nicht geprüft |
 | `<serie_id>.cover_suche` | object `{"ergebnis": "tags"\|"datei"\|"keine", "zeit": <Zeitstempel>}` | Marke „schon gesucht“ |
+| `<serie_id>.folgen.<name>.boxkopie` (Schneller Start, 07.12.) | object `{"zustand", "quelle", "kopie_art", "stuecke", "bytes", "zeit", "grund"?}` | Box-Kopie der Folge (Abschnitt 5). `zustand`: `"fertig"`, `"fehler"` oder `"wartet_auf_lautheit"` (`"wartet"` in der Schlange steht nur im Arbeitsspeicher); `quelle` wie in `stuecke.json`; `kopie_art` wie dort; `stuecke` Zahl der Stücke; `bytes` Summe der Größen; `grund` bei `fehler` und bei `fertig` ohne Lautstärke-Messung (`ohne_lautheit`). Fehlt = keine lange Einzeldatei oder noch nicht geprüft. Die Platte gilt: eine gültige `stuecke.json` mit passender `quelle` wird beim Start „wiedergefunden“ (`schneller-start.md` 3.1, 4.5) |
 
 Die Hörstellen (`tobibox.hoerstellen`, Vertrag W, 14.6) sind ein zweiter Store mit eigener Form; sie gehören je Benutzer und liegen ebenfalls nur in HA.
 
@@ -888,6 +941,7 @@ Schlüssel `serien.<serie_id>.…`, dazu `laeufe`. Für den **Namen** der Serie 
 *   **Änderung:** `status` ∈ `offen`, `fertig`, `zurueckgenommen`. `vorher`/`nachher` sind der Wert des Felds (bei `art` samt `art_quelle`, bei `cover` die Quelle des Covers); `pruefen_vorher` hält `pruefen` und `pruefen_gruende` von Serie und betroffenen Folgen, `schnapp_vorher` nur bei offenen Änderungen den Schnappschuss davor, `cover_stand` den Dateistand des Covers (Fingerabdruck). `wer` ist `auto` für eine Übernahme der Automatik. Nur der Status `fertig` zählt für das Feld `online` der Serie-Kurzform (Vertrag W, 14.2).
 *   **Verfall:** Änderungen verfallen nach **30 Tagen** oder über **20** je Eintrag (älteste zuerst); mit ihnen verschwindet die Zeile „Aus der Online-Suche übernommen“. `hand`, `zurueckgenommen`, `schnapp` und `verworfen` (hier nur durch die Obergrenze 200) sind vom Verfall der Änderungen **nicht** betroffen. Marken `keiner`/`fehler`: siehe Tabelle.
 *   **Pflegestellen** (über **eine** Klasse mit `folge_umbenannt(sid, alt, ziel_sid, neu)`, `loesche_folge`, `loesche_serie`, `bereinige`; Design 7.3): (1) Folge löschen, Serie löschen; (2) `folge/verschieben` und `serien/zusammenfuehren`: `folgen.<f>`, `schnapp`, `hand`, `zurueckgenommen` und offene Vorschläge ziehen mit, bei neuem Namen im Ziel werden alle Schlüssel und `<feld>@<folge>` umbenannt, Änderungen bleiben bei der Quelle und verfallen mit ihr; (3) Zurückholen in den Eingang („Anders einsortieren“, `neu_einsortieren.py`): aufräumen; (4) beim Start `bereinige` (verwaiste Serien und Folgen); (5) **Papierkorb-Restore stellt den Store nicht wieder her**, der nächste Lauf sucht neu. Umbenennen ändert nichts (ID und Folgenname bleiben).
+*   **Box-Kopie in den Pflegestellen (Schneller Start, 07.12.; `schneller-start.md` 4.4, E8, P29):** Eine Kopie wird **nie mitbewegt.** `uebertrage_folge` (Verschieben, Zusammenführen) nimmt `boxkopie` **nicht** mit; beim Zusammenführen wird die Quell-Serie vor dem Papierkorb von `.box/` bereinigt. `loesche_folge` und `loesche_serie` entfernen `boxkopie`; `bereinige` (Start) räumt verwaiste Einträge und Waisen auf der Platte (nur nach gelungener Freigabeprüfung, nie bei fehlendem NAS). Zuerst nimmt HA die Folge aus `kopien` (neue Auswahl sofort), erst 10 s nach dem Veröffentlichen wird `.box/<folge>/` gelöscht. Der Papierkorb-Restore stellt den Store nicht wieder her; die Kopie gilt, wenn `stuecke.json` noch passt (wiedergefunden).
 
 ## 6. `manifest.json` (Update-Paket)
 
@@ -1044,6 +1098,8 @@ Das Schreiben ist atomar (`.tmp`, `fsync`, umbenennen, 1.2 ohne `.bak`). Eine
 nächsten Prüfen der Freigabe protokolliert (`papierkorb_unvollstaendig`) und nicht
 angeboten.
 
+**Größe mit `.box` (Schneller Start, 07.12.):** `groesse_bytes` und `dateien` rechnen den Ordner `.box/` einer Serie mit (eine Serie im Papierkorb nimmt ihre Box-Kopien mit; sie bleiben gültig, weil sie nur vom Namen der Folge abhängen, `schneller-start.md` 4.4).
+
 **Aufbewahrung (18.11., BB1):** Ein Eintrag bleibt höchstens 30 Tage (`PAPIERKORB_TAGE`) nach `geloescht_am` im
 Papierkorb; danach löscht die Integration ihn einmal am Tag endgültig (`ha-websocket-v1.md`, Nr. 12, „Automatik“).
 
@@ -1061,10 +1117,11 @@ nicht auf dem NAS.
 *   Dateifilter wie bei den Tracks (Abschnitt 5): kein Dotfile, Endung aus der Liste.
 *   Die Box-Software ändert sich dadurch nicht: Was einsortiert ist, hat die Form von
     Abschnitt 5 (Serien-Ordner, `serie.json`, Dateien oder Folgen-Ordner).
+*   **Schneller Start, 07.12.:** In `medien/` schreibt HA außer `serie.json`, Cover (5) und dem Papierkorb nun auch `.box/` (Box-Kopien, Abschnitt 5). Das ist der zweite Schreibbereich von HA in `medien/` (1.6). Der Eingang selbst ändert sich nicht.
 
 ## 11. Hörkopien `hoerkopien/` (12.11., Vertrag W, 14.8)
 
-Ordner `hoerkopien/` auf der NAS-Freigabe, **neben** `medien/` (wie `export/`, `eingang/`, `releases/`; gleiche Freigabe). Inhalt: `hoerkopien/<serie_id>/<kennung>.m4a`, eine kleine Kopie (AAC in M4A, 96 kbit/s, Stereo) für Formate, die nicht jeder Browser spielt. Schreiber und Leser ist allein die HA-Integration. Der Ordner liegt **außerhalb des rsync-Moduls `medien`**, die Boxen holen ihn nie, und `sync.py` braucht keine weitere Ausnahme; die Box bekommt immer das Original. `kennung` sind die ersten 16 Zeichen von `sha1(folge|track|größe|Änderungszeit)` (ändert sich das Original, entsteht eine neue Kopie). Zwischendateien heißen `*.part` und werden beim Start gelöscht. Kein JSON mit Schema auf dem NAS: der Zustand steht im Store `tobibox.medieninfo` (Abschnitt 5a). Das Kontingent für den Ordner ist eine Konstante (Vertrag W, 14.10, vorläufig).
+Ordner `hoerkopien/` auf der NAS-Freigabe, **neben** `medien/` (wie `export/`, `eingang/`, `releases/`; gleiche Freigabe). Inhalt: `hoerkopien/<serie_id>/<kennung>.m4a`, eine kleine Kopie (AAC in M4A, 96 kbit/s, Stereo) für Formate, die nicht jeder Browser spielt. Schreiber und Leser ist allein die HA-Integration. Der Ordner liegt **außerhalb des rsync-Moduls `medien`**, die Boxen holen ihn nie, und `sync.py` braucht keine weitere Ausnahme; die Box bekommt das Original, **außer** bei einer Folge mit fertiger Box-Kopie (Schneller Start, 07.12.): Diese liegt nicht in `hoerkopien/`, sondern in `medien/<serie-ordner>/.box/` (Abschnitt 5) und ist keine Hörkopie. `kennung` sind die ersten 16 Zeichen von `sha1(folge|track|größe|Änderungszeit)` (ändert sich das Original, entsteht eine neue Kopie). Zwischendateien heißen `*.part` und werden beim Start gelöscht. Kein JSON mit Schema auf dem NAS: der Zustand steht im Store `tobibox.medieninfo` (Abschnitt 5a). Das Kontingent für den Ordner ist eine Konstante (Vertrag W, 14.10, vorläufig).
 
 ## 12. HA-Speicher für „Gehört“ (16.11., Stufe B)
 
@@ -1337,3 +1394,4 @@ Projektleitung (P) entschieden oder aus dem Goldfisch-Review übernommen
 32. **Stufe B „Gehört“ (16.11., Entwurf B0; R1 bis R4 Tobias, Rest Projektleitung, `docs/egm/stufe-b/resolve.md`):** Die Box puffert gespielte Sitzungen in **einer** JSON-Datei `gehoert.json` (Rahmen
     mit `verworfen`, `offen`, `zeilen`, höchstens 500 Zeilen), nicht in `resume.json`; sie liegt nicht in der Rückfall-Sicherung. HA speichert Sitzungen in `gehoert.sqlite`
     (Schlüssel `(quelle, sitzung)`, nie `OR REPLACE`) und Favoriten in `tobibox.favoriten` (ganze Familie). Die Kennung eines Tobies wird nie übertragen und nie gespeichert (Frage 9 des Designs gilt weiter).
+33. **Schneller Start (07.12., Tobias freigegeben, `docs/designs/schneller-start.md` Rev. 3):** Box-Kopie `.box/<folge>/` mit `stuecke.json` (Abschnitt 5), `kopien` in der Auswahl, Feld `boxkopie` im Store (5a), Übertrag des Zeigers im Zustand beim Laden (3). Alles additiv, `schema_version` bleibt. Offen entschieden durch die Projektleitung: der Zeitpunkt „nicht in `kopien` seit“ liegt als `stand.ohne_kopie_seit` in `var/auswahl.json` (1.6), weil das Design nur „in `var/`“ sagt.

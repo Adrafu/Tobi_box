@@ -1,0 +1,33 @@
+# Tobi Box: Schneller Start bei langen Einzeldateien (für den Administrator)
+
+Was beim Einspielen und Einrichten zu beachten ist, damit lange Hörspiele, die aus einer einzigen Datei bestehen, nach dem Auflegen schnell anfangen. Grundlage: `docs/designs/schneller-start.md` (Rev. 3, angenommen am 07.12.). Stand: Verträge (S0) sind geschrieben; Box (S1) und Home Assistant (S2) sind noch nicht gebaut.
+
+## 1. Worum es geht
+
+Home Assistant legt für jede lange Einzeldatei eine **Box-Kopie** an: neu kodiert (128 kbit/s) und in Stücke geteilt, im Serien-Ordner unter `.box/<Name der Folge>/` auf dem NAS. Die Boxen holen und spielen die Stücke statt des Originals und fangen nach dem ersten Stück (etwa 2 Minuten Hörspiel) an. Das Original bleibt auf dem NAS für Home Assistant (Bibliothek, Reinhören, Hörstellen). Auf den Boxen wird der Platz sogar weniger, weil die Kopie das Original ersetzt.
+
+## 2. Einspielen: erst die Box, dann Home Assistant
+
+Die Reihenfolge ist wichtig:
+
+1. **Zuerst die Box** auf den neuen Stand bringen (wie in `pi-installation.md`, Abschnitt „Aktualisieren“). Eine Box, die den neuen Stand hat, meldet im Status die Fähigkeit `boxkopie`.
+2. **Dann Home Assistant** einspielen (direkt von GitHub über das HA-Terminal, wie bisher).
+
+Home Assistant baut Box-Kopien und meldet sie den Boxen erst, wenn **mindestens eine** Box `boxkopie` meldet. Dazwischen gilt alles wie bisher. Würde Home Assistant zuerst eingespielt, passiert noch nichts Schlimmes, es werden nur keine Kopien gebaut, bis die Box so weit ist.
+
+## 3. Betriebsregel: eine neue Box bekommt zuerst die aktuelle Software
+
+**Eine neue Box bekommt vor ihrer Einrichtung in Home Assistant die aktuelle Software.** Der Grund: Eine Box mit alter Software kennt `.box` nicht. Sie würde das Original **und** die Kopien holen (etwa 40 % mehr Platz) und MPD würde die Kopien als eigene Titel einlesen. Es gibt zurzeit nur eine Box (Box 1); für die zweite Box gilt die Regel, sobald sie dazukommt.
+
+## 4. Rechte der Freigabe für `.box`
+
+Die Box holt die Medien über den rsync-Dienst des NAS (`tailscale-nas.md`, Abschnitt 3) und braucht nur **Lesen**. Zu prüfen (einmal, beim ersten Test, Abnahme S3):
+
+- Der rsync-Dienst liefert den **versteckten Ordner** `.box/` im Serien-Ordner aus. Probe vom Pi aus: `rsync --list-only` auf `…/medien/<Serie>/.box/` (Adresse und Konto wie in der Konfiguration der Box, nie ins Repo schreiben).
+- Home Assistant darf in `medien/<Serie>/` einen Ordner `.box/` **anlegen und beschreiben** (die SMB-Freigabe, über die HA schreibt, hat Schreibrecht auf `medien/`; `.box/` ist nach `serie.json` und dem Cover der zweite Schreibbereich von HA dort).
+- Ein Ordnername, der auf `.MP3` endet (`.box/<Folge>.MP3/`), stört den Medien-Index des NAS nicht (Abnahme 2). Der Lautheits-Lauf (`rsgain`) darf `.box` lesen, ändert dort aber nichts (Abnahme 10); die Stücke tragen die Lautheits-Tags schon.
+- Das Kontingent für `.box` auf dem NAS ist 30 GB; bei 89 Folgen sind es etwa 6 GB.
+
+## 5. Was du in Home Assistant siehst (nach S2)
+
+In der Ansicht einer langen Einzeldatei steht eine Zeile, zum Beispiel „Für die Boxen vorbereitet (14 Stücke, 72 MB).“, „Wird für die Boxen vorbereitet.“ oder „Wartet auf die Lautstärke-Messung.“ Unter „Technik“ steht die Länge der Warteschlange der Box-Kopien. Das Vorbereiten läuft im Hintergrund und kann bei 89 Folgen einige Stunden dauern. Mit dem Befehl zum Neu-Erzeugen (Befehl 45, mit der Variante für Box-Kopien) lassen sich Kopien im Zustand „Fehler“ neu bauen.
