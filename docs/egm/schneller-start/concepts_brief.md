@@ -52,6 +52,13 @@ also fast alle Tracks von Ordner-Folgen, nicht Einzeldateien.
    5. Minute eine stille Stelle, kein Schnitt mitten im Wort). Ersetzt 7.
 10. **Q1 neu, Knopf „vor“:** Bei Abschnitten an Pausen springt „vor“ **wie heute zur nächsten Folge**; die Abschnitte sind unsichtbar.
     Bei echten Kapiteln bleibt 5 (nächstes Kapitel) (Lesart PL aus 5 und 10).
+**Messung F2 (07.12.):** Von den 89 langen Einzeldateien sind **31 die einzige Folge ihrer Serie**, 29 gehören zu Serien mit 2 bis 5
+Folgen, 29 zu Serien mit mehr als 5. Heute (`box-software.md` F6, `core-interface.md` `Weiter`) springt „vor“ beim letzten Track bei
+`serie` zur nächsten Folge (nach der letzten wieder zur ersten, bei nur einer Folge also von vorn), bei `folge` kommt nur ein Hinweiston.
+
+12. **Q1 endgültig, Knopf „vor“ bei Abschnitten an Pausen (Tobias, 07.12.):** Hat die Serie **nur eine Folge** oder zeigt der Tobie auf
+    **genau eine Folge**, springt „vor“ zum **nächsten Abschnitt** (etwa 5 min weiter). Sonst wie heute zur nächsten Folge. Ersetzt 10 für
+    diese Fälle. „Zurück“ klärt der Entwurf (Q9).
 11. **Welche (zu 6):** praktisch die 89 langen Einzeldateien; die Grenze „ab etwa 20 MB“ bleibt als Regel.
 
 ## Was heute gilt (Fakten)
@@ -71,4 +78,6 @@ also fast alle Tracks von Ordner-Folgen, nicht Einzeldateien.
 - **Q7 Übergang:** Was passiert mit den Originalen, die schon auf den Boxen liegen (Box 1 hat etwa 80 lange Dateien)?
 - **Q8 Stillen-Suche:** Wie findet HA die Pause (Schwelle, Suchfenster um die 5. Minute, was ohne Pause, z. B. Musik ohne Lücke)?
 
-Brainstorm abgeschlossen (07.12.): Problem und Grenzen sind klar. Q5 bis Q8 klärt der Entwurf.
+Brainstorm abgeschlossen (07.12.): Problem und Grenzen sind klar. - **Q9 Knopf „zurück“:** Heute startet „zurück“ eine Einzeldatei neu. Mit Abschnitten: Abschnitt neu oder ganze Folge neu?
+
+Q5 bis Q9 klärt der Entwurf.
