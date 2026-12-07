@@ -227,8 +227,10 @@ vorbereitet“ oder bei Fehler „Für die Boxen nicht vorbereitet: <Grund>“. 
 
 ## 9. Messungen und Abnahme
 
-**Vor dem Bau (F3, Tobias im HA-Terminal):** Hat das ffmpeg, das die Integration benutzt, `libmp3lame`, `silencedetect` und den Muxer `segment`? Wie lange
-braucht eine 75-min-Datei für Kodieren und Pausensuche?
+**F3 (ffmpeg in HA):** Im HA-Terminal nicht prüfbar, weil der Schutzmodus der Terminal-App den Zugriff auf den HA-Container sperrt; er bleibt an (Tobias, 07.12.).
+Deshalb **E7 (PL):** Die Integration fragt beim Start ihr ffmpeg ab (`-encoders`, `-filters`, `-muxers`) und schreibt das Ergebnis ins Protokoll.
+Ohne `libmp3lame`: nur schneiden (4.2, Schritt 3). Ohne `silencedetect` oder `segment`: keine Box-Kopien, Grund in der Anzeige (8).
+Die Rechenzeit (Kodieren und Pausensuche für eine 75-min-Datei) wird beim ersten Lauf gemessen und in der Abnahme festgehalten.
 
 **Abnahme an Box 1:**
 1. Eine lange Einzeldatei bekommt eine Kopie; HA zeigt „vorbereitet“, auf dem NAS liegt `.box/<folge>/`.
