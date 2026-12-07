@@ -1080,6 +1080,7 @@ export const SERIE = {
       kontingent: 'der Platz für Box-Kopien ist voll',
       medien_nicht_erreichbar: 'NAS nicht erreichbar',
       ffmpeg_fehlt: 'Umwandler fehlt',
+      kein_mp3: 'keine echte mp3-Datei, darum keine Box-Kopie',
       vbr_ohne_lame: 'ffmpeg ohne libmp3lame kann diese Datei nicht umwandeln',
       name_zu_lang: 'Name der Folge zu lang',
       original_aendert_sich: 'die Datei ändert sich laufend',

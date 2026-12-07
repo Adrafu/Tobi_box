@@ -49,7 +49,7 @@ mit('Serie: wartet, wartet auf die Lautstärke-Messung, ohne Lautstärke-Messung
 });
 
 mit('Serie: „nicht vorbereitet“ mit Grund nur für Administratoren', async () => {
-  const erwartet = { unplausibel: 'Datei wirkt beschädigt', kodieren_fehlgeschlagen: 'Datei wirkt beschädigt', zu_lang: 'zu lang', zeitgrenze: 'Umwandeln dauerte zu lange', kein_speicher: 'kein Platz', kontingent: 'der Platz für Box-Kopien ist voll', ffmpeg_fehlt: 'Umwandler fehlt', vbr_ohne_lame: 'ffmpeg ohne libmp3lame kann diese Datei nicht umwandeln', name_zu_lang: 'Name der Folge zu lang', original_aendert_sich: 'die Datei ändert sich laufend' };
+  const erwartet = { unplausibel: 'Datei wirkt beschädigt', kodieren_fehlgeschlagen: 'Datei wirkt beschädigt', zu_lang: 'zu lang', zeitgrenze: 'Umwandeln dauerte zu lange', kein_speicher: 'kein Platz', kontingent: 'der Platz für Box-Kopien ist voll', ffmpeg_fehlt: 'Umwandler fehlt', vbr_ohne_lame: 'ffmpeg ohne libmp3lame kann diese Datei nicht umwandeln', kein_mp3: 'keine echte mp3-Datei, darum keine Box-Kopie', name_zu_lang: 'Name der Folge zu lang', original_aendert_sich: 'die Datei ändert sich laufend' };
   for (const [grund, text] of Object.entries(erwartet)) {
     const s = await serienSeite({ zustand: 'fehler', grund });
     assert.equal(zeile(s).textContent.trim(), `Für die Boxen nicht vorbereitet: ${text}.`, grund);
@@ -162,6 +162,6 @@ mit('Technik: derselbe Knopf erzeugt auch die Box-Kopien neu (Befehl 45 mit kopi
 test('Texte: die Sätze zu den Box-Kopien stehen in texte.js', () => {
   assert.equal(SERIE.boxkopie.fertig, 'Für die Boxen vorbereitet ({stuecke}, {mb} MB).');
   assert.equal(SERIE.boxkopie.fehler, 'Für die Boxen nicht vorbereitet: {grund}.');
-  for (const g of ['name_zu_lang', 'original_aendert_sich', 'vbr_ohne_lame']) assert.ok(SERIE.boxkopie.grund[g], g);
+  for (const g of ['name_zu_lang', 'original_aendert_sich', 'vbr_ohne_lame', 'kein_mp3']) assert.ok(SERIE.boxkopie.grund[g], g);
   for (const g of ['kein_ffprobe', 'kein_segment', 'kein_silencedetect', 'nur_schneiden']) assert.ok(TECHNIK.aufraeumen.boxkopien_grund[g], g);
 });

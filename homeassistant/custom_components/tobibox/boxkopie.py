@@ -96,6 +96,7 @@ OHNE_LAUTHEIT = "ohne_lautheit"
 NAME_ZU_LANG = "name_zu_lang"
 ORIGINAL_AENDERT_SICH = "original_aendert_sich"
 VBR_OHNE_LAME = "vbr_ohne_lame"
+KEIN_MP3 = "kein_mp3"  # Endung ``.mp3``, aber der Inhalt ist es nicht (z. B. mp2, AAC): endgültig für diese Fassung der Datei (S3-B2)
 #: Zeichen, die ``lege_ab`` an den Namen der Folge hängt (``@alt`` plus acht Hexzeichen); mit dem Namen muss alles in ``NAME_MAX`` Bytes passen (CH-10)
 NAME_ZUSATZ_BYTES = 12
 NAME_MAX_BYTES = 255
@@ -334,7 +335,7 @@ def baue_kopie(
         dauer = float(probe.dauer_s)
         quelle_dict["dauer_s"] = round(dauer, 3)
         if (probe.codec or "").lower() != "mp3":
-            return BauErgebnis("fehler", KODIEREN_FEHLGESCHLAGEN, quelle_dict)
+            return BauErgebnis("fehler", KEIN_MP3, quelle_dict)
         if dauer > DAUER_DECKEL_S:
             return BauErgebnis("fehler", ZU_LANG, quelle_dict)
         # Lautheit (4.3, P57): Tags des Originals kommen in jedes Stück; ohne Tags wird sofort ohne gebaut (die Box spielt Originale ohne Tags mit dem gleichen Vorverstärker)
@@ -929,12 +930,22 @@ class BoxkopieDienst:
                 # die Kopie ist veraltet, kaputt oder fehlt: zuerst aus ``kopien`` nehmen, dann löschen, dann neu bauen (4.4)
                 self.folge_weg(serie_id, f, info.ordner, neu_bauen=True, erzwingen=True)
                 continue
+            if self._ist_endgueltig(store, stat):
+                continue  # ``kein_mp3``: erst wieder, wenn sich das Original ändert oder „neu erzeugen“ kommt (S3-B2)
             if store is not None and store["zustand"] == "fehler" and (serie_id, f) in self._versucht and not self._wiederholung_faellig(store):
                 continue  # ein Fehler wird beim Start einmal, danach alle 6 h neu versucht
             if self._einreihen(auftrag, vorn=f in gebraucht, ausloeser=GEBRAUCHT if f in gebraucht else ausloeser):
                 geaendert = True
         if geaendert:
             hub.emit("medien", "serien_geaendert", {"serie_ids": [serie_id]})
+
+    @staticmethod
+    def _ist_endgueltig(store: dict[str, Any] | None, stat: tuple[int, int] | None = None) -> bool:
+        """``kein_mp3`` gilt für die Fassung der Datei, an der es festgestellt wurde (``bytes``, ``mtime_ns``). Ohne ``stat`` (nur Speicher) genügt der Grund."""
+        if store is None or store["zustand"] != "fehler" or store.get("grund") != KEIN_MP3:
+            return False
+        q = store.get("quelle") or {}
+        return stat is None or (q.get("bytes"), q.get("mtime_ns")) == tuple(stat)
 
     @staticmethod
     def _wiederholung_faellig(store: dict[str, Any]) -> bool:
@@ -976,6 +987,8 @@ class BoxkopieDienst:
             return
         store = self.hub.medieninfo.boxkopie(serie_id, folge)
         if store is not None and store["zustand"] == "fertig":  # ein alter Eintrag ``wartet_auf_lautheit`` zählt als Kandidat (P57)
+            return
+        if self._ist_endgueltig(store):
             return
         if store is not None and store["zustand"] == "fehler" and (serie_id, folge) in self._versucht and not self._wiederholung_faellig(store):
             return
@@ -1117,7 +1130,8 @@ class BoxkopieDienst:
         else:
             _LOGGER.warning("Box-Kopie für %s/%s fehlgeschlagen: %s", sid, folge, erg.grund)
             hub.medieninfo.setze_boxkopie(sid, folge, "fehler", quelle, grund=erg.grund or KODIEREN_FEHLGESCHLAGEN)
-            self._plane_wiederholen()
+            if erg.grund != KEIN_MP3:
+                self._plane_wiederholen()
         hub.emit("medien", "serien_geaendert", {"serie_ids": [sid]})
 
     def _plane_wiederholen(self) -> None:

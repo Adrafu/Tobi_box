@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import importlib.util
 import json
+import os
 import re
 import shutil
 import stat
@@ -1011,3 +1012,48 @@ async def test_ch10_original_aendert_sich_laufend_gibt_nach_drei_versuchen_auf(h
     assert integration.boxkopie.schlange_zaehler()["dateien"] == 0
     await baue_alles(hass, integration)
     assert len(aufrufe) == boxkopie.VERALTET_MAX, "der nächste Bestandslauf versucht es vor Ablauf der 6 Stunden nicht noch einmal"
+
+
+@braucht_ffmpeg
+async def test_s3b2_kein_mp3_ist_endgueltig_keine_wiederholung_nach_6h(hass, integration, nas, quellen, mit_box, monkeypatch):
+    """Endung ``.mp3``, Inhalt mp2/AAC: eigener Grund, kein 6-h-Timer, neuer Bau nur bei geänderter Quelle oder „neu erzeugen“."""
+    import dataclasses
+
+    pfad = lege_serie(nas, "Falsch", "s60", {"f.mp3": quellen["copy"]})
+    await richte_ein(integration, "s60", {"f.mp3": 600})
+    echt = boxkopie.ffprobe.probe_datei
+    aufrufe: list[str] = []
+
+    def als_mp2(*a, **kw):
+        aufrufe.append("probe")
+        return dataclasses.replace(echt(*a, **kw), codec="mp2")
+
+    monkeypatch.setattr(boxkopie.ffprobe, "probe_datei", als_mp2)
+    await baue_alles(hass, integration)
+    k = integration.medieninfo.boxkopie("s60", "f.mp3")
+    assert k["zustand"] == "fehler" and k["grund"] == boxkopie.KEIN_MP3 == "kein_mp3"
+    assert integration.boxkopie.folge_zustand("s60", "f.mp3") == {"zustand": "fehler", "grund": "kein_mp3"}
+    assert not (pfad / ".box" / "f.mp3").exists()
+    assert integration.boxkopie._wiederholen_abbruch is None, "kein 6-h-Timer für einen endgültigen Grund"
+    n = len(aufrufe)
+    # auch nach Ablauf der 6 h und nach einem Neustart (``_versucht`` leer): nicht noch einmal
+    monkeypatch.setattr(boxkopie.BoxkopieDienst, "_wiederholung_faellig", staticmethod(lambda _s: True))
+    integration.boxkopie._versucht.clear()
+    await baue_alles(hass, integration)
+    integration.boxkopie._einreihen_wenn_noetig("s60", "f.mp3", "test", vorn=True)
+    await integration.boxkopie.warte_auf_ende()
+    assert len(aufrufe) == n and integration.boxkopie.schlange_zaehler()["dateien"] == 0
+    # ändert sich das Original, wird neu geprüft
+    p = pfad / "f.mp3"
+    st = p.stat()
+    os.utime(p, ns=(st.st_atime_ns, st.st_mtime_ns + 5_000_000_000))
+    await baue_alles(hass, integration)
+    assert len(aufrufe) > n
+    # „neu erzeugen“ (Befehl 45) prüft ebenfalls neu
+    n = len(aufrufe)
+    assert await integration.boxkopie.neu_erzeugen("s60") == 1
+    await integration.boxkopie.warte_auf_ende()
+    await asyncio.sleep(0.2)
+    await integration.boxkopie.warte_auf_ende()
+    await hass.async_block_till_done()
+    assert len(aufrufe) > n
