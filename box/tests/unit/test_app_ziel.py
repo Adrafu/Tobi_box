@@ -777,7 +777,7 @@ async def _zuordnung_auf_neu1(d):
     await d.sende(ev.KonfigGeladen(_ev.Konfig(k.revision + 1, k.liste_id, z, k.leise_zeiten, k.gute_nacht, k.lesezeichen_tage)))
 
 
-async def test_stillsein_ziel_phase_warten_und_start_mit_ton_holen(d):
+async def test_stillsein_ziel_phase_warten_ton_holen_beim_beginn_start_ohne_zweiten(d):
     await _zuordnung_auf_neu1(d)
     await d.sim(befehl="netz", klasse="home")
     d.fs.starts.clear()
@@ -793,7 +793,7 @@ async def test_stillsein_ziel_phase_warten_und_start_mit_ton_holen(d):
     await d.ruhe()
     assert d.app.kern.session.still_grund == "fehlt" and d.abgespielt() == []
     assert d.toene[toene_vor:] == ["fehlt"]
-    # ein neuer Lauf (HA, Takt) holt das Ziel: die Ziel-Phase beginnt, die Sitzung wartet aus dem Stillsein, ohne Ton
+    # ein neuer Lauf (HA, Takt) holt das Ziel: die Ziel-Phase beginnt, die Sitzung wartet aus dem Stillsein, mit Ton ``holen`` (Ü3-B10)
     d.fs.ende()
     d.app.ziele.offen = ziel
     await d.app._sync_starten(ev.SyncStarten("ha"))
@@ -801,14 +801,14 @@ async def test_stillsein_ziel_phase_warten_und_start_mit_ton_holen(d):
     assert ziel2 == ziel
     d.app.ziele.bei_phase("ziel", ziel2)
     await d.ruhe()
-    assert d.app.kern.session.still_grund is None and d.app.kern.session.aus_still and d.toene[toene_vor:] == ["fehlt"]
-    # die erste Datei ist da: Start mit Ton ``holen`` (OÜ-W4)
+    assert d.app.kern.session.still_grund is None and not d.app.kern.session.aus_still and d.toene[toene_vor:] == ["fehlt", "holen"]
+    # die erste Datei ist da: Start ohne zweiten Ton (Ü3-B10; der Ton kam beim Beginn des Holens)
     neue_serie(d)
     d.app._datei_da(ziel2, ("neu1/01.wav",))
     await d.app.ziele.bei_ziel_ende(ziel2, None)
     await d.ruhe()
     assert d.abgespielt() == ["dddddddddddd"]
-    assert d.toene[toene_vor:] == ["fehlt", "holen"]
+    assert d.toene[toene_vor:] == ["fehlt", "holen"]  # genau ein ``holen``
     assert d.app.kern.session.modus == "spielt" and d.app.kern.session.still_grund is None
 
 
@@ -974,7 +974,7 @@ async def test_offline_abgelehnt_ziel_bleibt_offen_und_netz_zurueck_beginnt_mit_
     assert d.fs.takts[-1].serie_id == ziel.serie_id and d.fs.takts[-1].ordner == "neu1"
 
 
-async def test_offline_abgelehnt_netz_zurueck_laeuft_die_ziel_phase_aus_dem_stillsein_mit_komet(d):
+async def test_offline_abgelehnt_netz_zurueck_laeuft_die_ziel_phase_aus_dem_stillsein_mit_komet_und_ton(d):
     ziel = await _liegt_still_fehlt(d, "offline")
     toene = len(d.toene)
     await d.sim(befehl="netz", klasse="home")
@@ -983,7 +983,7 @@ async def test_offline_abgelehnt_netz_zurueck_laeuft_die_ziel_phase_aus_dem_stil
     d.app.ziele.bei_phase("ziel", d.fs.starts[-1][1])
     await d.ruhe()
     s = d.app.kern.session
-    assert s.still_grund is None and s.aus_still and d.toene[toene:] == []  # nur Komet, kein Ton (Zeile W1)
+    assert s.still_grund is None and not s.aus_still and d.toene[toene:] == ["holen"]  # Komet und Ton (Zeile W1, Ü3-B10)
 
 
 async def test_offline_abgelehnt_abheben_dazwischen_kein_ziel_mehr(d):

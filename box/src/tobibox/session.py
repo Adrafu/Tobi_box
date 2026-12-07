@@ -165,7 +165,7 @@ class Zustand:
     still_ziel: ev.Ziel | None = None  # das fehlende Ziel bei ``fehlt``
     still_angesagt: bool = False  # Ton ``fehlt``/``unbekannt``/``gesperrt`` schon gespielt (P9); gilt, solange derselbe Tobie liegt
     still_ton_zuletzt: float | None = None  # ``mono`` der letzten Ansage (10-s-Sperre des Hauptknopfs, P3)
-    aus_still: bool = False  # dieses Warten kam aus dem Stillsein: beim Start Ton ``holen``, beim Beginn keiner (R2-8)
+    aus_still: bool = False  # dieses Warten kam aus dem Stillsein und der Ton ``holen`` kam noch nicht: er kommt beim Beginn des Holens, sonst beim Start (R2-8, Ü3-B10)
     kein_selbststart: bool = False  # Tobie vom Dienst-Neustart oder Start durch Strom (P10); der Hauptknopf löscht es (OÜ-S12)
     wartet_daten: float | None = None  # ``mono`` des Auflegens: Konfiguration oder Bibliothek fehlen noch (OÜ-A3, OÜ-A6)
     daten_protokolliert: bool = False  # OÜ-D3 (``wartet_daten abgelaufen``) nur einmal ins Protokoll
@@ -762,7 +762,7 @@ def _warten_beginnen(
 
     Wird dieses Ziel schon geholt (``holen``), geht es gleich weiter wie bei ``ZielHolen(laeuft)`` (Ton, Ring). Sonst fragt die Sitzung
     mit ``SyncBedarf("ziel_fehlt", ziel)`` und wartet still (Antwortfrist ``MEDIEN_ANTWORT_FRIST_S``, kein Ton, kein Ring). ``art``: Art des fehlenden Ziels; bei
-    ``nur_lesezeichen`` beginnt die 2-Minuten-Frist jetzt (``k3_seit``, P2). ``aus_still``: das Warten kommt aus dem Stillsein (kein Ton beim Beginn, ``holen`` beim Start)."""
+    ``nur_lesezeichen`` beginnt die 2-Minuten-Frist jetzt (``k3_seit``, P2). ``aus_still``: das Warten kommt aus dem Stillsein (Ton ``holen`` einmal: beim Beginn des Holens, sonst beim Start)."""
     out: Ausgabe = [_prot("INFO", "medien_warten", "beginn", vorgang, uid=uid, serie=ziel.serie_id, folge=ziel.folge, art=art, aus_still=aus_still)]
     z = _ruhe(
         replace(z, figur=Figur(vorgang, uid, "serie")),
@@ -778,7 +778,7 @@ def _warten_beginnen(
 
 
 def _holen_laeuft_warten(z: Zustand, jetzt: Jetzt) -> tuple[Zustand, Ausgabe]:
-    """Das Holen des Ziels, auf das die Sitzung wartet, läuft (OÜ-W1): die Antwortfrist ist erfüllt, Ton ``holen`` höchstens alle 10 s (nicht bei ``aus_still``).
+    """Das Holen des Ziels, auf das die Sitzung wartet, läuft (OÜ-W1): die Antwortfrist ist erfüllt, Ton ``holen`` höchstens alle 10 s (auch bei ``aus_still``, Ü3-B10; dann spielt der Start keinen zweiten).
 
     Am Anfang beginnt das Netz (``holen_seit``) bei **diesem** Aufruf, nicht bei einem älteren ``holen[1]``: ein Holen, das schon lange läuft, hat seinen Fortschritt
     nicht vor dem Warten gemeldet, und das Netz würde das Warten sofort beenden. Die 2 Minuten gibt es nur noch bei ``nur_lesezeichen`` (``k3_seit``, nicht neu gesetzt).
@@ -786,16 +786,16 @@ def _holen_laeuft_warten(z: Zustand, jetzt: Jetzt) -> tuple[Zustand, Ausgabe]:
     assert z.holen is not None
     if z.modus != "beendet":
         z = replace(z, medien_wartet_bis=None, holen_seit=z.holen_seit if z.holen_seit is not None else jetzt.mono)
-        if z.aus_still:
-            return z, []  # R2-8: nur der Komet; der Ton ``holen`` kommt beim Start
     if z.holen_ton_zuletzt is None or jetzt.mono - z.holen_ton_zuletzt >= HOLEN_TON_ABSTAND_S - _EPS:
-        return replace(z, holen_ton_zuletzt=jetzt.mono), [ev.TonSpielen("holen")]
+        # Ü3-B10: auch aus dem Stillsein kommt der Ton, wenn das Holen beginnt; er kommt genau einmal je Warten aus dem Stillsein (``aus_still`` ist danach aus,
+        # der Start spielt keinen zweiten). Sperrt die 10-s-Grenze den Ton, bleibt ``aus_still`` und der Start spielt ihn.
+        return replace(z, holen_ton_zuletzt=jetzt.mono, aus_still=False if z.modus != "beendet" else z.aus_still), [ev.TonSpielen("holen")]
     return z, []
 
 
 def _start_nach_warten(z: Zustand, jetzt: Jetzt) -> tuple[Zustand, Ausgabe] | None:
     """Ist das Ziel des wartenden Tobies jetzt da? Dann startet es am Lesezeichen (OÜ-W4, OÜ-S9); sonst ``None``. Kam das Warten aus dem Stillsein (``aus_still``),
-    kommt zuerst der Ton ``holen`` (R2-8); sonst ohne Ton (er kam beim Beginn des Holens)."""
+    kommt zuerst der Ton ``holen``, falls er in diesem Warten noch nicht kam (R2-8, Ü3-B10); sonst ohne Ton (er kam beim Beginn des Holens)."""
     f = z.figur
     zuo = z.konfig.zuordnungen.get(f.uid) if (f is not None and f.uid is not None and z.konfig is not None) else None
     if zuo is None or zuo.typ not in ("serie", "folge") or _ziel_fehlt_art(z, zuo, jetzt) is not None:
@@ -909,7 +909,7 @@ def _still_verlassen(z: Zustand, jetzt: Jetzt) -> Zustand:
 
 
 def _still_zu_warten(z: Zustand, jetzt: Jetzt) -> tuple[Zustand, Ausgabe]:
-    """Das Stillsein ``fehlt`` geht ins Warten, weil die Ziel-Phase für das Ziel läuft (OÜ-S5, OÜ-S15): nur der Komet, kein Ton (``aus_still``). Ist das Ziel schon da,
+    """Das Stillsein ``fehlt`` geht ins Warten, weil die Ziel-Phase für das Ziel läuft (OÜ-S5, OÜ-S15): Ton ``holen`` und Komet (``aus_still``, Ü3-B10). Ist das Ziel schon da,
     startet es mit dem Ton ``holen`` (OÜ-W4)."""
     f = z.figur
     zuo = z.konfig.zuordnungen.get(f.uid) if (f is not None and f.uid is not None and z.konfig is not None) else None
@@ -1569,7 +1569,7 @@ def _bibliothek(z: Zustand, e: ev.BibliothekGeladen, jetzt: Jetzt) -> tuple[Zust
 def _ziel_holen(z: Zustand, e: ev.ZielHolen, jetzt: Jetzt) -> tuple[Zustand, Ausgabe]:
     """Was mit dem Holen eines Ziels geschieht (``app`` oder ``idle``); Design 7.1 und 7.2, Ohne Überraschung OÜ-W1, OÜ-W7, OÜ-W8, OÜ-S5 bis OÜ-S8.
 
-    ``laeuft``: ``holen`` setzen (die erste Zeit bleibt); wartet die Sitzung auf dieses Ziel: Ton, Ring (nicht bei ``aus_still``); im Stillsein ``fehlt`` für dieses Ziel
+    ``laeuft``: ``holen`` setzen (die erste Zeit bleibt); wartet die Sitzung auf dieses Ziel: Ton, Ring (auch bei ``aus_still``, Ü3-B10); im Stillsein ``fehlt`` für dieses Ziel
     geht die Sitzung mit ``selbststart_erlaubt`` ins Warten (S5), sonst bleibt alles (S6). ``vorgemerkt``: die Antwortfrist des stillen Wartens wird auf 30 s ab Auflegen
     verlängert. ``ende``: ``holen`` löschen, wenn es dasselbe Ziel ist (auch im Stillsein, S7); wartet die Sitzung auf dieses Ziel und es fehlt weiter, endet das
     Warten am Anfang (K3: nächste vorhandene Folge, sonst Stillsein ``fehlt``) bzw. das Warten am Ende (W1-S4). Ein ``ende`` für ein anderes Ziel ändert am Warten nichts."""

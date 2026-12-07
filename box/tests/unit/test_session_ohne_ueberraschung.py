@@ -27,7 +27,7 @@ Warten auf Daten
     D5   test_d5_abheben_loescht_wartet_daten
     D6   test_d6_stumm_und_lernen_aendern_nichts_entschieden_wird_mit_dem_dann_gueltigen_stand
 Warten am Anfang
-    W1   test_w1_holen_laeuft_ton_holen_und_komet_aus_still_nur_komet
+    W1   test_w1_holen_laeuft_ton_holen_und_komet_auch_aus_still
     W2   test_w2_antwortfrist_nur_lesezeichen_naechste_vorhandene_folge
     W3   test_w3_antwortfrist_sonst_stillsein_fehlt_mit_ton
     W4   test_w4_bibliothek_ziel_spielbar_spielt_aus_still_mit_ton_holen
@@ -45,7 +45,7 @@ Stillsein
     S2   test_s2_konfig_ohne_aenderung_nichts
     S3   test_s3_fehlt_zuordnung_zeigt_anders
     S4   test_s4_fehlt_zuordnung_entfernt
-    S5   test_s5_holen_laeuft_erlaubt_aus_still_komet_ohne_ton
+    S5   test_s5_holen_laeuft_erlaubt_aus_still_komet_und_ton_holen
     S6   test_s6_holen_laeuft_nicht_erlaubt_nur_merken
     S7   test_s7_holen_ende_loescht_holen
     S8   test_s8_anderes_ziel_und_vorgemerkt_nichts
@@ -387,14 +387,14 @@ def test_d6_lernen_an_waehrend_daten_fehlen_wird_zum_lernwarten():
 # --------------------------------------------------------------------------
 
 
-def test_w1_holen_laeuft_ton_holen_und_komet_aus_still_nur_komet():
+def test_w1_holen_laeuft_ton_holen_und_komet_auch_aus_still():
     h = Haus()
     h.auflegen(UID_NEU)
     out = h.sende(ev.ZielHolen("neu", None, "laeuft"))
     assert toene(out) == ["holen"] and session.wartet_medien(h.z) and h.z.holen_seit is not None
     h = still_haus("fehlt")
     out = h.sende(ev.ZielHolen("neu", None, "laeuft"))  # S5: aus dem Stillsein
-    assert toene(out) == [] and session.wartet_medien(h.z) and h.z.aus_still
+    assert toene(out) == ["holen"] and session.wartet_medien(h.z) and not h.z.aus_still  # Ü3-B10: der Ton kommt beim Beginn des Holens, einmal
 
 
 def test_w2_antwortfrist_nur_lesezeichen_naechste_vorhandene_folge():
@@ -419,10 +419,9 @@ def test_w4_bibliothek_ziel_spielbar_spielt_aus_still_mit_ton_holen():
     h.auflegen(UID_NEU)
     assert h.bib(S1, S2, S3, NEU) == [abspielen("neu", "neu", "n1", 0.0, "v1")]  # aus dem Warten: ohne Ton
     h = still_haus("fehlt")
-    h.sende(ev.ZielHolen("neu", None, "laeuft"))
-    assert h.z.aus_still
+    assert toene(h.sende(ev.ZielHolen("neu", None, "laeuft"))) == ["holen"]
     out = h.bib(S1, S2, S3, NEU)
-    assert out == [ev.TonSpielen("holen"), abspielen("neu", "neu", "n1", 0.0, "v1")] and h.modus == "spielt"
+    assert out == [abspielen("neu", "neu", "n1", 0.0, "v1")] and h.modus == "spielt"  # Ü3-B10: der Ton kam schon beim Beginn des Holens
 
 
 def test_w5_art_wechselt_zu_nur_lesezeichen_k3_seit_nur_beim_ersten_wechsel():
@@ -561,10 +560,10 @@ def test_s4_fehlt_zuordnung_entfernt():
     assert melden(out) == [ev.Melden("unbekannt", UID_NEU, None)] and toene(out) == []  # Ton nur bei ``selbststart_erlaubt``
 
 
-def test_s5_holen_laeuft_erlaubt_aus_still_komet_ohne_ton():
+def test_s5_holen_laeuft_erlaubt_aus_still_komet_und_ton_holen():
     h = still_haus("fehlt")
     out = h.sende(ev.ZielHolen("neu", None, "laeuft"))
-    assert out == [] and h.z.aus_still and session.wartet_medien(h.z) and still(h) is None
+    assert out == [ev.TonSpielen("holen")] and not h.z.aus_still and session.wartet_medien(h.z) and still(h) is None  # Ü3-B10
     h = still_haus("fehlt")
     out = h.sende(ev.ZielHolen("neu", None, "laeuft"))
     assert starts(out) == []
@@ -600,6 +599,38 @@ def test_s9_bibliothek_ziel_spielbar_erlaubt_ton_holen_und_start():
     h = still_haus("fehlt")
     assert h.bib(S1, S2, S3, NEU) == [ev.TonSpielen("holen"), abspielen("neu", "neu", "n1", 0.0, "v1")]
     assert h.modus == "spielt" and still(h) is None
+
+
+def test_b10_ton_holen_genau_einmal_je_warten_aus_still():
+    # (a) Stillsein ``fehlt``, Ziel-Phase beginnt: Ton und Komet jetzt; der Start danach ohne Ton
+    h = still_haus("fehlt")
+    assert toene(h.sende(ev.ZielHolen("neu", None, "laeuft"))) == ["holen"] and session.wartet_medien(h.z)
+    out = h.bib(S1, S2, S3, NEU)
+    assert toene(out) == [] and starts(out) == [abspielen("neu", "neu", "n1", 0.0, "v1")]
+    # ein zweites ``laeuft`` desselben Ziels (Fortschritt) spielt innerhalb von 10 s keinen weiteren Ton (Grenze bleibt)
+    h = still_haus("fehlt")
+    h.sende(ev.ZielHolen("neu", None, "laeuft"))
+    assert toene(h.sende(ev.ZielHolen("neu", None, "laeuft"), dt=2.0)) == []
+    # (b) Serie kommt mit einem normalen Lauf (keine Ziel-Phase): Selbststart mit Ton ``holen`` beim Start
+    h = still_haus("fehlt")
+    assert toene(h.bib(S1, S2, S3, NEU)) == ["holen"] and h.modus == "spielt"
+    # (b2) Serie da, nur Lesezeichen fehlt (K3), kein ``laeuft``: der Ton kommt beim Start nach den 2 Minuten
+    h = still_haus("fehlt", zeiger_liste=(zeiger("lk", "f2", 1, 0.0, 1),), zuordnungen={UID_NEU: ev.Zuordnung("serie", "lk")})
+    assert toene(h.bib(S1, S2, S3, LK)) == [] and h.z.aus_still
+    out = h.takt(W + 1.0)
+    assert toene(out) == ["holen"] and h.modus == "spielt"
+    # (c) Stillsein ``ohne_zuordnung``, Zuordnung kommt, Ziel fehlt: Warten; der Ton kommt bei ``laeuft``, nicht beim Start
+    h = still_haus("ohne_zuordnung")
+    assert toene(h.konfig_neu({UID_UNBEKANNT: ev.Zuordnung("serie", "neu")})) == []
+    assert toene(h.sende(ev.ZielHolen("neu", None, "laeuft"))) == ["holen"]
+    out = h.bib(S1, S2, S3, NEU)
+    assert toene(out) == [] and starts(out) == [abspielen("neu", "neu", "n1", 0.0, "v1")]
+    # (d) unter „stumm“ wie bisher: das Warten endet, still vorbereitet, kein Ton, kein Start
+    h = still_haus("fehlt")
+    h.sende(ev.StummBeginnt())
+    assert toene(h.sende(ev.ZielHolen("neu", None, "laeuft"))) == [] and not session.wartet_medien(h.z)
+    out = h.bib(S1, S2, S3, NEU)
+    assert toene(out) == [] and starts(out) == [] and h.modus == "gehalten"
 
 
 def test_s10_bibliothek_ziel_spielbar_nicht_erlaubt_still_vorbereiten():
@@ -661,8 +692,9 @@ def test_s15_stumm_endet_und_lernen_aus():
     h.auflegen(UID_NEU)
     h.sende(ev.StummBeginnt())
     h.sende(ev.ZielHolen("neu", None, "laeuft"))
-    h.sende(ev.StummEndet())
-    assert h.z.medien_ziel == ev.Ziel("neu") and h.z.aus_still and still(h) is None  # Ziel-Phase läuft für ``still_ziel``: wie S5, das Warten kommt aus dem Stillsein
+    out = h.sende(ev.StummEndet())
+    assert h.z.medien_ziel == ev.Ziel("neu") and not h.z.aus_still and still(h) is None  # Ziel-Phase läuft für ``still_ziel``: wie S5, das Warten kommt aus dem Stillsein
+    assert toene(out) == ["holen"]  # Ü3-B10: der Ton beim Beginn des Holens
 
 
 def test_s16_lernen_an_nichts():
@@ -1013,7 +1045,7 @@ def test_cb4_hauptknopf_im_stillsein_fehlt_waehrend_das_ziel_geholt_wird_geht_in
     assert still(h) == "fehlt" and h.z.kein_selbststart
     assert h.sende(ev.ZielHolen("neu", None, "laeuft")) == [] and h.z.holen is not None  # S6: nur merken
     out = h.sende(ev.Hauptknopf("kurz"), dt=11.0)
-    assert toene(out) == [] and h.z.medien_ziel == ev.Ziel("neu") and h.z.aus_still and still(h) is None and not h.z.kein_selbststart
+    assert toene(out) == ["holen"] and h.z.medien_ziel == ev.Ziel("neu") and not h.z.aus_still and still(h) is None and not h.z.kein_selbststart  # Ü3-B10
     h = Haus(neustart_uid=UID_NEU)  # ohne Selbststart-Erlaubnis (stumm) bleibt es bei der Ansage
     h.auflegen(UID_NEU)
     h.sende(ev.ZielHolen("neu", None, "laeuft"))

@@ -430,11 +430,12 @@ def test_still_fehlt_serie_kommt_aber_lesezeichen_fehlt_weiter_wartet_nur_leseze
     assert h2.z.still_grund == "fehlt"
     out = h2.sende(ev.BibliothekGeladen((S1, S2, UEB, S3, NEU_OHNE_N2)))
     assert not abspielen_aus(out) and h2.z.still_grund is None and h2.z.medien_art == "nur_lesezeichen"  # Serie da, Lesezeichen n2 fehlt weiter: Warten (K3)
-    assert tonfolge(h2.sende(ev.ZielHolen("neu", None, "laeuft"))) == []  # aus dem Stillsein: nur der Komet, kein Ton (OÜ-W1)
+    assert tonfolge(h2.sende(ev.ZielHolen("neu", None, "laeuft"))) == ["holen"]  # aus dem Stillsein: Ton und Komet beim Beginn des Holens (OÜ-W1, Ü3-B10)
     assert session.wartet_medien(h2.z)
     assert h2.takt(W - 1.0) == [] and h2.z.still_grund is None
     out = h2.takt(2.0)
     assert [(a.serie_id, a.datei) for a in abspielen_aus(out)] == [("neu", "n1")]  # K3 endet nie im Stillsein (OÜ-W6)
+    assert tonfolge(out) == []  # Ü3-B10: der Ton kam schon beim Beginn des Holens
 
 
 # --------------------------------------------------------------------------
