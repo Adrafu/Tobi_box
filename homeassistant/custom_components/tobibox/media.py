@@ -444,6 +444,11 @@ def papierkorb_anlegen(
     if ist_ordner:
         groesse = dateien.ordner_groesse(quelle)[1]
         anzahl = max(dateien.zaehle_audio(quelle), 1)  # "Anzahl Dateien (Tracks)": Audiodateien
+        if typ == "serie":  # eine Serie im Papierkorb nimmt ihre Box-Kopien mit: ``.box`` zählt mit (``data-model.md`` 9, Schneller Start)
+            box_dateien, box_bytes = dateien.box_groesse(quelle)
+            if box_dateien or box_bytes:
+                groesse += box_bytes
+                anzahl = max(dateien.zaehle_audio(quelle), 0) + box_dateien or 1
     else:
         anzahl, groesse = 1, quelle.stat().st_size
     meta: dict[str, Any] = {
@@ -932,6 +937,7 @@ class Medien:
                     "hinweise": ergebnis.hinweise,
                 },
             )
+            self.hub.boxkopie.nach_pruefung()  # „Original veraltet“ (Schneller Start 4.4, P44): ``quelle`` aus dem Store gegen ``stat`` des Originals
             return ergebnis
         finally:
             self.pruefung_laeuft = False
@@ -1255,6 +1261,9 @@ class Medien:
             kopie = self.hub.hoerkopie.folge_zustand(serie_id, name)
             if kopie is not None:
                 f["hoerkopie"] = kopie
+            boxkopie = self.hub.boxkopie.folge_zustand(serie_id, name)  # Schneller Start: ``fehlt``, solange nichts geprüft ist (Vertrag W, 14.2)
+            if boxkopie is not None:
+                f["boxkopie"] = boxkopie
             if name in hoerstellen:
                 f["hoerstelle"] = hoerstellen[name]
             f["favorit"] = self.hub.favoriten.gesetzt(serie_id, name)  # Stern an dieser Folge (Fähigkeit ``favoriten``)
@@ -1435,6 +1444,7 @@ class Medien:
             serie.folgen_info.pop(folge, None)
             self.hub.auswahl.sicher_entfernt(serie_id, folge)  # Löschen durch HA selbst (Design 4.3)
             self._pruefergebnisse.pop((pfad.name, folge), None)
+            self.hub.boxkopie.folge_weg(serie_id, folge, pfad.name)  # zuerst aus ``kopien``, ``.box/<folge>/`` 10 s nach dem Veröffentlichen löschen (E8, P29)
             self.hub.medieninfo.loesche_folge(serie_id, folge)  # Dauer der gelöschten Folge (eine neue Datei gleichen Namens wird neu gemessen)
             self.hub.online.loesche_folge(serie_id, folge)  # Store ``tobibox.online`` (Design 7.3)
             try:
@@ -1479,6 +1489,7 @@ class Medien:
                 raise self._fehler_schreiben(err) from err
             self.serien.pop(serie_id, None)
             self.hub.auswahl.sicher_entfernt(serie_id)  # Löschen durch HA selbst: aus der Auswahl sofort, ohne zwei Prüfungen (Design 4.3)
+            self.hub.boxkopie.serie_weg(serie_id)  # Schlange und Store; ``.box/`` wandert mit der Serie in den Papierkorb (data-model 9)
             self.hub.medieninfo.loesche_serie_folgen(serie_id)
             self.hub.online.loesche_serie(serie_id)
             for k in [k for k in self._pruefergebnisse if k[0] == pfad.name]:
@@ -1545,6 +1556,7 @@ class Medien:
                 raise self._fehler_schreiben(err) from err
             for sp in ((quelle_pfad.name, folge), (ziel_pfad.name, neuer_name)):
                 self._pruefergebnisse.pop(sp, None)
+            self.hub.boxkopie.folge_weg(serie_id, folge, quelle_pfad.name)  # eine Kopie wird nie mitbewegt (E8): sie fällt in der Quelle weg, im Ziel entsteht eine neue
             self.hub.medieninfo.uebertrage_folge(serie_id, folge, ziel_serie_id, neuer_name)  # die Dauer wandert mit
             self.hub.online.folge_umbenannt(serie_id, folge, ziel_serie_id, neuer_name)
             konfig = None
@@ -1563,6 +1575,7 @@ class Medien:
                 konfig, veroeffentlicht = erg["konfig"], erg["veroeffentlicht"]
             qinfo = await self._aktualisiere_cache(quelle_serie, quelle_pfad.name)
             zinfo = await self._aktualisiere_cache(ziel_serie, ziel_pfad.name)
+        self.hub.boxkopie.anstossen(ziel_serie_id, [neuer_name])  # die Platte gilt (P44), sonst wird im Ziel gebaut
         self.hub.emit("medien", "serien_geaendert", {"serie_ids": sorted({serie_id, ziel_serie_id})})
         await self.hub.gehoert.zwischenspeicher()  # für ``zuletzt_gehoert_am`` in der Kurzform
         return {
@@ -1634,6 +1647,7 @@ class Medien:
                 if info:
                     ziel.folgen_info[neuer] = info
                 self.hub.eingang.index_entferne_praefix(f"{quelle_pfad.name}/{folge}")
+                self.hub.boxkopie.folge_weg(quelle_id, folge, quelle_pfad.name)  # eine Kopie wird nie mitbewegt (E8)
                 self.hub.medieninfo.uebertrage_folge(quelle_id, folge, ziel_id, neuer)  # die Dauer wandert mit
                 self.hub.online.folge_umbenannt(quelle_id, folge, ziel_id, neuer)
                 neue_namen[folge] = neuer
@@ -1661,6 +1675,7 @@ class Medien:
                 cover_kopiert = await self._executor(uebernimm_cover, quelle_pfad, ziel_pfad)
             except OSError as err:
                 _LOGGER.warning("Cover beim Zusammenführen nicht übernommen: %s", err)
+            await self.hub.boxkopie.serie_box_entfernen(quelle_pfad, quelle_id)  # die Quelle geht gleich in den Papierkorb: ihre Box-Kopien vorher bereinigen (data-model 5a)
             try:
                 meta = await self._executor(
                     lambda: papierkorb_anlegen(
@@ -1704,6 +1719,7 @@ class Medien:
             self.hub.cover.nach_zusammenfuehren(quelle_id, ziel_id, cover_kopiert)
         eintrag = eintrag_fuer_seite(meta)
         self.hub.schutz.papierkorb_gebucht(nutzer, eintrag, tobies)
+        self.hub.boxkopie.anstossen(ziel_id, list(neue_namen.values()))  # die zusammengeführten Folgen: Platte gilt, sonst bauen
         self.hub.emit("medien", "serien_geaendert", {"serie_ids": sorted({quelle_id, ziel_id})})
         self.hub.emit("medien", "papierkorb_geaendert", {})
         await self.hub.gehoert.zwischenspeicher()  # für ``zuletzt_gehoert_am`` in der Kurzform
@@ -1836,6 +1852,7 @@ class Medien:
                 self.hub.eingang.index_wiederherstellen(meta.get("index_pruefsummen") or [], f"{pfad.name}/{name}")
                 info = await self._aktualisiere_cache(serie, pfad.name)
             self.hub.dauer.anstossen([ziel_id])  # die Dauer der zurückgeholten Folge fehlt (Hintergrund)
+            self.hub.boxkopie.anstossen(ziel_id, [name])  # nur das Original kam zurück: die Platte gilt (P44), sonst Bau anstoßen
             self.hub.emit("medien", "serien_geaendert", {"serie_ids": [ziel_id]})
             self.hub.emit("medien", "papierkorb_geaendert", {})
             await self.hub.gehoert.zwischenspeicher()  # für ``zuletzt_gehoert_am`` in der Kurzform
@@ -1866,6 +1883,7 @@ class Medien:
                 self.hub.eingang.index_wiederherstellen(meta.get("index_pruefsummen") or [], f"{ordner}/")
                 info = await self._aktualisiere_cache(serie, ordner, [])
             self.hub.dauer.anstossen([serie.id])  # die Dauern der zurückgeholten Serie fehlen (Hintergrund)
+            self.hub.boxkopie.anstossen(serie.id)  # ``.box/`` kam mit der Serie zurück: die Platte gilt (P44, „wiedergefunden“)
             self.hub.emit("medien", "serien_geaendert", {"serie_ids": [serie.id]})
             self.hub.emit("medien", "papierkorb_geaendert", {})
             await self.hub.gehoert.zwischenspeicher()  # für ``zuletzt_gehoert_am`` in der Kurzform

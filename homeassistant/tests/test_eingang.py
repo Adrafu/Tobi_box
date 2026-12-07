@@ -1115,3 +1115,12 @@ async def test_upload_mit_serie_vorgabe_ohne_wunsch_hat_keine_serie_geraten_grue
     info = folge_info(alle_serien(nas)["Test-Serie"], "x.mp3")
     assert not set(info.get("pruefen_gruende", [])) & {"serie_aus_ordner", "serie_aus_interpret", "serie_widerspruch"}
     integration.eingang.abbrechen()
+
+
+async def test_einsortieren_stoesst_die_box_kopie_an(hass, integration, nas, monkeypatch):
+    """Schneller Start, Auslöser 2: nach dem Einsortieren meldet der Eingang die neuen Folgen (neben der Hörkopie)."""
+    gemeldet: list[tuple[str, list[str]]] = []
+    monkeypatch.setattr(integration.boxkopie, "neu_einsortiert", lambda sid, folgen: gemeldet.append((sid, list(folgen))))
+    erzeuge_audio(nas.eingang / "Ordner" / "a.mp3", frequenz=330, album="Album", album_artist="Künstler")
+    await sortiere(integration)
+    assert len(gemeldet) == 1 and gemeldet[0][1] == ["a.mp3"] and gemeldet[0][0] in integration.medien.serien

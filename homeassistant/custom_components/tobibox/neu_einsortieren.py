@@ -425,6 +425,9 @@ async def neu_einsortieren(
                 for n in weg:
                     serie.folgen_info.pop(n, None)
                     medien._pruefergebnisse.pop((pfad.name, n), None)
+                    if hub.boxkopie.hat_kopie(sid, n):  # ohne Box-Kopie bleibt alles wie vor dem Schneller Start (CH-9)
+                        hub.auswahl.sicher_entfernt(sid, n)  # die Folge verschwindet selbst aus ``kopien``: aus der Auswahl sofort (Design 4.3)
+                    hub.boxkopie.folge_weg(sid, n, pfad.name)  # die Kopie wird nie mitbewegt (E8, P29)
                     hub.medieninfo.loesche_folge(sid, n)
                     hub.online.loesche_folge(sid, n)
                 try:
@@ -446,6 +449,7 @@ async def neu_einsortieren(
                             )
                         )
                         medien.serien.pop(sid, None)
+                        hub.boxkopie.serie_weg(sid)
                         hub.medieninfo.loesche_serie_folgen(sid)
                         hub.online.loesche_serie(sid)
                         for k in [k for k in medien._pruefergebnisse if k[0] == pfad.name]:

@@ -463,10 +463,13 @@ async def ws_cover_neu_suchen(hub: Hub, connection: Any, msg: dict[str, Any]) ->
     return await hub.cover.neu_suchen(msg.get("serie_id"))
 
 
-@befehl("hoerkopie/neu_erzeugen", {vol.Optional("serie_id"): _text}, recht="admin")
+@befehl("hoerkopie/neu_erzeugen", {vol.Optional("serie_id"): _text, vol.Optional("kopie"): vol.In(["hoer", "box"])}, recht="admin")
 async def ws_hoerkopie_neu_erzeugen(hub: Hub, connection: Any, msg: dict[str, Any]) -> Any:
-    """Befehl 45: Kopie und Zustand löschen, die Folge neu in die Schlange stellen (Vertrag W, 14.8). ``eingereiht`` zählt Folgen."""
+    """Befehl 45: Kopie und Zustand löschen, die Folge neu in die Schlange stellen (Vertrag W, 14.8). ``eingereiht`` zählt Folgen.
+    ``kopie = "box"`` (Fähigkeit ``boxkopie``, Schneller Start): die Box-Kopien (Zustand ``fehler`` oder ``wartet_auf_lautheit``); ohne die Fähigkeit 0."""
     await hub.medien._stelle_geprueft_sicher()
+    if msg.get("kopie") == "box":
+        return {"eingereiht": await hub.boxkopie.neu_erzeugen(msg.get("serie_id"))}
     return {"eingereiht": await hub.hoerkopie.neu_erzeugen(msg.get("serie_id"))}
 
 

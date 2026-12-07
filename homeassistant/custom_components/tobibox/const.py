@@ -196,7 +196,8 @@ RE_ID12: Final = re.compile(r"^[0-9a-f]{12}$")
 RE_UPLOAD_ID: Final = re.compile(r"^[0-9A-Za-z-]{8,64}$")
 RE_ANFRAGE_ID: Final = RE_UPLOAD_ID
 
-#: Fähigkeiten (``hello.faehigkeiten``): Stufe 3a, dazu AP 4.7 und die Erweiterungen v1.1
+#: Fähigkeiten (``hello.faehigkeiten``): Stufe 3a, dazu AP 4.7 und die Erweiterungen v1.1. Nicht hier stehen ``hoerkopie`` und ``boxkopie``: sie hängt ``Hub.faehigkeiten()``
+#: nur an, wenn ffmpeg (und bei ``boxkopie`` ffprobe, ``segment`` und ``silencedetect``) sie trägt (Selbstprüfung E7).
 FAEHIGKEITEN: Final = (
     "medien",
     "upload",
@@ -342,6 +343,63 @@ HOERKOPIE_NICE: Final = 10
 HOERKOPIE_SCHAETZ_FAKTOR: Final = 15
 #: Länge einer Datei in der Schätzung, solange ihre Dauer unbekannt ist
 HOERKOPIE_SCHAETZ_UNBEKANNT_S: Final = 600
+# --- Box-Kopie (Schneller Start, S2; ``docs/designs/schneller-start.md`` 4; Vertrag W, 14.1, 14.8, 14.10) -----------------------------
+#: Eine Folge aus genau einer mp3-Datei ab dieser Größe bekommt eine Box-Kopie (1000er wie bei den Gigabyte-Werten; ``ha-websocket-v1.md``: 20 MB)
+BOXKOPIE_AB_BYTES: Final = 20 * 1000**2
+#: Summe der Box-Kopien auf dem NAS (Muster wie ``HOERKOPIE_KONTINGENT_BYTES``); gerechnet aus dem Store, nicht aus einem Plattenlauf
+BOXKOPIE_KONTINGENT_BYTES: Final = 30 * 1000**3
+BOXKOPIE_KBIT: Final = 128
+#: Original mit höchstens so vielen kbit/s: nur schneiden (Copy-Zweig, ``kbit: null``)
+BOXKOPIE_NUR_SCHNEIDEN_KBIT: Final = 160
+#: Mono-Originale bekommen die Hälfte (HA8.6)
+BOXKOPIE_MONO_KBIT: Final = 64
+#: Schnitte (4.2): erstes Stück etwa 2 min, die weiteren etwa 5 min; Fenster um die Marke; letztes Stück mindestens 60 s
+BOXKOPIE_ERSTES_STUECK_S: Final = 120
+BOXKOPIE_STUECK_S: Final = 300
+BOXKOPIE_FENSTER_ERSTES_S: Final = 30
+BOXKOPIE_FENSTER_S: Final = 60
+BOXKOPIE_FENSTER_WEIT_S: Final = 120
+BOXKOPIE_FENSTER_COPY_S: Final = 300
+BOXKOPIE_LETZTES_MIN_S: Final = 60
+#: ein Schnitt hält zu den Nachbarschnitten und zu den Rändern so viel Abstand
+BOXKOPIE_ABSTAND_MIN_S: Final = 30
+#: Kapitel (P26): kürzere gehen ins folgende (ein letztes ins vorige); das erste über 3 min wird bei 2 min geteilt; über 10 min wird an Pausen geteilt
+BOXKOPIE_KAPITEL_MIN_S: Final = 20
+BOXKOPIE_ERSTES_KAPITEL_MAX_S: Final = 180
+BOXKOPIE_KAPITEL_TEILEN_S: Final = 600
+#: ``silencedetect``: Schwelle und Mindestlänge einer Pause
+BOXKOPIE_PAUSE_DB: Final = -35
+BOXKOPIE_PAUSE_MIN_S: Final = 0.4
+#: Plausibilität (HA9.4): Summe der Dauern höchstens so viele Sekunden neben der Dauer des Originals; Größe je Stück ±20 % der Bitrate
+BOXKOPIE_SUMME_TOLERANZ_S: Final = 2
+BOXKOPIE_GROESSE_TOLERANZ: Final = 0.2
+#: Zeitgrenzen je Prozess: Faktor mal Dauer der Folge, mindestens der Sockel (Sekunden); ein Stück messen
+BOXKOPIE_PAUSEN_FAKTOR: Final = 0.5
+BOXKOPIE_KODIEREN_FAKTOR: Final = 1.0
+BOXKOPIE_ZEIT_SOCKEL_S: Final = 1800
+BOXKOPIE_MESSEN_ZEITGRENZE_S: Final = 30
+#: Selbstprüfung beim Start: Zeitgrenze je Aufruf
+BOXKOPIE_PRUEFUNG_ZEITGRENZE_S: Final = 20
+#: nach einem Fehler neuer Versuch nach 6 h (und beim nächsten Start)
+BOXKOPIE_WIEDERHOLEN_S: Final = 6 * 3600
+#: P55: so weit darf die dekodierte Dauer (Anteil) von der ``ffprobe``-Schätzung abweichen, damit ein mp3 ohne Info-Kopf als CBR gilt (nur dann wird nur geschnitten)
+BOXKOPIE_CBR_TOLERANZ: Final = 0.01
+#: ``wartet_auf_lautheit`` (4.3): neuer Versuch nach 20 min; nach 24 h ohne Tags wird ohne gebaut
+BOXKOPIE_LAUTHEIT_WARTE_S: Final = 20 * 60
+BOXKOPIE_LAUTHEIT_MAX_S: Final = 24 * 3600
+#: Löschen der Kopie 10 s, nachdem die Auswahl ohne sie veröffentlicht ist (P29)
+BOXKOPIE_LOESCH_FRIST_S: Final = 10
+#: ein ausstehender Löschauftrag, der nie „frei“ wurde, läuft nach so langer Zeit trotzdem (Rückfall; die Box fällt ohne ``stuecke.json`` ohnehin aufs Original zurück)
+BOXKOPIE_LOESCH_SPAETESTENS_S: Final = 600
+#: der Bestandslauf beginnt so viele Sekunden nach dem Start der Integration (und wartet, solange der Eingang sortiert oder ``medien/pruefen`` läuft)
+BOXKOPIE_BESTAND_VERZOEGERUNG_S: Final = 120
+BOXKOPIE_BESTAND_WARTEN_S: Final = 60
+#: neue Folgen in ``kopien`` aus dem Bestandslauf führen höchstens alle 15 min zu einer neuen Revision (P9)
+AUSWAHL_KOPIEN_BUENDEL_S: Final = 900
+#: Name des Ordners in einem Serien-Ordner (reservierter Name, ``data-model.md`` 5)
+BOXKOPIE_ORDNER: Final = ".box"
+BOXKOPIE_BESCHREIBUNG: Final = "stuecke.json"
+
 #: Mess-Endpunkt: z\u00e4hlt Bytes und verwirft sie (Grenze wie die k\u00fcnftige Dateigr\u00f6\u00dfe, 2 GiB)
 MESS_UPLOAD_MAX_BYTES: Final = 2 * 1024**3
 #: ffmpeg-Messung: L\u00e4nge des umgewandelten St\u00fccks und feste Zeitgrenzen

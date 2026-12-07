@@ -959,6 +959,23 @@ class SerieSeite {
         : ctx.leer('suche', 'sucheOhneTreffer', { werte: { suchwort: term }, aktion: () => { this.sterm = ''; ctx.neuZeichnen(); } })}`;
   }
 
+  /* Schneller Start (Design 8): eine Zeile zur Box-Kopie einer langen Einzeldatei, nur mit der Fähigkeit `boxkopie`. Ein Fehler steht nur bei Administratoren da (sie können ihn beheben).
+   * Das Feld fehlt bei Folgen ohne Kopie und solange nichts geprüft ist: dann keine Zeile. */
+  _boxkopieZeile(x) {
+    const k = x.boxkopie;
+    const T = SERIE.boxkopie;
+    if (!k || typeof k !== 'object' || !this.ctx.faehig('boxkopie')) return '';
+    if (k.zustand === 'fertig') {
+      if (k.grund === 'ohne_lautheit') return T.ohne_lautheit;
+      const mb = (Number(k.bytes) / 1e6).toLocaleString('de-DE', { maximumFractionDigits: 0 });
+      return fuellen(T.fertig, { stuecke: zaehle(T.stuecke, Number(k.stuecke) || 0), mb });
+    }
+    if (k.zustand === 'wartet') return T.wartet;
+    if (k.zustand === 'wartet_auf_lautheit') return T.wartet_auf_lautheit;
+    if (k.zustand === 'fehler') return this.ctx.admin ? (T.grund[k.grund] ? fuellen(T.fehler, { grund: T.grund[k.grund] }) : T.fehler_sonst) : '';
+    return '';
+  }
+
   _zeile(x, i, n, ordnen) {
     const titel = x.anzeige || x.name;
     const meta = folgenMeta(x);
@@ -975,6 +992,7 @@ class SerieSeite {
     }
     // AM27: Administratoren sehen bei fehlgeschlagener Hörkopie den Grund in einer kurzen Zeile
     const keineProbe = this.ctx.admin && x.hoerkopie?.zustand === 'fehler' ? (SERIE.keine_probe.grund[x.hoerkopie.grund] || SERIE.keine_probe.sonst) : '';
+    const boxkopie = this._boxkopieZeile(x);
     const laeuft = laeuftAn(this.id, x.name);
     const sp = this.ctx.faehig('reinhoeren') && !ordnen;
     // AM11: die ganze Zeile spielt. Ein durchsichtiger Knopf über der Zeilenfläche (Name wie der frühere Knopf) trägt die Bedienung; „⋯“ und die Tobie-Chips liegen darüber und bleiben eigene Ziele.
@@ -984,7 +1002,7 @@ class SerieSeite {
     return html`<div class="frow se-zeile" data-folge=${x.name} ?data-play=${sp}>
       ${sp ? html`<button type="button" class="se-zeilenknopf" data-abspielen aria-label=${fuellen(geladen ? PLAYER.folge.oeffnen : PLAYER.folge.abspielen, { titel })}
         @click=${tippe}></button>` : nothing}<span class="se-num">${laeuft ? eq(abspiel.spielt) : html`<span aria-hidden="true">${x.nummer ?? i + 1}</span>`}</span>
-      <div class="grow"><span class="nm">${titel}${sternKlein(x)}</span>${meta ? html`<span class="muted se-meta-voll">${meta}</span>` : nothing}${teile.kapitel ? html`<span class="muted se-meta-kap">${teile.kapitel}</span>` : nothing}${fort}${keineProbe ? html`<span class="ls se-keine-probe" data-keine-probe>${keineProbe}</span>` : nothing}${this._folgeOnline(x, titel)}${folgenChips(this.id, x)}</div>
+      <div class="grow"><span class="nm">${titel}${sternKlein(x)}</span>${meta ? html`<span class="muted se-meta-voll">${meta}</span>` : nothing}${teile.kapitel ? html`<span class="muted se-meta-kap">${teile.kapitel}</span>` : nothing}${fort}${keineProbe ? html`<span class="ls se-keine-probe" data-keine-probe>${keineProbe}</span>` : nothing}${boxkopie ? html`<span class="ls se-boxkopie" data-boxkopie=${x.boxkopie.zustand}>${boxkopie}</span>` : nothing}${this._folgeOnline(x, titel)}${folgenChips(this.id, x)}</div>
       <span class="se-dauer" aria-hidden="true">${teile.dauer}</span>
       ${ordnen
         ? html`<button type="button" class="iconbtn se-ord" data-auf ?disabled=${i === 0} aria-label=${fuellen(SERIE.reihenfolge.hoch, { titel })} @click=${() => this.bewege(i, -1)}>▲</button>

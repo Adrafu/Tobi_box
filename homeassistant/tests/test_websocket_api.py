@@ -103,6 +103,7 @@ async def test_hello(api, api_lesend, integration):
         "ladeschutz",  # 02.12., Paket LS2: Befehl 69 ``box/ladeschutz_setzen``
         "gehoert",  # 17.11., Paket B3: nur, wenn ``gehoert.sqlite`` offen ist
         "hoerkopie",  # 16.11., Paket A3c: nur, wenn ``ffmpeg`` da ist (die Tests brauchen es)
+        "boxkopie",  # 07.12., Schneller Start (S2): nur, wenn ``ffmpeg`` die Selbstprüfung besteht (``ffprobe``, Muxer ``segment``, ``silencedetect``)
     ]
     assert r["konfig"]["zustand"] == "ok" and r["konfig"]["revision"] == 1
     g = r["grenzen"]

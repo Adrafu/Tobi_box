@@ -840,6 +840,15 @@ export const TECHNIK = {
     cover_titel: 'Cover aus den Dateien neu lesen?', cover_ja: 'Ja, neu lesen', cover_gemacht: 'Das Einlesen der Cover läuft. Das dauert ein paar Minuten.',
     hoerkopien_schlange: '{dateien} von höchstens {dateien_max} Dateien · {gb} von höchstens {gb_max} GB', // Zähler der Warteschlange (Design 5.9, 14.8)
     hoerkopien: 'Hörkopien neu erzeugen', hoerkopien_gemacht: { eins: '1 Folge wartet auf eine neue Hörkopie.', mehr: '{anzahl} Folgen warten auf eine neue Hörkopie.' },
+    boxkopien_schlange: { eins: 'Für die Boxen vorbereiten: 1 Datei wartet ({gb} GB)', mehr: 'Für die Boxen vorbereiten: {anzahl} Dateien warten ({gb} GB)' }, // Zähler der Schlange `boxkopie` (Schneller Start, `hello.grenzen.boxkopie_schlange`; ohne Höchstwerte)
+    boxkopien: 'Box-Kopien neu erzeugen', boxkopien_gemacht: { eins: '1 Folge wartet auf eine neue Box-Kopie.', mehr: '{anzahl} Folgen warten auf eine neue Box-Kopie.' }, // Befehl 45 mit `kopie: "box"`: derselbe Knopf wie „Hörkopien neu erzeugen“
+    boxkopien_leer: 'Für die Boxen vorbereiten: nichts in Arbeit', // Schlange leer
+    boxkopien_grund: { // `hello.grenzen.boxkopie_grund` (P51); kein Wert (`null`): alles möglich, nichts zu zeigen
+      kein_ffprobe: 'Vorbereiten für die Boxen ist nicht möglich: ffprobe fehlt.',
+      kein_segment: 'Vorbereiten für die Boxen ist nicht möglich: ffmpeg fehlt oder kann nicht in Stücke teilen.',
+      kein_silencedetect: 'Vorbereiten für die Boxen ist nicht möglich: ffmpeg kann keine Pausen finden.',
+      nur_schneiden: 'Vorbereiten für die Boxen schneidet nur, ohne neu zu kodieren (ffmpeg ohne libmp3lame).',
+    },
   },
   korb: {
     titel: 'Papierkorb', anzahl: { eins: '1 Eintrag', mehr: '{anzahl} Einträge' }, summe: '{anzahl} · {groesse}',
@@ -1052,6 +1061,28 @@ export const SERIE = {
       kein_speicher: 'Keine Hörprobe: kein Platz',
       medien_nicht_erreichbar: 'Keine Hörprobe: NAS nicht erreichbar',
       ffmpeg_fehlt: 'Keine Hörprobe: Umwandler fehlt',
+    },
+  },
+  boxkopie: { // Schneller Start (Design 8): eine Zeile unter einer langen Einzeldatei, nur mit der Fähigkeit `boxkopie`; „nicht vorbereitet“ nur für Administratoren. Gründe: Vertrag 14.2
+    fertig: 'Für die Boxen vorbereitet ({stuecke}, {mb} MB).',
+    stuecke: { eins: '1 Stück', mehr: '{anzahl} Stücke' },
+    wartet: 'Wird für die Boxen vorbereitet.',
+    wartet_auf_lautheit: 'Wartet auf die Lautstärke-Messung.',
+    ohne_lautheit: 'Ohne Lautstärke-Messung vorbereitet.',
+    fehler: 'Für die Boxen nicht vorbereitet: {grund}.',
+    fehler_sonst: 'Für die Boxen nicht vorbereitet.',
+    grund: {
+      unplausibel: 'Datei wirkt beschädigt',
+      kodieren_fehlgeschlagen: 'Datei wirkt beschädigt',
+      zu_lang: 'zu lang',
+      zeitgrenze: 'Umwandeln dauerte zu lange',
+      kein_speicher: 'kein Platz',
+      kontingent: 'der Platz für Box-Kopien ist voll',
+      medien_nicht_erreichbar: 'NAS nicht erreichbar',
+      ffmpeg_fehlt: 'Umwandler fehlt',
+      vbr_ohne_lame: 'ffmpeg ohne libmp3lame kann diese Datei nicht umwandeln',
+      name_zu_lang: 'Name der Folge zu lang',
+      original_aendert_sich: 'die Datei ändert sich laufend',
     },
   },
   reihenfolge: { fertig: 'Fertig mit Reihenfolge', hoch: '{titel} nach oben', runter: '{titel} nach unten' }, // Prototyp

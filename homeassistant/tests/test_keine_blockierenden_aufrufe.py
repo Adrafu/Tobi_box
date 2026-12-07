@@ -9,6 +9,7 @@ Event-Loop geschieht, während die Wache ``aktiv`` ist, lässt den Test scheiter
 
 from __future__ import annotations
 
+import asyncio
 import builtins
 import contextlib
 import io
@@ -283,3 +284,46 @@ async def test_warteschlange_ohne_dateizugriffe_in_der_loop(hass, wache, starte_
     wache.leer()
     assert hub.store.warteschlange == []
     assert set(hub.store.konfig["zuordnungen"]) == {"04a1b2c4"} and "04a1b2c3" in hub.store.neue_tobies
+
+
+async def test_box_kopie_ohne_dateizugriffe_in_der_loop(hass, wache, starte_integration, nas, box_fabrik, monkeypatch, tmp_path):
+    """Schneller Start (S2): Selbstprüfung, Bestandslauf, Bau, Ablage, Löschen, Papierkorb und Aufräumen laufen im Executor."""
+    from custom_components.tobibox import boxkopie
+
+    from .test_boxkopie import erzeuge_lang
+
+    monkeypatch.setattr(boxkopie, "BOXKOPIE_AB_BYTES", 1000)
+    monkeypatch.setattr(boxkopie, "BOXKOPIE_LOESCH_FRIST_S", 0.05)
+    monkeypatch.setattr(boxkopie, "BOXKOPIE_BESTAND_VERZOEGERUNG_S", 10**6)
+    quelle = erzeuge_lang(tmp_path / "quelle-ausserhalb" / "q.mp3", dauer=200)  # (ausserhalb der Wache)
+    nas.serie("lang", "lang", "Lang", ["lang.mp3", "x.mp3"])
+    (nas.medien / "lang").mkdir(exist_ok=True)
+    (nas.medien / "lang" / "lang.mp3").write_bytes(quelle.read_bytes())
+    (nas.medien / "lang" / "x.mp3").write_bytes(quelle.read_bytes()[:5000])
+    with wache.aktiv():
+        hub = await starte_integration()  # Selbstprüfung von ffmpeg in ``async_start``
+        box = box_fabrik("box1")
+        await box.online()
+        await box.status(box_faehig=["boxkopie"])
+        await hub.medien.pruefen()
+        hub.medieninfo.setze_dauer("lang", "lang.mp3", 200)
+        await hub.boxkopie.bestandslauf()
+        await hub.boxkopie.warte_auf_ende()
+        await hass.async_block_till_done()
+        assert hub.medieninfo.boxkopie("lang", "lang.mp3")["zustand"] == "fertig"
+        await hub.medien.pruefen()  # ``nach_pruefung``
+        await hub.boxkopie.warte_auf_ende()
+        await hub.medien.folge_loeschen("lang", "lang.mp3", True, None)
+        await hub.auswahl.neu_berechnen()
+        await hub.boxkopie.warte_auf_ende()
+        for _ in range(100):
+            await hass.async_block_till_done()
+            if not hub.boxkopie._loeschungen:
+                break
+            await asyncio.sleep(0.02)
+        await hub.medien.serie_loeschen("lang", True, None)
+        hub.boxkopie.anstossen("lang")
+        await hub.boxkopie.warte_auf_ende()
+        await hass.async_block_till_done()
+    wache.leer()
+    assert not (nas.medien / "lang").exists()

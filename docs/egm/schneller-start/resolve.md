@@ -106,3 +106,14 @@ Stand 07.12. · Projektleitung.
 | P53 | V-13 kleine Festlegungen | Bestätigt: `ohne_kopie_seit` nur mit gültiger Uhr (`zeit_ok`), `kopien: []` gleich fehlend, vierstellige Namen ab 1000 Stücken |
 | P54 | V-14 | P36 ändert einen Satz des angenommenen Designs (Rücksprung); Tobias wird informiert |
 | R7 | V-7 Commit-Adresse | **Tobias (07.12.): ab jetzt neutral.** Neue Commits mit der GitHub-noreply-Adresse; alte Commits bleiben unverändert (kein Umschreiben) |
+
+---
+
+# Resolve des Code-Reviews HA (`review_code_ha.md`)
+
+Stand 07.12. · Projektleitung. CH-1 bis CH-11 behoben. Zwei Folgepunkte:
+
+| Nr. | Punkt | Entscheidung (PL) |
+|---|---|---|
+| P55 | Copy-Zweig und VBR (CH-2) | Nur schneiden (Copy) gilt **nur für CBR-Originale**: höchstens 160 kbit/s **und** die dekodierte Dauer weicht höchstens 1 % von der ffprobe-Schätzung ab (oder ein `Info`-Kopf zeigt CBR). Ein VBR-Original wird immer neu kodiert (128 kbit/s CBR), auch bei niedriger Bitrate. Ohne `libmp3lame` bekommt ein VBR-Original keine Kopie (`grund` `vbr_ohne_lame`). So kennt auch MPD auf der Box die Dauer und springt genau. Kein Xing-Kopf (HA8.3, 13 ms Verlust je Grenze gemessen) |
+| P56 | `grund`-Werte | Die bekannten Werte (`ohne_lautheit`, `name_zu_lang`, `original_aendert_sich`, `vbr_ohne_lame`, übrige aus dem Bau) stehen als Liste in `ha-websocket-v1.md` 14.2; das Feld bleibt eine freie Zeichenkette (Seite zeigt Unbekanntes allgemein) |

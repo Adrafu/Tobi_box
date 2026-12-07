@@ -478,7 +478,7 @@ async def test_bereit_fuer_alle_benutzer_und_hello_sagt_reinhoeren_zu(hass, best
     antwort = await senden(normal, "audio/bereit", serie_id="s1", folge="Folge 1.mp3")
     assert antwort["success"] is True
     h = await ok(normal, "hello", v=1)
-    assert "reinhoeren" in h["faehigkeiten"] and h["faehigkeiten"][-1] == "hoerkopie"  # A3c: ``ffmpeg`` ist da (``pytestmark``)
+    assert "reinhoeren" in h["faehigkeiten"] and "hoerkopie" in h["faehigkeiten"]  # A3c: ``ffmpeg`` ist da (``pytestmark``)
     assert h["grenzen"]["audio_verbindungen_je_benutzer"] == AUDIO_VERBINDUNGEN_JE_BENUTZER
 
 

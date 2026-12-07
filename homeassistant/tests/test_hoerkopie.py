@@ -80,7 +80,7 @@ def test_ffmpeg_befehl_wie_im_design(tmp_path):
 async def test_hello_und_befehl_ohne_ffmpeg(hass, api, bestand):
     hub = hass.data["tobibox"]
     h = await ok(api, "hello", v=1)
-    assert h["faehigkeiten"][-1] == "hoerkopie" and h["grenzen"]["hoerkopie_kbit"] == 96
+    assert "hoerkopie" in h["faehigkeiten"] and h["grenzen"]["hoerkopie_kbit"] == 96
     assert h["grenzen"]["hoerkopie_schlange"]["dateien_max"] == HOERKOPIE_SCHLANGE_DATEIEN
     hub.hoerkopie.programm = None
     h = await ok(api, "hello", v=1)

@@ -643,7 +643,9 @@ class Eingang:
         def lauf() -> list[tuple[str, str, int]]:
             treffer: list[tuple[str, str, int]] = []
             dateien_liste = [wurzel] if wurzel.is_file() else (
-                [p for p in wurzel.rglob("*") if p.is_file() and dateien.ist_audio(p.name)] if wurzel.exists() else []
+                [p for p in wurzel.rglob("*") if p.is_file() and dateien.ist_audio(p.name) and not any(t.startswith(".") for t in p.relative_to(wurzel).parts)]
+                if wurzel.exists()
+                else []
             )
             for p in dateien_liste:
                 try:
@@ -1327,6 +1329,7 @@ class Eingang:
                 self.hub.dauer.merke_aus_proben(serie_id, endname, proben)
             self.hub.dauer.anstossen([serie_id])
             self.hub.hoerkopie.neu_einsortiert(serie_id, [endname for _, endname in neue_folgen])  # Hörkopien für Neues sofort, im Hintergrund (14.8 a)
+            self.hub.boxkopie.neu_einsortiert(serie_id, [endname for _, endname in neue_folgen])  # Box-Kopien für lange Einzeldateien, im Hintergrund (Auslöser 2)
         except Exception:
             _LOGGER.exception("Dauer beim Einsortieren nicht gemerkt")
 

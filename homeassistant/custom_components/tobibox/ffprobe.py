@@ -57,6 +57,10 @@ class Probe:
     tags: dict[str, str] = field(default_factory=dict)
     #: eingebettete Kapitel in der Reihenfolge der Datei: ``(start_s, titel)`` (``-show_chapters``; Titel ``""``, wenn keiner da ist)
     kapitel: list[tuple[float, str]] = field(default_factory=list)
+    #: Bitrate der Datei (``format.bit_rate``) in bit/s, Kanäle und Abtastrate des ersten Audio-Stroms (Box-Kopie, Schneller Start); ``None``, wenn unbekannt
+    bit_rate: int | None = None
+    kanaele: int | None = None
+    abtastrate: int | None = None
 
 
 @dataclass
@@ -200,11 +204,22 @@ def sieht_aus_wie_text(pfad: str | os.PathLike[str]) -> bool:
     return druckbar / len(kopf) >= 0.95
 
 
-def probe_datei(pfad: str | os.PathLike[str], endung: str | None = None, zeitlimit: float | None = None) -> Probe:
+def _ganze_zahl(wert: Any) -> int | None:
+    try:
+        zahl = int(float(wert))
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return zahl if zahl > 0 else None
+
+
+def probe_datei(
+    pfad: str | os.PathLike[str], endung: str | None = None, zeitlimit: float | None = None, programm: str | None = None
+) -> Probe:
     """Öffnet die Datei mit ``ffprobe`` (gehärtet) und liest Format, Codec, Dauer und Tags.
 
-    ``zeitlimit``: kürzere Zeitgrenze als die vorgegebene (nie länger), z. B. für das Nachholen der Dauer."""
-    programm = ffprobe_pfad()
+    ``zeitlimit``: kürzere Zeitgrenze als die vorgegebene (nie länger), z. B. für das Nachholen der Dauer.
+    ``programm``: Pfad zu ``ffprobe`` (die Box-Kopie nimmt das neben dem ``ffmpeg`` von HA); sonst ``shutil.which``."""
+    programm = programm or ffprobe_pfad()
     if programm is None:
         return Probe(status=FFPROBE_FEHLT)
     endung = (endung or endung_von(os.fspath(pfad))).lower()
@@ -231,6 +246,9 @@ def probe_datei(pfad: str | os.PathLike[str], endung: str | None = None, zeitlim
         hat_audio=audio is not None,
         tags=_tags_zusammen(daten),
         kapitel=_kapitel_aus(daten),
+        bit_rate=_ganze_zahl(fmt.get("bit_rate")) or _ganze_zahl((audio or {}).get("bit_rate")),
+        kanaele=_ganze_zahl((audio or {}).get("channels")),
+        abtastrate=_ganze_zahl((audio or {}).get("sample_rate")),
     )
     try:
         probe.dauer_s = float(fmt["duration"]) if fmt.get("duration") not in (None, "N/A") else None

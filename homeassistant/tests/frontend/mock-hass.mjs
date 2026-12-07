@@ -138,7 +138,7 @@ const ALTER_OK = (x) => Number.isInteger(x) && x >= 0 && x <= 18; // Zahl 0 bis 
 /* A12/A13 (Technik): Befehle der Stufe A, die nur Administratoren brauchen (Vertrag 3.12). */
 export const SCHEMA_TECHNIK = {
   'tobibox/cover/neu_suchen': { opt: ['serie_id'], braucht: 'cover' },
-  'tobibox/hoerkopie/neu_erzeugen': { opt: ['serie_id'], braucht: 'hoerkopie' },
+  'tobibox/hoerkopie/neu_erzeugen': { opt: ['serie_id', 'kopie'], braucht: 'hoerkopie' }, // `kopie: "box"` (Schneller Start, Befehl 45): die Seite sendet es nur mit der Fähigkeit `boxkopie`
   'tobibox/papierkorb/restore_letzte_stunde': { req: ['bestaetigt'] },
 };
 /* A7 (Vertrag W, 14.2): neue optionale Eingaben der Bibliothek. Ohne die Fähigkeit `bibliothek` lehnt das Backend sie ab (invalid_format). */
@@ -1366,7 +1366,7 @@ export function createMockHass(opts = {}) {
     ...gehoertBefehle({ b, hat, emit: (...a) => emit(...a), kurzform, istFavorit, holeSerie, holeFolge, istAdmin, opts }),
     ...onlineMod.befehle,
     'tobibox/cover/neu_suchen': (m) => { if (m.serie_id) holeSerie(m.serie_id); return { gestartet: true, eintraege: m.serie_id ? 1 : Object.keys(b.serien).length }; },
-    'tobibox/hoerkopie/neu_erzeugen': (m) => { if (m.serie_id) holeSerie(m.serie_id); return { eingereiht: m.serie_id ? 1 : 2 }; },
+    'tobibox/hoerkopie/neu_erzeugen': (m) => { if (m.serie_id) holeSerie(m.serie_id); if (m.kopie === 'box') return { eingereiht: m.serie_id ? 1 : 3 }; return { eingereiht: m.serie_id ? 1 : 2 }; },
     /* alles, was in der letzten Stunde (vor MOCK_JETZT) in den Papierkorb kam */
     'tobibox/papierkorb/restore_letzte_stunde': () => {
       const ab = MOCK_JETZT - 3600000;

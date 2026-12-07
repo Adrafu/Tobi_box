@@ -74,6 +74,7 @@ from .cover import CoverDienst
 from .dauer import DauerDienst
 from .eingang import Eingang
 from .fehler import TobiboxFehler
+from .boxkopie import BoxkopieDienst
 from .hoerkopie import HoerkopieDienst
 from .favoriten import Favoriten
 from .vorgaben import Vorgaben
@@ -199,6 +200,7 @@ class Hub:
         self.cover = CoverDienst(self)
         self.dauer = DauerDienst(self)
         self.hoerkopie = HoerkopieDienst(self)
+        self.boxkopie = BoxkopieDienst(self)  # Schneller Start (S2): eigene Schlange, ohne gemeinsame Sperre mit den Hörkopien
         self.hoerstellen = Hoerstellen(self)
         self.gehoert = Gehoert(self)
         self.reinhoeren = Reinhoeren(self)
@@ -250,6 +252,7 @@ class Hub:
         # (Das Entladen der Integration, ``async_stop``, tut es danach noch einmal: doppelt schadet nichts.)
         self._abmelden.append(self.hass.bus.async_listen(EVENT_HOMEASSISTANT_STOP, self._ha_stop))
         await self.hoerkopie.async_start()  # sucht ``ffmpeg``: entscheidet über die Fähigkeit ``hoerkopie``
+        await self.boxkopie.async_start()  # Selbstprüfung von ``ffmpeg``/``ffprobe`` (E7): entscheidet über die Fähigkeit ``boxkopie``
         await self.mqtt.async_start()
         # Start: Soll und Discovery des Ladeschutzes immer senden (ohne MQTT beim nächsten Verbinden); im Hintergrund, damit ein Broker ohne PUBACK den Start nicht aufhält
         self._vorgaben_task = self.hass.async_create_background_task(self.vorgaben.nachholen(), "tobibox_vorgaben_start")
@@ -296,6 +299,7 @@ class Hub:
         self.cover.abbrechen()
         self.dauer.abbrechen()
         self.hoerkopie.abbrechen()
+        self.boxkopie.abbrechen()
         await self.online.async_stop()
         for t in (self._start_task, self._export_task, self._vorgaben_task):
             if t is not None and not t.done():
@@ -342,6 +346,7 @@ class Hub:
             _LOGGER.exception("Prüfung der Freigabe fehlgeschlagen")
             return
         self.hoerkopie.fortsetzen()  # die Freigabe ist da: eine pausierte Schlange der Hörkopien läuft weiter
+        self.boxkopie.fortsetzen()  # ebenso die der Box-Kopien, ein unterbrochener Bestandslauf und offene Löschaufträge
         with contextlib.suppress(TobiboxFehler):
             await self.eingang.starte_durchlauf()
 
@@ -699,6 +704,7 @@ class Hub:
         except Exception:
             _LOGGER.exception("Online-Suche: Aufräumen beim Start fehlgeschlagen")
         self.hoerkopie.beim_start()  # ``*.part`` löschen, Verwaistes wegräumen (nur nach gelungener Prüfung; Vertrag W, 14.8)
+        self.boxkopie.beim_start()  # Bestandslauf der Box-Kopien planen (verzögert; Aufräumen und „wiedergefunden“ macht der Lauf)
         with contextlib.suppress(Exception):
             await self.hoerstellen.bereinige_beim_start()  # unbekannte Benutzer, gelöschte Serien und Folgen (Vertrag W, 14.6)
 
@@ -1166,7 +1172,12 @@ class Hub:
 
     def faehigkeiten(self) -> list[str]:
         """``hello.faehigkeiten``; ``hoerkopie`` nur, wenn ``ffmpeg`` da ist, ``gehoert`` nur, wenn ``gehoert.sqlite`` offen ist (Vertrag W, 14.1)."""
-        return [*FAEHIGKEITEN, *(["gehoert"] if self.gehoert.verfuegbar else []), *(["hoerkopie"] if self.hoerkopie.verfuegbar else [])]
+        return [
+            *FAEHIGKEITEN,
+            *(["gehoert"] if self.gehoert.verfuegbar else []),
+            *(["hoerkopie"] if self.hoerkopie.verfuegbar else []),
+            *(["boxkopie"] if self.boxkopie.verfuegbar else []),
+        ]
 
     def hello(self, v: int, ist_admin: bool) -> dict[str, Any]:
         grenzen_kopie: dict[str, Any] = (
@@ -1178,6 +1189,9 @@ class Hub:
             if self.hoerkopie.verfuegbar
             else {}
         )
+        grenzen_boxkopie: dict[str, Any] = {"boxkopie_grund": self.boxkopie.grund}  # immer (Vertrag W, 14.1, P51)
+        if self.boxkopie.verfuegbar:
+            grenzen_boxkopie["boxkopie_schlange"] = self.boxkopie.schlange_zaehler()  # ohne Höchstwerte (P40)
         return {
             "v": VERTRAG_V,
             "version": self.version,
@@ -1199,6 +1213,7 @@ class Hub:
                 "warteschlange_max": WARTESCHLANGE_MAX,
                 "audio_verbindungen_je_benutzer": AUDIO_VERBINDUNGEN_JE_BENUTZER,  # Fähigkeit ``reinhoeren`` (Vertrag W, 14.10)
                 **grenzen_kopie,  # Fähigkeit ``hoerkopie``
+                **grenzen_boxkopie,  # Fähigkeit ``boxkopie`` (Schneller Start)
             },
         }
 

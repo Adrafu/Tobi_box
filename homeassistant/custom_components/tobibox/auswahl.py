@@ -20,12 +20,13 @@ import os
 import secrets
 from collections import OrderedDict
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from . import dateien
+from .boxkopie_plan import kopien_buendeln
 from .const import (
     AUSWAHL_ALTER_MAX,
     AUSWAHL_BUENDEL_S,
@@ -33,6 +34,7 @@ from .const import (
     AUSWAHL_DATEI,
     AUSWAHL_FEHLT_PRUEFUNGEN,
     AUSWAHL_HISTORIE_MAX,
+    AUSWAHL_KOPIEN_BUENDEL_S,
     AUSWAHL_MAX_BYTES,
     AUSWAHL_NEU_TAGE,
     AUSWAHL_SCHEMA,
@@ -82,6 +84,8 @@ class SerieDaten:
     alter: int | None = None
     #: ``eingang_am`` der Folgen (nur gültige ISO-Zeiten)
     eingaenge: tuple[str, ...] = ()
+    #: Folge -> Bytes der **fertigen Box-Kopie** (Stücke plus 4096 je Stück plus ``stuecke.json``, Schneller Start 5.1); leer = keine Kopien (dann bleibt alles wie vor S2)
+    kopien: Mapping[str, int] = field(default_factory=dict)
 
 
 @dataclass
@@ -159,17 +163,28 @@ def berechne(
             weggelassen = True
             namen.append(f"{sd.id}: {ascii(sd.ordner)}")
             return None
+        def groesse(n: str) -> int:
+            return sd.kopien[n] if n in sd.kopien else sd.folge_bytes.get(n, 0)  # eine Folge mit Kopie rechnet mit den Stücken statt mit dem Original (5.1)
+
         if folgen is None:
-            summe = AUSWAHL_SERIE_JSON_BYTES + sum(sd.folge_bytes.get(n, 0) for n in sd.folgen)
-            return {"serie": sd.id, "ordner": sd.ordner, "grund": grund, "bytes": summe}
+            summe = AUSWAHL_SERIE_JSON_BYTES + sum(groesse(n) for n in sd.folgen)
+            e: dict[str, Any] = {"serie": sd.id, "ordner": sd.ordner, "grund": grund, "bytes": summe}
+            mit_kopie = [n for n in sd.folgen if n in sd.kopien and folge_gueltig(n)]
+            if mit_kopie:
+                e["kopien"] = mit_kopie  # das Feld nur, wenn es Kopien gibt (alte ``auswahl_id`` bleiben gleich)
+            return e
         gueltig = [n for n in folgen if folge_gueltig(n)]
         if len(gueltig) != len(folgen):
             weggelassen = True
             namen.extend(f"{sd.id}/{ascii(n)}" for n in folgen if not folge_gueltig(n))
         if not gueltig:
             return None
-        summe = AUSWAHL_SERIE_JSON_BYTES + sum(sd.folge_bytes.get(n, 0) for n in gueltig)
-        return {"serie": sd.id, "ordner": sd.ordner, "grund": grund, "bytes": summe, "folgen": gueltig}
+        summe = AUSWAHL_SERIE_JSON_BYTES + sum(groesse(n) for n in gueltig)
+        e = {"serie": sd.id, "ordner": sd.ordner, "grund": grund, "bytes": summe, "folgen": gueltig}
+        mit_kopie = [n for n in gueltig if n in sd.kopien]  # Teilmenge von ``folgen`` (Prüfregel der Box)
+        if mit_kopie:
+            e["kopien"] = mit_kopie
+        return e
 
     liste: list[dict[str, Any]] = []
     ganz_vergeben: set[str] = set()
@@ -254,7 +269,8 @@ def berechne(
 
 def auswahl_id_von(eintraege: list[Mapping[str, Any]]) -> str:
     """Hash über Reihenfolge, Serien, Gründe, Ordner und Folgen, ohne ``bytes`` (``mqtt-v1.md`` 3.9)."""
-    roh = [[e["serie"], e["ordner"], e["grund"], e.get("folgen")] for e in eintraege]
+    # ``kopien`` zählt nur mit, wenn das Feld da ist: Einträge ohne Kopien hashen wie vor dem Schneller Start (alte ``auswahl_id`` bleiben gleich)
+    roh = [[e["serie"], e["ordner"], e["grund"], e.get("folgen"), *([e["kopien"]] if "kopien" in e else [])] for e in eintraege]
     text = json.dumps(roh, ensure_ascii=False, separators=(",", ":"))
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
 
@@ -370,6 +386,10 @@ def _eintrag_ok(e: Any) -> bool:
         and (e.get("grund") in RANG or e.get("grund") == ALTER_GRUND)
         and ist_ganz(e.get("bytes"))
         and ("folgen" not in e or (isinstance(e["folgen"], list) and all(isinstance(n, str) for n in e["folgen"])))
+        and (
+            "kopien" not in e
+            or (isinstance(e["kopien"], list) and all(isinstance(n, str) for n in e["kopien"]) and ("folgen" not in e or set(e["kopien"]) <= set(e["folgen"])))
+        )
     )
 
 
@@ -419,6 +439,9 @@ class Auswahl:
         self._sende_sperre = asyncio.Lock()
         #: CH-3: zuletzt gemeldete Namen, die die Box ablehnen würde (WARNING nur bei Änderung)
         self._gemeldete_namen: tuple[str, ...] = ()
+        #: Zeit der letzten Revision, in die Folgen aus dem Bestandslauf neu in ``kopien`` kamen (nur Arbeitsspeicher; 15-min-Bündelung, Schneller Start 5.1)
+        self._kopien_letzte: datetime | None = None
+        self._kopien_abbruch: Callable[[], None] | None = None
 
     # --- Datei ``auswahl.json`` ---------------------------------------------------------------------
 
@@ -533,6 +556,9 @@ class Auswahl:
         if self._abbruch is not None:
             self._abbruch()
             self._abbruch = None
+        if self._kopien_abbruch is not None:
+            self._kopien_abbruch()
+            self._kopien_abbruch = None
 
     # --- Auslöser (4.3) -----------------------------------------------------------------------------------
 
@@ -626,8 +652,39 @@ class Auswahl:
                 auf_boxen_am=s.auf_boxen_am,
                 alter=alter.get(sid),
                 eingaenge=eingaenge,
+                kopien=self.hub.boxkopie.kopien_von(sid),
             )
         return aus
+
+    def _buendeln(self, serien: dict[str, SerieDaten], jetzt: datetime) -> dict[str, SerieDaten]:
+        """Nur das **Hinzufügen** zu ``kopien`` wird gebündelt (höchstens alle 15 min eine Revision; P9, P29); das Entfernen wirkt sofort, ohne Voraussetzung (P21)
+        (Eingabefilter vor ``berechne``: ``bytes`` und ``kopien`` bleiben so zueinander stimmig)."""
+        if not any(sd.kopien for sd in serien.values()):
+            return serien
+        alt = (self.veroeffentlicht or {}).get("eintraege", [])
+        alt_kopien: dict[str, set[str]] = {}
+        for e in alt:
+            alt_kopien.setdefault(e["serie"], set()).update(e.get("kopien") or ())
+        b = kopien_buendeln(
+            alt_kopien,
+            {sid: dict(sd.kopien) for sid, sd in serien.items() if sd.kopien},
+            alt_serien={e["serie"] for e in alt},
+            gebraucht=self.hub.boxkopie.gebrauchte_folgen(),
+            jetzt=jetzt,
+            letzte=self._kopien_letzte,
+            fenster_s=AUSWAHL_KOPIEN_BUENDEL_S,
+            aufnehmen=self.hub.boxkopie.darf_neu_anlegen,
+        )
+        if b.bestand_durchgelassen:
+            self._kopien_letzte = jetzt
+        if b.zurueckgehalten and self._kopien_abbruch is None and not self._gestoppt:
+            warte = AUSWAHL_KOPIEN_BUENDEL_S if self._kopien_letzte is None else max(1.0, AUSWAHL_KOPIEN_BUENDEL_S - (jetzt - self._kopien_letzte).total_seconds())
+            self._kopien_abbruch = self.hub.plane(warte, self._kopien_timer)
+        return {sid: replace(sd, kopien=b.kopien.get(sid, {})) if sd.kopien else sd for sid, sd in serien.items()}
+
+    async def _kopien_timer(self, _jetzt: Any) -> None:
+        self._kopien_abbruch = None
+        await self.neu_berechnen_sicher()
 
     async def neu_berechnen(self, *, pruefung: bool = False, jetzt: datetime | None = None) -> bool:
         """``hub.auswahl_neu_berechnen()``: rechnet, veröffentlicht bei echter Änderung. ``True``, wenn eine neue Revision entstand."""
@@ -636,6 +693,7 @@ class Auswahl:
         if geaendert:
             self.geaendert_melden()  # die Seite braucht die neue Revision nicht erst nach dem PUBACK
         await self._nachsenden()  # CH-9: ohne die Sperre der Rechnung; die Reihenfolge der Veröffentlichungen sichert ``_sende_sperre``
+        self.hub.boxkopie.auswahl_geaendert()  # Auslöser 1 „gebraucht“ (Schneller Start 4.1): die Folgen, die ein Tobie braucht, kommen vorn in die Schlange
         return geaendert
 
     @contextlib.asynccontextmanager
@@ -710,6 +768,7 @@ class Auswahl:
             gehalten.append(p)
         dirty = fehlt_neu != self.fehlt
         self.fehlt = fehlt_neu
+        gehalten = [self._kopien_kuerzen(e, serien) for e in gehalten]
         gemischt: list[dict[str, Any]] = []
         for g in GRUENDE:
             # CH1: ein gehaltener Altstand-Eintrag mit dem alten Grund ``immer`` zählt wie ``tobie`` (P7), bleibt aber unverändert
@@ -717,6 +776,21 @@ class Auswahl:
                 e for e in gehalten if (("tobie" if e["grund"] == ALTER_GRUND else e["grund"]) == g)
             ]
         return gemischt, dirty
+
+    @staticmethod
+    def _kopien_kuerzen(e: dict[str, Any], serien: Mapping[str, SerieDaten]) -> dict[str, Any]:
+        """Ein gehaltener alter Eintrag behält nur die ``kopien``, die der Store noch kennt (sonst bliebe eine gelöschte Kopie in der Auswahl). Ist die Serie selbst nicht
+        in der Bibliothek (Ordner kurz unlesbar), bleibt der Eintrag unverändert (P21)."""
+        sd = serien.get(e["serie"])
+        if sd is None or "kopien" not in e:
+            return e
+        rest = [n for n in e["kopien"] if n in sd.kopien]
+        if rest == e["kopien"]:
+            return e
+        neu = {k: v for k, v in e.items() if k != "kopien"}
+        if rest:
+            neu["kopien"] = rest
+        return neu
 
     def _stichtag(self, jetzt: datetime) -> datetime | None:
         """``neu_ab``, nie später als ``jetzt`` (CH-6: eine zu weit vorn stehende Uhr bei der ersten Berechnung darf „neu“ nicht auf Dauer leeren)."""
@@ -735,7 +809,7 @@ class Auswahl:
         if self.neu_ab is None:
             self.neu_ab = iso(jetzt)  # Stichtag: die erste Berechnung (O3)
             dirty = True
-        serien = self._serien_daten()
+        serien = self._buendeln(self._serien_daten(), jetzt)
         b = berechne(serien, konfig["zuordnungen"], alter_grenze=self.alter, neu_ab=self._stichtag(jetzt), jetzt=jetzt)
         # CH-3: Namen, die die Box ablehnen würde, fehlen in der Auswahl; ``gekuerzt`` bleibt davon unberührt (die Box löscht solche Ordner ohnehin nie). Nur eine WARNING mit der Serien-ID.
         namen = tuple(b.weggelassene_namen)
@@ -779,6 +853,10 @@ class Auswahl:
         return True
 
     async def _nachsenden(self) -> None:
+        await self._nachsenden_innen()
+        self.hub.boxkopie.nach_puback()  # Löschaufträge der Box-Kopien prüfen: die Folge steht nicht mehr in ``kopien`` einer bestätigten Auswahl (P29)
+
+    async def _nachsenden_innen(self) -> None:
         """Veröffentlicht den jetzigen Stand, wenn er noch nicht mit PUBACK bestätigt ist (CH-9: nicht unter der Sperre der Rechnung). Wer später kommt, findet
         ``ausstehend`` schon erledigt; ändert sich der Stand während des Wartens, bleibt ``ausstehend`` und der nächste Aufruf sendet die neue Revision."""
         async with self._sende_sperre:

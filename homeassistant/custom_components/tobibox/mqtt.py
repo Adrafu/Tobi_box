@@ -265,6 +265,16 @@ class MqttSchicht:
         self.pruefe_abweichung(z)
         self.hub.lernmodus.on_status(z.box, daten)
         self._gehoert_status(z, daten)
+        self.hub.boxkopie.status_gesehen()  # Schneller Start: meldet jetzt mindestens eine Box ``boxkopie``? (R6)
+
+    def boxen_mit(self, faehigkeit: str) -> list[str]:
+        """Die Boxen, deren letzter ``status`` die Fähigkeit in ``box_faehig`` meldet (``mqtt-v1.md`` 3.3; unbekannte Werte und andere Typen zählen nicht)."""
+        aus: list[str] = []
+        for name, z in self.boxen.items():
+            faehig = (z.status or {}).get("box_faehig") if z.status else None
+            if isinstance(faehig, list) and faehigkeit in faehig:
+                aus.append(name)
+        return aus
 
     def _gehoert_status(self, z: BoxZustand, daten: dict[str, Any]) -> None:
         """Stufe B: Handshake (``mqtt-v1.md``, 4.5, Punkt 1) und Technik-Zeilen (``data-model.md``, 12.1)."""

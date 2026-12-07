@@ -560,3 +560,43 @@ def test_stand_der_serie_nach_dem_einsortieren_steht_im_rueckweg(tmp_path):
     assert neu_einsortieren.RUECKWEG_VERSION == 1
     assert len(neu_einsortieren.PRUEFUNGEN) == 7
 
+
+
+async def test_anders_einsortieren_nimmt_die_box_kopie_der_folge_weg(hass, integration, nas, lege_mp3):
+    """Schneller Start (E8): die Folge fällt aus ``kopien``, der Store-Eintrag geht, ``.box/<folge>/`` wird nach der Frist gelöscht."""
+    pfad = nas.serie("kuenstler", "k1", "Künstler", ["x.mp3"])
+    lege_mp3(pfad / "x.mp3")
+    await integration.medien.pruefen()
+    zeile = await einsortiert(integration, nas)
+    sid = next(i.serie.id for i in integration.medien.serien.values() if i.serie.name == "Künstler")
+    q = {"bytes": 5, "mtime_ns": 7}
+    integration.medieninfo.setze_boxkopie(sid, "a.mp3", "fertig", q, kopie_art="abschnitte", stuecke=1, bytes_=100)
+    (pfad / ".box" / "a.mp3").mkdir(parents=True)
+    (pfad / ".box" / "a.mp3" / "001.mp3").write_bytes(b"x")
+    assert integration.boxkopie.kopien_von(sid) == {"a.mp3": 100 + 2 * const.AUSWAHL_TRACK_BYTES}
+    await neu(integration, zeile)
+    assert integration.medieninfo.boxkopie(sid, "a.mp3") is None and integration.boxkopie.kopien_von(sid) == {}
+    assert [(j.serie_id, j.folge) for j in integration.boxkopie._loeschungen] == [(sid, "a.mp3")]
+
+
+async def test_anders_einsortieren_ohne_box_kopie_aendert_an_der_auswahl_nichts(hass, integration, nas, lege_mp3):
+    """CH-9: ohne Box-Kopie der Folge bleibt ``sicher_entfernt`` unberührt (wie vor dem Schneller Start); mit Kopie wird es gerufen."""
+    pfad = nas.serie("kuenstler", "k1", "Künstler", ["x.mp3"])
+    lege_mp3(pfad / "x.mp3")
+    await integration.medien.pruefen()
+    zeile = await einsortiert(integration, nas)
+    gerufen: list[tuple] = []
+    echt = integration.auswahl.sicher_entfernt
+    integration.auswahl.sicher_entfernt = lambda *a, **k: (gerufen.append(a), echt(*a, **k))[1]
+    try:
+        await neu(integration, zeile)
+    finally:
+        del integration.auswahl.sicher_entfernt
+    assert gerufen == [] and integration.boxkopie._loeschungen == []
+
+
+async def test_hat_kopie_kennt_store_schlange_und_loeschauftraege(integration):
+    d = integration.boxkopie
+    assert not d.hat_kopie("s", "a.mp3")
+    integration.medieninfo.setze_boxkopie("s", "a.mp3", "fertig", {"bytes": 1, "mtime_ns": 1}, kopie_art="abschnitte", stuecke=1, bytes_=1)
+    assert d.hat_kopie("s", "a.mp3") and not d.hat_kopie("s", "b.mp3")

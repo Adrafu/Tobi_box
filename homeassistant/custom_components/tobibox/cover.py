@@ -402,6 +402,8 @@ def _beende_gruppe(proc: subprocess.Popen[bytes]) -> None:
 
 def _erste_datei(ordner: Path, folge: str) -> Path | None:
     """Die Datei, in der das Bild einer Folge stehen kann: die Datei selbst oder der erste Track eines Folgen-Ordners."""
+    if folge.startswith("."):  # ``.box`` (Box-Kopien, Schneller Start) und jeder Punkt-Ordner ist nie ein Cover-Pfad
+        return None
     pfad = ordner / folge
     if pfad.is_dir():
         tracks = sorted(dateien.tracks_in_ordner(pfad), key=str.lower)

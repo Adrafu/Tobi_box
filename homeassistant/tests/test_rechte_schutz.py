@@ -212,7 +212,7 @@ async def test_tabelle_2_1_normal_benutzer(normal, nr, befehl, recht, felder, ad
 async def test_hello_sagt_nur_zu_was_gebaut_ist(admin, normal):
     for client in (admin, normal):
         f = (await ok(client, "hello", v=1))["faehigkeiten"]
-        assert f[-15:] == ["konfig_staende", "bibliothek", "einsortier_wunsch", "cover", "warteschlange", "zuordnung_rueckgaengig", "reinhoeren", "favoriten", "online_suche", "online_lauf_liste", "alter", "auswahl", "ladeschutz", "gehoert", "hoerkopie"]  # LS2 (``ladeschutz``, immer), A1, A3, A3d, A4, A9c, A4c, B3 (``gehoert`` nur mit offener Datenbank), AW2 (``auswahl``, immer), A3c (``hoerkopie`` nur mit ``ffmpeg``)
+        assert f[-16:] == ["konfig_staende", "bibliothek", "einsortier_wunsch", "cover", "warteschlange", "zuordnung_rueckgaengig", "reinhoeren", "favoriten", "online_suche", "online_lauf_liste", "alter", "auswahl", "ladeschutz", "gehoert", "hoerkopie", "boxkopie"]  # LS2 (``ladeschutz``, immer), A1, A3, A3d, A4, A9c, A4c, B3 (``gehoert`` nur mit offener Datenbank), AW2 (``auswahl``, immer), A3c (``hoerkopie`` nur mit ``ffmpeg``)
     assert (await ok(admin, "hello", v=1))["darf_schreiben"] is True
     assert (await ok(normal, "hello", v=1))["darf_schreiben"] is False
 

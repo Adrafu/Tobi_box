@@ -6,7 +6,8 @@ sondern im HA-``Store`` (``.storage/``, gespeichert mit ``async_delay_save``). S
 
 Geschrieben werden ``<serie_id>.cover_suche`` (die Marke „schon gesucht“, A4) und ``<serie_id>.folgen.<Folge>.dauer_s`` / ``.spuren_s``
 (A3b, A-2) sowie ``.kapitel``, ``.codecs`` und ``.info_v`` (A3b3, A-3: ``info_v`` ist der Stand der Messung, damit der Bestand mit Dauer, aber ohne
-Kapitel und Codecs im Hintergrund noch einmal gelesen wird) und ``.hoerkopie`` (A3c: der Zustand je Track, siehe ``hoerkopie.py``).
+Kapitel und Codecs im Hintergrund noch einmal gelesen wird) und ``.hoerkopie`` (A3c: der Zustand je Track, siehe ``hoerkopie.py``) sowie
+``.boxkopie`` (Schneller Start: der Zustand der Box-Kopie einer langen Einzeldatei, siehe ``boxkopie.py``; ein Zwischenspeicher, die Platte gilt).
 """
 
 from __future__ import annotations
@@ -21,6 +22,8 @@ from .util import jetzt_iso
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
 
+#: Zustände der Box-Kopie im Store (``wartet`` in der Schlange steht nur im Arbeitsspeicher)
+BOXKOPIE_ZUSTAENDE = ("fertig", "fehler", "wartet_auf_lautheit")
 STORAGE_KEY = "tobibox.medieninfo"
 STORAGE_VERSION = 1
 #: Ergebnisse der Cover-Suche (``cover_suche.ergebnis``)
@@ -216,6 +219,86 @@ class MedienInfo:
             aus |= {v["kennung"] for v in self.hoerkopie_tracks(serie_id, f).values()}
         return aus
 
+    # --- Box-Kopie: Zustand je Folge (``boxkopie.py``; ``data-model.md`` 5a) ----------------------------------
+
+    def boxkopie(self, serie_id: str, folge: str) -> dict[str, Any] | None:
+        """``{"zustand": "fertig"|"fehler"|"wartet_auf_lautheit", "quelle", "kopie_art"?, "stuecke"?, "bytes"?, "zeit", "grund"?}``; ``None``, wenn es keinen
+        gültigen Eintrag gibt (ein ``fertig`` ohne Zahl der Stücke und Größe zählt nicht)."""
+        roh = (self._folge(serie_id, folge) or {}).get("boxkopie")
+        if not isinstance(roh, dict) or roh.get("zustand") not in BOXKOPIE_ZUSTAENDE or not isinstance(roh.get("zeit"), str):
+            return None
+        q = roh.get("quelle")
+        if not (isinstance(q, dict) and _ist_ganz(q.get("bytes")) and _ist_ganz(q.get("mtime_ns"))):
+            return None
+        if roh["zustand"] == "fertig" and not (
+            roh.get("kopie_art") in ("kapitel", "abschnitte") and _ist_ganz(roh.get("stuecke")) and roh["stuecke"] >= 1 and _ist_ganz(roh.get("bytes")) and roh["bytes"] >= 0
+        ):
+            return None
+        return roh
+
+    def setze_boxkopie(
+        self,
+        serie_id: str,
+        folge: str,
+        zustand: str,
+        quelle: dict[str, Any],
+        *,
+        kopie_art: str | None = None,
+        stuecke: int | None = None,
+        bytes_: int | None = None,
+        grund: str | None = None,
+        zeit: str | None = None,
+    ) -> None:
+        """Speichert den Zustand der Box-Kopie. ``wartet_auf_lautheit`` behält die **erste** ``zeit`` (sonst käme die 24-h-Grenze nie), solange die ``quelle`` gleich bleibt."""
+        if zustand not in BOXKOPIE_ZUSTAENDE:
+            raise ValueError(zustand)
+        vorher = self.boxkopie(serie_id, folge)
+        neue_zeit = zeit or jetzt_iso()
+        if zustand == "wartet_auf_lautheit" and vorher and vorher["zustand"] == "wartet_auf_lautheit" and vorher["quelle"] == quelle:
+            neue_zeit = vorher["zeit"]
+        eintrag: dict[str, Any] = {"zustand": zustand, "quelle": dict(quelle), "zeit": neue_zeit}
+        if kopie_art is not None:
+            eintrag["kopie_art"] = kopie_art
+        if stuecke is not None:
+            eintrag["stuecke"] = stuecke
+        if bytes_ is not None:
+            eintrag["bytes"] = bytes_
+        if grund:
+            eintrag["grund"] = grund
+        self.daten.setdefault(serie_id, {}).setdefault("folgen", {}).setdefault(folge, {})["boxkopie"] = eintrag
+        self._speichern()
+
+    def loesche_boxkopie(self, serie_id: str, folge: str) -> None:
+        """Vergisst den Zustand der Box-Kopie (die Dateien räumt ``boxkopie.py`` weg)."""
+        eintrag = self._folge(serie_id, folge)
+        if eintrag is None or "boxkopie" not in eintrag:
+            return
+        eintrag.pop("boxkopie", None)
+        if not eintrag:
+            self.loesche_folge(serie_id, folge)  # nichts mehr übrig (speichert selbst)
+        else:
+            self._speichern()
+
+    def boxkopie_folgen(self, serie_id: str | None = None) -> list[tuple[str, str]]:
+        """Alle ``(serie_id, folge)`` mit gültigem Zustand der Box-Kopie (``serie_id``: nur diese Serie)."""
+        aus: list[tuple[str, str]] = []
+        for sid, e in self.daten.items():
+            if serie_id is not None and sid != serie_id:
+                continue
+            folgen = e.get("folgen")
+            if isinstance(folgen, dict):
+                aus += [(sid, f) for f, v in folgen.items() if isinstance(v, dict) and self.boxkopie(sid, f) is not None]
+        return aus
+
+    def boxkopie_bytes_summe(self) -> int:
+        """Summe der Größen aller fertigen Box-Kopien (das Kontingent, Design 4.1; nur Store, keine Platte)."""
+        summe = 0
+        for sid, folge in self.boxkopie_folgen():
+            k = self.boxkopie(sid, folge)
+            if k is not None and k["zustand"] == "fertig":
+                summe += k["bytes"]
+        return summe
+
     def serie_dauer(self, serie_id: str, folgen: list[str]) -> int | None:
         """Summe der **bekannten** Dauern der Folgen; ``None``, wenn keine bekannt ist (Vertrag W, 14.2: ``dauer_s`` der Kurzform)."""
         bekannt = [d for d in (self.dauer_s(serie_id, f) for f in folgen) if d is not None]
@@ -245,6 +328,7 @@ class MedienInfo:
             return
         kopie = dict(eintrag)
         kopie.pop("hoerkopie", None)  # die Kopie hängt an ``serie_id`` und Kennung: unter der neuen ID wird sie bei Bedarf neu gemacht
+        kopie.pop("boxkopie", None)  # eine Box-Kopie wird nie mitbewegt (E8, P15): ``.box/<folge>/`` liegt im Ordner der Quell-Serie
         self.daten.setdefault(ziel_id, {}).setdefault("folgen", {})[ziel_folge] = kopie
         self.loesche_folge(quelle_id, folge)
         self._speichern()
@@ -278,6 +362,10 @@ class MedienInfo:
             eintrag.pop("folgen", None)
         if not eintrag:
             self.daten.pop(serie_id, None)
+
+
+def _ist_ganz(x: Any) -> bool:
+    return isinstance(x, int) and not isinstance(x, bool)
 
 
 def _kapitel_pruefen(roh: Any) -> list[dict[str, Any]]:
