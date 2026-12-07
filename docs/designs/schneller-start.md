@@ -1,6 +1,6 @@
 # Schneller Start bei langen Einzeldateien: Design
 
-Rev. 3 · 07.12. · **Angenommen (Tobias, 07.12.: „Ja, annehmen“; Bau S0 bis S3 mit den Vertragsänderungen aus Abschnitt 7)** · Entstehung: `docs/egm/schneller-start/` (Fakten, Concepts Brief, Entwurf Rev. 1 bis 3, drei Goldfisch-Reviews, `resolve.md`). Grundlage: `concepts_brief.md` (Vorgaben 1 bis 12), `fakten.md` (Verweise `Pfad:Zeile`),
+Rev. 3 · 07.12. · **Angenommen (Tobias, 07.12.: „Ja, annehmen“)**; die Vertragsänderungen aus Abschnitt 7 (S0) gibt Tobias vor dem Bau frei · Entstehung: `docs/egm/schneller-start/` (Fakten, Concepts Brief, Entwurf Rev. 1 bis 3, drei Goldfisch-Reviews, `resolve.md`). Grundlage: `concepts_brief.md` (Vorgaben 1 bis 12), `fakten.md` (Verweise `Pfad:Zeile`),
 `resolve.md` (Entscheidungen R1 bis R6 von Tobias, P1 bis P34 der Projektleitung), `review_goldfisch_rev2.md` (R2-1 bis R2-18).
 Kurzformen wie in `fakten.md`: `dm` = `docs/data-model.md`, `ci` = `docs/protocol/core-interface.md`, `mqtt` = `docs/protocol/mqtt-v1.md`,
 `ws` = `docs/protocol/ha-websocket-v1.md`, `bs` = `docs/designs/box-software.md`, `w1` = `docs/designs/spielen-waehrend-sync.md`,
@@ -281,6 +281,8 @@ Die Ziel-Phase (`box/sync.py:1263-1385`) behandelt eine Folge in `kopien` wie ei
 | B, Lesezeichen mitten in der Folge | Aufruf 1 (5 bis 8 s, wenige KB) + Aufruf 2 (5 bis 8 s) + Stück k (2,4 s bei 2 min, 6 s bei 5 min) + 2 s + 1 s | **etwa 16 bis 26 s** (Stück k von 5 min: etwa 20 bis 26 s) |
 
 Zuhause etwa 2 bis 3 s. Fall B liegt knapp unter dem Ziel von 30 s; die Messung F4 (9) entscheidet, ob das hält.
+
+**Gemessen (F4, 07.12., Box 1, `box/tools/messung_f4.py`, je drei Läufe, nur rsync ohne Abfrage und Teilladen):** Hotspot über das Relais: Verbindung und Anmeldung je Aufruf **etwa 1,6 s** (nicht 5 bis 8 s), Durchsatz **etwa 0,70 MiB/s**; Fall A (3 kleine Dateien und 2 MB) **4,6 s**, Fall B (Aufruf 1 mit 2 kleinen Dateien 1,6 s, Aufruf 2 mit 5 MB 7,9 s) **9,5 s**. Mit Abfrage und Teilladen (etwa 3 s): Fall A etwa 8 s, Fall B etwa 13 s, beide klar unter 30 s. Zuhause: Verbindung 0,4 s, 7,8 MiB/s, Fall A 0,7 s, Fall B 1,4 s. Die Dateien kommen nach Namen sortiert an (`serie.json` vor dem Stück). Das Budget hält; zwei Aufrufe kosten über das Relais nur etwa 1,6 s mehr als einer.
 
 ### 5.6 Zeiger und Übertrag
 

@@ -226,3 +226,15 @@ Kurzformen: `dm` = `docs/data-model.md`, `ci` = `docs/protocol/core-interface.md
 16. **Last auf HA (Messbasis):** Die Pipeline ist auf eine Datei zugleich ausgelegt, `nice 10`, 40 x Echtzeit (aac). Eine 75-min-Folge dauert nach dieser Messung rechnerisch etwa 2 min. Für 89 Dateien liegen keine Zahlen für mp3-Kodierung oder Stillen-Suche (`silencedetect` liest die ganze Datei) vor.
 17. **Zeitgrenzen/Schlange sind „vorläufig, nach Messung“:** Dauerdeckel, `-t`, `-fs`, Schlange, Kontingent (`ws:3250-3256`). Würde man Box-Kopien in dieselbe Schlange legen, konkurrieren sie mit „Reinhören vorziehen“ (`HOERKOPIE_VORZIEHEN_JE_BENUTZER` 1).
 18. **Nicht gefunden:** Messung der Lückenlosigkeit auf dem Pi; ffmpeg-Fähigkeiten (`libmp3lame`, `silencedetect`, `segment`) auf dem QNAP; Messung für mp3 -> mp3 128k; Einfluss von `rsgain` auf Unterordner; ein Verfahren, bei dem HA der Box andere Dateien als das Original gibt.
+
+## F4. Messung rsync über Hotspot und zuhause (07.12., Box 1)
+
+Skript `box/tools/messung_f4.py` (vorhandene Dateien, Ziel unter `/tmp`, nur lesend), je drei Läufe, Dienstbenutzer `tobibox`.
+
+| Weg | Verbindung je Aufruf | Durchsatz | Fall A: 1 Aufruf, 3 kleine + 2 MB | Fall B: 2 kleine, dann 5 MB |
+|---|---|---|---|---|
+| Zuhause | 0,4 s | 7,8 MiB/s | 0,7 s | 1,4 s (0,4 + 1,0) |
+| Hotspot (Relais) | 1,6 s (`--list-only` 1,4 s) | 0,70 MiB/s | 4,6 s | 9,5 s (1,6 + 7,9) |
+
+Ankunft nach Namen sortiert; `serie.json` kommt vor dem Stück. Annahme aus BX12 (5 bis 8 s je Aufruf) war zu vorsichtig.
+Hinweis: Als root bricht rsync ab („password file must be owned by root“); das Skript läuft daher als `tobibox` aus einer Kopie unter `/tmp`.
