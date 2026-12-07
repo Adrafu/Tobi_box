@@ -41,9 +41,18 @@ Platz auf der SD-Karte).
 7. **Q3 Wonach:** **nur an den Kapiteln** der Datei. Dateien ohne Kapitel bleiben ganz.
 8. **Q4 Kodieren:** Die Box-Kopien werden **mit 128 kbit/s** neu kodiert.
 
-**Folge von 7 (PL):** Eine lange Datei ohne Kapitel startet über das Relais nicht unter 30 s (75 min mit 128 kbit/s: etwa 69 MiB,
-gut 90 s). Wie viele der langen Dateien Kapitel haben und wie lang das erste Kapitel ist, klärt die Messung F1. Danach entscheidet Tobias,
-ob Q3 so bleibt.
+**Messung F1 (07.12., HA-Store `tobibox.medieninfo`):** In der ganzen Bibliothek gibt es **89 lange Einzeldateien** (eine Datei je
+Folge, ab etwa 8 min). **Keine davon hat Kapitel.** „Nur an Kapiteln“ (7) würde nichts teilen; eine Datei ohne Kapitel startet auch mit
+128 kbit/s über das Relais nicht unter 30 s (75 min: etwa 69 MiB, gut 90 s). Die gut 800 Dateien von 10 bis 30 MB auf Box 1 (6) sind
+also fast alle Tracks von Ordner-Folgen, nicht Einzeldateien.
+
+### Runde 3 (07.12., nach F1)
+
+9. **Q3 neu, wonach teilen:** **An Kapiteln, wenn die Datei welche hat; sonst an Pausen, etwa alle 5 min** (HA sucht nahe jeder
+   5. Minute eine stille Stelle, kein Schnitt mitten im Wort). Ersetzt 7.
+10. **Q1 neu, Knopf „vor“:** Bei Abschnitten an Pausen springt „vor“ **wie heute zur nächsten Folge**; die Abschnitte sind unsichtbar.
+    Bei echten Kapiteln bleibt 5 (nächstes Kapitel) (Lesart PL aus 5 und 10).
+11. **Welche (zu 6):** praktisch die 89 langen Einzeldateien; die Grenze „ab etwa 20 MB“ bleibt als Regel.
 
 ## Was heute gilt (Fakten)
 
@@ -56,8 +65,10 @@ ob Q3 so bleibt.
 
 ## Offen
 
-- **F1 (Messung):** Anteil der langen Einzeldateien mit Kapiteln, Länge des ersten und des längsten Kapitels (Store `tobibox.medieninfo`).
 - **Q5 Übergänge:** Zwischen den Stücken darf keine hörbare Lücke sein (MPD lückenlos, Schnitt an mp3-Rahmen).
 - **Q6 Verträge:** Folge, Lesezeichen, „Gehört“, Reinhören in HA und die Kapitelanzeige müssen dieselbe Folge meinen, egal ob die Box
   das Original oder die geteilte Kopie hat.
 - **Q7 Übergang:** Was passiert mit den Originalen, die schon auf den Boxen liegen (Box 1 hat etwa 80 lange Dateien)?
+- **Q8 Stillen-Suche:** Wie findet HA die Pause (Schwelle, Suchfenster um die 5. Minute, was ohne Pause, z. B. Musik ohne Lücke)?
+
+Brainstorm abgeschlossen (07.12.): Problem und Grenzen sind klar. Q5 bis Q8 klärt der Entwurf.
