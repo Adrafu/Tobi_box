@@ -49,6 +49,7 @@ class GehoertPuffer:
         self.neue_zeilen = False
         self.schreibungen = 0  # Zahl der Schreibvorgänge auf die Platte (Schreibbudget, Tests)
         self._sperre = threading.Lock()
+        self._aufschub: list[tuple[int, dict[str, Any]]] | None = None  # nur während ``dienst_ende_async``
         self._stand = 0  # Zähler der Stände, die geschrieben werden sollen
         self._geschrieben = 0  # höchster Stand auf der Platte
         self._schmutzig = False
@@ -90,6 +91,17 @@ class GehoertPuffer:
         self.z, aus = g.step(self.z, ev.DienstEndet(), jetzt, self.kontext)
         self._fuehre(aus)
 
+    async def dienst_ende_async(self, jetzt: ev.Jetzt) -> None:
+        """Wie ``dienst_ende``, aber ``fsync`` im Thread (A-2): Zustand und Abzug entstehen hier auf der Schleife, nur das fertige Abbild geht in den Thread
+        (die Sperre und der Zähler der Stände halten die Reihenfolge)."""
+        self._aufschub = []
+        try:
+            self.dienst_ende(jetzt)
+        finally:
+            auf, self._aufschub = self._aufschub, None
+        for stand, daten in auf:
+            await asyncio.to_thread(self._schreibe_datei, stand, daten)
+
     def quittiere(self, sitzungen: Sequence[str], jetzt: ev.Jetzt) -> int:
         """Die quittierten Zeilen löschen (genau diese UUIDs). Gibt die Zahl der gelöschten Zeilen zurück.
 
@@ -129,6 +141,9 @@ class GehoertPuffer:
     def _schreibe(self, sync: bool) -> None:
         self._stand += 1
         if sync:
+            if self._aufschub is not None:  # ``dienst_ende_async``: Abzug jetzt (Schleife), Schreiben später im Thread
+                self._aufschub.append((self._stand, g.zu_json(self.z)))
+                return
             self._schreibe_datei(self._stand, g.zu_json(self.z))
             return
         if self._asynchron:

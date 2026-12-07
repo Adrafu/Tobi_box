@@ -30,8 +30,11 @@ ExecStart=/opt/tobibox/venv/bin/tobiboxd --config /opt/tobibox/config/tobibox.to
 Restart=on-failure
 RestartSec=3
 TimeoutStartSec=300
-# Kein TimeoutStopSec (B14): Es bleibt bei der Vorgabe von systemd (90 s). beende() darf im schlechtesten Fall lange brauchen (Zeiger speichern, Sync abbrechen);
-# ein früheres SIGKILL würde das Speichern abschneiden. Das Hängen beim Start löst der Abbruch in app.laufe.
+# Stopp-Frist (Befund F3, 07.12.): beende() hat eine Gesamtfrist von 16 s (app.ENDE_GESAMT_S) für die Schritte, dazu feste Fristen fürs Speichern von Gehört (4 s)
+# und Outbox (2 s, A-1) und höchstens 3 s für Threads beim Prozessende (app.THREAD_ENDE_WARTEN_S); im schlechtesten Fall ist der Dienst nach etwa 30 s weg.
+# 45 s lassen Reserve bis zum SIGKILL und liegen klar unter der Vorgabe von 90 s, damit ein Stau beim Herunterfahren nicht in ein verstecktes SIGKILL
+# und lange Wartezeiten läuft. Das Speichern des Zeigers steht vorn in beende().
+TimeoutStopSec=45
 StandardOutput=journal
 StandardError=journal
 

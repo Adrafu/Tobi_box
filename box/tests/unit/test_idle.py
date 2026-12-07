@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
 from tobibox import events as ev
@@ -389,7 +391,59 @@ def test_hauptknopf_lang_faehrt_herunter(vorher):
 def test_hauptknopf_lang_gilt_auch_waehrend_sync_update_und_lernmodus():
     r = leer()
     r.sende(ev.LernenGeaendert(True), ev.SyncGestartet(), ev.UpdateGestartet("1"))
+    # F1: das Herunterfahren bricht den laufenden Sync ab
+    assert r.sende(ev.Hauptknopf("lang")) == [ev.SyncAbbrechen("herunterfahren"), ev.HerunterfahrenAngefordert("hauptknopf")]
+
+
+# --- F1 / F4 (07.12.): Herunterfahren bricht den Sync ab, danach startet keiner mehr ---------------------------
+
+
+def test_f1_hauptknopf_lang_ohne_wiedergabe_bricht_laufenden_sync_ab():
+    r = leer()
+    r.sende(ev.SyncGestartet())
+    assert r.sende(ev.Hauptknopf("lang")) == [ev.SyncAbbrechen("herunterfahren"), ev.HerunterfahrenAngefordert("hauptknopf")]
+    assert not r.z.sync_laeuft
+
+
+def test_f1_ohne_sync_kein_abbruch():
+    r = leer()
     assert r.sende(ev.Hauptknopf("lang")) == [ev.HerunterfahrenAngefordert("hauptknopf")]
+
+
+def test_f1_ausblenden_bricht_den_sync_schon_am_anfang_ab_und_dann_nicht_noch_einmal():
+    r = leer()
+    belegt(r)
+    r.sende(ev.SyncGestartet())
+    aus = r.sende(ev.Hauptknopf("lang"))
+    assert aus == [ev.SyncAbbrechen("herunterfahren"), ev.AusschaltenAusblenden(AUSSCHALT_AUSBLENDEN_S)]
+    assert r.vor(AUSSCHALT_AUSBLENDEN_S) == [ev.HerunterfahrenAngefordert("hauptknopf")]  # kein zweiter Abbruch
+
+
+def test_f1_sync_der_waehrend_des_ausblendens_beginnt_wird_beim_herunterfahren_abgebrochen():
+    r = leer()
+    belegt(r)
+    r.sende(ev.Hauptknopf("lang"))
+    r.sende(ev.SyncGestartet())  # Wettlauf: ``app`` hatte ihn schon gestartet
+    assert r.vor(AUSSCHALT_AUSBLENDEN_S) == [ev.SyncAbbrechen("herunterfahren"), ev.HerunterfahrenAngefordert("hauptknopf")]
+
+
+def test_f1_offener_sync_wird_beim_herunterfahren_abgebrochen():
+    r = leer()
+    r.z = replace(r.z, sync_offen_bis=r.uhr.mono + 30.0)  # ``SyncStarten`` ist unterwegs, ``SyncGestartet`` fehlt noch
+    assert r.sende(ev.Hauptknopf("lang")) == [ev.SyncAbbrechen("herunterfahren"), ev.HerunterfahrenAngefordert("hauptknopf")]
+    assert r.z.sync_offen_bis is None
+
+
+def test_f4_sync_bedarf_waehrend_des_ausblendens_startet_keinen_sync():
+    r = leer()
+    belegt(r)
+    r.sende(ev.LaderGeaendert(True), ev.NetzKlasse("home"))
+    r.sende(ev.Hauptknopf("lang"))
+    aus = r.sende(ev.SyncBedarf("ziel_fehlt", ev.Ziel("s1")))
+    assert not any(isinstance(b, ev.SyncStarten) for b in aus)
+    assert ev.ZielHolen("s1", None, "ende", "beschaeftigt") in aus
+    aus = r.sende(ev.SyncBedarf("konfig_neu"))
+    assert not any(isinstance(b, ev.SyncStarten) for b in aus)
 
 
 def test_hauptknopf_kurz_aendert_nichts():

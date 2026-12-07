@@ -206,9 +206,19 @@ def _prot(ebene: str, ereignis: str, ergebnis: str, **daten: str | int | float |
     return ev.Protokoll("idle", ebene, ereignis, ergebnis, None, daten)  # type: ignore[arg-type]
 
 
+def _sync_abbrechen(z: Zustand) -> tuple[Zustand, tuple[ev.Befehl, ...]]:
+    """Ein beschlossenes Herunterfahren bricht einen laufenden (oder offenen) Sync ab, Grund ``herunterfahren`` (Befund F1, 07.12.).
+    Das Löschen ist absturzsicher (Umbenennen, dann Löschen; ``.loeschen-*`` räumt der nächste Dienststart oder Sync): wie beim Akku-Tiefstand."""
+    if z.sync_laeuft or sync_offen(z):
+        return replace(z, sync_laeuft=False, sync_offen_bis=None), (ev.SyncAbbrechen("herunterfahren"),)  # type: ignore[arg-type]
+    return z, ()
+
+
 def _herunterfahren(z: Zustand, grund: str, *vorher: ev.Befehl | ev.InternesEreignis) -> tuple[Zustand, Ausgabe]:
+    z, abbrechen = _sync_abbrechen(z)  # F1: auch Hauptknopf, Leerlauf und das Ende des Ausblendens (der Akku-Tiefstand hat seinen Abbruch in ``vorher``)
     neu = replace(z, modus="herunterfahren", faellig=False, frist_bis=None, aus_bis=None, ton_bis=None)
     return neu, (
+        *abbrechen,
         *vorher,
         _prot("INFO", "herunterfahren", "angefordert", grund=grund),
         ev.HerunterfahrenAngefordert(grund),  # type: ignore[arg-type]
@@ -284,7 +294,7 @@ def _sync_bedarf(z: Zustand, e: ev.SyncBedarf, jetzt: Jetzt) -> tuple[Zustand, A
                 zn = replace(z, abgelehnt=(ziel, ende), abgelehnt_nr=z.abgelehnt_nr + 1)
         return zn, tuple(aus)
 
-    if z.modus == "herunterfahren":
+    if z.modus == "herunterfahren" or ausschalten_laeuft(z):  # F4: auch während des Ausblendens und des Wartens auf ``akku_leer`` startet nichts mehr
         return nein("herunterfahren", ende="beschaeftigt")
     if z.update_laeuft:
         return nein("update", ende="beschaeftigt")
@@ -348,8 +358,10 @@ def _widerspruch(z: Zustand, jetzt: Jetzt) -> tuple[Zustand, Ausgabe]:
 
 
 def _ausblenden_beginnt(z: Zustand, jetzt: Jetzt, grund: str) -> tuple[Zustand, Ausgabe]:
-    """Das Ausblenden vor dem Herunterfahren beginnt (Entscheidung Y und Z)."""
+    """Das Ausblenden vor dem Herunterfahren beginnt (Entscheidung Y und Z). Ein laufender Sync endet schon jetzt (F1)."""
+    z, abbrechen = _sync_abbrechen(z)
     return replace(z, aus_bis=jetzt.mono + AUSSCHALT_AUSBLENDEN_S, aus_grund=grund, ton_bis=None), (
+        *abbrechen,
         _prot("INFO", "herunterfahren", "ausblenden_beginnt", grund=grund, dauer_s=AUSSCHALT_AUSBLENDEN_S),
         ev.AusschaltenAusblenden(AUSSCHALT_AUSBLENDEN_S),
     )

@@ -44,6 +44,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import concurrent.futures
 import contextlib
 import dataclasses
 import logging
@@ -91,6 +92,19 @@ LED_TAKT_S = 0.1  # Ring neu rechnen und zeigen (Atmen, Blinken, Lauflicht)
 VERBINDEN_WARTEN_S = 10.0  # so lange wartet ``starte`` auf MPD, bevor ``Bereit`` kommt
 ENDE_WARTEN_S = 5.0
 ABBRUCH_SYNC_WARTEN_S = 15.0  # ``sync`` wartet nach SIGTERM bis zu 10 s auf rsync
+#: F2/F3: Gesamtfrist für die Schritte von ``beende`` samt ``_raeume_auf``. Jeder Schritt bekommt höchstens den Rest (mindestens ``ENDE_MIN_SCHRITT_S``).
+#: Das Speichern von „Gehört“ und Outbox (A-1) hat feste Fristen, die die früheren Schritte nicht aufbrauchen können. Worst Case insgesamt:
+#: ``ENDE_GESAMT_S`` + feste Speicher-Fristen + bis zu 20 Schritte à ``ENDE_MIN_SCHRITT_S`` + ``SCHLEIFE_AUFGABEN_WARTEN_S`` + ``THREAD_ENDE_WARTEN_S``,
+#: also etwa 30 s (Test ``test_f3_zahlen_passen_zusammen``). ``TimeoutStopSec`` der Einheit (``deploy/pi/tobiboxd.service``) liegt mit Reserve darüber.
+THREAD_PRAEFIX = "tobibox-w"
+ENDE_GESAMT_S = 16.0
+ENDE_MIN_SCHRITT_S = 0.2
+GEHOERT_ENDE_WARTEN_S = 4.0  # F5, A-1: „Gehört“ schreiben (``fsync`` im Thread); feste Frist, unabhängig von der Gesamtfrist
+OUTBOX_ENDE_WARTEN_S = 2.0  # A-1: Outbox am Ende von ``beende``; feste Frist
+SCHLEIFE_AUFGABEN_WARTEN_S = 1.0  # ``lauf_mit_frist``: Aufgaben, die nach dem Lauf noch offen sind
+LOESCHRESTE_WARTEN_S = 60.0  # A-5: Aufräumen von ``.loeschen-*`` beim Start
+AUFGABEN_ENDE_WARTEN_S = 3.0  # abgebrochene Hintergrundaufgaben in ``_raeume_auf``
+THREAD_ENDE_WARTEN_S = 3.0  # F2: so lange wartet das Prozessende auf Threads (``rmtree``, ``fsync``), danach geht der Prozess hart aus
 #: ``[netz] quelle = "sim"`` ohne eigene Namen: Mit diesen WLAN-Namen bildet ``tobibox sim net`` die Klassen ab.
 SIM_HEIM_SSID = "sim-heim"
 SIM_HOTSPOT_SSID = "sim-hotspot"
@@ -255,6 +269,7 @@ class App:
         self.lautstaerke = min(konfig.lautstaerke.start, konfig.lautstaerke.max)
         self.bereit = asyncio.Event()
         self._stopp = asyncio.Event()
+        self._ende_bis: float | None = None  # F3: Ablauf der Gesamtfrist (``loop.time()``), gesetzt von ``beende``
         self._aufgaben: list[asyncio.Task] = []
         self._hintergrund: set[asyncio.Task] = set()  # kurze Aufgaben (Sync abbrechen, Bibliothek neu laden)
         self._bibliothek_laedt = False
@@ -350,6 +365,7 @@ class App:
                 self._teil_fertig, self._nach_lauf,
             )
             self.sync.bei_phase = self._bei_phase
+            self.sync.start_gesperrt = self._herunterfahren_laeuft  # F4: kein Lauf nach dem Beschluss, aus keinem Weg
             self.sync.bei_ziel_ende = self.ziele.bei_ziel_ende
             self.sync.bei_datei_da = self._datei_da
             self.sync.bei_mpd_offen = self._mpd_offen_merken
@@ -720,8 +736,12 @@ class App:
             self._ausnahme("holen_abbrechen")
 
     def _herunterfahren_laeuft(self) -> bool:
-        """Nach dem Entschluss zum Herunterfahren startet kein Sync mehr (B6), auch keiner, den ``app`` selbst anstößt."""
-        return self.kern.teil["idle"].modus == "herunterfahren"
+        """Nach dem Entschluss zum Herunterfahren startet kein Sync mehr (B6), auch keiner, den ``app`` selbst anstößt.
+
+        F4: Der Entschluss gilt ab dem Ausblenden (2 s) und dem Warten auf ``akku_leer``, nicht erst mit ``modus == "herunterfahren"``.
+        Schlägt das Herunterfahren fehl (``HerunterfahrenFehlgeschlagen``), ist ``idle`` wieder ``aktiv`` und es startet wieder ein Sync."""
+        z = self.kern.teil["idle"]
+        return z.modus == "herunterfahren" or idle_modul.ausschalten_laeuft(z)
 
     def _plane_auswahl_pruefung(self) -> None:
         if self.sync is None or self._herunterfahren_laeuft():
@@ -757,9 +777,13 @@ class App:
                 if sy.laeuft:  # ein Lauf (Takt, Netz neu) hat während des Scans begonnen
                     self._nachlauf = self._nachlauf or "auswahl_neu"
                     return
+                if self._herunterfahren_laeuft():  # F4: während des Scans wurde das Herunterfahren beschlossen
+                    return
                 kopien_lokal = await asyncio.to_thread(kp.lies_kopien_lokal, self.konfig.pfade.medien, lokal)
                 if not weicht_ab(a, lokal, sp.stand.get("ignoriert", ()), kopien_lokal=kopien_lokal):
                     eventlog.logge("app", "INFO", "auswahl", "keine_abweichung", daten={"revision": a.revision})
+                    return
+                if self._herunterfahren_laeuft():  # F4: auch der zweite Scan dauert
                     return
                 self.befehle.put_nowait((ev.SyncStarten("auswahl_neu"), self.uhr.jetzt().mono))
                 return
@@ -1039,7 +1063,7 @@ class App:
                 self.verarbeite(e)
                 if (
                     isinstance(e, ev.Takt) and self.sync is not None
-                    and self.kern.teil["idle"].modus != "herunterfahren"  # nach dem Entschluss zum Herunterfahren startet kein Sync mehr (B6)
+                    and not self._herunterfahren_laeuft()  # nach dem Entschluss zum Herunterfahren startet kein Sync mehr (B6, F4)
                 ):
                     # zeitgesteuerter Sync: startet nur, wenn Intervall und Regel es erlauben; mit offenem Ziel beginnt er mit der Ziel-Phase (6.3)
                     ziel = self.ziele.ziel_fuer_lauf() if self.ziele is not None else None
@@ -1099,6 +1123,8 @@ class App:
             self.leser.ping()
         elif isinstance(b, ev.Herunterfahren):
             self._herunterfahren = True
+            if self.sync is not None and self.sync.laeuft:  # F1, Netz und doppelter Boden: ``idle`` hat ``SyncAbbrechen`` meist schon gegeben (erster Grund gewinnt)
+                self._spawn(self.sync.abbrechen("herunterfahren"), "tobibox-sync-abbrechen")
             await asyncio.to_thread(lauf.loesche, self.konfig.pfade.zustand)
             eventlog.logge("app", "INFO", "herunterfahren", "angefordert", daten={"grund": b.grund})
             await self._warte_ton_ende()  # ``akku_leer`` soll noch zu hören sein (B12)
@@ -1136,6 +1162,15 @@ class App:
         else:
             eventlog.logge("app", "DEBUG", "befehl_nicht_umgesetzt", "ignoriert", daten={"befehl": type(b).__name__})
 
+    async def _loeschreste_raeumen(self) -> None:
+        """A-5: Beim Dienststart die ``.loeschen-*`` im Medienordner entfernen (ein hartes Ende mitten im ``rmtree``), höchstens ``LOESCHRESTE_WARTEN_S``."""
+        try:
+            await asyncio.wait_for(asyncio.to_thread(sync_modul.raeume_loeschreste, self.konfig.pfade.medien), LOESCHRESTE_WARTEN_S)
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:  # noqa: BLE001 - nur Aufräumen
+            eventlog.logge("app", "WARNING", "start", "loeschreste_fehler", daten={"detail": repr(e)[:100]})
+
     async def _warte_ton_ende(self) -> None:
         """Vor dem Herunterfahren den laufenden Ton (``akku_leer``) ausspielen lassen, höchstens ``TON_VOR_HERUNTERFAHREN_S``."""
         warte = getattr(self.toene, "warte_leer", None)
@@ -1153,6 +1188,9 @@ class App:
             await asyncio.wait_for(self._netz_bekannt.wait(), NETZ_KLASSE_WARTEN_S)
         except asyncio.TimeoutError:
             eventlog.logge("app", "WARNING", "sync", "netz_klasse_fehlt", daten={"frist_s": NETZ_KLASSE_WARTEN_S})
+        if self._herunterfahren_laeuft():  # F4: während des Wartens (bis 30 s) wurde das Herunterfahren beschlossen
+            self._sync_start_verworfen(b)
+            return
         try:
             await self._lauf_starten(b.grund)
         except asyncio.CancelledError:
@@ -1164,12 +1202,27 @@ class App:
     async def _lauf_starten(self, grund: str) -> bool:
         """Ein Lauf für jeden Auslöser außer ``ziel_fehlt`` mit Ziel: ``sync`` bekommt das offene Ziel mit (6.3)."""
         assert self.sync is not None
+        if self._herunterfahren_laeuft():  # F4: auch ein Aufruf, der schon vor dem Beschluss unterwegs war
+            eventlog.logge("app", "INFO", "sync", "start_verworfen", daten={"grund": grund, "weil": "herunterfahren"})
+            return False
         ziel = self.ziele.ziel_fuer_lauf() if self.ziele is not None else None
         if ziel is None:
             return await self.sync.start(grund)
         return await self.sync.start(grund, ziel)
 
+    def _sync_start_verworfen(self, b: ev.SyncStarten) -> None:
+        """F4: Ein ``SyncStarten`` nach dem Entschluss zum Herunterfahren: protokollieren und so beantworten, dass nichts wartet
+        (``ZielHolen(ende, beschaeftigt)`` für ein Ziel, sonst ``SyncAbgebrochen("regel")`` wie bei einer verneinenden Regel)."""
+        eventlog.logge("app", "INFO", "sync", "start_verworfen", daten={"grund": b.grund, "weil": "herunterfahren"})
+        if b.ziel is not None:
+            self.ereignisse.put_nowait(ev.ZielHolen(b.ziel.serie_id, b.ziel.folge, "ende", "beschaeftigt"))
+        else:
+            self.ereignisse.put_nowait(ev.SyncAbgebrochen("regel"))
+
     async def _sync_starten(self, b: ev.SyncStarten) -> None:
+        if self.sync is not None and self._herunterfahren_laeuft():
+            self._sync_start_verworfen(b)
+            return
         if self.sync is not None:
             if b.grund == "ziel_fehlt" and b.ziel is not None and self.ziele is not None:
                 await self.ziele.anfrage(b)  # 6.1: ``laeuft`` / ``vorgemerkt`` / ``ende``, Abbruch für ein anderes Ziel, offenes Ziel
@@ -1440,6 +1493,7 @@ class App:
     async def _starte(self) -> None:
         eventlog.logge("app", "INFO", "start", "ok", daten={"version": __version__})
         raeume_auf(self.konfig.pfade.zustand)  # Reste halber Schreibvorgänge: nur hier, nie zur Laufzeit
+        self._spawn(self._loeschreste_raeumen(), "tobibox-loeschreste")  # A-5: ``.loeschen-*`` eines harten Endes, im Thread und mit Frist
         await asyncio.to_thread(self.auswahl.laden)  # ``var/auswahl.json``: auch ohne Netz (5.1); vor der Bibliothek (B4: Folgen-Ziele)
         self.bibliothek = await asyncio.to_thread(
             library.lade_bibliothek, self.konfig.pfade.medien, folgen_ziele=self.auswahl.folgen_ziele(), kopien=self.auswahl.kopien_je_ordner(),
@@ -1596,8 +1650,12 @@ class App:
     async def _leere_ereignisse(self) -> None:
         await self.ereignisse.join()
 
-    async def _warte(self, aufruf, name: str, timeout_s: float = ENDE_WARTEN_S) -> None:
-        """Einen Schritt des Beendens mit Zeitgrenze; Fehler stoppen die übrigen Schritte nicht."""
+    async def _warte(self, aufruf, name: str, timeout_s: float = ENDE_WARTEN_S, fest: bool = False) -> None:
+        """Einen Schritt des Beendens mit Zeitgrenze; Fehler stoppen die übrigen Schritte nicht.
+
+        F3: Nach ``beende`` gilt zusätzlich die Gesamtfrist: ein Schritt bekommt höchstens den Rest (mindestens ``ENDE_MIN_SCHRITT_S``)."""
+        if self._ende_bis is not None and not fest:  # ``fest``: das Speichern am Ende, die Gesamtfrist kürzt es nicht (A-1)
+            timeout_s = min(timeout_s, max(ENDE_MIN_SCHRITT_S, self._ende_bis - asyncio.get_running_loop().time()))
         try:
             await asyncio.wait_for(aufruf, timeout_s)
         except asyncio.CancelledError:
@@ -1614,11 +1672,20 @@ class App:
             self._start.task.cancel()
             self._aufgaben.append(self._start.task)
             self._start = None
-        for t in (*self._aufgaben, *self._hintergrund):
+        alle = [*self._aufgaben, *self._hintergrund]
+        for t in alle:
             t.cancel()
-        for t in (*self._aufgaben, *self._hintergrund):
-            with contextlib.suppress(asyncio.CancelledError, Exception):
-                await t
+        if alle:  # F2: eine Aufgabe, die das Abbrechen nicht annimmt, hält das Beenden nicht auf
+            rest = AUFGABEN_ENDE_WARTEN_S
+            if self._ende_bis is not None:
+                rest = min(rest, max(ENDE_MIN_SCHRITT_S, self._ende_bis - asyncio.get_running_loop().time()))
+            fertig, offen = await asyncio.wait(alle, timeout=rest)
+            for t in fertig:
+                if not t.cancelled():
+                    with contextlib.suppress(Exception):
+                        t.exception()
+            if offen:
+                eventlog.logge("app", "WARNING", "beende", "zeitueberschreitung", daten={"schritt": "aufgaben", "offen": len(offen)})
         if self.sync is not None:
             await self._warte(self.sync.beenden(), "sync", ABBRUCH_SYNC_WARTEN_S)  # rsync-Kindprozess beenden
         await self._warte(self.player.pausiere_hart(), "pause_hart")
@@ -1645,10 +1712,12 @@ class App:
         """Sauber beenden: Leser zu, laufende Wiedergabe pausieren und Zeiger sichern.
 
         Danach geht immer ein harter Pause-Befehl direkt an MPD (auch ohne Serie).
-        Auf dem Pi ergänzt die systemd-Unit (AP P.1) ``ExecStopPost`` mit Pause,
-        falls der Dienst abstürzt oder diesen Weg nicht mehr erreicht.
+        Die systemd-Unit hat dafür weder ``ExecStop`` noch ``ExecStopPost``: Stürzt der Dienst ab oder erreicht er diesen Weg nicht,
+        pausiert niemand MPD; ``TimeoutStopSec`` (mit Reserve über ``ENDE_GESAMT_S``) setzt der Einheit die Grenze.
+        Die Gesamtfrist ``ENDE_GESAMT_S`` gilt für die Schritte zusammen (F3); das Speichern von „Gehört“ und Outbox hat feste Fristen (A-1).
         """
         notify.stoppt()
+        self._ende_bis = asyncio.get_running_loop().time() + ENDE_GESAMT_S
         try:
             await self._warte(self.leser.stop(), "leser")
             await self._warte(self.sim.stop(), "sim")
@@ -1664,8 +1733,10 @@ class App:
             # danach die daraus entstandenen Befehle (Zeiger speichern).
             await self._warte(self._leere_ereignisse(), "ereignisse_nach")
             await self._warte(self.befehle.join(), "befehle_nach")
-            self._sicher(lambda: self.gehoert.dienst_ende(self.uhr.jetzt()), "gehoert_dienst_ende")  # synchron, auch ohne laufende Wiedergabe
-            await self._warte(self.outbox.warte_gespeichert(), "outbox")
+            # auch ohne laufende Wiedergabe; ``fsync`` im Thread und mit Frist (F5), die Ereignisschleife steht nie darauf. Im Normalfall ist es vor ``poweroff`` fertig.
+            # Der Zustand wird auf der Schleife gerechnet und als Abzug im Thread geschrieben (A-2): kein gemeinsamer Zugriff.
+            await self._warte(self.gehoert.dienst_ende_async(self.uhr.jetzt()), "gehoert_dienst_ende", GEHOERT_ENDE_WARTEN_S, fest=True)
+            await self._warte(self.outbox.warte_gespeichert(), "outbox", OUTBOX_ENDE_WARTEN_S, fest=True)
             self._dienst_ende_marker()
         finally:
             await self._raeume_auf()
@@ -1714,6 +1785,63 @@ def baue_parser() -> argparse.ArgumentParser:
     return p
 
 
+def _hart_beenden(code: int = 0) -> None:
+    """Letzter Ausweg beim Prozessende (F2): Protokoll leeren, dann ohne Warten auf Threads aus dem Prozess."""
+    with contextlib.suppress(Exception):
+        logging.shutdown()
+    for strom in (sys.stdout, sys.stderr):
+        with contextlib.suppress(Exception):
+            strom.flush()
+    os._exit(code)
+
+
+def lauf_mit_frist(
+    coro, thread_warten_s: float = THREAD_ENDE_WARTEN_S, hart_beenden: Callable[[int], None] = _hart_beenden,
+) -> None:
+    """``asyncio.run`` mit Frist für das Prozessende (F2).
+
+    Unter Python 3.11 wartet ``asyncio.run`` ohne Zeitgrenze auf jeden ``asyncio.to_thread``-Thread (``rmtree`` eines Originals, ``fsync`` im Stau), und der
+    Interpreter wartet beim Beenden noch einmal auf die Arbeiter des Executors. Hier hat der Executor eigene Namen; nach dem Lauf wartet ``lauf_mit_frist``
+    höchstens ``thread_warten_s`` auf sie und ruft sonst ``hart_beenden``. Dateien bleiben ganz: alle Zustandsdateien werden atomar geschrieben
+    (``schreibe_atomar``), ein abgebrochenes ``rmtree`` hinterlässt nur ``.loeschen-*``, das der nächste Dienststart (A-5) oder Sync aufräumt."""
+    schleife = asyncio.new_event_loop()
+    asyncio.set_event_loop(schleife)
+    executor = concurrent.futures.ThreadPoolExecutor(thread_name_prefix=THREAD_PRAEFIX)
+    schleife.set_default_executor(executor)
+    fehler = True
+    try:
+        schleife.run_until_complete(coro)
+        fehler = False
+    finally:
+        try:
+            offen = [t for t in asyncio.all_tasks(schleife) if not t.done()]
+            for t in offen:
+                t.cancel()
+            if offen:
+                schleife.run_until_complete(asyncio.wait(offen, timeout=SCHLEIFE_AUFGABEN_WARTEN_S))
+                for t in offen:  # Ausnahmen abholen (wie ``asyncio.run``), sonst „exception was never retrieved“
+                    if t.done() and not t.cancelled():
+                        with contextlib.suppress(BaseException):
+                            t.exception()
+            schleife.run_until_complete(schleife.shutdown_asyncgens())
+        except Exception:  # noqa: BLE001 - das Prozessende darf daran nicht scheitern
+            log.exception("Prozessende: Aufräumen der Schleife")
+        executor.shutdown(wait=False)
+        asyncio.set_event_loop(None)
+        schleife.close()
+        # A-3: auch nach einer Ausnahme (Exit-Code bleibt ungleich 0), sonst wartet der Interpreter wieder ohne Grenze auf die Arbeiter
+        ende = time.monotonic() + thread_warten_s
+        haengt = []
+        for t in threading.enumerate():
+            if t.name.startswith(THREAD_PRAEFIX) and t is not threading.current_thread():
+                t.join(max(0.0, ende - time.monotonic()))
+                if t.is_alive():
+                    haengt.append(t.name)
+        if haengt:
+            eventlog.logge("app", "WARNING", "ende", "threads_haengen", daten={"anzahl": len(haengt), "warten_s": thread_warten_s})
+            hart_beenden(1 if fehler else 0)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     args = baue_parser().parse_args(argv)
     pfad = Path(args.config or os.environ.get(ENV_KONFIG) or STANDARD_KONFIG)
@@ -1731,7 +1859,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     p = konfig.protokoll
     eventlog.einrichten(ziel=p.ziel, datei=p.datei, ebene=p.ebene, max_bytes=p.max_bytes, anzahl=p.anzahl)
     konfig.pfade.zustand.mkdir(parents=True, exist_ok=True)
-    asyncio.run(App(konfig).laufe())
+    lauf_mit_frist(App(konfig).laufe())
     return 0
 
 

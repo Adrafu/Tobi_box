@@ -105,7 +105,7 @@ AKKU_GRENZE_HOTSPOT = HOTSPOT_AKKU_MIN_PROZENT
 MAX_LOESCHEN_PROZENT = 20
 IO_TIMEOUT_S = 60  # rsync ``--timeout``: so lange darf keine Daten fließen
 VERBINDUNG_TIMEOUT_S = 15  # rsync ``--contimeout``
-EINLESEN_BEENDEN_WARTEN_S = 5.0  # ``_nach_abbruch`` bei ``akku_tiefstand`` und ``dienst_beendet``: so lange auf das Ende von ``einlesen`` warten
+EINLESEN_BEENDEN_WARTEN_S = 5.0  # ``_nach_abbruch`` bei ``akku_tiefstand``, ``herunterfahren`` und ``dienst_beendet``: so lange auf das Ende von ``einlesen`` warten
 ABBRUCH_WARTEN_S = 10.0  # nach SIGTERM so lange warten, dann SIGKILL
 FORTSCHRITT_ABSTAND_S = 1.0
 MPD_EINLESEN_MAX_S = 300.0
@@ -263,6 +263,17 @@ def _entferne_pfad(pfad: Path) -> None:
         pass
 
 
+def raeume_loeschreste(medien: Path) -> int:
+    """Entfernt liegen gebliebene ``.loeschen-*`` im Medienordner (A-5: Dienststart und Schritt 0 des Syncs). Gibt die Zahl der Reste zurück."""
+    try:
+        namen = [n for n in os.listdir(medien) if n.startswith(LOESCHEN_PRAEFIX)]
+    except OSError:
+        return 0
+    for n in namen:
+        _entferne_pfad(medien / n)
+    return len(namen)
+
+
 def _summe_lokal(lokal: dict[str, dict[str, int]], pfade: Sequence[str]) -> int:
     """Bytes der lokalen Dateien, die rsync löschen würde (``Ordner/relativer/Pfad``)."""
     n = 0
@@ -390,6 +401,8 @@ class Sync:
         self.bei_mpd_offen = bei_mpd_offen
         self._geholt_ordner: set[str] = set()
         self.bei_ziel_ende = bei_ziel_ende
+        #: F4: ``app`` setzt hier „das Herunterfahren ist beschlossen“; solange es ``True`` liefert, startet kein Lauf (``start``, ``takt``).
+        self.start_gesperrt: Callable[[], bool] | None = None
         self._phase = "aus"  # ``aus`` | ``ziel`` | ``haupt``
         self._phase_gemeldet = "aus"
         self._lauf_ziel: ev.Ziel | None = None  # das Ziel des laufenden Laufs (``start(grund, ziel)``)
@@ -514,6 +527,10 @@ class Sync:
         if self.laeuft:
             logge("sync", "INFO", "start", "laeuft_schon", daten={"grund": grund})
             return False
+        if self._start_gesperrt():
+            logge("sync", "INFO", "start", "herunterfahren", daten={"grund": grund})
+            await self._sende(ev.SyncAbgebrochen("regel"))  # wie eine verneinende Regel: die Aufrufer (``app``, ``ZielVermittlung``) kennen diesen Weg
+            return False
         if not self.erlaubt(nur_ziel=ziel is not None):
             logge("sync", "INFO", "start", "regel", daten={"netz": self._netz, "lader": self._am_lader, "akku": self._akku})
             await self._sende(ev.SyncAbgebrochen("regel"))
@@ -532,12 +549,22 @@ class Sync:
     async def takt(self, intervall_s: float | None = None, ziel: ev.Ziel | None = None) -> bool:
         """Zeitgesteuerter Start: läuft nur, wenn das Intervall um ist und die Regel es erlaubt (sonst still).
         ``ziel``: das offene Ziel von ``app`` (der Lauf beginnt dann mit der Ziel-Phase, und die Ziel-Regel öffnet den Takt)."""
-        if self.laeuft or not self.erlaubt(nur_ziel=ziel is not None):
+        if self.laeuft or self._start_gesperrt() or not self.erlaubt(nur_ziel=ziel is not None):
             return False
         abstand = self.konfig.intervall_s if intervall_s is None else intervall_s
         if self.letzter_start is not None and self._mono() - self.letzter_start < abstand:
             return False
         return await self.start("takt", ziel)
+
+    def _start_gesperrt(self) -> bool:
+        """Ist das Herunterfahren beschlossen (Befund F4)? Fehler im Rückruf sperren nicht."""
+        haken = self.start_gesperrt
+        if haken is None:
+            return False
+        try:
+            return bool(haken())
+        except Exception:  # noqa: BLE001
+            return False
 
     async def abbrechen(self, grund: str = "akku_tiefstand") -> None:
         """Laufenden Sync beenden (``SyncAbbrechen``) und warten, bis rsync weg ist. Ohne Sync: nichts."""
@@ -681,7 +708,7 @@ class Sync:
                 logge("sync", "WARNING", "auswahl", "speichern_fehler", daten={"detail": repr(fehler)})
         if self._geloescht > 0 and self._einlesen is not None:
             try:
-                if grund in ("akku_tiefstand", "dienst_beendet"):
+                if grund in ("akku_tiefstand", "dienst_beendet", "herunterfahren"):
                     aufgabe = asyncio.ensure_future(self._einlesen_gelaufen())
                     fertig, _ = await asyncio.wait({aufgabe}, timeout=EINLESEN_BEENDEN_WARTEN_S)
                     if not fertig:
@@ -689,7 +716,7 @@ class Sync:
                         with contextlib.suppress(asyncio.CancelledError, Exception):
                             await aufgabe
                         # B12: Das Warten selbst lief ab (nur dieser Fall): bei großer Bibliothek normal, ``update`` ist bei MPD angekommen. Bei Dienstende kein Fehler.
-                        logge("sync", "INFO" if grund == "dienst_beendet" else "WARNING", "mpd_einlesen", "zeit_um",
+                        logge("sync", "INFO" if grund in ("dienst_beendet", "herunterfahren") else "WARNING", "mpd_einlesen", "zeit_um",
                               daten={"grund": grund, "warten_s": EINLESEN_BEENDEN_WARTEN_S})
                     else:
                         aufgabe.result()  # ein Fehler aus ``einlesen`` selbst (auch ein ``TimeoutError``) bleibt eine Warnung
@@ -934,13 +961,7 @@ class Sync:
 
     def _raeume_vorarbeit(self) -> None:
         """Schritt 0: liegen gebliebene ``.loeschen-*`` und ``.rsync-tmp`` entfernen."""
-        try:
-            namen = os.listdir(self.medien)
-        except OSError:
-            namen = []
-        for n in namen:
-            if n.startswith(LOESCHEN_PRAEFIX):
-                _entferne_pfad(self.medien / n)
+        raeume_loeschreste(self.medien)
         try:
             for n in os.listdir(self.temp_dir):
                 _entferne_pfad(self.temp_dir / n)

@@ -106,8 +106,8 @@ class Statussammler:
                 # W1-3: Abbruch für ein anderes Ziel; ``app`` startet gleich neu. HA sieht keinen Fehler: der Stand bleibt „läuft“ (ohne ``prozent``)
                 # bis zum ``SyncGestartet`` des Neustarts (oder bis zum schließenden Ende, wenn keiner folgt).
                 return
-            # ``regel``: die Regel hat den Sync nicht zugelassen, ``nicht_eingerichtet``: kein ``[sync]``; beides ist kein Fehler (12.1)
-            zustand = "idle" if e.grund in ("regel", "nicht_eingerichtet", "nichts_zu_holen") else "fehler"
+            # ``herunterfahren``: der Sync endet wegen des Herunterfahrens (kein Fehler; schlägt es fehl, bleibt HA ruhig), ``regel``: die Regel hat den Sync nicht zugelassen, ``nicht_eingerichtet``: kein ``[sync]``; beides ist kein Fehler (12.1)
+            zustand = "idle" if e.grund in ("regel", "nicht_eingerichtet", "nichts_zu_holen", "herunterfahren") else "fehler"
             if e.grund == "nichts_zu_holen":
                 # AW3-Annahme: ``app`` unterdrückt ein ``ziel_fehlt`` (5.5) und beantwortet es so; das ist kein Ergebnis eines Laufs, die letzten Werte bleiben
                 self.sync = {**self.sync, "zustand": zustand}

@@ -182,6 +182,11 @@ def test_sync_abgebrochen_durch_regel_ist_kein_fehler():
     assert (d["zustand"], d["ergebnis"], d["grund"]) == ("idle", "abgebrochen", "regel")
 
 
+def test_sync_abgebrochen_durch_herunterfahren_ist_kein_fehler():
+    d = mit(ev.SyncGestartet(), ev.SyncAbgebrochen("herunterfahren")).als_dict(J, [], 1)["sync"]
+    assert (d["zustand"], d["ergebnis"], d["grund"]) == ("idle", "abgebrochen", "herunterfahren")
+
+
 def test_sync_abgebrochen_aus_anderem_grund_ist_fehler():
     d = mit(ev.SyncGestartet(), ev.SyncAbgebrochen("kein_platz")).als_dict(J, [], 1)["sync"]
     assert (d["zustand"], d["ergebnis"], d["grund"]) == ("fehler", "abgebrochen", "kein_platz")

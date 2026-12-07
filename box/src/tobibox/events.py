@@ -787,7 +787,7 @@ class SyncStarten(Befehl):
 
 @dataclass(frozen=True, slots=True)
 class SyncAbbrechen(Befehl):
-    grund: Literal["akku_tiefstand"]
+    grund: Literal["akku_tiefstand", "herunterfahren"]
 
 
 @dataclass(frozen=True, slots=True)

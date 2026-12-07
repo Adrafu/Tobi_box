@@ -526,6 +526,51 @@ async def test_abbruch_mitten_im_aufraeumen_meldet_geloescht_und_liest_neu_ein(r
     assert dateien(d.box) == {"x/a.mp3"}
 
 
+async def test_f1_abbruch_herunterfahren_mitten_im_aufraeumen_laesst_einen_stimmigen_stand(rsync_daemon):
+    """Wie ``akku_tiefstand``: zwischen den Ordnern endet das Löschen, nichts Halbes bleibt, der nächste Lauf räumt den Rest auf."""
+    d = rsync_daemon
+    schreibe(d.quelle / "x" / "a.mp3")
+    for o in ("w1", "w2", "w3"):
+        schreibe(d.box / o / "a.mp3", b"w")
+    eingelesen = []
+
+    async def einlesen():
+        eingelesen.append(1)
+
+    zahl = {"n": 0}
+    sy, aus, sp = baue(d, [E("x")], playlist=lambda: (zahl.__setitem__("n", zahl["n"] + 1), sy._abbrechen_anfordern("herunterfahren") if zahl["n"] == 3 else None, [])[2],
+                       einlesen=einlesen)
+    await lauf(sy)
+    abbruch = [x for x in aus.liste if isinstance(x, ev.SyncAbgebrochen)]
+    assert abbruch and abbruch[0].grund == "herunterfahren"
+    assert 1 <= abbruch[0].geloescht <= 2
+    assert eingelesen
+    assert not [p for p in d.box.iterdir() if p.name.startswith(".loeschen-")]
+    assert not sy.laeuft
+    sy2, aus2, _ = baue(d, None, sp=sp)  # der Sync läuft beim nächsten Start ganz normal weiter
+    await lauf(sy2)
+    fertig(aus2)
+    assert dateien(d.box) == {"x/a.mp3"}
+
+
+async def test_f4_gesperrter_start_startet_keinen_lauf_weder_start_noch_takt(rsync_daemon):
+    d = rsync_daemon
+    schreibe(d.quelle / "x" / "a.mp3")
+    sy, aus, _ = baue(d, [E("x")])
+    gesperrt = {"ja": True}
+    sy.start_gesperrt = lambda: gesperrt["ja"]
+    assert await sy.start("ha") is False and await sy.start("ziel_fehlt", ev.Ziel("x")) is False
+    assert await sy.takt() is False
+    assert not sy.laeuft and ev.SyncGestartet not in aus.typen
+    assert aus.typen == [ev.SyncAbgebrochen, ev.SyncAbgebrochen]  # wie eine verneinende Regel: ``regel``
+    assert all(e.grund == "regel" for e in aus.liste)
+    gesperrt["ja"] = False  # ``HerunterfahrenFehlgeschlagen``: normal weiter
+    aus.liste.clear()
+    await lauf(sy)
+    fertig(aus)
+    assert dateien(d.box) == {"x/a.mp3"}
+
+
 async def test_netz_weg_nach_dem_loeschen_gelöscht_wird_gemeldet(rsync_daemon):
     d = rsync_daemon
     schreibe(d.quelle / "neu" / "f.mp3", b"n" * 500)
