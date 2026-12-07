@@ -69,7 +69,7 @@ async def handshake(a: Aufbau, quittiert: list[str] | None = None) -> None:
 async def test_status_meldet_faehigkeit_handshake_und_verworfene(tmp_path):
     a, h = await aufbau(tmp_path)
     s = status(a)
-    assert s["box_faehig"] == ["gehoert"] and s["gehoert_wartet"] is True and s["gehoert_verworfen"] == 0
+    assert s["box_faehig"] == ["gehoert", "boxkopie"] and s["gehoert_wartet"] is True and s["gehoert_verworfen"] == 0
     h.p.z = replace(h.p.z, verworfen=4)
     tick(a, STATUS_MIN_ABSTAND_S)
     assert status(a)["gehoert_verworfen"] == 4
@@ -78,7 +78,8 @@ async def test_status_meldet_faehigkeit_handshake_und_verworfene(tmp_path):
 
 async def test_ohne_beobachter_bleibt_der_status_wie_vor_stufe_b(tmp_path):
     a = await Aufbau(tmp_path / "z").start()
-    assert not any(k in status(a) for k in ("box_faehig", "gehoert_wartet", "gehoert_verworfen"))
+    assert not any(k in status(a) for k in ("gehoert_wartet", "gehoert_verworfen"))
+    assert status(a)["box_faehig"] == ["boxkopie"]  # Schneller Start (P41): ``boxkopie`` immer, auch ohne „Gehört“
     await a.stop()
 
 

@@ -14,9 +14,11 @@ als Lücke gilt, auf die gewartet wird (S4), entscheidet der Aufrufer über ``ge
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from collections.abc import Sequence
+from dataclasses import dataclass, replace
 from typing import Literal
 
+from . import kopie as kp
 from .events import Serie, Zeiger
 
 RUECKSPRUNG_S = 3.0
@@ -138,6 +140,27 @@ def lesezeichen(serie: Serie, art: Art, folge: str | None, zeiger: Zeiger | None
     return datei, track
 
 
+def uebertrage_zeiger(serie: Serie, zeiger: Zeiger) -> Zeiger:
+    """Übertrag und Rückweg (``schneller-start.md`` 5.6, P36, P48): rechnet die **gespeicherte** Position (ohne Rücksprung) in die Fassung der Folge um.
+
+    Hat die Folge einen Eintrag in ``kopie_art`` (Stücke) und zeigt der Zeiger auf Track 0 mit einer Position ab ``start_s`` von Stück 2: Stück k und Position darin.
+    Hat sie keinen (Original) und zeigt der Zeiger auf Stück k > 0 bei einem einzelnen Track: Position = ``start_s[k]`` + Position im Stück; ohne ``start_s`` von vorn.
+    Sonst unverändert. Zähler und Zeitstempel bleiben."""
+    datei = zeiger.datei
+    art = serie.kopie_art.get(datei)
+    start_s = serie.start_s.get(datei) or ()
+    if art is not None:
+        if start_s and zeiger.track == 0 and len(start_s) >= 2 and zeiger.position_s >= start_s[1]:
+            k, pos = kp.stueck_am_zeiger(start_s, 0, zeiger.position_s)
+            return replace(zeiger, track=k, position_s=pos)
+        return zeiger
+    if zeiger.track > 0 and datei in serie.folgen and len(tracks_von(serie, datei)) == 1:
+        if zeiger.track < len(start_s):
+            return replace(zeiger, track=0, position_s=start_s[zeiger.track] + zeiger.position_s)
+        return replace(zeiger, track=0, position_s=0.0)
+    return zeiger
+
+
 def _track_und_position(serie: Serie, datei: str, zeiger: Zeiger) -> tuple[int, float, bool]:
     """(Track, Position mit Rücksprung, Track fehlte). Fehlender Track: Track 0, Position 0."""
     if zeiger.track >= len(tracks_von(serie, datei)):
@@ -236,12 +259,18 @@ def weiter(serie: Serie, art: Art, datei: str, index: int, track: int, geholt: b
     Fehlt der nächste Track oder die nächste Folge: wird die Serie geholt (``geholt``), zeigt der Sprung darauf mit ``fehlt=True`` (S4); sonst
     der nächste vorhandene Track, sonst die nächste vorhandene Folge (wie bisher)."""
     tracks = tracks_von(serie, datei)
-    if track + 1 < len(tracks):
-        if not track_fehlt(serie, datei, track + 1):
-            return Sprung(datei, index, track + 1, "trackwechsel")
+    kart = serie.kopie_art.get(datei)
+    nxt_t = track + 1
+    if kart == "kapitel":
+        nxt_t = _naechstes_kapitel(serie, datei, track)  # 6: „vor“ springt über alle Teile des Kapitels
+    if kart == "abschnitte" and not abschnitte_sichtbar(serie, art):
+        nxt_t = len(tracks)  # Abschnitte sind unsichtbar: „vor“ ist die nächste Folge
+    if nxt_t < len(tracks):
+        if not track_fehlt(serie, datei, nxt_t):
+            return Sprung(datei, index, nxt_t, "trackwechsel")
         if geholt:
-            return Sprung(datei, index, track + 1, "trackwechsel", True)
-        for t in range(track + 2, len(tracks)):
+            return Sprung(datei, index, nxt_t, "trackwechsel", True)
+        for t in range(nxt_t + 1, len(tracks)):
             if not track_fehlt(serie, datei, t):
                 return Sprung(datei, index, t, "trackwechsel")
     if art == "folge" or not serie.folgen:
@@ -250,9 +279,64 @@ def weiter(serie: Serie, art: Art, datei: str, index: int, track: int, geholt: b
     return Sprung(nxt.datei, nxt.index, 0, "folgenende", nxt.fehlt)
 
 
-def zurueck(datei: str, index: int, track: int, position_s: float) -> Sprung:
+def abschnitte_sichtbar(serie: Serie, art: Art) -> bool:
+    """Lage „Abschnitte sichtbar“ (``schneller-start.md`` 6, BX16): die Serie hat nur eine Folge (wie ``folgen_von``) oder der Tobie zeigt auf genau eine Folge."""
+    return art == "folge" or len(folgen_von(serie)) == 1
+
+
+def _kapitel_nummern(serie: Serie, datei: str) -> tuple[int, ...]:
+    return serie.kapitel_nr.get(datei) or ()
+
+
+def _kapitel_anfang(nummern: Sequence[int], track: int) -> int:
+    """Der erste Track des Kapitels von ``track`` (aufeinanderfolgende Stücke mit gleicher Nummer gelten als ein Kapitel, P26)."""
+    t = min(track, len(nummern) - 1) if nummern else track
+    while t > 0 and nummern and nummern[t - 1] == nummern[t]:
+        t -= 1
+    return max(0, t)
+
+
+def _naechstes_kapitel(serie: Serie, datei: str, track: int) -> int:
+    """Der erste Track des nächsten Kapitels; im letzten Kapitel hinter dem Ende (``len(tracks)``, dann gilt „wie heute“ beim letzten Track)."""
+    nummern = _kapitel_nummern(serie, datei)
+    n = len(tracks_von(serie, datei))
+    if not nummern or track >= len(nummern):
+        return track + 1
+    t = track + 1
+    while t < len(nummern) and nummern[t] == nummern[track]:
+        t += 1
+    return t if t < n else n
+
+
+def zurueck(
+    datei: str,
+    index: int,
+    track: int,
+    position_s: float,
+    *,
+    serie: Serie | None = None,
+    art: Art = "serie",
+    abschnitt_auto: bool = False,
+) -> Sprung:
     """``Zurueck``: in den ersten ``ZURUECK_NEU_S`` s und mit vorigem Track -> voriger Track,
-    sonst derselbe Track von vorn (auch im ersten Track)."""
+    sonst derselbe Track von vorn (auch im ersten Track).
+
+    Folge aus Stücken (``serie.kopie_art``, 6): ``kapitel`` rechnet je Kapitel (Position ab Kapitelanfang über alle Teile); ``abschnitte`` sichtbar: nach einem
+    automatischen Wechsel (``abschnitt_auto``) gilt der Abschnitt von vorn, sonst wie oben; ``abschnitte`` unsichtbar: die ganze Folge von vorn."""
+    kart = serie.kopie_art.get(datei) if serie is not None else None
+    if serie is not None and kart == "kapitel":
+        nummern = _kapitel_nummern(serie, datei)
+        anfang = _kapitel_anfang(nummern, track)
+        dauern = serie.dauern.get(datei, ())
+        pos = position_s + sum(d or 0.0 for d in dauern[anfang:track])
+        if pos < ZURUECK_NEU_S - _EPS and anfang > 0:
+            return Sprung(datei, index, _kapitel_anfang(nummern, anfang - 1), "trackwechsel")
+        return Sprung(datei, index, anfang, "trackwechsel")
+    if serie is not None and kart == "abschnitte":
+        if not abschnitte_sichtbar(serie, art):
+            return Sprung(datei, index, 0, "trackwechsel")
+        if abschnitt_auto:
+            return Sprung(datei, index, track, "trackwechsel")
     if position_s < ZURUECK_NEU_S - _EPS and track > 0:
         return Sprung(datei, index, track - 1, "trackwechsel")
     return Sprung(datei, index, track, "trackwechsel")

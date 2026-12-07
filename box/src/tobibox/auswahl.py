@@ -9,7 +9,7 @@ Bausteine:
 * ``parse_auswahl``: Prüfregeln 5.1 (ungültige Einträge einzeln, 1-%-und-mindestens-3-Regel, ``../``, ``eingang``).
 * ``parse_list_only``: robuster Parser für ``rsync --list-only -r`` (Tausendertrenner, Leerzeichen, ``\\#ooo``-Escapes).
 * ``rechne_plan``: Größen, Platz, genommen / übersprungen / weggelassen, Löschliste (5.2).
-* ``baue_filter``: die Filterdatei in der festen Reihenfolge von 5.3 (Maskierung, Leerzeichen am Ende).
+* ``baue_filter``: die Filterdatei in der festen Reihenfolge von 5.3 (Maskierung, Leerzeichen am Ende); ``kopie_regeln``: die Zeilen der Box-Kopien („Schneller Start“, 5.2).
 * ``AuswahlSpeicher``: ``var/auswahl.json`` (Auswahl, Stand, Bestätigung, Löschprotokoll, Sperre) und ``var/auswahl.filter``.
 """
 
@@ -26,6 +26,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from . import kopie as kp
 from .eventlog import logge
 from .library import AUDIO_ENDUNGEN
 from .store import Ungueltig, lade_zustandsdatei, schreibe_atomar
@@ -116,6 +117,8 @@ class Eintrag:
     grund: str
     bytes: int
     folgen: tuple[str, ...] | None = None
+    #: Schneller Start (``mqtt-v1.md`` 3.9): Folgen dieses Eintrags mit fertiger Box-Kopie; ``None``: keine (``[]`` gilt wie fehlend, P53)
+    kopien: tuple[str, ...] | None = None
 
     @property
     def rang(self) -> int:
@@ -190,6 +193,7 @@ def _parse_eintrag(i: int, e: object) -> Eintrag | None:
     if not isinstance(e, dict):
         return None
     serie, ordner, grund, b, folgen = e.get("serie"), e.get("ordner"), e.get("grund"), e.get("bytes", 0), e.get("folgen")
+    kopien = e.get("kopien")
     if not isinstance(serie, str) or not 1 <= len(serie) <= 64 or "/" in serie or _hat_steuerzeichen(serie):
         return None
     if grund == GRUND_ALT_IMMER:
@@ -200,7 +204,15 @@ def _parse_eintrag(i: int, e: object) -> Eintrag | None:
         if not isinstance(folgen, list) or not folgen or not all(folge_gueltig(f) for f in folgen):
             return None
         folgen = tuple(dict.fromkeys(folgen))  # doppelte Namen zählen einmal
-    return Eintrag(i, serie, ordner, grund, b, folgen)
+    if kopien is not None:
+        # Schneller Start: Prüfregel wie ``folgen`` (Dateinamen, keine Muster); bei einem Folgen-Ziel eine Teilmenge von ``folgen``, sonst ist der Eintrag ungültig.
+        # ``[]`` gilt wie ein fehlendes Feld (P53)
+        if not isinstance(kopien, list) or not all(folge_gueltig(f) for f in kopien):
+            return None
+        kopien = tuple(dict.fromkeys(kopien)) or None
+        if kopien is not None and folgen is not None and not set(kopien) <= set(folgen):
+            return None
+    return Eintrag(i, serie, ordner, grund, b, folgen, kopien)
 
 
 def auswahl_aus_roh(roh: object) -> Auswahl | None:
@@ -215,16 +227,19 @@ class Zusammen:
 
     ganz: bool
     folgen: frozenset[str]
+    #: Schneller Start (5.2): Vereinigung der ``kopien`` aller Einträge mit diesem ``ordner``, auch bei „ganz“
+    kopien: frozenset[str] = frozenset()
 
 
 def fasse_zusammen(eintraege: Iterable[Eintrag]) -> dict[str, Zusammen]:
     aus: dict[str, Zusammen] = {}
     for e in eintraege:
         alt = aus.get(e.ordner)
+        kop = (alt.kopien if alt else frozenset()) | frozenset(e.kopien or ())
         if e.folgen is None:
-            aus[e.ordner] = Zusammen(True, alt.folgen if alt else frozenset())
+            aus[e.ordner] = Zusammen(True, alt.folgen if alt else frozenset(), kop)
         else:
-            aus[e.ordner] = Zusammen(alt.ganz if alt else False, (alt.folgen if alt else frozenset()) | frozenset(e.folgen))
+            aus[e.ordner] = Zusammen(alt.ganz if alt else False, (alt.folgen if alt else frozenset()) | frozenset(e.folgen), kop)
     return aus
 
 
@@ -349,12 +364,15 @@ def einheiten_im_ordner(dateien: Mapping[str, int]) -> dict[str, int]:
 
 @dataclass(frozen=True, slots=True)
 class Einheit:
-    """Eine löschbare Einheit der Löschliste: ein ganzer Ordner oder eine Folge in einem Folgen-Ziel-Ordner."""
+    """Eine löschbare Einheit der Löschliste: ein ganzer Ordner oder eine Folge in einem Folgen-Ziel-Ordner.
+
+    Schneller Start (5.4, je **Folge**, nicht je Ordner, P20): ``r`` = ersetztes Original (``folge`` ist der Name der Folge), ``k`` = Kopie ohne Eintrag
+    (``folge`` ist ``.box/<folge>``, damit ``name`` = ``ordner/.box/<folge>`` zum MPD-Pfad passt)."""
 
     ordner: str
     folge: str | None
     bytes: int
-    art: str  # ``a`` = Abgewähltes (immer gelöscht), ``b`` = Weggelassenes (nur so viel wie nötig)
+    art: str  # ``a`` = Abgewähltes (immer gelöscht), ``b`` = Weggelassenes (nur so viel wie nötig), ``r`` = ersetztes Original, ``k`` = Kopie ohne Eintrag
     position: int  # Vorrang der Einträge, zu denen es gehört; größer = niedriger. Abgewähltes: ``2**31``
 
     @property
@@ -371,7 +389,7 @@ class Plan:
     nicht_gefunden: list[Eintrag] = field(default_factory=list)
     fehlt_bytes: int = 0
     bedarf_bytes: int = 0
-    loeschliste: list[Einheit] = field(default_factory=list)  # Reihenfolge der Ausführung: erst a, dann b
+    loeschliste: list[Einheit] = field(default_factory=list)  # Reihenfolge der Ausführung: erst a, dann r und k, dann b (nur so viel wie nötig)
     #: Dateien (``(ordner, relpfad)``) der genommenen Einträge, die es auf der Quelle gibt
     dateien: dict[tuple[str, str], int] = field(default_factory=dict)
     #: ``ordner`` -> (ganz, Folgen) der genommenen Einträge (für Filter und Aufräumen)
@@ -379,6 +397,10 @@ class Plan:
     #: Ordner, deren lokale Kopie nicht gelöscht wird, weil die Quelle sie nicht liefert (``nicht_gefunden``)
     geschuetzt_ordner: set[str] = field(default_factory=set)
     geschuetzt_folgen: set[tuple[str, str]] = field(default_factory=set)
+    #: Schneller Start (5.2, P29): ``ordner`` -> Folgen der genommenen Einträge, für die der Filter die Kopie holt (in ``kopien`` **und** ``stuecke.json`` in der Quelle)
+    kopie_aktiv: dict[str, frozenset[str]] = field(default_factory=dict)
+    #: Schneller Start (5.4, P21): Schlüssel ``ordner/folge`` der Kopien ohne Eintrag in ``kopien``, deren 24 Stunden laufen (für ``stand.ohne_kopie_seit``)
+    kopie_wartet: set[str] = field(default_factory=set)
 
     @property
     def weggelassen_anzahl(self) -> int:
@@ -390,7 +412,13 @@ class Plan:
 
     @property
     def loesch_bytes(self) -> int:
+        """Alles, was gelöscht wird (für den **Platz**, auch ersetzte Originale, P28)."""
         return sum(e.bytes for e in self.loeschliste)
+
+    @property
+    def loesch_bytes_grenze(self) -> int:
+        """Die Summe für die 25-%-Grenze je Lauf und je 24 Stunden: **ohne** die ersetzten Originale (``r``, der Inhalt bleibt als Kopie erhalten, R1, P28)."""
+        return sum(e.bytes for e in self.loeschliste if e.art != "r")
 
     @property
     def dateinamen(self) -> set[str]:
@@ -401,20 +429,49 @@ def _passt_zu_folge(rel: str, folge: str) -> bool:
     return rel == folge or rel.startswith(folge + "/")
 
 
-def _schluessel_eintrag(e: Eintrag, q: Mapping[str, int]) -> tuple[dict[str, int], list[str]]:
-    """Dateien (relativ zum Ordner -> Bytes) die der Eintrag aus der Quelle braucht, und die Folgen, die auf der Quelle fehlen."""
+def _kopie_datei(rel: str) -> bool:
+    return rel == kp.KOPIE_ORDNER or rel.startswith(kp.KOPIE_ORDNER + "/")
+
+
+def aktive_folgen(e: Eintrag, q: Mapping[str, int]) -> frozenset[str]:
+    """Folgen des Eintrags mit Box-Kopie, für die der Filter die Kopie holt: in ``kopien`` und ``stuecke.json`` in der Quellenliste (P29)."""
+    return frozenset(f for f in (e.kopien or ()) if kp.stuecke_pfad(f) in q)
+
+
+def _schluessel_eintrag(e: Eintrag, q: Mapping[str, int], aktiv_ordner: frozenset[str] | None = None) -> tuple[dict[str, int], list[str]]:
+    """Dateien (relativ zum Ordner -> Bytes) die der Eintrag aus der Quelle braucht, und die Folgen, die auf der Quelle fehlen.
+
+    Schneller Start (5.3, P5): Je Folge mit Kopie (``aktive_folgen``) zählen **nur die Stücke** (``.box/<folge>/…``), nie das Original und nie fremde Kopien.
+    Sonst ist ``.box/`` nie Teil dessen, was die Box holt (der Filter sperrt es)."""
+    # CB-6: Was der Filter tut, entscheidet die Vereinigung der Einträge des Ordners (``fasse_zusammen``), nicht der einzelne Eintrag
+    aktiv = aktive_folgen(e, q) | (aktiv_ordner or frozenset())
     if e.folgen is None:
-        return dict(q), []
-    aus: dict[str, int] = {}
+        aus = {r: b for r, b in q.items() if not _kopie_datei(r) and not any(_passt_zu_folge(r, f) for f in aktiv)}
+        for f in aktiv:
+            pre = kp.kopie_pfad(f) + "/"
+            aus.update({r: b for r, b in q.items() if r.startswith(pre)})
+        return aus, []
+    aus = {}
     if "serie.json" in q:
         aus["serie.json"] = q["serie.json"]
     fehlend: list[str] = []
     for f in e.folgen:
+        if f in aktiv:
+            pre = kp.kopie_pfad(f) + "/"
+            aus.update({r: b for r, b in q.items() if r.startswith(pre)})
+            continue
         treffer = {r: b for r, b in q.items() if _passt_zu_folge(r, f)}
         if not treffer:
             fehlend.append(f)
         aus.update(treffer)
     return aus, fehlend
+
+
+KOPIE_OHNE_EINTRAG_S = 24 * 3600  # 5.4, P21: „Kopie ohne Eintrag“ wird erst gelöscht, wenn die Folge so lange nicht in ``kopien`` stand
+
+
+def _original_bytes(dat: Mapping[str, int], folge: str) -> int:
+    return sum(b for r, b in dat.items() if _passt_zu_folge(r, folge))
 
 
 def rechne_plan(
@@ -426,14 +483,25 @@ def rechne_plan(
     fest: Iterable[str] = (),
     *,
     nur_ohne_loeschen: bool = False,
+    kopien_lokal: Mapping[str, Mapping[str, kp.Stuecke]] | None = None,
+    ohne_seit: Mapping[str, float] | None = None,
+    wall: float | None = None,
+    _kopie_positionen: frozenset[int] | None = None,
+    _tiefe: int = 0,
 ) -> Plan:
     """Der Plan nach 5.2.
 
     ``frei``: freier Platz (``f_bavail × f_frsize``). ``fest``: Ordner der spielenden Serie und der Warteschlange: sie sind nicht löschbar und
     fallen aus Kapazität und Summe heraus (G2-11), ihr Platz steckt schon nicht in ``frei``.
     ``nur_ohne_loeschen`` (O5 neu, beim Warten auf Bestätigung): nur die Stufe ``tobie``, Kapazität ist nur ``frei``,
-    keine Löschliste."""
+    keine Löschliste.
+
+    Schneller Start (``schneller-start.md`` 5.3, 5.4): ``kopien_lokal`` sind die lokal gelesenen, gültigen ``stuecke.json`` (``kopie.lies_kopien_lokal``);
+    ohne sie (alte Aufrufer, Tests) gibt es keine „vollständigen“ Kopien und keine Löscharten ``r`` und ``k``, außer ``k`` für abgewählte Folgen.
+    ``ohne_seit``: ``ordner/folge`` -> Wanduhr, seit der die Folge nicht mehr in ``kopien`` steht (``stand.ohne_kopie_seit``); ``wall``: jetzt, **nur bei
+    sicherer Uhr** (``None``: die 24 Stunden laufen nicht ab, P53)."""
     fest = set(fest)
+    kopien_lokal = kopien_lokal or {}
     plan = Plan()
     # 1. Quelle je Eintrag
     q_je_ordner: dict[str, dict[str, int] | None] = {}
@@ -444,13 +512,18 @@ def rechne_plan(
     # AW3-Annahme: ``nicht_gefunden`` zählt weder zu ``weggelassen_anzahl`` noch zu ``fehlt_mb`` (eigener Zähler ``nicht_gefunden_anzahl``). Fehlt nur ein Teil eines
     # Folgen-Ziels, zählt der Eintrag dort mit und wird für den Rest trotzdem geholt.
     brauchbar: list[tuple[Eintrag, dict[str, int]]] = []
+    akt_ordner: dict[str, frozenset[str]] = {}  # CB-6: ``ordner`` -> aktive Kopien aller Einträge des Ordners
+    for e in auswahl.eintraege:
+        qa = q_je_ordner[e.ordner]
+        if qa is not None and e.kopien and (_kopie_positionen is None or e.position in _kopie_positionen):
+            akt_ordner[e.ordner] = akt_ordner.get(e.ordner, frozenset()) | aktive_folgen(e, qa)
     for e in auswahl.eintraege:
         q = q_je_ordner[e.ordner]
         if q is None:
             plan.nicht_gefunden.append(e)
             plan.geschuetzt_ordner.add(e.ordner)
             continue
-        dateien, fehlend = _schluessel_eintrag(e, q)
+        dateien, fehlend = _schluessel_eintrag(e, q, akt_ordner.get(e.ordner))
         if fehlend:
             if e.folgen is not None:
                 for f in fehlend:
@@ -461,6 +534,14 @@ def rechne_plan(
                 continue
             plan.nicht_gefunden.append(e)  # ein Teil fehlt: der Rest wird behandelt wie jeder Eintrag
         brauchbar.append((e, dateien))
+
+    def kopie_fertig(o: str, f: str, q: Mapping[str, int]) -> bool:
+        """Die lokale Kopie ist vollständig **und** gleich der Kopie auf der Quelle (``stuecke.json`` und alle Stücke gleich groß, P50)."""
+        st = kopien_lokal.get(o, {}).get(f)
+        dat = lokal.get(o, {})
+        if st is None or not kp.kopie_vollstaendig(f, st, dat):
+            return False
+        return all(q.get(p) == dat.get(p) for p in (kp.stuecke_pfad(f), *kp.stuecke_tracks(f, st)))
 
     # 3. Kapazität: frei + lokale Größe alles Löschbaren
     unloeschbar_ordner = set(fest) | plan.geschuetzt_ordner | set(auswahl.geschuetzt)
@@ -488,10 +569,18 @@ def rechne_plan(
         if nur_ohne_loeschen and e.grund not in UEBERSPRINGEN:
             continue  # beim Warten nur ``tobie``
         schl = {(e.ordner, r): b for r, b in dateien.items()}
+        lokal_ordner = lokal.get(e.ordner, {})
+        # Spitzenbedarf beim Umstieg (5.3, B12): Das Original einer Folge, deren Kopie noch nicht vollständig ist, bleibt liegen und gibt keinen Platz frei;
+        # die Kopie muss zusätzlich passen. Es zählt wie die übrigen Dateien des Eintrags (bleibt aber schon lokal, also ohne Bedarf).
+        q_e = q_je_ordner[e.ordner] or {}
+        for f in aktive_folgen(e, q_e) | akt_ordner.get(e.ordner, frozenset()):
+            if (e.folgen is not None and f not in e.folgen) or not any(_passt_zu_folge(r, f) for r in q_e):
+                continue
+            if not kopie_fertig(e.ordner, f, q_e):
+                schl.update({(e.ordner, r): b for r, b in lokal_ordner.items() if _passt_zu_folge(r, f)})
         neu_schl = {k: b for k, b in schl.items() if k not in gezaehlt}
         ist_fest = e.ordner in fest
         soll = 0 if ist_fest else sum(neu_schl.values())
-        lokal_ordner = lokal.get(e.ordner, {})
         lokal_e = 0 if ist_fest else sum(lokal_ordner[r] for (_o, r) in neu_schl if r in lokal_ordner)
         bedarf = max(0, soll - lokal_e)
         if streng_aus:
@@ -506,7 +595,8 @@ def rechne_plan(
             bedarf_summe += bedarf
             gezaehlt |= set(schl)
             for k, b in schl.items():
-                plan.dateien[k] = b
+                if k[1] in dateien:  # das gehaltene Original gehört nicht zu dem, was die Box holt
+                    plan.dateien[k] = b
             continue
         # passt nicht
         plan.weggelassen.append(e)
@@ -521,6 +611,19 @@ def rechne_plan(
                 plan.weggelassen_ab = e.position
     plan.bedarf_bytes = bedarf_summe
     plan.umfang = fasse_zusammen(plan.genommen)
+    # CB-6: Der Filter kennt nur die genommenen Einträge; zählt der Plan das Original wegen eines weggelassenen Eintrags mit ``kopien`` nicht mit, rechnet er noch einmal
+    if _tiefe < 3:
+        benutzt = frozenset(e.position for e in auswahl.eintraege if e.kopien and q_je_ordner.get(e.ordner) is not None) if _kopie_positionen is None else _kopie_positionen
+        genommen = frozenset(e.position for e in plan.genommen if e.kopien)
+        if genommen != benutzt:
+            return rechne_plan(
+                auswahl, quelle, lokal, frei, reserve, fest, nur_ohne_loeschen=nur_ohne_loeschen, kopien_lokal=kopien_lokal, ohne_seit=ohne_seit, wall=wall,
+                _kopie_positionen=genommen, _tiefe=_tiefe + 1,
+            )
+    for e in plan.genommen:
+        akt = aktive_folgen(e, q_je_ordner[e.ordner] or {})
+        if akt:
+            plan.kopie_aktiv[e.ordner] = plan.kopie_aktiv.get(e.ordner, frozenset()) | akt
     if nur_ohne_loeschen:
         return plan
 
@@ -564,16 +667,74 @@ def rechne_plan(
             a_liste.append(Einheit(o, None, gesamt, "a", spaet))
     a_liste.sort(key=lambda u: (-u.bytes, u.name))
     b_liste.sort(key=lambda u: (-u.position, -u.bytes, u.name))  # niedrigster Vorrang zuerst, größte zuerst
-    # nur so viel Weggelassenes, wie der Bedarf verlangt (5.2 Punkt 5 b)
-    fehlt = bedarf_summe + reserve - frei - sum(u.bytes for u in a_liste)
+    r_liste, k_liste = _kopie_einheiten(plan, auswahl, lokal, q_je_ordner, kopie_fertig, ohne_seit or {}, wall, spaet)
+    # nur so viel Weggelassenes, wie der Bedarf verlangt (5.2 Punkt 5 b); ersetzte Originale und Kopien ohne Eintrag geben Platz frei, ohne Inhalt zu verlieren
+    fehlt = bedarf_summe + reserve - frei - sum(u.bytes for u in a_liste) - sum(u.bytes for u in r_liste) - sum(u.bytes for u in k_liste)
     gewaehlt: list[Einheit] = []
     for u in b_liste:
         if fehlt <= 0:
             break
         gewaehlt.append(u)
         fehlt -= u.bytes
-    plan.loeschliste = a_liste + gewaehlt
+    plan.loeschliste = a_liste + r_liste + k_liste + gewaehlt
     return plan
+
+
+def _original_vollstaendig(dat: Mapping[str, int], q: Mapping[str, int], folge: str) -> bool:
+    """Das lokale Original der Folge liegt ganz da (CB-8): jede Datei der Quelle ist lokal gleich groß; fehlt die Folge auf der Quelle, genügt ein lokales Original."""
+    lok = {r: b for r, b in dat.items() if _passt_zu_folge(r, folge)}
+    if not lok:
+        return False
+    qf = {r: b for r, b in q.items() if _passt_zu_folge(r, folge)}
+    return all(lok.get(r) == b for r, b in qf.items())
+
+
+def _kopie_einheiten(
+    plan: Plan, auswahl: Auswahl, lokal: Mapping[str, Mapping[str, int]], q_je_ordner: Mapping[str, Mapping[str, int] | None], kopie_fertig,
+    ohne_seit: Mapping[str, float], wall: float | None, spaet: int,
+) -> tuple[list[Einheit], list[Einheit]]:
+    """Die Löscharten je **Folge** (5.4, P20, P38): ``r`` (ersetztes Original) und ``k`` (Kopie ohne Eintrag). Weder ``fest`` noch ``unloeschbar_ordner`` schützen sie
+    (sonst bliebe das Original im Ordner des aufliegenden Tobies für immer liegen); es schützt nur der MPD-Pfadvergleich in ``Sync._loesche_einheit``.
+    Nur Ordner der genommenen Einträge (die Quelle liefert sie, ihr Ordner bleibt).
+
+    ``k`` **sofort** nur, wenn die Folge in keinem Eintrag der Auswahl mehr steht (P21) und die Auswahl nicht ``gekuerzt`` ist (CB-1: sonst kann sie nur abgeschnitten sein);
+    sonst nach 24 Stunden, und nur bei vollständigem lokalem Original (CB-8)."""
+    r_liste: list[Einheit] = []
+    k_liste: list[Einheit] = []
+    for o, zu in plan.umfang.items():
+        dat = lokal.get(o)
+        q = q_je_ordner.get(o)
+        if not dat or q is None:
+            continue
+        # r: das Original einer Folge mit Kopie, sobald die Kopie lokal vollständig ist; nur eine Original-Datei (CB-9), nie einen Ordner
+        for f in sorted(plan.kopie_aktiv.get(o, ())):
+            if (o, f) in plan.geschuetzt_folgen or not kopie_fertig(o, f, q):
+                continue
+            if f not in dat or any(r.startswith(f + "/") for r in dat):
+                continue
+            gross = _original_bytes(dat, f)
+            if gross > 0:
+                r_liste.append(Einheit(o, f, gross, "r", spaet))
+        # k: ``.box/<folge>/`` einer Folge, die nicht (mehr) in ``kopien`` steht
+        kopie_folgen = sorted({r.split("/")[1] for r in dat if r.startswith(kp.KOPIE_ORDNER + "/") and r.count("/") >= 2})
+        for f in kopie_folgen:
+            if f in zu.kopien or (o, f) in plan.geschuetzt_folgen:
+                continue
+            gross = sum(b for r, b in dat.items() if r.startswith(kp.kopie_pfad(f) + "/"))
+            schluessel = f"{o}/{f}"
+            in_auswahl = any(e.ordner == o and (e.folgen is None or f in e.folgen) for e in auswahl.eintraege)
+            if not in_auswahl:
+                if not auswahl.gekuerzt:
+                    k_liste.append(Einheit(o, kp.kopie_pfad(f), gross, "k", spaet))
+                continue
+            if _original_vollstaendig(dat, q, f):  # das Original liegt lokal ganz da: die Kopie wartet 24 Stunden
+                plan.kopie_wartet.add(schluessel)
+                seit = ohne_seit.get(schluessel)
+                if wall is not None and seit is not None and wall - seit >= KOPIE_OHNE_EINTRAG_S:
+                    k_liste.append(Einheit(o, kp.kopie_pfad(f), gross, "k", spaet))
+    r_liste.sort(key=lambda u: (-u.bytes, u.name))
+    k_liste.sort(key=lambda u: (-u.bytes, u.name))
+    return r_liste, k_liste
 
 
 # --------------------------------------------------------------------------
@@ -613,22 +774,50 @@ def maskiere(name: str, ende: bool = True) -> str:
     return m
 
 
+def kopie_regeln(ordner: str, aktiv: Iterable[str]) -> list[str]:
+    """Filterzeilen eines Serien-Ordners für die Box-Kopien (``schneller-start.md`` 5.2): **eine** gemeinsame Hilfe für den Hauptteil (``baue_filter``) und die Ziel-Phase (P3).
+
+    ``aktiv``: die Folgen mit Kopie, deren ``stuecke.json`` in der Quellenliste des Laufs steht (``aktive_folgen``, P29); für jede andere gilt das Original wie ohne ``kopien``.
+    Die Zeilen stehen **nach** den festen Ausschlüssen und **vor** den Includes der Serie; die letzte sperrt ``.box/`` für alles, was nicht aktiv ist
+    (fremde, halbe und ``@``-Kopien nie holen) und steht **immer** da, auch ohne ``aktiv``::
+
+        - /<ordner>/<folge>              je aktive Folge: das Original nicht holen
+        + /<ordner>/.box/                (nur mit aktiven Folgen)
+        + /<ordner>/.box/<folge>/***     je aktive Folge
+        - /<ordner>/.box/***
+    """
+    m = maskiere(ordner)
+    folgen = sorted(set(aktiv))
+    zeilen = [f"- /{m}/{maskiere(f)}" for f in folgen]
+    if folgen:
+        zeilen.append(f"+ /{m}/{kp.KOPIE_ORDNER}/")
+        zeilen += [f"+ /{m}/{kp.KOPIE_ORDNER}/{maskiere(f, ende=False)}/***" for f in folgen]
+    zeilen.append(f"- /{m}/{kp.KOPIE_ORDNER}/***")
+    return zeilen
+
+
 def baue_filter(
     ausschluesse: Sequence[str],
     nie: Sequence[str],
     spielende: Sequence[str],
     umfang: Mapping[str, Zusammen],
+    kopie_aktiv: Mapping[str, Iterable[str]] | None = None,
 ) -> str:
     """Alle Regeln in fester Reihenfolge (GB-1, G2-9): (1) spielende Datei, (2) ``AUSSCHLUESSE``, (3) ``NIE_AUF_DIE_BOX``,
     (4) Includes der Auswahl, (5) ``- *`` als letzte Regel. Jede Zeile trägt ``+ `` oder ``- ``, damit nie ein ``#`` oder ``;`` am Anfang steht.
 
-    ``spielende``: bereits maskierte Pfade mit ``/`` am Anfang (wie bisher die ``--exclude``-Argumente)."""
+    ``spielende``: bereits maskierte Pfade mit ``/`` am Anfang (wie bisher die ``--exclude``-Argumente).
+
+    ``kopie_aktiv`` („Schneller Start“, 5.2): ``ordner`` -> Folgen mit Kopie (``Plan.kopie_aktiv``). Ist es angegeben (auch leer), steht je Ordner ``kopie_regeln`` vor den
+    Includes der Serie (nach ``+ /<ordner>/``, dort bleibt ``+ /<ordner>/`` für alles unverändert); ohne Angabe (``None``) gibt es keine Kopie-Zeilen (der Filter von früher)."""
     zeilen: list[str] = [f"- {s}" for s in spielende]
     zeilen += [f"- {a}" for a in ausschluesse]
     zeilen += [f"- {n}" for n in nie]
     for o in sorted(umfang):
         z = umfang[o]
         m = maskiere(o)
+        if kopie_aktiv is not None:
+            zeilen += kopie_regeln(o, kopie_aktiv.get(o, ()))
         zeilen.append(f"+ /{m}/")
         if z.ganz:
             zeilen.append(f"+ /{m}/***")
@@ -665,23 +854,36 @@ def schreibe_filter(pfad: Path, text: str) -> None:
 # --------------------------------------------------------------------------
 
 
-def weicht_ab(auswahl: Auswahl, lokal: Mapping[str, Mapping[str, int]], ignoriert: Iterable[str] = ()) -> bool:
+def weicht_ab(
+    auswahl: Auswahl, lokal: Mapping[str, Mapping[str, int]], ignoriert: Iterable[str] = (), kopien_lokal: Mapping[str, Mapping[str, kp.Stuecke]] | None = None,
+) -> bool:
     """Ändert sich der Plan gegenüber der lokalen Bibliothek? Ein ausgewählter Eintrag fehlt, oder ein nicht ausgewählter ist noch da.
 
     ``ignoriert``: Serien-IDs, die der letzte Lauf bewusst weggelassen hat oder auf der Quelle nicht fand (5.5): sie zählen nicht.
-    Bei ``gekuerzt`` ist ein lokaler Ordner außerhalb der Liste Weggelassenes, nicht Abgewähltes."""
+    Bei ``gekuerzt`` ist ein lokaler Ordner außerhalb der Liste Weggelassenes, nicht Abgewähltes.
+
+    Schneller Start (5.3, BX7): Eine Folge in ``kopien`` mit **vollständiger** lokaler Kopie (``kopien_lokal``) zählt als vorhanden, auch wenn ihr Original
+    (als ersetztes Original) gelöscht ist; sonst meldete die Box nach dem Löschen dauernd „weicht ab“."""
     ignoriert = set(ignoriert)
+    kopien_lokal = kopien_lokal or {}
     umfang = fasse_zusammen(e for e in auswahl.eintraege if e.serie not in ignoriert)
     alle_ordner = {e.ordner for e in auswahl.eintraege}
     for o, z in umfang.items():
         dat = lokal.get(o)
         if dat is None:
             return True
+        for f in z.kopien:  # CB-3: eine Folge in ``kopien`` ohne vollständige lokale Kopie (auch wenn das Original da ist) ist eine Abweichung
+            st = kopien_lokal.get(o, {}).get(f)
+            if st is None or not kp.kopie_vollstaendig(f, st, dat):
+                return True
         if not z.ganz:
             if "serie.json" not in dat:
                 return True
             for f in z.folgen:
                 if not any(_passt_zu_folge(r, f) for r in dat):
+                    st = kopien_lokal.get(o, {}).get(f)
+                    if f in z.kopien and st is not None and kp.kopie_vollstaendig(f, st, dat):
+                        continue
                     return True
     if auswahl.gekuerzt:
         return False
@@ -746,6 +948,12 @@ def _pruefe_datei(roh: dict[str, Any]) -> _Datei:
     if isinstance(s, dict):
         for k, v in s.items():
             stand[k] = v
+    # Schneller Start (5.4, P39): ``stand.ohne_kopie_seit`` = ``{"<ordner>/<folge>": "<ISO-Zeit>"}``; Fehlerhaftes fällt weg (die Frist beginnt dann neu)
+    seit = stand.get("ohne_kopie_seit")
+    if seit is not None:
+        stand["ohne_kopie_seit"] = (
+            {k: v for k, v in seit.items() if isinstance(k, str) and _iso_wall(v) is not None} if isinstance(seit, dict) else {}
+        )
     def best_ok(b: object) -> dict[str, Any] | None:
         return b if isinstance(b, dict) and _ganz(b.get("revision")) and _ganz(b.get("bytes_max")) else None
 
@@ -850,6 +1058,38 @@ class AuswahlSpeicher:
                 if e.folgen is not None and e.serie not in ganz:
                     je.setdefault(e.serie, set()).update(e.folgen)
             return {k: frozenset(v) for k, v in je.items()}
+
+    def kopien_je_ordner(self) -> dict[str, frozenset[str]]:
+        """Schneller Start: ``ordner`` -> Folgen mit Box-Kopie laut gespeicherter Auswahl (Vereinigung der Einträge). Für die Bibliothek (5.3); ohne Auswahl leer."""
+        with self._lock:
+            a = self.auswahl
+            if a is None:
+                return {}
+            return {o: z.kopien for o, z in fasse_zusammen(a.eintraege).items() if z.kopien}
+
+    def ohne_kopie_seit(self) -> dict[str, float]:
+        """``ordner/folge`` -> Wanduhr (Unix-Sekunden), seit der die Folge nicht mehr in ``kopien`` steht (``stand.ohne_kopie_seit``, 5.4, P39)."""
+        with self._lock:
+            seit = self.stand.get("ohne_kopie_seit") or {}
+            return {k: t for k, v in seit.items() if (t := _iso_wall(v)) is not None}
+
+    def fuehre_ohne_kopie_nach(self, wartet: Iterable[str], wall: float, zeit_ok: bool) -> bool:
+        """Den Zeitpunkt „nicht in ``kopien`` seit“ nachführen: neue Folgen in ``wartet`` bekommen ``wall`` (**nur** bei ``zeit_ok``, P53), Folgen, die nicht mehr
+        warten (wieder in ``kopien`` oder die Kopie ist weg), fallen weg. Gibt zurück, ob sich etwas geändert hat (der Aufrufer schreibt dann ``speichern``)."""
+        wartet = set(wartet)
+        with self._lock:
+            alt = dict(self.stand.get("ohne_kopie_seit") or {})
+            neu = {k: v for k, v in alt.items() if k in wartet}
+            if zeit_ok:
+                for k in wartet:
+                    neu.setdefault(k, _jetzt_iso(wall))
+            if neu == alt:
+                return False
+            if neu:
+                self.stand["ohne_kopie_seit"] = neu
+            else:
+                self.stand.pop("ohne_kopie_seit", None)
+            return True
 
     def wartet_aktiv(self) -> bool:
         with self._lock:

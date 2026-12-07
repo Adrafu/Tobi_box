@@ -55,6 +55,13 @@ class Serie:
     #: Teilfolgen (W1, ``var/teilfolgen.json``): Name der Folge -> Tracks, die noch nicht da sind (gleiche Pfade wie in ``tracks``).
     #: Eine Folge ohne Eintrag ist vollständig. Bei einer Teilfolge ist ``tracks[folge]`` die **Soll-Liste** aller Tracks.
     fehlende_tracks: Mapping[str, frozenset[str]] = field(default_factory=dict)
+    #: Schneller Start (``schneller-start.md`` 5.3, 6; ``core-interface.md`` 3.8, P46, P48): je Folge die Art der Box-Kopie. **Allein dieser Eintrag sagt, welche Fassung gilt:**
+    #: Hat die Folge einen Eintrag, ist ``tracks[folge]`` die Liste der Stücke (Pfade ``.box/<folge>/<datei>``); ohne Eintrag spielt sie als Original (oder Ordner).
+    kopie_art: Mapping[str, Literal["kapitel", "abschnitte"]] = field(default_factory=dict)
+    #: ``start_s`` je Stück (parallel zu den Stücken aus ``stuecke.json``) für **jede** Folge mit lokaler gültiger ``stuecke.json``, auch wenn gerade das Original spielt
+    start_s: Mapping[str, tuple[float, ...]] = field(default_factory=dict)
+    #: Kapitelnummer je Stück, nur bei ``kopie_art[folge] == "kapitel"``
+    kapitel_nr: Mapping[str, tuple[int, ...]] = field(default_factory=dict)
 
     @property
     def fehlend(self) -> tuple[str, ...]:
@@ -84,6 +91,9 @@ class Ziel:
     folge: str | None = None
     lesezeichen_folge: str | None = field(default=None, compare=False)
     lesezeichen_track: int = field(default=0, compare=False)
+    #: Schneller Start (P36, P47): die **gespeicherte** Position im Original (ohne Rücksprung); ``None``: kein Lesezeichen (oder abgelaufen). Die Ziel-Phase rechnet daraus
+    #: nach ``stuecke.json`` das Stück k und holt k und k+1.
+    lesezeichen_position_s: float | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True, slots=True)

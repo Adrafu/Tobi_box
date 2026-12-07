@@ -449,8 +449,7 @@ class Ha:
         self.ladeschutz = ladeschutz
         self._ls_gesendet: tuple[dict[str, Any], bool | None] | None = None  # Stand im zuletzt veröffentlichten Status
         self._notregel_gesehen = False  # für die Meldung ``akku_faellt_am_strom`` beim Wechsel false -> true
-        if gehoert is not None or auswahl is not None or ladeschutz is not None:
-            status.zusatz = self._zusatz
+        status.zusatz = self._zusatz  # Schneller Start (P41): ``box_faehig`` mit ``boxkopie`` kommt immer
 
     # -- Lebenslauf ----------------------------------------------------------------
 
@@ -590,7 +589,7 @@ class Ha:
 
     def _zusatz(self) -> dict[str, Any]:
         """Zusatzfelder des Status: „Gehört“ (Stufe B) und Auswahl je Box (``speicher_gesamt_mb``, ``auswahl``, ``mqtt-v1.md`` 3.3)."""
-        d: dict[str, Any] = {}
+        d: dict[str, Any] = {"box_faehig": ["boxkopie"]}  # Schneller Start (P41): immer, unabhängig von „Gehört“
         if self.gehoert is not None:
             d.update(self.gehoert_status())
         if self.auswahl is not None:
@@ -607,7 +606,7 @@ class Ha:
         """Die Felder des Status für „Gehört“ (mqtt-v1 3.3): Fähigkeit, Handshake, verworfene Zeilen."""
         if self.gehoert is None:
             return {}
-        return {"box_faehig": ["gehoert"], "gehoert_wartet": self._gehoert_wartet, "gehoert_verworfen": self.gehoert.verworfen}
+        return {"box_faehig": ["gehoert", "boxkopie"], "gehoert_wartet": self._gehoert_wartet, "gehoert_verworfen": self.gehoert.verworfen}
 
     def _discovery_senden(self) -> None:
         d = self.status.als_dict(self.uhr.jetzt(), self._serien(), None)

@@ -111,6 +111,10 @@ class Zustand:
     index: int = 0
     track: int = 0
     position_s: float = 0.0  # im Track
+    #: Schneller Start (6, P25): der letzte Wechsel zu diesem Abschnitt war automatisch (``TrackWechsel``, ``FolgeZuEnde`` mit Teil, Warten am Ende, Lücke); „zurück“ spielt ihn dann von vorn
+    abschnitt_auto: bool = False
+    #: Die zuletzt geladene Bibliothek, **ohne** gehaltene Fassungen (``_fassung_halten``): ``_start`` übernimmt daraus die neue Fassung der Serie (P8, CB-2)
+    serien_neu: tuple[ev.Serie, ...] = ()
     # eben beendete Folge (Serie, Name), nur im Zustand ``beendet`` (für Zurück)
     ende: tuple[str, str] | None = None
     konfig: ev.Konfig | None = None
@@ -275,20 +279,24 @@ def _ziel_fehlt_art(z: Zustand, zuo: ev.Zuordnung | None, jetzt: Jetzt, *, ohne_
         zg = z.zeiger.get(pointer.schluessel(art_, zuo.serie_id, ziel_folge or ""))  # type: ignore[arg-type]
         if zg is None or not zg.datei or (art_ == "folge" and zg.datei != ziel_folge):
             return ev.Ziel(zuo.serie_id, ordner, ziel_folge)  # type: ignore[arg-type]
-        return ev.Ziel(zuo.serie_id, ordner, ziel_folge, zg.datei, 0 if _lesezeichen_abgelaufen(z, zg, jetzt) else zg.track)  # type: ignore[arg-type]
+        abgelaufen = _lesezeichen_abgelaufen(z, zg, jetzt)
+        # Schneller Start (P36, P47): die **gespeicherte** Position im Original; ``None`` bei abgelaufenem Lesezeichen. Hier rechnet der Kern nicht um (die Folge ist nicht lokal).
+        return ev.Ziel(zuo.serie_id, ordner, ziel_folge, zg.datei, 0 if abgelaufen else zg.track, None if abgelaufen else zg.position_s)  # type: ignore[arg-type]
 
     if serie is None or (not serie.folgen and serie.soll):
         return _mit_lesezeichen(serie.ordner if serie is not None else None, folge, art), "serie_fehlt"
     if zuo.typ == "folge" and (zuo.folge is None or zuo.folge not in serie.folgen):
         return _mit_lesezeichen(serie.ordner, folge, art), "folge_fehlt"
     zeiger = z.zeiger.get(pointer.schluessel(art, serie.id, folge or ""))  # type: ignore[arg-type]
-    datei, track = pointer.lesezeichen(serie, art, folge, zeiger)  # type: ignore[arg-type]
+    datei, track = pointer.lesezeichen(serie, art, folge, _fassung(serie, zeiger))  # type: ignore[arg-type]  # lokal umgerechnet (für ``track_fehlt``)
     if datei is None:
         return None
-    if zeiger is not None and zeiger.datei == datei and _lesezeichen_abgelaufen(z, zeiger, jetzt):
+    abgelaufen = zeiger is not None and zeiger.datei == datei and _lesezeichen_abgelaufen(z, zeiger, jetzt)
+    if abgelaufen:
         track = 0  # abgelaufen: die Folge beginnt von vorn
     if datei not in serie.folgen or pointer.track_fehlt(serie, datei, track):
-        return ev.Ziel(serie.id, serie.ordner, folge, datei, track), "lesezeichen"
+        position = zeiger.position_s if (zeiger is not None and zeiger.datei == datei and not abgelaufen) else None
+        return ev.Ziel(serie.id, serie.ordner, folge, datei, track, position), "lesezeichen"
     return None
 
 
@@ -338,10 +346,30 @@ def _serie(z: Zustand, serie_id: str | None) -> ev.Serie | None:
 
 
 def _ort(z: Zustand, serie: ev.Serie, art: str, folge: str | None) -> pointer.Ort | None:
-    """Start-Ort des Ziels am gespeicherten Zeiger (``None``: leere Serie bzw. Folge fehlt)."""
+    """Start-Ort des Ziels am gespeicherten Zeiger (``None``: leere Serie bzw. Folge fehlt). Der Zeiger gilt in der Fassung der Folge (Übertrag und Rückweg, 5.6)."""
     if art == "folge" and folge is not None:
-        return pointer.ort_der_folge(serie, folge, z.zeiger.get(pointer.schluessel("folge", serie.id, folge)))
-    return pointer.ort_am_zeiger(serie, z.zeiger.get(pointer.schluessel("serie", serie.id, "")))
+        return pointer.ort_der_folge(serie, folge, _fassung(serie, z.zeiger.get(pointer.schluessel("folge", serie.id, folge))))
+    return pointer.ort_am_zeiger(serie, _fassung(serie, z.zeiger.get(pointer.schluessel("serie", serie.id, ""))))
+
+
+def _fassung(serie: ev.Serie, zeiger: ev.Zeiger | None) -> ev.Zeiger | None:
+    """Der Zeiger in der Fassung seiner Folge (``pointer.uebertrage_zeiger``); ``None`` bleibt ``None``."""
+    if zeiger is None or zeiger.datei not in serie.folgen:
+        return zeiger
+    return pointer.uebertrage_zeiger(serie, zeiger)
+
+
+def _uebertragen(z: Zustand, serie: ev.Serie, art: str, folge: str | None) -> Zustand:
+    """Der Übertrag ersetzt den Zeiger **im Zustand** beim Laden der Folge, vor ``_lesezeichen`` und ``_rest_regel`` (5.6, P36); Zähler und Zeitstempel bleiben,
+    gespeichert wird bei der nächsten regulären Speicherung."""
+    key = pointer.schluessel("folge" if (art == "folge" and folge is not None) else "serie", serie.id, folge if (art == "folge" and folge is not None) else "")
+    alt = z.zeiger.get(key)
+    neu = _fassung(serie, alt)
+    if alt is None or neu == alt:
+        return z
+    zeiger = dict(z.zeiger)
+    zeiger[key] = neu  # type: ignore[assignment]
+    return replace(z, zeiger=zeiger)
 
 
 def _folge_dauer(serie: ev.Serie, datei: str) -> tuple[float, ...] | None:
@@ -504,11 +532,18 @@ def _start(
     jetzt: Jetzt,
     art: str = "serie",
     folge: str | None = None,
+    auto: bool = False,
 ) -> tuple[Zustand, Ausgabe]:
     """Ziel am Zeiger starten (Zeiger laden, Rücksprung, ``Abspielen``).
 
     ``art="serie"``: Serien-Zeiger der Serie; ``art="folge"``: Folgen-Zeiger der Folge ``folge``.
+    ``auto``: Der Start ist ein automatischer Wechsel (Wiedereinstieg nach dem Warten am Ende, S4): ``abschnitt_auto`` wird gesetzt, sonst gelöscht (6, P25).
     """
+    frisch = next((s for s in z.serien_neu if s.id == serie.id), None)
+    if frisch is not None and frisch != serie:  # CB-2: ab dem nächsten Abspielen gilt die neue Fassung
+        serie = frisch
+        z = replace(z, serien=tuple(frisch if s.id == frisch.id else s for s in z.serien))
+    z = _uebertragen(z, serie, art, folge)
     ort = _ort(z, serie, art, folge)
     if ort is None:
         out: Ausgabe = [
@@ -553,6 +588,7 @@ def _start(
         track=track,
         position_s=position_s,
         letzte_speicherung=jetzt.mono,
+        abschnitt_auto=auto,
         **_MEDIEN_AUS,
         **_STILL_AUS,
     )
@@ -873,7 +909,7 @@ def _warten_ende_am_ende(z: Zustand, grund: str, jetzt: Jetzt) -> tuple[Zustand,
             j = next((i for i in range(z.track + 1, len(tracks)) if not pointer.track_fehlt(serie, z.datei, i)), None)
             if j is not None:
                 befehl, t, p = _abspielen_ort(z, serie, z.datei, j, 0.0, vorgang, z.gen + 1)
-                z = replace(z, gen=z.gen + 1, modus="spielt", ende=None, track=t, position_s=p, letzte_speicherung=jetzt.mono)
+                z = replace(z, gen=z.gen + 1, modus="spielt", ende=None, track=t, position_s=p, letzte_speicherung=jetzt.mono, abschnitt_auto=True)
                 z, sp = _speichern(z, "trackwechsel", jetzt)
                 return z, out + sp + [befehl]
         if z.ziel == "folge":
@@ -1218,7 +1254,7 @@ def _track_wechsel(z: Zustand, e: ev.TrackWechsel, jetzt: Jetzt) -> tuple[Zustan
     n = len(pointer.tracks_von(serie, z.datei)) if serie is not None and z.datei is not None else 0
     if e.serie_id != z.serie_id or e.datei != z.datei or not z.track < e.track < n:
         return z, [_prot("WARNING", "track_wechsel_fremd", "ignoriert", vorgang, serie=e.serie_id, datei=e.datei, track=e.track)]
-    z = replace(z, track=e.track, position_s=0.0)
+    z = replace(z, track=e.track, position_s=0.0, abschnitt_auto=True)  # automatischer Wechsel (P25)
     return _speichern(z, "trackwechsel", jetzt)
 
 
@@ -1258,7 +1294,7 @@ def _folge_zu_ende(z: Zustand, e: ev.FolgeZuEnde, jetzt: Jetzt) -> tuple[Zustand
             if j < len(tracks) and (j == naechst or not holt):
                 # der nächste Track ist da (oder das Holen ist vorbei und hinter der Lücke liegt ein Track): weiter, ohne Ton und ohne Pause
                 befehl, t, p = _abspielen_ort(z, serie, e.datei, j, 0.0, vorgang, z.gen + 1)
-                z, sp = _speichern(replace(z, track=t, position_s=p), "trackwechsel", jetzt)
+                z, sp = _speichern(replace(z, track=t, position_s=p, abschnitt_auto=True), "trackwechsel", jetzt)
                 # der Zustand bleibt, wie er ist (auch ``unbekannt``: die Frist des Lesers läuft weiter, wie bei ``TrackWechsel``)
                 return replace(z, gen=z.gen + 1, letzte_speicherung=jetzt.mono), out + sp + [befehl]
             if holt and j != naechst:
@@ -1436,11 +1472,11 @@ def _springen(z: Zustand, delta: int, jetzt: Jetzt) -> tuple[Zustand, Ausgabe]:
             )
             return z, vorne + warten
     else:
-        sprung = pointer.zurueck(z.datei, z.index, z.track, z.position_s)
+        sprung = pointer.zurueck(z.datei, z.index, z.track, z.position_s, serie=serie, art=z.ziel, abschnitt_auto=z.abschnitt_auto)
     befehl, track, position_s = _abspielen_ort(z, serie, sprung.datei, sprung.track, 0.0, vorgang, z.gen + 1)
     z = replace(z, datei=sprung.datei, index=sprung.index, track=track, position_s=position_s)
     z, sp = _speichern(z, sprung.grund, jetzt)
-    z = _ruhe(z, modus="spielt", letzte_speicherung=jetzt.mono, gen=z.gen + 1)
+    z = _ruhe(z, modus="spielt", letzte_speicherung=jetzt.mono, gen=z.gen + 1, abschnitt_auto=False)  # Vor und Zurück löschen ``abschnitt_auto`` (P25)
     return z, sp + [befehl]
 
 
@@ -1453,7 +1489,7 @@ def _zurueck_nach_ende(z: Zustand, vorgang: str | None, jetzt: Jetzt) -> tuple[Z
     z = replace(z, serie_id=serie.id, datei=name, index=pointer.folgen_von(serie).index(name), track=0, position_s=0.0)
     z, sp = _speichern(z, "zurueck", jetzt)
     befehl, track, position_s = _abspielen_ort(z, serie, name, 0, 0.0, vorgang, z.gen + 1)
-    z = _ruhe(replace(z, track=track, position_s=position_s), modus="spielt", letzte_speicherung=jetzt.mono, gen=z.gen + 1, **_MEDIEN_AUS)
+    z = _ruhe(replace(z, track=track, position_s=position_s), modus="spielt", letzte_speicherung=jetzt.mono, gen=z.gen + 1, abschnitt_auto=False, **_MEDIEN_AUS)
     return z, sp + [befehl]
 
 
@@ -1532,12 +1568,39 @@ def _still_bibliothek(z: Zustand, jetzt: Jetzt) -> tuple[Zustand, Ausgabe]:
     return z, []
 
 
+def _fassung_halten(z: Zustand, alt: tuple[ev.Serie, ...], neu: tuple[ev.Serie, ...]) -> tuple[ev.Serie, ...]:
+    """Die spielende Folge behält ihre Fassung (``schneller-start.md`` 5.3, P8, P32): Wechselt in einer neuen Bibliothek die Fassung der Folge, die gerade spielt (Original
+    gegen Stücke oder umgekehrt), bleiben ihre Tracks, Dauern, ``kopie_art``, ``start_s`` und Kapitel wie in der Bibliothek, mit der sie gestartet wurde. Die neue Fassung
+    gilt ab dem nächsten ``Abspielen`` (``_start``). Gilt, solange MPD die alte Warteschlange hält: ``spielt``, ``unbekannt``, ``pausiert``, ``gehalten`` (CB-2: auch Vor und Zurück
+    in der Pause rechnen auf der gehaltenen Fassung, das Lesezeichen springt nicht)."""
+    if z.modus not in ("spielt", "unbekannt", "pausiert", "gehalten") or z.serie_id is None or z.datei is None:
+        return neu
+    datei = z.datei
+    vorher = next((s for s in alt if s.id == z.serie_id), None)
+    if vorher is None or datei not in vorher.folgen:
+        return neu
+    aus: list[ev.Serie] = []
+    for s in neu:
+        if s.id == z.serie_id and datei in s.folgen and s.kopie_art.get(datei) != vorher.kopie_art.get(datei):
+            def halte(feld: str) -> dict:
+                m = dict(getattr(s, feld))
+                if datei in getattr(vorher, feld):
+                    m[datei] = getattr(vorher, feld)[datei]
+                else:
+                    m.pop(datei, None)
+                return m
+
+            s = replace(s, **{f: halte(f) for f in ("tracks", "dauern", "kopie_art", "start_s", "kapitel_nr", "fehlende_tracks")})
+        aus.append(s)
+    return tuple(aus)
+
+
 def _bibliothek(z: Zustand, e: ev.BibliothekGeladen, jetzt: Jetzt) -> tuple[Zustand, Ausgabe]:
     """Neue Bibliothek. Eigene Zweige für das Warten auf Daten (OÜ-D2) und das Stillsein (OÜ-S9 bis OÜ-S11). W1 (Design 7.2): Wartet die Sitzung und ist das Ziel
     (oder der Track am Zeiger) jetzt da, spielt sie ohne Ton ab dem Lesezeichen (bei ``aus_still`` mit Ton ``holen``, OÜ-W4). Wechselt die Art des fehlenden Ziels
     zu ``nur_lesezeichen``, beginnt die 2-Minuten-Frist (OÜ-W5). ``letzte_datei`` merkt die Zeit der letzten neuen Datei des Ziels."""
     alt = z.serien
-    z = replace(z, serien=e.serien, bibliothek_da=True)
+    z = replace(z, serien=_fassung_halten(z, alt, e.serien), serien_neu=e.serien, bibliothek_da=True)
     if z.wartet_daten is not None:
         return _daten_pruefen(z, jetzt)
     if z.still_grund == "fehlt":
@@ -1550,7 +1613,7 @@ def _bibliothek(z: Zustand, e: ev.BibliothekGeladen, jetzt: Jetzt) -> tuple[Zust
             if _warten_am_ende_bereit(z) and z.figur is not None and z.ziel is not None:
                 serie = _serie(z, z.serie_id)
                 if serie is not None:
-                    return _start(z, serie, z.figur.vorgang, jetzt, z.ziel, z.datei if z.ziel == "folge" else None)
+                    return _start(z, serie, z.figur.vorgang, jetzt, z.ziel, z.datei if z.ziel == "folge" else None, auto=True)
             return z, []
         fertig = _start_nach_warten(z, jetzt)
         if fertig is not None:
@@ -1598,7 +1661,7 @@ def _ziel_holen(z: Zustand, e: ev.ZielHolen, jetzt: Jetzt) -> tuple[Zustand, Aus
         if _warten_am_ende_bereit(z) and z.figur is not None and z.ziel is not None:
             serie = _serie(z, z.serie_id)
             if serie is not None:
-                return _start(z, serie, z.figur.vorgang, jetzt, z.ziel, z.datei if z.ziel == "folge" else None)
+                return _start(z, serie, z.figur.vorgang, jetzt, z.ziel, z.datei if z.ziel == "folge" else None, auto=True)
         return _warten_ende_am_ende(z, "ende", jetzt)
     return _ende_nach_warten(z, jetzt, "ende", e.grund)
 

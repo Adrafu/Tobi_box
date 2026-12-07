@@ -144,7 +144,7 @@ async def test_filter_datei_alle_regeln_in_fester_reihenfolge_je_rsync_neu(rsync
     zeilen = geschrieben[-1].splitlines()
     assert zeilen[0] == "- /a\\[1]\\*/01.mp3"  # (1) spielende Datei zuerst
     ende = zeilen.index("+ /a\\[1]\\*/")
-    assert zeilen[1 : ende] == [f"- {x}" for x in s.AUSSCHLUESSE] + [f"- {x}" for x in s.NIE_AUF_DIE_BOX]  # (2), (3) vor den Includes
+    assert zeilen[1 : ende] == [f"- {x}" for x in s.AUSSCHLUESSE] + [f"- {x}" for x in s.NIE_AUF_DIE_BOX] + ["- /a\\[1]\\*/.box/***"]  # (2), (3) vor den Includes; Schneller Start 5.2: ``- /o/.box/***`` immer
     assert zeilen[ende:] == ["+ /a\\[1]\\*/", "+ /a\\[1]\\*/***", "- *"]  # (4), (5) als letzte Regel
     assert not (d.box / "a[1]*" / "01.mp3").exists()  # die spielende Datei kam nicht (Ausnahme zuerst)
     # Quellen-Lauf: erster rsync, ohne Auswahlregeln, mit den festen Ausschlüssen; Auswahl-Läufe: nur ``--include-from``, keine eigenen ``--exclude``

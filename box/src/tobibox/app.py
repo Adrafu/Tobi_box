@@ -63,6 +63,7 @@ from . import simzustand
 from . import sync as sync_modul
 from . import events as ev
 from .clock import SystemUhr, Uhr
+from . import kopie as kp
 from .auswahl import AuswahlSpeicher, scanne_lokal, weicht_ab
 from .ausgang import Ausgang
 from .dauerspeicher import NAME as DAUERN_DATEI
@@ -335,7 +336,7 @@ class App:
             self.sync = Sync(
                 k.sync, k.pfade.medien, ausgabe=self.ereignisse_ein,
                 aktuelle_datei=haken.aktuelle_datei, einlesen=haken.einlesen,
-                rsync=k.sync.rsync or "rsync",
+                rsync=k.sync.rsync or "rsync", bibliothek_laden=self._bibliothek_neu_laden,
                 auswahl=self.auswahl, playlist_dateien=haken.playlist_dateien,
                 zeit=lambda: (lambda j: (j.wall, j.zeit_ok))(self.uhr.jetzt()),
                 # CB-8: Mit ``[mqtt]`` wartet der erste Sync nach dem Start auf die zurückgehaltene Auswahl, bevor „nie gesehen“ gilt
@@ -756,7 +757,8 @@ class App:
                 if sy.laeuft:  # ein Lauf (Takt, Netz neu) hat während des Scans begonnen
                     self._nachlauf = self._nachlauf or "auswahl_neu"
                     return
-                if not weicht_ab(a, lokal, sp.stand.get("ignoriert", ())):
+                kopien_lokal = await asyncio.to_thread(kp.lies_kopien_lokal, self.konfig.pfade.medien, lokal)
+                if not weicht_ab(a, lokal, sp.stand.get("ignoriert", ()), kopien_lokal=kopien_lokal):
                     eventlog.logge("app", "INFO", "auswahl", "keine_abweichung", daten={"revision": a.revision})
                     return
                 self.befehle.put_nowait((ev.SyncStarten("auswahl_neu"), self.uhr.jetzt().mono))
@@ -826,13 +828,13 @@ class App:
             return bool(st.get("weggelassen_anzahl") or st.get("nicht_gefunden_anzahl"))
         return ziel[0] in set(st.get("ignoriert", ()))
 
-    async def _bibliothek_neu_laden(self) -> None:
+    async def _bibliothek_neu_laden(self) -> bool:
         """Medienordner neu lesen und als ``BibliothekGeladen`` in die Ereignisschleife geben (nach einem Lauf, der etwas geholt oder gelöscht hat).
 
         W1-3 (6.2): Eine Anforderung während eines Ladens wird **gemerkt** und danach nachgeholt (früher verworfen); das Laden läuft nie neben einem Teilladen."""
         if self._bibliothek_laedt:
             self._neu_laden_gemerkt = True  # sie liest den Stand von jetzt noch einmal, wenn dieses Laden fertig ist
-            return
+            return False  # ``sync`` (``r``-Durchgang) wartet darauf nicht: das Ersetzen kommt im nächsten Lauf
         self._bibliothek_laedt = True
         try:
             while True:
@@ -845,6 +847,7 @@ class App:
             eventlog.logge("app", "INFO", "bibliothek", "abgebrochen")  # Dienst endet während des Neuladens
         finally:
             self._bibliothek_laedt = False
+        return True
 
     def _mpd_offen_merken(self, ordner: tuple[str, ...]) -> None:
         """``bei_mpd_offen`` von ``sync`` (vor dem letzten Ereignis des Laufs): diese Ordner hat MPD nach dem Holen noch nicht ganz eingelesen."""
@@ -880,7 +883,7 @@ class App:
     async def _lade_voll(self) -> None:
         """Das volle Laden (unter ``_lade_sperre``)."""
         bib = await asyncio.to_thread(
-            library.lade_bibliothek, self.konfig.pfade.medien, folgen_ziele=self.auswahl.folgen_ziele(),
+            library.lade_bibliothek, self.konfig.pfade.medien, folgen_ziele=self.auswahl.folgen_ziele(), kopien=self.auswahl.kopien_je_ordner(),
             dauern=self.dauern, abbruch=self._abbruch_laden, teilfolgen=self.teilfolgen_pfad,
         )
         await self._mpd_offen_einlesen()  # ``BibliothekGeladen`` zeigt nie Dateien, die MPD nicht kennt (nach dem Lesen, vor dem Veröffentlichen)
@@ -935,7 +938,7 @@ class App:
         try:
             async with self._lade_sperre:
                 bib = await asyncio.to_thread(
-                    library.lade_teil, self.konfig.pfade.medien, ordner, self.bibliothek, folgen_ziele=self.auswahl.folgen_ziele(),
+                    library.lade_teil, self.konfig.pfade.medien, ordner, self.bibliothek, folgen_ziele=self.auswahl.folgen_ziele(), kopien=self.auswahl.kopien_je_ordner(),
                     dauern=self.dauern, abbruch=self._abbruch_laden, teilfolgen=self.teilfolgen_pfad,
                 )
                 if bib is None:
@@ -1439,7 +1442,7 @@ class App:
         raeume_auf(self.konfig.pfade.zustand)  # Reste halber Schreibvorgänge: nur hier, nie zur Laufzeit
         await asyncio.to_thread(self.auswahl.laden)  # ``var/auswahl.json``: auch ohne Netz (5.1); vor der Bibliothek (B4: Folgen-Ziele)
         self.bibliothek = await asyncio.to_thread(
-            library.lade_bibliothek, self.konfig.pfade.medien, folgen_ziele=self.auswahl.folgen_ziele(),
+            library.lade_bibliothek, self.konfig.pfade.medien, folgen_ziele=self.auswahl.folgen_ziele(), kopien=self.auswahl.kopien_je_ordner(),
             dauern=self.dauern, abbruch=self._abbruch_laden, teilfolgen=self.teilfolgen_pfad,
         )
         self.outbox.laden()  # offene Meldungen (unknown.json) bleiben über den Neustart

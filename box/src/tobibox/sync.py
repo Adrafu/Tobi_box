@@ -59,11 +59,12 @@ import signal
 import subprocess
 import time
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from . import events as ev
+from . import kopie as kp
 from .auswahl import (
     LOESCHEN_PRAEFIX,
     TEILDATEI_ALTER_S,
@@ -77,6 +78,7 @@ from .auswahl import (
     rechne_plan,
     scanne_lokal,
     schreibe_filter,
+    kopie_regeln,
     stand_aus_plan,
     ueber_grenze,
     MIN_MEDIEN_BYTES,
@@ -304,6 +306,8 @@ class _Schritt:
     dateien: list[tuple[str, int]]
     #: läuft auch, wenn alles da zu sein scheint (der letzte Schritt holt auch, was die Soll-Dateien nicht kennen)
     immer: bool = False
+    #: Filterzeilen vor den Includes (die Kopie-Zeilen von ``kopie_regeln``); nur Schritte, die ganze Ordner holen
+    vor: list[str] = field(default_factory=list)
 
 
 class _Abbruch(Exception):
@@ -345,6 +349,7 @@ class Sync:
         bei_datei_da: DateiDaHaken | None = None,
         bei_ziel_ende: ZielEndeHaken | None = None,
         bei_mpd_offen: Callable[[tuple[str, ...]], Any] | None = None,
+        bibliothek_laden: Callable[[], Any] | None = None,
     ) -> None:
         self.konfig = konfig
         self.medien = Path(medien).absolute()
@@ -360,6 +365,7 @@ class Sync:
         self._ausgabe = ausgabe
         self._aktuelle_datei = aktuelle_datei
         self._einlesen = einlesen
+        self._bibliothek_laden = bibliothek_laden  # CB-4: ``app`` lädt die Bibliothek, bevor ein ersetztes Original verschwindet
         self._rsync = rsync
         self._zusatz = tuple(zusatz)  # nur für Tests (z. B. ``--bwlimit``)
         self._freier_platz_gegeben = freier_platz
@@ -390,6 +396,7 @@ class Sync:
         self._ziel_abbruch_ok = False  # „Abbruch für ein Ziel erlaubt“: eine zusammenhängende Spanne, siehe ``ziel_abbruch_erlaubt``
         self._ziel_ende_offen = False  # die Ziel-Phase hat ihr ``ende`` noch nicht gemeldet
         self._ziel_neu = 0  # in der Ziel-Phase übertragene Dateien
+        self._kopien_lokal: dict[str, dict[str, kp.Stuecke]] = {}  # Schneller Start: lokal gelesene ``stuecke.json`` des laufenden Plans (``ordner -> folge``)
         self._ziel_gemeldet: set[str] = set()  # Pfade (relativ zum Medienordner), für die ``bei_datei_da`` schon kam oder die schon vor der Ziel-Phase da waren
         self._feste_ziele: tuple[str, ...] = ()  # Ordner, die beim Vorab-Löschen und Aufräumen fest sind (liegender Tobie, offenes Ziel)
         self._geloescht = 0  # gelöscht im laufenden Lauf (rsync und Aufräumen); auch nach einem Abbruch gemeldet
@@ -769,7 +776,7 @@ class Sync:
         await asyncio.to_thread(self._bereite_vor)
 
         # 1. Quelle prüfen
-        code, aus, fehl = await self._rsync_lauf(self._basis(["--list-only", "-r"]), lies=True)
+        code, aus, fehl = await self._rsync_lauf(self._basis(["--list-only", "-r"], [kp.KOPIE_ORDNER]), lies=True)
         self._pruefe_abbruch()
         if code != 0:
             raise _Abbruch(self._grund_aus_code(code, fehl), fehl[-300:])
@@ -779,7 +786,7 @@ class Sync:
         # 2. Trockenlauf: Löschungen und Größe
         ausnahmen, auskunft1 = await self._spielende_auskunft()
         code, aus, fehl = await self._rsync_lauf(
-            self._basis(["-i", "--stats", "--delete", "--dry-run"], ausnahmen), lies=True
+            self._basis(["-i", "--stats", "--delete", "--dry-run"], [kp.KOPIE_ORDNER, *ausnahmen]), lies=True
         )
         self._pruefe_abbruch()
         if code not in (0, _VANISHED):
@@ -811,7 +818,7 @@ class Sync:
         else:
             logge("sync", "WARNING", "sync", "holen_ohne_delete", daten={"grund": "mpd_ohne_auskunft"})
         optionen += [f"--partial-dir={self.partial_dir}", f"--temp-dir={self.temp_dir}"]
-        neu = await self._rsync_holen(self._basis(optionen, ausnahmen))
+        neu = await self._rsync_holen(self._basis(optionen, [kp.KOPIE_ORDNER, *ausnahmen]))  # P35: der Spiegelmodus kennt keine Box-Kopien
 
         # 4. MPD neu einlesen lassen (erst jetzt, nicht beim Start)
         if self._einlesen is not None:
@@ -961,7 +968,7 @@ class Sync:
         """Auswahl-Löschgrenze (5.4): mehr als 25 % der Medien-Bytes je Lauf oder je 24 Stunden (nur bei ``zeit_ok``). ``None``: erlaubt,
         sonst ``(wartet, namen)``. Die Bestätigung gilt als Obergrenze (Namensmenge und ``bytes`` + 2 %)."""
         a = sp.auswahl
-        loesch = plan.loesch_bytes
+        loesch = plan.loesch_bytes_grenze  # Schneller Start (P28): ohne die ersetzten Originale (``r``), der Inhalt bleibt als Kopie erhalten
         nenner = medien_bytes(lokal)
         if not plan.loeschliste or loesch == 0 or nenner < MIN_MEDIEN_BYTES:
             return None
@@ -970,7 +977,7 @@ class Sync:
             ueber = ueber_grenze(sp.geloescht_letzte_24h(wall) + loesch, nenner)
         if not ueber:
             return None
-        namen = [u.name for u in plan.loeschliste]
+        namen = [u.name for u in plan.loeschliste if u.art != "r"]
         best = sp.bestaetigt_fuer(a.revision, "auswahl")
         if best is not None and set(namen) <= set(best.get("ordner", [])) and loesch <= best["bytes_max"]:
             return None
@@ -981,7 +988,7 @@ class Sync:
 
         Gibt zurück, ob MPD Auskunft über die spielende Datei gab (CB-1): Ohne Auskunft fehlt die Ausnahme im Filter, und der rsync-Lauf darf nicht löschen."""
         ausnahmen, auskunft = await self._spielende_auskunft()
-        text = baue_filter(AUSSCHLUESSE, NIE_AUF_DIE_BOX, ausnahmen, plan.umfang)
+        text = baue_filter(AUSSCHLUESSE, NIE_AUF_DIE_BOX, ausnahmen, plan.umfang, plan.kopie_aktiv)
         await asyncio.to_thread(schreibe_filter, sp.filter_pfad, text)
         return auskunft
 
@@ -1015,7 +1022,8 @@ class Sync:
             if z.ganz:
                 n += len(dat)
             else:
-                n += sum(1 for r in dat if r == "serie.json" or any(r == f or r.startswith(f + "/") for f in z.folgen))
+                n += sum(1 for r in dat if r == "serie.json" or any(r == f or r.startswith(f + "/") for f in z.folgen)
+                         or any(r.startswith(kp.kopie_pfad(f) + "/") for f in z.kopien))
         return n
 
     @staticmethod
@@ -1031,7 +1039,9 @@ class Sync:
         self._pruefe_abbruch_aufraeumen()
         if not self._revision_gilt(sp, revision):
             raise _NeueRevision
-        if u.ordner in self._feste_ziel_ordner():  # W1 (5.4): das Ziel eines liegenden Tobies und das offene Ziel bleiben stehen (jedes Mal neu gelesen)
+        # Schneller Start (5.4, P20): ``r`` und ``k`` gelten je Folge; die festen Ziele schützen sie **nicht** (sonst bliebe das Original im Ordner des aufliegenden
+        # Tobies für immer liegen). Es schützt nur der Vergleich mit den Pfaden von MPD unten.
+        if u.art not in ("r", "k") and u.ordner in self._feste_ziel_ordner():  # W1 (5.4): das Ziel eines liegenden Tobies und das offene Ziel bleiben stehen (jedes Mal neu gelesen)
             logge("sync", "INFO", "aufraeumen", "geschuetzt", daten={"ordner": u.name, "grund": "ziel"})
             return False
         try:
@@ -1048,7 +1058,7 @@ class Sync:
         if ok:
             self._geloescht += 1
             wall, zeit_ok = self._zeit()
-            if zeit_ok:
+            if zeit_ok and u.art != "r":  # ``r`` kommt nicht ins 24-Stunden-Protokoll (P28): der Inhalt bleibt als Kopie erhalten
                 # AW3-Annahme: Auch bestätigte Löschungen stehen im 24-Stunden-Protokoll (sie zählen für den nächsten Lauf mit).
                 sp.protokolliere_loeschen(u.bytes, wall)
                 try:  # CB-10: sofort sichern, damit ein harter Ausfall (Strom) die schon gelöschten Bytes nicht vergisst
@@ -1074,6 +1084,9 @@ class Sync:
             logge("sync", "WARNING", "aufraeumen", "umbenennen_fehler", daten={"ordner": ascii(u.name), "detail": repr(fehler)})
             return False
         _entferne_pfad(ziel)
+        if u.art == "k":  # Schneller Start: ein leerer ``.box/`` bleibt nicht liegen
+            with contextlib.suppress(OSError):
+                (self.medien / u.ordner / kp.KOPIE_ORDNER).rmdir()
         return True
 
     async def _durchfuehren_auswahl(self, sp: AuswahlSpeicher) -> tuple[int, int, int]:
@@ -1099,8 +1112,14 @@ class Sync:
         fest_gruende, mpd_ok = await self._fest_ordner()
         fest = set(fest_gruende)
         lokal = await asyncio.to_thread(scanne_lokal, self.medien)
+        self._kopien_lokal = await asyncio.to_thread(kp.lies_kopien_lokal, self.medien, lokal)  # Schneller Start: „vollständig“ prüft die lokale ``stuecke.json`` (P38)
         frei, _gesamt = self._platz()
-        plan = rechne_plan(a, quelle, lokal, frei, reserve, fest)
+        plan = rechne_plan(
+            a, quelle, lokal, frei, reserve, fest,
+            kopien_lokal=self._kopien_lokal, ohne_seit=sp.ohne_kopie_seit(), wall=wall if zeit_ok else None,
+        )
+        if sp.fuehre_ohne_kopie_nach(plan.kopie_wartet, wall, zeit_ok):  # 5.4 (P21, P39): seit wann steht die Folge nicht mehr in ``kopien``?
+            await asyncio.to_thread(sp.speichern)
         # B6 (02.12.): Ein abgewählter Ordner, den MPD gerade braucht, bleibt stehen; die Zeile sagt warum (eine je Ordner und Lauf)
         if not a.gekuerzt:
             in_auswahl = {e.ordner for e in a.eintraege} | set(a.geschuetzt) | plan.geschuetzt_ordner
@@ -1178,7 +1197,7 @@ class Sync:
 
             # 8. Aufräumen: der Rest des Abgewählten
             for u in plan.loeschliste:
-                if u.art == "a" and u.name not in erledigt:
+                if u.art in ("a", "r", "k") and u.name not in erledigt:  # ``r`` und ``k`` am Ende wie ``a`` (5.4)
                     await self._loesche_einheit(sp, u, a.revision)
         except _NeueRevision:
             veraltet = True
@@ -1190,9 +1209,43 @@ class Sync:
                 await self._einlesen_gelaufen()
             except Exception as fehler:  # noqa: BLE001
                 logge("sync", "WARNING", "mpd_einlesen", "fehler", daten={"detail": repr(fehler)})
+        if not veraltet and plan.kopie_aktiv:
+            # CB-4: Kopien, die dieser Lauf erst fertig geholt hat, ersetzen jetzt ihr Original (5.4 ``r``): erst wenn die Bibliothek die Kopie als Fassung kennt
+            try:
+                await self._ersetze_originale(sp, a, quelle, fest, reserve, erledigt)
+            except _NeueRevision:
+                veraltet = True
+                logge("sync", "INFO", "auswahl", "neue_revision_im_lauf", daten={"revision": a.revision})
         if not veraltet:
             await asyncio.to_thread(sp.setze_fertig, a.revision, stand_aus_plan(plan, a))
         return neu, self._geloescht, plan.weggelassen_anzahl
+
+    async def _ersetze_originale(self, sp: AuswahlSpeicher, a, quelle, fest: set[str], reserve: int, erledigt: set[str]) -> None:
+        """Der ``r``-Durchgang nach dem Holen (5.4, CB-4): neu lesen und rechnen (nur ``r``, vollständige und mit der Quelle gleiche Kopien), vorher die Bibliothek neu laden
+        lassen (``bibliothek_laden``), damit eine Sitzung, die jetzt auflegt, schon die Kopie spielt und nicht das Original, das gleich verschwindet."""
+        lokal2 = await asyncio.to_thread(scanne_lokal, self.medien)
+        self._kopien_lokal = await asyncio.to_thread(kp.lies_kopien_lokal, self.medien, lokal2)
+        frei2, _g = self._platz()
+        nach = rechne_plan(a, quelle, lokal2, frei2, reserve, fest, kopien_lokal=self._kopien_lokal)
+        rs = [u for u in nach.loeschliste if u.art == "r" and u.name not in erledigt]
+        if not rs:
+            return
+        if self._bibliothek_laden is not None:
+            try:
+                if await self._bibliothek_laden() is False:
+                    logge("sync", "INFO", "auswahl", "r_naechster_lauf", daten={"grund": "bibliothek_laedt"})
+                    return  # die Bibliothek wird gerade von anderer Stelle geladen: ``r`` kommt im nächsten Lauf
+            except Exception as fehler:  # noqa: BLE001
+                logge("sync", "WARNING", "bibliothek", "laden_vor_r_fehler", daten={"detail": repr(fehler)})
+        vorher = self._geloescht
+        for u in rs:
+            if self._revision_gilt(sp, a.revision):
+                await self._loesche_einheit(sp, u, a.revision)
+        if self._geloescht != vorher and self._einlesen is not None:
+            try:
+                await self._einlesen_gelaufen()
+            except Exception as fehler:  # noqa: BLE001
+                logge("sync", "WARNING", "mpd_einlesen", "fehler", daten={"detail": repr(fehler)})
 
     async def _lauf_wartet(
         self, sp: AuswahlSpeicher, a, plan: Plan, quelle, lokal, fest: set[str], reserve: int, wartet: dict, namen: list[str],
@@ -1207,7 +1260,7 @@ class Sync:
             return 0, self._geloescht, plan.weggelassen_anzahl
         logge("sync", "WARNING", "auswahl", "wartet_auf_bestaetigung", daten={k: wartet[k] for k in ("revision", "bytes", "anzahl", "grund")})
         frei, _gesamt = self._platz()
-        teil = rechne_plan(a, quelle, lokal, frei, reserve, fest, nur_ohne_loeschen=True)
+        teil = rechne_plan(a, quelle, lokal, frei, reserve, fest, nur_ohne_loeschen=True, kopien_lokal=self._kopien_lokal)
         neu = 0
         if teil.genommen:
             _, bytes_noetig = await self._trockenlauf(sp, teil, loeschen=False)
@@ -1255,9 +1308,9 @@ class Sync:
         await self._melde_ziel_ende(grund)
         return self._ziel_neu
 
-    async def _schreibe_ziel_filter(self, includes: Sequence[str], ausnahmen: Sequence[str] = ()) -> None:
+    async def _schreibe_ziel_filter(self, includes: Sequence[str], ausnahmen: Sequence[str] = (), vor: Sequence[str] = ()) -> None:
         """``var/ziel.filter`` (Rechte 600, atomar): Regeln (1) bis (3) wie ``auswahl.filter``, dann nur die Includes des Schritts, dann ``- *`` (5.2)."""
-        zeilen = [f"- {x}" for x in (*ausnahmen, *AUSSCHLUESSE, *NIE_AUF_DIE_BOX)] + list(includes) + ["- *"]
+        zeilen = [f"- {x}" for x in (*ausnahmen, *AUSSCHLUESSE, *NIE_AUF_DIE_BOX)] + list(vor) + list(includes) + ["- *"]
         await asyncio.to_thread(schreibe_filter, self._ziel_filter_pfad, "\n".join(zeilen) + "\n")
 
     async def _ziel_ablauf(self, ziel: ev.Ziel, a) -> str | None:  # noqa: C901 - ein Ablauf, Schritt für Schritt wie im Design
@@ -1275,8 +1328,19 @@ class Sync:
         po = _pat(o)
         oi = [f"+ /{po}/"]
 
+        # Schneller Start (5.5): Folgen mit Kopie holen ihren Start ohne Z0 (Aufruf 1 und 2); ``aktiv``: die Folgen mit gültiger lokaler ``stuecke.json`` (P23, P37)
+        aktiv: dict[str, kp.Stuecke] = {}
+        kopien_f = sorted(f for f in z.kopien if folge_ok(f))
+        if kopien_f:
+            r, aktiv = await self._ziel_kopie_start(ziel, o, kopien_f, folge_ok, reserve)
+            if r is not None:
+                return r
+        # alter Ablauf: nie ``.box/``; das Original einer aktiven Folge nur über ihre Kopie (gemeinsame Regeln, P3). Z0 listet keine Kopie-Dateien.
+        kopie_z = kopie_regeln(o, aktiv)
+        kopie_z0 = [x for x in kopie_z if x.startswith("- ")]
+
         # Z0: Liste des Ziel-Ordners (Namen und Größen). Regel (1), die spielende Datei, gehört nicht in die Liste (sonst fehlte sie in der Soll-Liste).
-        await self._schreibe_ziel_filter(oi + [f"+ /{po}/***"])
+        await self._schreibe_ziel_filter(oi + [f"+ /{po}/***"], vor=kopie_z0)
         code, aus, fehl = await self._rsync_lauf(self.befehl(["--list-only", "-r", "-8"], filter_datei=self._ziel_filter_pfad), lies=True)
         self._pruefe_abbruch()
         if code != 0:
@@ -1285,16 +1349,23 @@ class Sync:
         if not qd:
             return "nicht_auf_nas"
         datei_folgen, ordner_folgen = zerlege_folgen(qd)
-        quelle_folgen = set(datei_folgen) | set(ordner_folgen)
+        quelle_folgen = set(datei_folgen) | set(ordner_folgen) | set(aktiv)  # das Original einer aktiven Folge steht nicht in der Liste
         lokal = await asyncio.to_thread(self._scanne_ordner, o)
-        self._ziel_gemeldet = {f"{o}/{r}" for r in qd if r in lokal}  # was schon da war, kennt die Bibliothek
+        self._ziel_gemeldet.update(f"{o}/{r}" for r in qd if r in lokal)  # was schon da war, kennt die Bibliothek
+        self._ziel_gemeldet.update(  # CB-5: nur Stücke in der Größe aus ``stuecke.json`` (eine alte Fassung gleichen Namens zählt nicht)
+            f"{o}/{kp.kopie_pfad(f, x.datei)}" for f, st in aktiv.items() for x in st.stuecke if lokal.get(kp.kopie_pfad(f, x.datei)) == x.bytes
+        )
 
         def dateien_von(f: str) -> list[tuple[str, int]]:
+            if f in aktiv:
+                return [(f"{o}/{kp.kopie_pfad(f, x.datei)}", x.bytes) for x in aktiv[f].stuecke]
             if f in datei_folgen:
                 return [(f"{o}/{f}", datei_folgen[f])]
             return [(f"{o}/{f}/{n}", b) for n, b in ordner_folgen.get(f, [])]
 
         def inc_folge(f: str) -> list[str]:
+            if f in aktiv:
+                return [f"+ /{po}/{kp.KOPIE_ORDNER}/", f"+ /{po}/{kp.KOPIE_ORDNER}/{_pat(f)}/***"]
             if f in datei_folgen:
                 return [f"+ /{po}/{_pat(f, True)}"]
             return [f"+ /{po}/{_pat(f)}/", f"+ /{po}/{_pat(f)}/***"]
@@ -1348,7 +1419,9 @@ class Sync:
             s = ziel.lesezeichen_track if start == ziel.lesezeichen_folge else 0
 
         schritte: list[_Schritt] = []
-        if start in datei_folgen:
+        if start in aktiv:
+            pass  # der Start einer Kopie-Folge ist schon geholt (``_ziel_kopie_start``)
+        elif start in datei_folgen:
             schritte.append(_Schritt(f"folge {start}", oi + inc_folge(start), dateien_von(start)))
         else:
             tracks = ordner_folgen[start]
@@ -1381,7 +1454,7 @@ class Sync:
         else:
             inc = oi + [f"+ /{po}/serie.json"] + [x for f in soll for x in inc_folge(f)]
             dat = [d for f in soll for d in dateien_von(f)]
-        schritte.append(_Schritt("rest", inc, dat, immer=True))
+        schritte.append(_Schritt("rest", inc, dat, immer=True, vor=kopie_z))
 
         for sch in schritte:
             self._pruefe_abbruch()
@@ -1389,6 +1462,84 @@ class Sync:
             if r is not None:
                 return r
         return None
+
+    def _lies_aktive_kopien(self, ordner: str, folgen: Sequence[str]) -> dict[str, kp.Stuecke]:
+        """Die Folgen mit gültiger lokaler ``stuecke.json`` (Ziel-Phase: „aktiv“ ist, was nach Aufruf 1 lokal vorliegt). Blockierend."""
+        aus: dict[str, kp.Stuecke] = {}
+        for f in folgen:
+            st = kp.lies_stuecke(self.medien / ordner / kp.stuecke_pfad(f))
+            if st is not None:
+                aus[f] = st
+        return aus
+
+    async def _ziel_kopie_start(
+        self, ziel: ev.Ziel, o: str, kopien_f: Sequence[str], folge_ok: Callable[[str], bool], reserve: int,
+    ) -> tuple[str | None, dict[str, kp.Stuecke]]:
+        """Der Start einer Folge mit Box-Kopie ohne Z0 (``schneller-start.md`` 5.5, P22, P23, P37).
+
+        Fall A (Folgen-Tobie ohne Lesezeichen): **ein** Aufruf holt ``serie.json``, ``stuecke.json`` und Stück 1. Fall B: Aufruf 1 holt ``serie.json`` und die ``stuecke.json``
+        aller ``kopien``-Folgen; Aufruf 2 holt Stück k und k+1 (k aus der gespeicherten Position, 5.6). Danach die nächsten Stücke einzeln, dann der Rest der Start-Folge.
+        Rückgabe ``(Grund eines weichen Endes oder None, aktive Kopien)``. Liegt danach keine gültige ``stuecke.json`` der Start-Folge vor (P37), kehrt sie ohne Start
+        zurück: der alte Ablauf holt dann das Original."""
+        po = _pat(o)
+        oi = [f"+ /{po}/"]
+        box = f"+ /{po}/{kp.KOPIE_ORDNER}/"
+        fall_a = ziel.folge is not None and (ziel.lesezeichen_folge not in (None, ziel.folge) or ziel.lesezeichen_position_s is None)
+        inc = oi + [f"+ /{po}/serie.json", box]
+        for f in kopien_f:
+            pf = f"+ /{po}/{kp.KOPIE_ORDNER}/{_pat(f)}/"
+            inc += [pf, f"{pf}{kp.STUECKE_NAME}"]
+            if fall_a and f == ziel.folge:
+                inc += [f"{pf}{_pat(n, True)}" for n in kp.ERSTES_STUECK_NAMEN]
+        r = await self._ziel_schritt(ziel, _Schritt("kopie aufruf 1", inc, [], immer=True), reserve)
+        if r is not None:
+            return r, {}
+        aktiv = await asyncio.to_thread(self._lies_aktive_kopien, o, kopien_f)
+        # Start-Folge wie im alten Ablauf: die Folge des Tobies, sonst die Lesezeichen-Folge, sonst die erste der Reihenfolge
+        if ziel.folge is not None:
+            start = ziel.folge
+        else:
+            sj = await asyncio.to_thread(self._lies_serie_json_lokal, o)
+            if sj is None:
+                return None, aktiv
+            soll = [f for f in dict.fromkeys(sj.folgen) if folge_ok(f)]
+            lf = ziel.lesezeichen_folge
+            start = lf if lf in soll else (soll[0] if soll else None)
+        if start is None or start not in aktiv:
+            return None, aktiv  # P37: Rückfall auf das Original im alten Ablauf
+        st = aktiv[start]
+        k = 0
+        if not fall_a and start == ziel.lesezeichen_folge and ziel.lesezeichen_position_s is not None:
+            k, _pos = kp.stueck_am_zeiger(st.start_s, ziel.lesezeichen_track, ziel.lesezeichen_position_s)
+
+        def stueck(i: int) -> tuple[str, int]:
+            return f"{o}/{kp.kopie_pfad(start, st.stuecke[i].datei)}", st.stuecke[i].bytes
+
+        def inc_stuecke(idx: Sequence[int]) -> list[str]:
+            pf = f"+ /{po}/{kp.KOPIE_ORDNER}/{_pat(start)}/"
+            return oi + [box, pf] + [f"{pf}{_pat(st.stuecke[i].datei, True)}" for i in idx]
+
+        n = len(st.stuecke)
+        if fall_a:
+            # Stück 1 liegt nach Aufruf 1 da (``stuecke.json`` ist jetzt gültig): sofort melden, der Start wartet nicht auf einen zweiten Aufruf
+            await self._ziel_dateien_pruefen(ziel, [stueck(0)])
+            gruppen = [[]]
+            fertig = 1
+        else:
+            gruppen = [[i for i in (k, k + 1) if i < n]]
+            fertig = k + 2
+        schritte = [_Schritt(f"stuecke {start}/{g[0]}", inc_stuecke(g), [stueck(i) for i in g]) for g in gruppen if g]
+        for i in range(fertig, min(max(fertig, k + ZIEL_TRACKS_EINZELN), n)):
+            schritte.append(_Schritt(f"stueck {start}/{i}", inc_stuecke([i]), [stueck(i)]))
+        rest = list(range(max(fertig, k + ZIEL_TRACKS_EINZELN), n))  # die Stücke vor k holt der letzte Schritt des alten Ablaufs
+        if rest:
+            schritte.append(_Schritt(f"rest {start}", inc_stuecke(rest), [stueck(i) for i in rest]))
+        for sch in schritte:
+            self._pruefe_abbruch()
+            r = await self._ziel_schritt(ziel, sch, reserve)
+            if r is not None:
+                return r, aktiv
+        return None, aktiv
 
     async def _ziel_schritt(self, ziel: ev.Ziel, sch: _Schritt, reserve: int) -> str | None:
         """Ein Ziel-Schritt: Platz prüfen, Filter schreiben, rsync ohne ``--delete``, dabei alle 2 s „Datei da“ melden. ``None`` oder ``"kein_platz"``."""
@@ -1400,7 +1551,7 @@ class Sync:
             logge("sync", "INFO", "ziel", "kein_platz", daten={"schritt": sch.name, "noetig": fehlt, "frei": frei})
             return "kein_platz"
         ausnahmen, _auskunft = await self._spielende_auskunft()  # Regel (1): die spielende Datei wird nie ersetzt (ohne Auskunft gilt nur: nichts wird gelöscht)
-        await self._schreibe_ziel_filter(sch.includes, ausnahmen)
+        await self._schreibe_ziel_filter(sch.includes, ausnahmen, sch.vor)
         optionen = ["-i", f"--partial-dir={self.partial_dir}", f"--temp-dir={self.temp_dir}"]  # kein ``--delete``, kein ``--delay-updates``
         cmd = self.befehl(optionen, filter_datei=self._ziel_filter_pfad)
         beobachter = asyncio.get_running_loop().create_task(self._ziel_beobachter(ziel, sch.dateien), name="tobibox-sync-ziel-beobachter")
@@ -1446,7 +1597,15 @@ class Sync:
         offen = [rel for rel, _b in dateien if rel not in self._ziel_gemeldet and ist_audio(rel.rsplit("/", 1)[-1])]
         if not offen:
             return
-        da = await asyncio.to_thread(lambda: [rel for rel in offen if os.path.isfile(self.medien / rel)])
+        def liegt(rel: str) -> bool:
+            if not os.path.isfile(self.medien / rel):
+                return False
+            teile = rel.split("/")
+            if len(teile) == 4 and teile[1] == kp.KOPIE_ORDNER:  # P23: ein Stück gilt erst, wenn ``stuecke.json`` lokal gültig ist (rsync sendet ``001.mp3`` vor ihr)
+                return kp.lies_stuecke(self.medien / teile[0] / kp.stuecke_pfad(teile[2])) is not None
+            return True
+
+        da = await asyncio.to_thread(lambda: [rel for rel in offen if liegt(rel)])
         if da:
             await self._rufe(self.bei_datei_da, ziel, tuple(da))
             self._ziel_gemeldet.update(da)  # erst nach dem Rückruf: bei einem Abbruch mittendrin gelten die Tracks nicht als gemeldet

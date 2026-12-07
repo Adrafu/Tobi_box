@@ -17,6 +17,11 @@ einem Folgen-Ordner.
 Soll-Liste in dieser Datei (nur lesen). Für sie ist ``Serie.tracks[folge]`` die Soll-Liste aller Tracks, ``Serie.fehlende_tracks[folge]`` nennt die
 Tracks, die noch fehlen (gleiche Pfade wie in ``tracks``, also ``Ordner/01.mp3``). Eine Teilfolge ohne einen einzigen Track zählt als fehlende Folge.
 Ohne Eintrag (und ohne Pfad) gilt alles wie vorher. ``Serie.soll`` ist die Reihenfolge laut ``serie.json`` ohne gewollt Weggelassene.
+
+**Folge aus Stücken („Schneller Start“, 07.12.; ``schneller-start.md`` 5.3, ``data-model.md`` 5):** Eine Folge, die laut Auswahl (``kopien``) eine Box-Kopie ``.box/<folge>/`` hat, ist eine Folge aus
+den Stücken der Kopie, wenn die Kopie **vollständig** ist **oder** das Original lokal fehlt (dann ist sie eine Teilfolge wie oben). Die Soll-Liste liest die Bibliothek **immer aus ``stuecke.json``**
+(Pfade ``.box/<folge>/<datei>``), nie aus ``var/teilfolgen.json``. ``Serie.kopie_art`` hat dann einen Eintrag für die Folge, ``Serie.dauern`` ist die ``dauer_s`` der Stücke. ``Serie.start_s`` liefert die Bibliothek
+für **jede** Folge mit lokaler gültiger ``stuecke.json`` (auch ohne Eintrag in ``kopie_art``, P48). Sonst gilt das Original.
 """
 
 from __future__ import annotations
@@ -34,6 +39,7 @@ from typing import Any
 from . import audiodauer
 from .dauerspeicher import DauerLauf, DauerSpeicher
 from . import events as ev
+from . import kopie as kp
 from .eventlog import logge as _logge
 
 #: Endungen, die ein Ordner ohne ``serie.json`` als Folgen zählt (``data-model.md``, Abschnitt 5; Namen mit ``.`` am Anfang zählen nicht)
@@ -297,6 +303,29 @@ def _dauern(
     return aus
 
 
+def _box_namen(ordner: Path) -> frozenset[str]:
+    """Namen der Kopien in ``<ordner>/.box/`` (leer, wenn es den Ordner nicht gibt)."""
+    try:
+        return frozenset(p.name for p in (ordner / kp.KOPIE_ORDNER).iterdir() if p.is_dir())
+    except OSError:
+        return frozenset()
+
+
+def _kopie_dateien(ordner: Path, folge: str) -> dict[str, int]:
+    """Dateien von ``.box/<folge>/`` (Pfad relativ zum Serien-Ordner -> Bytes)."""
+    aus: dict[str, int] = {}
+    try:
+        for p in (ordner / kp.KOPIE_ORDNER / folge).iterdir():
+            try:
+                if p.is_file():
+                    aus[kp.kopie_pfad(folge, p.name)] = p.stat().st_size
+            except OSError:
+                continue
+    except OSError:
+        pass
+    return aus
+
+
 def _lies_serie_json(pfad: Path, ordner_name: str) -> SerieJson | None:
     try:
         raw = pfad.read_bytes()
@@ -316,11 +345,13 @@ def _serie_aus_ordner(
     ordner: Path, medien: Path, folgen_ziele: Mapping[str, frozenset[str]] | None = None,
     lauf: DauerLauf | None = None, abbruch: threading.Event | None = None,
     teilfolgen: Mapping[str, tuple[str, ...]] | None = None,
+    kopien: frozenset[str] | None = None,
 ) -> tuple[ev.Serie, str] | None:
     """(Serie, angelegt_am) oder ``None``, wenn der Ordner nicht gespielt wird.
 
     ``folgen_ziele``: Serien-ID -> Folgen, die die Auswahl je Box für diese Serie holt (nur Serien, die **nur** über Folgen-Ziele in der Auswahl stehen).
-    ``teilfolgen``: der Inhalt von ``var/teilfolgen.json`` (``lies_teilfolgen``), Schlüssel ``<Serien-Ordner>/<Folge>``."""
+    ``teilfolgen``: der Inhalt von ``var/teilfolgen.json`` (``lies_teilfolgen``), Schlüssel ``<Serien-Ordner>/<Folge>``.
+    ``kopien``: die Folgen dieses Ordners, die laut gespeicherter Auswahl eine Box-Kopie haben (``AuswahlSpeicher.kopien_je_ordner``); ``None``: keine (Original)."""
     dateien = _vorhandene_dateien(ordner)
     ordner_tracks = _folgen_ordner(ordner)
     sj = _lies_serie_json(ordner / "serie.json", ordner.name)
@@ -367,10 +398,34 @@ def _serie_aus_ordner(
     fehlend: list[str] = []
     folgen_l: list[str] = []
     tracks: dict[str, tuple[str, ...]] = {}
+    kopie_art: dict[str, str] = {}
+    start_s: dict[str, tuple[float, ...]] = {}
+    kapitel_nr: dict[str, tuple[int, ...]] = {}
+    kopie_dauern: dict[str, tuple[float | None, ...]] = {}
+    box_namen = _box_namen(ordner)
     for f in sj.folgen:
         if f in gesehen:
             continue
         gesehen.add(f)
+        st = kp.lies_stuecke(ordner / kp.KOPIE_ORDNER / f / kp.STUECKE_NAME) if (f in box_namen and f not in ordner_tracks) else None
+        if st is not None:
+            start_s[f] = st.start_s  # P48: für jede Folge mit lokaler gültiger ``stuecke.json``, auch wenn das Original gilt
+            if f in (kopien or ()):
+                kdat = _kopie_dateien(ordner, f)
+                fehl = frozenset(kp.fehlende_stuecke(f, st, kdat))
+                if not fehl or f not in dateien:  # vollständig, oder das Original fehlt lokal (Teilfolge)
+                    if len(fehl) >= len(st.stuecke):
+                        fehlend.append(f)  # kein einziges Stück da: wie eine fehlende Folge
+                        continue
+                    folgen_l.append(f)
+                    tracks[f] = kp.stuecke_tracks(f, st)
+                    if fehl:
+                        fehlende_tracks[f] = fehl
+                    kopie_art[f] = st.kopie_art
+                    kopie_dauern[f] = st.dauern
+                    if st.kopie_art == "kapitel":
+                        kapitel_nr[f] = st.kapitel_nr
+                    continue
         if f in dateien:
             folgen_l.append(f)
             tracks[f] = (f,)
@@ -398,10 +453,12 @@ def _serie_aus_ordner(
         logge("library", "WARNING", "folge_fehlt", "uebersprungen",
               daten={"serie": sj.id, "anzahl": len(fehlend), "beispiele": " | ".join(fehlend[:3])})
     soll = tuple(f for f in dict.fromkeys(sj.folgen) if f not in set(weggelassen))  # Reihenfolge laut ``serie.json``, ohne gewollt Weggelassene (B4)
+    dauern = _dauern(ordner, {f: t for f, t in tracks.items() if f not in kopie_art}, rel, lauf, abbruch, fehlende_tracks)  # Stücke: ``dauer_s`` aus ``stuecke.json`` (P52)
+    dauern.update(kopie_dauern)
     return ev.Serie(
         # Ohne Überraschung (04.12., P7): ``typ = "ueberraschung"`` (alte Serie bis zum Löschen, Ü3) wird wie ``normal`` gelesen
-        sj.id, sj.name, "normal" if sj.typ == "ueberraschung" else sj.typ, rel, tuple(folgen_l), tracks, _dauern(ordner, tracks, rel, lauf, abbruch, fehlende_tracks),
-        soll, fehlende_tracks,
+        sj.id, sj.name, "normal" if sj.typ == "ueberraschung" else sj.typ, rel, tuple(folgen_l), tracks, dauern,
+        soll, fehlende_tracks, kopie_art, start_s, kapitel_nr,  # type: ignore[arg-type]
     ), sj.angelegt_am  # type: ignore[arg-type]
 
 
@@ -420,6 +477,7 @@ def _anlegezeit(text: str) -> datetime:
 def lade_bibliothek(
     medien: str | Path, *, leise: bool = False, folgen_ziele: Mapping[str, frozenset[str]] | None = None,
     dauern: DauerSpeicher | None = None, abbruch: threading.Event | None = None, teilfolgen: str | Path | None = None,
+    kopien: Mapping[str, frozenset[str]] | None = None,
 ) -> Bibliothek:
     """Alle Serien im Medienordner. Fehler einzelner Ordner stoppen die anderen nicht.
 
@@ -428,11 +486,12 @@ def lade_bibliothek(
     ``dauern``: Zwischenspeicher ``var/dauern.json`` (B14); ohne Angabe wird jede Datei geöffnet. Geschrieben wird am Ende, nur bei Änderung und nie nach einem Abbruch.
     ``abbruch``: wird je Ordner und Track geprüft; ist es gesetzt, endet das Laden mit ``LadenAbgebrochen`` (nichts wird geschrieben).
     ``teilfolgen``: Pfad von ``var/teilfolgen.json`` (W1, nur lesen); ``None``: Ordner-Folgen gelten wie vorher als das, was im Ordner liegt.
+    ``kopien``: ``AuswahlSpeicher.kopien_je_ordner()`` (Schneller Start): Serien-Ordner -> Folgen mit Box-Kopie; ``None``: keine (es gilt das Original).
     """
     if leise:
         marke = _LEISE.set(True)
         try:
-            return lade_bibliothek(medien, folgen_ziele=folgen_ziele, dauern=dauern, abbruch=abbruch, teilfolgen=teilfolgen)
+            return lade_bibliothek(medien, folgen_ziele=folgen_ziele, dauern=dauern, abbruch=abbruch, teilfolgen=teilfolgen, kopien=kopien)
         finally:
             _LEISE.reset(marke)
     medien = Path(medien)
@@ -446,7 +505,7 @@ def lade_bibliothek(
                          key=lambda p: natuerlicher_schluessel(p.name)):
         _pruefe_abbruch(abbruch)
         try:
-            e = _serie_aus_ordner(ordner, medien, folgen_ziele, lauf, abbruch, tf)
+            e = _serie_aus_ordner(ordner, medien, folgen_ziele, lauf, abbruch, tf, (kopien or {}).get(ordner.name))
         except LadenAbgebrochen:
             raise
         except Exception as ex:  # ein kaputter Ordner stoppt die anderen nicht
@@ -480,6 +539,7 @@ def lade_bibliothek(
 def lade_teil(
     medien: str | Path, ordner: str, bisher: Bibliothek, *, folgen_ziele: Mapping[str, frozenset[str]] | None = None,
     dauern: DauerSpeicher | None = None, abbruch: threading.Event | None = None, teilfolgen: str | Path | None = None,
+    kopien: Mapping[str, frozenset[str]] | None = None,
 ) -> Bibliothek | None:
     """Teilladen (W1-3, ``spielen-waehrend-sync.md`` 6.2): nur den Ordner ``ordner`` neu lesen und in ``bisher`` tauschen.
 
@@ -493,7 +553,7 @@ def lade_teil(
     if _ist_ordner_kandidat(pfad):
         _pruefe_abbruch(abbruch)
         try:
-            e = _serie_aus_ordner(pfad, medien, folgen_ziele, lauf, abbruch, lies_teilfolgen(teilfolgen))
+            e = _serie_aus_ordner(pfad, medien, folgen_ziele, lauf, abbruch, lies_teilfolgen(teilfolgen), (kopien or {}).get(ordner))
         except LadenAbgebrochen:
             raise
         except Exception as ex:  # wie ``lade_bibliothek``: ein kaputter Ordner geht verloren, die übrigen nicht
