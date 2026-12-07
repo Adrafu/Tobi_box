@@ -561,6 +561,8 @@ class App:
             self._sicher(lambda: self._loeschen_bestaetigen(e, jetzt), "loeschen_bestaetigen")
             return ()
         self._sicher(lambda: self._melde_an_sync(e), "sync_eingabe")
+        if isinstance(e, ev.Abgehoben) and self.ziele is not None:
+            self._sicher(self.ziele.abgehoben, "ziel_abgehoben")  # ein wartendes Ziel (noch nicht in der Auswahl) endet
         if isinstance(e, ev.Bestaetigt):
             # Zuerst die Outbox (``core-interface.md``, Abschnitt 3 und 7). Den Kern erreicht nur eine
             # Bestätigung für einen gelernten Tobie, die die Outbox angenommen hat (offener Eintrag, passendes
@@ -666,6 +668,8 @@ class App:
         """Neue Auswahl-Revision: Plan gegen die Bibliothek vergleichen und bei Abweichung ``SyncStarten("auswahl_neu")`` ausgeben.
         Mehrere Revisionen kurz hintereinander werden zu einem Vergleich zusammengefasst."""
         eventlog.logge("app", "INFO", "auswahl", "neu", daten={"revision": e.revision})
+        if self.ziele is not None:
+            self.ziele.auswahl_neu()  # ein Ziel, das auf diese Auswahl wartet (Konfiguration vor Auswahl), beginnt jetzt mit der Ziel-Phase
         self._plane_auswahl_pruefung()
         self._plane_holen_abbruch(e.revision)
 

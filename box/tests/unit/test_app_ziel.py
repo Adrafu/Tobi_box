@@ -148,9 +148,13 @@ async def test_anfrage_startet_mit_ordner_und_laeuft_kommt_mit_der_phase(d):
     await lauf_ende(d, ev.SyncFertig(1, 0))
 
 
-async def test_nicht_in_der_auswahl_und_weggelassen_antworten_selbst_mit_ende(d):
+async def test_nicht_in_der_auswahl_und_weggelassen_antworten_selbst_mit_ende(d, monkeypatch):
+    monkeypatch.setattr(zv, "ZIEL_AUSWAHL_WARTEN_S", 0.05)  # nicht in der Auswahl: erst ``vorgemerkt``, nach der Frist ``ende`` (Befund 07.12.)
     await d.app._sync_starten(anfrage(Z("fremd")))
-    assert d.zh == [("s-fremd", "ende", "nicht_in_auswahl")] and d.fs.starts == []
+    assert d.zh == [("s-fremd", "vorgemerkt", None)]
+    await asyncio.sleep(0.2)
+    assert d.zh == [("s-fremd", "vorgemerkt", None), ("s-fremd", "ende", "nicht_in_auswahl")] and d.fs.starts == []
+    d.zh.clear()
     d.app.auswahl.setze_fertig(1000, {"ignoriert": ["s-y"]})
     await d.app._sync_starten(anfrage(Z("y")))
     assert d.zh[-1] == ("s-y", "ende", "weggelassen") and d.fs.starts == []
@@ -806,3 +810,132 @@ async def test_stillsein_ziel_phase_warten_und_start_mit_ton_holen(d):
     assert d.abgespielt() == ["dddddddddddd"]
     assert d.toene[toene_vor:] == ["fehlt", "holen"]
     assert d.app.kern.session.modus == "spielt" and d.app.kern.session.still_grund is None
+
+
+# --- Ziel noch nicht in der Auswahl: auf eine neuere Auswahl warten (Befund Abnahme 07.12.) -----------------------------------------------------------------------
+
+
+async def test_ziel_nicht_in_auswahl_wartet_und_neue_auswahl_mit_ziel_startet_die_ziel_phase(d, monkeypatch):
+    monkeypatch.setattr(zv, "ZIEL_AUSWAHL_WARTEN_S", 5.0)
+    await d.app._sync_starten(anfrage(Z("neu")))
+    assert d.zh == [("s-neu", "vorgemerkt", None)] and d.fs.starts == []  # kein ``ende``, noch kein Lauf
+    d.app.auswahl.annehmen(auswahl_fuer(["x", "y", "z", "neu"], revision=1001))
+    d.app.ziele.auswahl_neu()
+    await d.ruhe()
+    assert d.fs.starts == [("ziel_fehlt", Z("neu"))] and d.fs.starts[0][1].ordner == "neu"  # Ziel-Phase zuerst
+    assert d.app.ziele.wartend is None and d.app.ziele.offen is not None
+    d.app.ziele.bei_phase("ziel", d.fs.starts[0][1])
+    assert d.zh == [("s-neu", "vorgemerkt", None), ("s-neu", "laeuft", None)]
+    assert not any(z[1] == "ende" for z in d.zh)
+
+
+async def test_keine_neue_auswahl_nach_der_frist_gibt_ende_nicht_in_auswahl(d, monkeypatch):
+    monkeypatch.setattr(zv, "ZIEL_AUSWAHL_WARTEN_S", 0.1)
+    await d.app._sync_starten(anfrage(Z("neu")))
+    assert d.zh == [("s-neu", "vorgemerkt", None)]
+    await asyncio.sleep(0.3)
+    assert d.zh == [("s-neu", "vorgemerkt", None), ("s-neu", "ende", "nicht_in_auswahl")]
+    assert d.fs.starts == [] and d.app.ziele.wartend is None
+
+
+async def test_neue_auswahl_ohne_das_ziel_gibt_sofort_ende(d, monkeypatch):
+    monkeypatch.setattr(zv, "ZIEL_AUSWAHL_WARTEN_S", 5.0)
+    await d.app._sync_starten(anfrage(Z("neu")))
+    d.app.auswahl.annehmen(auswahl_fuer(["x", "y"], revision=1001))
+    d.app.ziele.auswahl_neu()
+    assert d.zh == [("s-neu", "vorgemerkt", None), ("s-neu", "ende", "nicht_in_auswahl")]
+    assert d.fs.starts == [] and d.app.ziele.wartend is None
+    await asyncio.sleep(0.05)
+    assert len(d.zh) == 2  # die Frist feuert nicht noch einmal
+
+
+async def test_dieselbe_auswahl_noch_einmal_beendet_das_warten_nicht(d, monkeypatch):
+    monkeypatch.setattr(zv, "ZIEL_AUSWAHL_WARTEN_S", 5.0)
+    await d.app._sync_starten(anfrage(Z("neu")))
+    d.app.ziele.auswahl_neu()  # ``AuswahlNeu`` für die Auswahl, in der das Ziel schon fehlte
+    assert d.zh == [("s-neu", "vorgemerkt", None)] and d.app.ziele.wartend == Z("neu")
+
+
+async def test_abheben_waehrend_des_wartens_gibt_genau_ein_ende(d, monkeypatch):
+    monkeypatch.setattr(zv, "ZIEL_AUSWAHL_WARTEN_S", 0.2)
+    await d.app._sync_starten(anfrage(Z("neu")))
+    await d.sende(ev.Abgehoben("v9", 1))
+    await d.ruhe()
+    assert [z for z in d.zh if z[1] == "ende"] == [("s-neu", "ende", "abgehoben")]
+    await asyncio.sleep(0.4)  # die Frist läuft nicht mehr
+    d.app.auswahl.annehmen(auswahl_fuer(["x", "neu"], revision=1002))
+    d.app.ziele.auswahl_neu()
+    assert [z for z in d.zh if z[1] == "ende"] == [("s-neu", "ende", "abgehoben")] and d.fs.starts == []
+
+
+async def test_anderes_ziel_waehrend_des_wartens_gibt_dem_alten_ersetzt(d, monkeypatch):
+    monkeypatch.setattr(zv, "ZIEL_AUSWAHL_WARTEN_S", 5.0)
+    await d.app._sync_starten(anfrage(Z("neu")))
+    await d.app._sync_starten(anfrage(Z("x")))
+    assert ("s-neu", "ende", "ersetzt") in d.zh and [z for z in d.zh if z[0] == "s-neu" and z[1] == "ende"] == [("s-neu", "ende", "ersetzt")]
+    assert d.app.ziele.wartend is None and d.fs.starts == [("ziel_fehlt", Z("x"))]
+
+
+async def test_dasselbe_ziel_noch_einmal_waehrend_des_wartens_gibt_kein_ende(d, monkeypatch):
+    monkeypatch.setattr(zv, "ZIEL_AUSWAHL_WARTEN_S", 5.0)
+    await d.app._sync_starten(anfrage(Z("neu")))
+    await d.app._sync_starten(anfrage(Z("neu")))
+    assert d.zh == [("s-neu", "vorgemerkt", None)] * 2 and d.app.ziele.wartend == Z("neu")
+
+
+async def test_neue_auswahl_waehrend_laufendem_hauptteil_bricht_ab_nach_w1_regel(d, monkeypatch):
+    monkeypatch.setattr(zv, "ZIEL_AUSWAHL_WARTEN_S", 5.0)
+    d.fs.laeuft, d.fs.phase, d.fs.ziel = True, "haupt", None
+    await d.app._sync_starten(anfrage(Z("neu")))
+    d.app.auswahl.annehmen(auswahl_fuer(["x", "neu"], revision=1003))
+    d.app.ziele.auswahl_neu()
+    await d.ruhe()
+    assert d.fs.abbrueche == 1 and d.zh[-1] == ("s-neu", "vorgemerkt", None)
+
+
+async def test_konfig_dann_auswahl_im_stillsein_ziel_phase_ohne_ansage_fehlt(d, monkeypatch):
+    """Der Ablauf der Abnahme: Tobie liegt (Stillsein ``ohne_zuordnung``), HA schickt Konfiguration, 250 ms später die Auswahl mit der Serie."""
+    monkeypatch.setattr(zv, "ZIEL_AUSWAHL_WARTEN_S", 5.0)
+    k = d.app.kern.session.konfig
+    await d.sim(befehl="netz", klasse="home")
+    d.fs.starts.clear()
+    d.uhr.vor(60.0)
+    await d.auflegen(UID_NEU1)
+    assert d.app.kern.session.still_grund == "ohne_zuordnung"
+    toene_vor = len(d.toene)
+    await d.sende(ev.KonfigGeladen(ev.Konfig(k.revision + 1, k.liste_id, {**k.zuordnungen, UID_NEU1: ev.Zuordnung("serie", "dddddddddddd")},
+                                               k.leise_zeiten, k.gute_nacht, k.lesezeichen_tage)))
+    await d.ruhe()
+    s = d.app.kern.session
+    assert s.medien_ziel is not None and s.still_grund is None  # wartet still auf Daten, kein ``fehlt``
+    await asyncio.sleep(0.25)
+    r = a.parse_auswahl({"v": 1, "revision": 1040, "liste_id": LISTE, "auswahl_id": "i40", "gekuerzt": False,
+                         "eintraege": [{"serie": "dddddddddddd", "ordner": "neu1", "grund": "tobie", "bytes": 0}]})
+    d.app.auswahl.annehmen(r.auswahl)
+    await d.sende(ev.AuswahlNeu(1040, LISTE, r.auswahl))
+    await d.ruhe()
+    ziel = d.fs.starts[-1][1]
+    assert d.fs.starts[-1][0] == "ziel_fehlt" and ziel.serie_id == "dddddddddddd" and ziel.ordner == "neu1"
+    d.app.ziele.bei_phase("ziel", ziel)
+    await d.ruhe()
+    s = d.app.kern.session
+    assert s.still_grund is None and "fehlt" not in d.toene[toene_vor:]
+
+
+async def test_konfig_ohne_auswahl_nach_der_frist_stillsein_fehlt(d, monkeypatch):
+    monkeypatch.setattr(zv, "ZIEL_AUSWAHL_WARTEN_S", 0.3)
+    k = d.app.kern.session.konfig
+    await d.sim(befehl="netz", klasse="home")
+    d.fs.starts.clear()
+    d.uhr.vor(60.0)
+    await d.auflegen(UID_NEU1)
+    toene_vor = len(d.toene)
+    await d.sende(ev.KonfigGeladen(ev.Konfig(k.revision + 1, k.liste_id, {**k.zuordnungen, UID_NEU1: ev.Zuordnung("serie", "dddddddddddd")},
+                                               k.leise_zeiten, k.gute_nacht, k.lesezeichen_tage)))
+    await d.ruhe()
+    assert d.app.kern.session.still_grund is None and d.toene[toene_vor:] == []
+    await asyncio.sleep(0.5)
+    await d.ruhe()
+    await asyncio.sleep(0.3)
+    # die Ansage ``unbekannt`` kam schon beim Auflegen (``still_angesagt``): keine zweite, aber das Stillsein ``fehlt`` gilt
+    assert d.app.kern.session.still_grund == "fehlt" and d.abgespielt() == []

@@ -26,6 +26,9 @@ from .eventlog import logge
 
 #: Ein **anderes** Ziel bricht eine laufende Ziel-Phase erst nach so langer Ruhe ab (5.1, Entprellen).
 ENTPRELLEN_S = 3.0
+#: Steht ein angefragtes Ziel (noch) nicht in der gültigen Auswahl, wartet die Box so lange auf eine **neuere** Auswahl (HA schickt bei einem neu
+#: zugeordneten Tobie erst die Konfiguration und gleich danach die Auswahl mit der Serie). Dann ``ende("nicht_in_auswahl")`` wie bisher.
+ZIEL_AUSWAHL_WARTEN_S = 10.0
 #: Gründe eines Laufs, der gar nicht lief (Antworten von ``app``/``sync`` auf eine Anfrage): kein Ende eines Laufs
 _KEIN_LAUF_ENDE = ("regel", "nicht_eingerichtet", "nichts_zu_holen")
 #: ``ende``-Gründe, bei denen das Ziel nicht mehr gilt (6.3)
@@ -71,6 +74,9 @@ class ZielVermittlung:
         self._letztes_ende: tuple[ev.Ziel, str | None] | None = None
         self._vorbei: tuple[ev.Ziel, str | None] | None = None  # Ziel-Phase dieses Laufs vorbei (gesetzt am Anfang von ``bei_ziel_ende``)
         self._vorbei_beantwortet = False
+        self.wartend: ev.Ziel | None = None  # Ziel, das auf eine neuere Auswahl wartet (``ZIEL_AUSWAHL_WARTEN_S``); noch kein offenes Ziel
+        self._warte_revision: int | None = None  # Revision der Auswahl, in der das Ziel fehlte
+        self._warte_task: asyncio.Task | None = None
         self._anfrage_nr = 0  # zählt die Anfragen: ``_neustart`` setzt ``offen`` nur, wenn seither keine neuere kam
         self._entprell: asyncio.Task | None = None
         self._neustart_task: asyncio.Task | None = None
@@ -85,7 +91,7 @@ class ZielVermittlung:
         if self.ausstehend == ziel:
             self.ausstehend = None
         self._letztes_ende = (ziel, grund)
-        logge("app", "INFO", "ziel", "ende", daten={"serie": ascii(ziel.serie_id), "grund": grund})
+        logge("app", "INFO", "ziel", "ende", daten={"serie": ziel.serie_id, "grund": grund})
         self._melde(ev.ZielHolen(ziel.serie_id, ziel.folge, "ende", grund))
 
     def _laeuft(self, ziel: ev.Ziel) -> None:
@@ -166,8 +172,16 @@ class ZielVermittlung:
                 if not sy.laeuft:
                     await sy.start(b.grund)
                 return
+            if grund == "nicht_in_auswahl":
+                self._warte_auf_auswahl(angefragt)
+                return
+            self._warte_beenden()  # eine neue Anfrage löst ein wartendes Ziel ab (``ersetzt``)
             self._ende(angefragt, grund)
             return
+        if self.wartend == ziel:
+            self.wartend = None  # das Ziel gilt jetzt: kein Warten mehr, die Anfrage läuft ganz normal
+            self._warte_abbrechen_task()
+        self._warte_beenden(ausser=ziel)
         if self.ruht and self.offen == ziel:
             if self._vorbei is not None and self._vorbei[0] == ziel:
                 self._vorbei_beantwortet = True  # das Ende des Fensters (``kein_platz``) ist damit schon gesendet
@@ -188,6 +202,78 @@ class ZielVermittlung:
                 return
             # ein Lauf hat inzwischen begonnen: der Weg „Lauf aktiv“
         self._ende(ziel, "beschaeftigt")
+
+    # ------------------------------------------------------------------
+    # Warten auf eine neuere Auswahl (Ziel noch nicht in der Auswahl)
+    # ------------------------------------------------------------------
+
+    def _warte_auf_auswahl(self, ziel: ev.Ziel) -> None:
+        """Das Ziel steht nicht in der gültigen Auswahl: höchstens ``ZIEL_AUSWAHL_WARTEN_S`` auf eine neuere warten. Der Kern bekommt
+        ``vorgemerkt`` (er bleibt im Warten auf Daten, still); genau ein ``ende`` je Ziel folgt aus ``auswahl_neu``, Ablauf, Abheben oder einem anderen Ziel."""
+        if self.wartend is not None and self.wartend != ziel:
+            self._warte_beenden()  # das ältere Ziel bekommt ``ersetzt``
+        self._warte_abbrechen_task()
+        a = self.auswahl.auswahl
+        self._warte_revision = a.revision if a is not None else None
+        self.wartend = ziel
+        logge("app", "INFO", "ziel", "wartet_auf_auswahl", daten={"serie": ziel.serie_id, "frist_s": ZIEL_AUSWAHL_WARTEN_S})
+        self._warte_task = self._spawn(self._warte_ablauf(ziel), "tobibox-ziel-auswahl-warten")
+        self._vorgemerkt(ziel)
+
+    def _warte_abbrechen_task(self) -> None:
+        t, self._warte_task = self._warte_task, None
+        if t is not None and not t.done() and t is not asyncio.current_task():
+            t.cancel()
+
+    def _warte_beenden(self, ausser: ev.Ziel | None = None, grund: str = "ersetzt") -> None:
+        """Das Warten endet (anderes Ziel, Abheben): genau ein ``ende`` für das wartende Ziel (nicht, wenn es dasselbe ist wie ``ausser``)."""
+        w = self.wartend
+        if w is None or (ausser is not None and w == ausser):
+            return
+        self.wartend = None
+        self._warte_abbrechen_task()
+        self._ende(w, grund)
+
+    async def _warte_ablauf(self, ziel: ev.Ziel) -> None:
+        try:
+            await asyncio.sleep(ZIEL_AUSWAHL_WARTEN_S)
+            if self.wartend != ziel:
+                return
+            self.wartend = None
+            self._warte_task = None
+            z, grund = self.gueltig(ziel)  # zur Sicherheit noch einmal: kam die Auswahl ohne ``auswahl_neu``?
+            if z is not None:
+                await self._anfrage(ev.SyncStarten("ziel_fehlt", ziel))
+            else:
+                self._ende(ziel, grund if grund != "keine_auswahl" else "nicht_in_auswahl")
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:  # noqa: BLE001 - jede Anfrage endet
+            logge("app", "ERROR", "ziel", "warten_fehler", daten={"detail": repr(e)})
+            if self.wartend == ziel:
+                self.wartend = None
+            self._ende(ziel, "beschaeftigt")
+
+    def auswahl_neu(self) -> None:
+        """Eine neue Auswahl ist angenommen (``app._auswahl_neu``). Enthält sie das wartende Ziel, gilt es: die Ziel-Phase beginnt jetzt
+        (``anfrage`` setzt das offene Ziel; läuft ein Lauf, gilt die W1-Regel). Enthält sie es nicht, endet es sofort."""
+        w = self.wartend
+        if w is None:
+            return
+        a = self.auswahl.auswahl
+        if a is None or a.revision == self._warte_revision:
+            return  # keine neuere Auswahl als die, in der das Ziel fehlte
+        self.wartend = None
+        self._warte_abbrechen_task()
+        z, grund = self.gueltig(w)
+        if z is None:
+            self._ende(w, grund)
+            return
+        self._spawn(self.anfrage(ev.SyncStarten("ziel_fehlt", w)), "tobibox-ziel-auswahl-neu")
+
+    def abgehoben(self) -> None:
+        """Der Tobie wurde abgehoben: das Warten endet (genau ein ``ende``)."""
+        self._warte_beenden(grund="abgehoben")
 
     def _bei_laufendem_lauf(self, ziel: ev.Ziel) -> None:
         """Ein Lauf ist aktiv (kein ``await``: Prüfung und Anforderung des Abbruchs gehören zusammen)."""
