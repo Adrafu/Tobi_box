@@ -1,6 +1,6 @@
 # Schneller Start bei langen Einzeldateien: Design
 
-Rev. 3 · 07.12. · **Angenommen (Tobias, 07.12.: „Ja, annehmen“)**; die Vertragsänderungen aus Abschnitt 7 (S0) gibt Tobias vor dem Bau frei · Entstehung: `docs/egm/schneller-start/` (Fakten, Concepts Brief, Entwurf Rev. 1 bis 3, drei Goldfisch-Reviews, `resolve.md`). Grundlage: `concepts_brief.md` (Vorgaben 1 bis 12), `fakten.md` (Verweise `Pfad:Zeile`),
+Rev. 3 · 07.12. · **Angenommen (Tobias, 07.12.: „Ja, annehmen“), Vertragsänderungen aus Abschnitt 7 freigegeben (Tobias, 07.12.: „Ja, freigeben“)** · Entstehung: `docs/egm/schneller-start/` (Fakten, Concepts Brief, Entwurf Rev. 1 bis 3, drei Goldfisch-Reviews, `resolve.md`). Grundlage: `concepts_brief.md` (Vorgaben 1 bis 12), `fakten.md` (Verweise `Pfad:Zeile`),
 `resolve.md` (Entscheidungen R1 bis R6 von Tobias, P1 bis P34 der Projektleitung), `review_goldfisch_rev2.md` (R2-1 bis R2-18).
 Kurzformen wie in `fakten.md`: `dm` = `docs/data-model.md`, `ci` = `docs/protocol/core-interface.md`, `mqtt` = `docs/protocol/mqtt-v1.md`,
 `ws` = `docs/protocol/ha-websocket-v1.md`, `bs` = `docs/designs/box-software.md`, `w1` = `docs/designs/spielen-waehrend-sync.md`,
