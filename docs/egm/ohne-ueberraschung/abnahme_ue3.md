@@ -1,6 +1,6 @@
 # Ohne Überraschung: Abnahme Ü-3 (mit dem Rest von W1-4)
 
-Stand 04.12. · Projektleitung · Grundlage: `docs/designs/ohne-ueberraschung.md` (Rev. 3.1, Abschnitte 3, 4, 6.4, 8, 10),
+Stand 07.12. · **Abgenommen** (Schritte 1 bis 7, 9 bis 11 bestanden, 8 übersprungen; Behebungen Ü3-B4, Ü3-B5, Ü3-B9, Ü3-B10 an Box 1 bestätigt; offen nur niedrige Befunde Ü3-B1, B2, B7, B11, B12 und die Idee Ü3-B8) · Projektleitung · Grundlage: `docs/designs/ohne-ueberraschung.md` (Rev. 3.1, Abschnitte 3, 4, 6.4, 8, 10),
 `docs/egm/spielen-waehrend-sync/abnahme_w1.md` (W1-4, Schritte 2 bis 6 offen).
 
 Wir gehen die Schritte **gemeinsam im Chat** durch, einen nach dem anderen (CLAUDE.md). Jeder Schritt nennt Befehle und was Tobias sehen oder
@@ -35,7 +35,7 @@ hören soll. Ergebnisse trägt die Projektleitung hier ein. Nichts wird nebenher
 | 8 | Gesperrter Tonie (nur wenn vorhanden) | Auflegen: Ansage „Diesen Tobie kann ich nicht lesen.“, dann still, keine Meldung in HA | 07.12.: kein gesperrter Tonie vorhanden, übersprungen (Tobias). Abgedeckt durch die Tests |
 | 9 | HA einspielen (Ü-2) | Über das HA-Terminal von GitHub, mit Sicherung; Neustart nur nach Tobias' Ja. Seite lädt, kein Hinweis und kein Knopf zur Überraschung. „Geräte“: eine noch nicht zugeordnete Test-Karte auflegen → „Box 1: Ein Tobie liegt auf, die Box kennt ihn noch nicht.“ | 07.12.: über das HA-Terminal von GitHub (`af033ac`), Sicherung in `/config/tobibox_sicherung`, `REST: 0`, `MANIFEST: 1`. HA-Neustart nach Tobias' Ja (oben nach etwa 100 s). Seite lädt, nichts zur Überraschung, „Geräte“ zeigt den Satz zum unbekannten Tobie (Tobias). Bestanden |
 | 10 | Checkliste 6.4 (Ü3, Tobias) | In HA prüfen, ob Tobies auf die Überraschungs-Serie oder eine ihrer Folgen zeigen; wenn ja, neu zuordnen. Dann die Serie in den Papierkorb. Nächster Sync: sie verschwindet von der Box | 07.12.: kein Tobie zeigte auf die Serie; Tobias hat sie in den Papierkorb gelegt. Nach dem nächsten Sync (11:36:50, ok) keine `serie.json` mit `ueberraschung` mehr auf der Box, `tobibox status`: 73 Serien, Revision 75. Bestanden |
-| 11 | Aufräumen | Zuordnungen der Test-Karten in HA entfernen (Tobias). Nächster Sync löscht die Test-Serien; „Geräte“: Box 1 „alles auf der Box“. Lautstärke am Pi zurück auf die Platzhalter (`max` 40, `start` 20, `kopfhoerer` 30; Sicherung `tobibox.toml.vor-w1`) | |
+| 11 | Aufräumen | Zuordnungen der Test-Karten in HA entfernen (Tobias). Nächster Sync löscht die Test-Serien; „Geräte“: Box 1 „alles auf der Box“. Lautstärke am Pi zurück auf die Platzhalter (`max` 40, `start` 20, `kopfhoerer` 30; Sicherung `tobibox.toml.vor-w1`) | 07.12.: Zuordnungen der Test-Karten in HA entfernt (Tobias), Revision 76, 2 Zuordnungen; „Geräte“: „Box 1: alles auf der Box“. Die Test-Serien bleiben, weil sie in der Auswahl je Box liegen (bis 5 Jahre). **Lautstärke bleibt laut** (Tobias: „bis wir in der echten Box alles anpassen“, damit er bei den nächsten Tests etwas hört); Sicherung `tobibox.toml.vor-w1` bleibt am Pi. Erledigt |
 
 ## Messwerte
 

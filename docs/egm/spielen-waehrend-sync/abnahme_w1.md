@@ -1,6 +1,6 @@
 # Spielen während des Syncs: Abnahme W1-4
 
-Stand 04.12. · Projektleitung · Grundlage: `docs/designs/spielen-waehrend-sync.md` (Rev. 3, Abschnitte 1, 4, 8 und 11), `resolve.md`.
+Stand 07.12. · **Abgeschlossen:** die offenen Schritte 2 bis 6 liefen mit der Abnahme Ü-3 (`docs/egm/ohne-ueberraschung/abnahme_ue3.md`, Schritte 4 bis 6) und sind dort bestanden · Projektleitung · Grundlage: `docs/designs/spielen-waehrend-sync.md` (Rev. 3, Abschnitte 1, 4, 8 und 11), `resolve.md`.
 
 Wir gehen die Schritte **gemeinsam im Chat** durch, einen nach dem anderen (CLAUDE.md). Jeder Schritt nennt Befehle und was
 Tobias sehen oder hören soll. Ergebnisse trägt die Projektleitung hier ein. Nichts wird nebenher im HA geändert.

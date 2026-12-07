@@ -44,9 +44,9 @@ EGM artifact directory: docs/egm
 - Angenommenes Design Ladeschutz für den Akku (PiSugar hält am Strom bei etwa 80 %): `docs/designs/akku-ladeschutz.md` (Entstehung, Messungen und Reviews:
   `docs/egm/akku-grenze/`). Gebaut LS0 bis LS3 (94b450b), eingespielt (49c1bd8) und an Box 1 abgenommen (LS4, 03.12., `docs/egm/akku-grenze/abnahme_ls4.md`); offen M1 von unten und Box 2.
 - Angenommenes Design Spielen während des Syncs (W1, Ziel zuerst holen, ab erstem Track spielen): `docs/designs/spielen-waehrend-sync.md` (Entstehung und Reviews:
-  `docs/egm/spielen-waehrend-sync/`). Angenommen 04.12., gebaut W1-0 bis W1-3 (03aa868); Abnahme W1-4 am Pi: `docs/egm/spielen-waehrend-sync/abnahme_w1.md`.
+  `docs/egm/spielen-waehrend-sync/`). Angenommen 04.12., gebaut W1-0 bis W1-3 (03aa868); Abgenommen mit Ü-3 (07.12.): `docs/egm/spielen-waehrend-sync/abnahme_w1.md`, `docs/egm/ohne-ueberraschung/abnahme_ue3.md`.
 - Angenommenes Design Ohne Überraschung (Überraschungs-Serie entfällt, unbekannter oder fehlender Tobie: Ansage, dann still, Start von selbst): `docs/designs/ohne-ueberraschung.md` (Entstehung und Reviews:
-  `docs/egm/ohne-ueberraschung/`). Angenommen 04.12., gebaut Ü-0 bis Ü-2 (0c2eef4); Abnahme Ü-3 mit dem Rest von W1-4: `docs/egm/ohne-ueberraschung/abnahme_ue3.md`.
+  `docs/egm/ohne-ueberraschung/`). Angenommen 04.12., gebaut Ü-0 bis Ü-2 (0c2eef4); An Box 1 und in HA abgenommen (Ü-3, 07.12., `docs/egm/ohne-ueberraschung/abnahme_ue3.md`); HA eingespielt (af033ac), Überraschungs-Serie entfernt. Offen nur niedrige Befunde (Ü3-B1, B2, B7, B11, B12) und die Idee Ü3-B8.
 - Verträge (Stufe 0): `docs/protocol/`, `docs/data-model.md`. Agents ändern
   sie nicht eigenmächtig.
 
