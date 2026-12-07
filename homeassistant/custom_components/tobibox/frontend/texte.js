@@ -217,6 +217,7 @@ export const STATUS = {
   spielt: '{anzeige} spielt „{serie}“ · {folge}.',
   spielt_ohne_serie: '{anzeige} spielt etwas.', // neu, nicht im Design
   pausiert: '{anzeige} ist pausiert bei „{serie}“.',
+  pausiert_ohne_serie: '{anzeige} ist pausiert.', // Ü3-B12: ohne Serie kein leeres „“
   bereit: '{anzeige} ist bereit. Es liegt kein Tobie auf.',
   herunterfahren: '{anzeige} geht gerade aus.',
   offline: '{anzeige} ist aus oder nicht im WLAN.',
@@ -761,7 +762,7 @@ export function statusSatz(box = {}) {
     nebe.push(akku(akkuSatz));
   } else if (box.zustand === 'pausiert') {
     lage = 'pausiert';
-    satz = fuellen(STATUS.pausiert, { anzeige, serie });
+    satz = serie ? fuellen(STATUS.pausiert, { anzeige, serie }) : fuellen(STATUS.pausiert_ohne_serie, { anzeige });
     nebe.push(akku(akkuSatz));
   } else if (box.zustand === 'herunterfahren') {
     lage = 'herunterfahren';

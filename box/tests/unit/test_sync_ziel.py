@@ -391,7 +391,7 @@ async def test_fehlende_quelle_ist_quelle_fehlt(rsync_daemon):
 # --- Abbruch ------------------------------------------------------------------------------------------------
 
 
-async def test_abbruch_fuer_ein_ziel_im_holen(rsync_daemon):
+async def test_abbruch_fuer_ein_ziel_im_holen(rsync_daemon, protokoll):
     d = rsync_daemon
     reihe(d, folgen=("f1",), tracks=3, groesse=60_000)
     w = baue(d, [E("reihe")], fertig=True, zusatz=("--bwlimit=40",))
@@ -404,6 +404,11 @@ async def test_abbruch_fuer_ein_ziel_im_holen(rsync_daemon):
     await w.sy.warte_ende()
     assert w.aus.abbruch() == "ziel" and [g for _z, g in w.enden] == ["ziel"]
     assert not w.sy.laeuft and w.sy.phase == "aus" and w.sy.ziel is None
+    # Ü3-B7: der gewollte Abbruch für ein Ziel ist INFO, kein WARNING; Ü3-B11: Werte im Klartext
+    abbr = [z for z in protokoll.finde("sync", baustein="sync") if z.get("ergebnis") == "abgebrochen"]
+    assert [(z["ebene"], z["daten"]["grund"]) for z in abbr] == [("INFO", "ziel")]
+    start = [z for z in protokoll.finde("ziel", baustein="sync") if z.get("ergebnis") == "start"]
+    assert start and start[0]["daten"]["serie"] == "reihe"
     # nach dem Abbruch geht es weiter: der Partial-Ordner setzt fort
     w.sy._zusatz = ()
     await lauf(w, ziel=ziel_von(lz_folge="f1"))

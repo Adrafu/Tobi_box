@@ -10,6 +10,7 @@ from fixtures.audio import erzeuge_medien, erzeuge_serie
 
 from conftest import zeiger_speichern
 from tobibox import cli, eventlog
+from tobibox import config as konfig_modul
 from tobibox import events as ev
 from tobibox.store import KonfigStore, ResumeStore
 
@@ -76,6 +77,27 @@ def test_status_ohne_ueberraschungs_serie_ist_in_ordnung(tmp_path):
     toml.write_text(f'[pfade]\nzustand = "{tmp_path}/var"\nmedien = "{medien}"\n')
     code, text = lauf("status", "--config", str(toml))
     assert "Überraschung" not in text and "Medien:    ok" in text
+
+
+def test_status_leser_gilt_vom_laufenden_dienst_auch_ohne_logdatei(box, monkeypatch):
+    """Ü3-B1: am Pi geht das Protokoll nach stdout; der Leser-Zustand kommt dann aus dem Status des Dienstes."""
+    _, toml = box
+    monkeypatch.setattr(cli, "frage_dienst", lambda zustand: live_mit(None))
+    st = cli.sammle_status(konfig_modul.lade(toml))
+    assert st["leser"]["zustand"] == "ok" and "kein Leser-Ereignis" not in st["leser"]["letztes"]
+    live = live_mit(None)
+    live["status"]["leser"] = "fehler"
+    monkeypatch.setattr(cli, "frage_dienst", lambda zustand: live)
+    assert cli.sammle_status(konfig_modul.lade(toml))["leser"]["zustand"] == "FEHLER"
+
+
+def test_status_nennt_den_dienst_tobiboxd_fuers_journal(tmp_path):
+    medien = erzeuge_medien(tmp_path / "medien")
+    toml = tmp_path / "t.toml"
+    toml.write_text(f'[pfade]\nzustand = "{tmp_path / "v"}"\nmedien = "{medien}"\n', encoding="utf-8")
+    (tmp_path / "v").mkdir()
+    st = cli.sammle_status(konfig_modul.lade(toml))
+    assert "journalctl -u tobiboxd" in st["protokoll"]
 
 
 def test_status_veraendert_nichts(box):

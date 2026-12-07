@@ -431,7 +431,7 @@ async def test_b6_abgewaehlter_ordner_bleibt_stehen_eine_info_zeile_mit_grund(rs
         log.setLevel(ebene)
     assert dateien(d.box) == {"x/a.mp3", "spielt/a.mp3", "spielt/b.mp3", "queue/b.mp3"}
     behalten = [r for r in zeilen if r.ereignis == "aufraeumen" and r.ergebnis == "behalten"]
-    assert sorted((r.daten["ordner"], r.daten["grund"]) for r in behalten) == [("'queue'", "warteschlange"), ("'spielt'", "spielt")]  # ``ascii()`` wie bei den anderen Zeilen
+    assert sorted((r.daten["ordner"], r.daten["grund"]) for r in behalten) == [("queue", "warteschlange"), ("spielt", "spielt")]  # Ü3-B11: Klartext, kein ``ascii()``
     assert all(r.levelno == logging.INFO for r in behalten) and len(behalten) == 2
 
 

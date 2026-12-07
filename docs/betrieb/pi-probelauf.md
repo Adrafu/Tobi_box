@@ -181,7 +181,7 @@ Der Leser (ESP32-S3 + PN5180, USB) wird später angesteckt. Bis dahin sind die P
   (Protokoll 02.12., 07:39:34–37 UTC). Gewollte Vorsicht, aber die Ansage läuft immer hinein. Prüfen beim Neustart des ganzen Pi
   (PiSugar-Uhr, Startzeit-Messung P.2). Ist sie dort auch leise: Startansage wartet kurz (wenige Sekunden) auf die Uhr. Offen.
 - Kleiner Fehler: `tobibox status` zeigt am Pi „Leser: unbekannt … Dienst läuft nicht?“, obwohl er läuft, und nennt
-  `journalctl -u tobibox` statt `tobiboxd` (`box/src/tobibox/cli.py`, Zeilen 129 und 138). Nur Anzeige; offen.
+  `journalctl -u tobibox` statt `tobiboxd` (`box/src/tobibox/cli.py`). Nur Anzeige; behoben (Ü3-B1, Ü3-B2): der Leser-Zustand kommt bei laufendem Dienst aus dessen Status, der Hinweis nennt `tobiboxd`.
 
 ### 3.2 Auflegen: Zeit bis zum ersten Ton ≤ 1,0 s
 

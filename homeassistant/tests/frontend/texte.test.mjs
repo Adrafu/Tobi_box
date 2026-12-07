@@ -137,6 +137,14 @@ test('Status: spielt mit Akku und Laden', () => {
   assert.deepEqual(s, { lage: 'spielt', satz: 'Box 1 spielt „Lange Serie“ · Folge 4: Der Rabe.', nebentext: 'Akku 80 %, lädt.', warnung: false });
 });
 
+test('Status: pausiert ohne Serie sagt es ohne leere Anführungszeichen (Ü3-B12)', () => {
+  for (const serie of [undefined, null, '']) {
+    const s = statusSatz({ anzeige: 'Box 1', online: true, zustand: 'pausiert', serie, akku_prozent: 80, lader: false });
+    assert.equal(s.satz, 'Box 1 ist pausiert.');
+    assert.ok(!s.satz.includes('„'));
+  }
+});
+
 test('Status: pausiert ohne Laden', () => {
   const s = statusSatz({ anzeige: 'Box 1', online: true, zustand: 'pausiert', serie: 'Lange Serie', akku_prozent: 80, lader: false });
   assert.equal(s.satz, 'Box 1 ist pausiert bei „Lange Serie“.');

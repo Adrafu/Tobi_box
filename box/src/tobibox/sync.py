@@ -591,7 +591,7 @@ class Sync:
         if not self._ziel_ende_offen or ziel is None:
             return
         self._ziel_ende_offen = False
-        logge("sync", "INFO", "ziel", "ende", daten={"serie": ascii(ziel.serie_id), "folge": ascii(ziel.folge) if ziel.folge else None, "grund": grund, "neu": self._ziel_neu})
+        logge("sync", "INFO", "ziel", "ende", daten={"serie": ziel.serie_id, "folge": ziel.folge if ziel.folge else None, "grund": grund, "neu": self._ziel_neu})
         await self._rufe(self.bei_ziel_ende, ziel, grund)
 
     async def _melde_mpd_offen(self) -> None:
@@ -634,7 +634,7 @@ class Sync:
                 self._ziel_abbruch_ok = False  # ab hier gibt es keinen Abbruch für ein Ziel mehr (``_nach_abbruch`` liest ein)
         except _Abbruch as a:
             g = self._abbruch_grund or a.grund
-            logge("sync", "WARNING", "sync", "abgebrochen", daten={"grund": g, "detail": a.detail})
+            logge("sync", "INFO" if g == "ziel" else "WARNING", "sync", "abgebrochen", daten={"grund": g, "detail": a.detail})
             await self._nach_abbruch(g)
             await self._lauf_ende_pflege(g)
             await self._sende(ev.SyncAbgebrochen(g, self._geloescht))
@@ -1032,7 +1032,7 @@ class Sync:
         if not self._revision_gilt(sp, revision):
             raise _NeueRevision
         if u.ordner in self._feste_ziel_ordner():  # W1 (5.4): das Ziel eines liegenden Tobies und das offene Ziel bleiben stehen (jedes Mal neu gelesen)
-            logge("sync", "INFO", "aufraeumen", "geschuetzt", daten={"ordner": ascii(u.name), "grund": "ziel"})
+            logge("sync", "INFO", "aufraeumen", "geschuetzt", daten={"ordner": u.name, "grund": "ziel"})
             return False
         try:
             pfade = await self._mpd_pfade()
@@ -1040,7 +1040,7 @@ class Sync:
             logge("sync", "WARNING", "aufraeumen", "mpd_ohne_auskunft", daten={"ordner": ascii(u.name), "detail": repr(fehler)})
             return False
         if pfade is not None and any(p == u.name or p.startswith(u.name + "/") for p in pfade):
-            logge("sync", "INFO", "aufraeumen", "geschuetzt", daten={"ordner": ascii(u.name)})
+            logge("sync", "INFO", "aufraeumen", "geschuetzt", daten={"ordner": u.name})
             return False
         if not self._revision_gilt(sp, revision):
             raise _NeueRevision
@@ -1055,7 +1055,7 @@ class Sync:
                     await asyncio.to_thread(sp.speichern)
                 except Exception as fehler:  # noqa: BLE001
                     logge("sync", "WARNING", "auswahl", "speichern_fehler", daten={"detail": repr(fehler)})
-            logge("sync", "INFO", "aufraeumen", "geloescht", daten={"ordner": ascii(u.name), "bytes": u.bytes, "art": u.art})
+            logge("sync", "INFO", "aufraeumen", "geloescht", daten={"ordner": u.name, "bytes": u.bytes, "art": u.art})
         return ok
 
     def _entferne(self, u: Einheit) -> bool:
@@ -1106,7 +1106,7 @@ class Sync:
             in_auswahl = {e.ordner for e in a.eintraege} | set(a.geschuetzt) | plan.geschuetzt_ordner
             for o in sorted(fest_gruende):
                 if o in lokal and o not in in_auswahl:
-                    logge("sync", "INFO", "aufraeumen", "behalten", daten={"ordner": ascii(o), "grund": fest_gruende[o]})
+                    logge("sync", "INFO", "aufraeumen", "behalten", daten={"ordner": o, "grund": fest_gruende[o]})
         if not mpd_ok:
             # AW3-Annahme: Ohne Auskunft von MPD (``currentsong``/``playlistinfo`` scheitert) löscht der Lauf nichts (fail closed); geholt wird weiter
             plan.loeschliste = []
@@ -1246,8 +1246,8 @@ class Sync:
             return 0
         self._phase = "ziel"
         await self._melde_phase()
-        logge("sync", "INFO", "ziel", "start", daten={"serie": ascii(ziel.serie_id), "folge": ascii(ziel.folge) if ziel.folge else None,
-                                                     "lesezeichen_folge": ascii(ziel.lesezeichen_folge) if ziel.lesezeichen_folge else None,
+        logge("sync", "INFO", "ziel", "start", daten={"serie": ziel.serie_id, "folge": ziel.folge if ziel.folge else None,
+                                                     "lesezeichen_folge": ziel.lesezeichen_folge if ziel.lesezeichen_folge else None,
                                                      "lesezeichen_track": ziel.lesezeichen_track})
         grund = await self._ziel_ablauf(ziel, sp.auswahl)
         self._pruefe_abbruch()  # ein ``ziel`` oder anderer Abbruch, der bis hierher kam, gilt noch für diese Ziel-Phase
@@ -1397,7 +1397,7 @@ class Sync:
             return None
         frei, _gesamt = self._platz()
         if fehlt and frei < fehlt + reserve:
-            logge("sync", "INFO", "ziel", "kein_platz", daten={"schritt": ascii(sch.name), "noetig": fehlt, "frei": frei})
+            logge("sync", "INFO", "ziel", "kein_platz", daten={"schritt": sch.name, "noetig": fehlt, "frei": frei})
             return "kein_platz"
         ausnahmen, _auskunft = await self._spielende_auskunft()  # Regel (1): die spielende Datei wird nie ersetzt (ohne Auskunft gilt nur: nichts wird gelöscht)
         await self._schreibe_ziel_filter(sch.includes, ausnahmen)

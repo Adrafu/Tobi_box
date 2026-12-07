@@ -42,6 +42,14 @@ def test_zeile_hat_alle_pflichtfelder_und_formate(strom):
     assert "sim" not in z
 
 
+def test_umlaute_und_anfuehrungszeichen_bleiben_gueltiges_json_im_klartext(strom):
+    """Ü3-B11: Werte mit Umlauten stehen im Klartext in der Zeile (kein ``ascii()``, kein ``\\u``-Escape)."""
+    eventlog.logge("sync", "INFO", "aufraeumen", "geloescht", daten={"ordner": 'Märchen "Käpt\'n" Blaubär'})
+    zeile = strom.getvalue().strip()
+    assert 'Märchen' in zeile and "\\u" not in zeile
+    assert json.loads(zeile)["daten"]["ordner"] == 'Märchen "Käpt\'n" Blaubär'
+
+
 def test_genau_eine_zeile_je_ereignis_ohne_umbruch(strom):
     eventlog.logge("core", "ERROR", "fehler", "fehler", meldung="zwei\nZeilen", daten={"x": 'a\nb'})
     text = strom.getvalue()

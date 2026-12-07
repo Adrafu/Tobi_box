@@ -128,17 +128,9 @@ def sammle_status(kfg: konfig_modul.BoxKonfig) -> dict:
         if not log_zeilen:
             log_hinweis = f"keine Zeilen in {kfg.protokoll.datei}"
     else:
-        log_hinweis = "Protokoll geht nach stdout; am Pi: journalctl -u tobibox"
+        log_hinweis = "Protokoll geht nach stdout; am Pi: journalctl -u tobiboxd"
 
     fehler = [z for z in log_zeilen if z.get("ebene") == "ERROR"][-LETZTE_FEHLER:]
-    leser_zeilen = [z for z in log_zeilen if z.get("baustein") == "reader"]
-    if leser_zeilen:
-        letzte = leser_zeilen[-1]
-        leser = {"zustand": FEHLER if letzte.get("ebene") == "ERROR" else OK,
-                 "letztes": f"{letzte.get('ereignis')} ({letzte.get('zeit')})"}
-    else:
-        leser = {"zustand": UNBEKANNT, "letztes": "kein Leser-Ereignis im Protokoll (Dienst läuft nicht?)"}
-
     offen, o_hinweis = _lese_json(zustand / outbox.NAME, outbox._parse)
     pfad_fehler = None
     try:
@@ -148,6 +140,19 @@ def sammle_status(kfg: konfig_modul.BoxKonfig) -> dict:
         live, keine_rechte = None, True
     except SocketPfadZuLang as e:
         live, keine_rechte, pfad_fehler = None, False, str(e)
+
+    leser_zeilen = [z for z in log_zeilen if z.get("baustein") == "reader"]
+    live_leser = live["status"].get("leser") if live is not None and isinstance(live.get("status"), dict) else None
+    if live_leser is not None:
+        # Ü3-B1: läuft der Dienst, gilt sein Prüfpunkt (das Protokoll geht am Pi nach stdout/journal, nicht in eine Datei)
+        leser = {"zustand": OK if live_leser in ("ok", "simulation") else FEHLER if live_leser == "fehler" else UNBEKANNT,
+                 "letztes": f"laut Dienst: {live_leser}"}
+    elif leser_zeilen:
+        letzte = leser_zeilen[-1]
+        leser = {"zustand": FEHLER if letzte.get("ebene") == "ERROR" else OK,
+                 "letztes": f"{letzte.get('ereignis')} ({letzte.get('zeit')})"}
+    else:
+        leser = {"zustand": UNBEKANNT, "letztes": "kein Leser-Ereignis im Protokoll (Dienst läuft nicht?)"}
 
     folgen = sum(len(s.folgen) for s in bib.serien)
     medien_ok = selftest.pruefe_medien(messung.serien).ok

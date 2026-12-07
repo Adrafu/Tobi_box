@@ -138,7 +138,7 @@ class Oberflaeche:
 
     def protokoll_zeilen(self) -> dict[str, Any]:
         if self.protokoll is None:
-            return {"zeilen": [], "hinweis": "Das Protokoll geht nach stdout (am Pi: journalctl -u tobibox)."}
+            return {"zeilen": [], "hinweis": "Das Protokoll geht nach stdout (am Pi: journalctl -u tobiboxd)."}
         from ..cli import _log_zeilen  # späte Einfuhr: cli lädt dieses Paket erst im Befehl ``gui``
 
         zeilen = _log_zeilen(self.protokoll)[-LOG_ZEILEN:]
