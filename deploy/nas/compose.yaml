@@ -1,0 +1,15 @@
+# Lautheits-Container (AP 3.9, D6). Einrichtung: docs/betrieb/lautheit.md.
+# <freigabe> = Name der Freigabe auf dem NAS (Ordner "tobibox" darin). Nur "medien" wird eingebunden.
+services:
+  lautheit:
+    build: .
+    image: tobibox-lautheit:3.8
+    container_name: tobibox-lautheit
+    restart: unless-stopped
+    environment:
+      MEDIEN: /medien
+      MIN_ALTER_MIN: "30"
+      MAX_DATEIEN: "20"   # Stufenlauf; auf "0" setzen, wenn alles getaggt werden darf
+      PROBE: "0"          # "1" = nur messen, nichts schreiben
+    volumes:
+      - /share/<freigabe>/tobibox/medien:/medien
