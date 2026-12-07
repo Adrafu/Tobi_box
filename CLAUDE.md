@@ -47,6 +47,8 @@ EGM artifact directory: docs/egm
   `docs/egm/spielen-waehrend-sync/`). Angenommen 04.12., gebaut W1-0 bis W1-3 (03aa868); Abgenommen mit Ü-3 (07.12.): `docs/egm/spielen-waehrend-sync/abnahme_w1.md`, `docs/egm/ohne-ueberraschung/abnahme_ue3.md`.
 - Angenommenes Design Ohne Überraschung (Überraschungs-Serie entfällt, unbekannter oder fehlender Tobie: Ansage, dann still, Start von selbst): `docs/designs/ohne-ueberraschung.md` (Entstehung und Reviews:
   `docs/egm/ohne-ueberraschung/`). Angenommen 04.12., gebaut Ü-0 bis Ü-2 (0c2eef4); An Box 1 und in HA abgenommen (Ü-3, 07.12., `docs/egm/ohne-ueberraschung/abnahme_ue3.md`); HA eingespielt (af033ac), Überraschungs-Serie entfernt. Offen nur niedrige Befunde (Ü3-B1, B2, B7, B11, B12) und die Idee Ü3-B8.
+- Angenommenes Design Schneller Start bei langen Einzeldateien (HA baut eine Box-Kopie in Stücken unter `.box/`, Start über den Hotspot unter 30 s): `docs/designs/schneller-start.md` (Entstehung und Reviews:
+  `docs/egm/schneller-start/`). Angenommen 07.12. (Rev. 3). Vor dem Bau Messung F4 über das Relais; Bau S0 (Verträge, Testkopien-Skript), S1 Box, S2 HA, S3 Abnahme an Box 1.
 - Verträge (Stufe 0): `docs/protocol/`, `docs/data-model.md`. Agents ändern
   sie nicht eigenmächtig.
 
