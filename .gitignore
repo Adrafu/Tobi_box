@@ -11,6 +11,7 @@ __pycache__/
 .pytest_cache/
 .venv/
 tobibox.toml
+tobibox.toml.*
 box/var/
 
 # Lokale Testmedien (nie committen, Urheberrecht)
