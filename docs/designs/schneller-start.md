@@ -1,10 +1,12 @@
 # Schneller Start bei langen Einzeldateien: Design
 
-Rev. 3.1 · 07.12. · **Angenommen (Tobias, 07.12.: „Ja, annehmen“), Vertragsänderungen aus Abschnitt 7 freigegeben (Tobias, 07.12.: „Ja, freigeben“)** · Entstehung: `docs/egm/schneller-start/` (Fakten, Concepts Brief, Entwurf Rev. 1 bis 3, drei Goldfisch-Reviews, `resolve.md`). Grundlage: `concepts_brief.md` (Vorgaben 1 bis 12), `fakten.md` (Verweise `Pfad:Zeile`),
+Rev. 3.2 · 07.12. · **Angenommen (Tobias, 07.12.: „Ja, annehmen“), Vertragsänderungen aus Abschnitt 7 freigegeben (Tobias, 07.12.: „Ja, freigeben“)** · Entstehung: `docs/egm/schneller-start/` (Fakten, Concepts Brief, Entwurf Rev. 1 bis 3, drei Goldfisch-Reviews, `resolve.md`). Grundlage: `concepts_brief.md` (Vorgaben 1 bis 12), `fakten.md` (Verweise `Pfad:Zeile`),
 `resolve.md` (Entscheidungen R1 bis R6 von Tobias, P1 bis P34 der Projektleitung), `review_goldfisch_rev2.md` (R2-1 bis R2-18).
 Kurzformen wie in `fakten.md`: `dm` = `docs/data-model.md`, `ci` = `docs/protocol/core-interface.md`, `mqtt` = `docs/protocol/mqtt-v1.md`,
 `ws` = `docs/protocol/ha-websocket-v1.md`, `bs` = `docs/designs/box-software.md`, `w1` = `docs/designs/spielen-waehrend-sync.md`,
 `aw` = `docs/designs/auswahl-je-box.md`.
+
+**Rev. 3.2 (07.12., Abnahme S3, P57, Tobias: „Sofort“):** Ohne Lautheits-Tags im Original baut HA sofort, kein Warten mehr (4.3).
 
 **Rev. 3.1 (07.12., nach S0: P35 bis P45; Vertragsprüfung P46 bis P53):** Präzisierungen aus dem Bau der Verträge, keine neue Entscheidung von Tobias (`resolve.md`, letzter Abschnitt): Spiegelmodus ohne `.box/` (5.2, P35), Übertrag ohne Rücksprung (5.6, P36), Rückfall der Ziel-Phase nach Aufruf 1 (5.5, P37), Löscharten und „vollständig“ (5.4, P38), `box_faehig` immer (7, P41), nur HA rechnet `auswahl_id` (5.1, P42), HA-Seite (4.4, P44), Testdaten (11, P45). **Pfade (P43):** Die Angaben `ha/…` in diesem Design sind als `homeassistant/custom_components/tobibox/…` zu lesen; für den Bau gilt `docs/egm/schneller-start/fundstellen.md`.
 
@@ -159,9 +161,9 @@ Gebaut wird **im HA-Temp-Verzeichnis**, nicht auf dem NAS (HA1); erst die fertig
 
 ### 4.3 Lautheit und `rsgain`
 
-Die Lautheit schreibt `rsgain` auf dem NAS alle 15 min in neue Dateien (`bs` D6). Damit Kopie und Original gleich laut sind (HA1, BX13):
-- Eine Kopie wird erst gebaut, wenn das Original `REPLAYGAIN_TRACK_GAIN` trägt. Sonst Zustand `wartet_auf_lautheit`, neuer Versuch nach 20 min.
-- Nach 24 h ohne Tags wird ohne gebaut; die Anzeige (8) sagt es.
+Die Lautheit soll `rsgain` auf dem NAS alle 15 min in neue Dateien schreiben (`bs` D6). **Stand 07.12. (P57, Abnahme S3-B1):** Diesen Lauf gibt es noch nicht (Plan 7.2), kein Original trägt Tags. Damit Kopie und Original gleich laut sind (HA1, BX13):
+- Trägt das Original `REPLAYGAIN_TRACK_GAIN`, setzt HA die Tags ausdrücklich in jedes Stück.
+- Trägt es keine, baut HA **sofort** ohne Tags (P57, ersetzt das Warten aus P11). Kopie und Original spielen dann beide mit `replaygain_missing_preamp` (−6 dB), also gleich laut. Den Zustand `wartet_auf_lautheit` legt HA nicht mehr an; er bleibt im Vertrag für alte Einträge, die der nächste Bestandslauf baut.
 - Schreibt `rsgain` später ins Original, ändert sich `quelle`: Die Kopie wird neu gebaut (4.4). Das passiert höchstens einmal, weil `rsgain -S` getaggte Dateien überspringt.
 - Ob `rsgain` versteckte Ordner liest, ist offen; es schadet nicht, weil die Stücke schon Tags tragen (5). Prüfpunkt in der Abnahme.
 

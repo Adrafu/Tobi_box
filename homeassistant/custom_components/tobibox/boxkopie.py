@@ -59,8 +59,6 @@ from .const import (
     BOXKOPIE_KBIT,
     BOXKOPIE_KODIEREN_FAKTOR,
     BOXKOPIE_KONTINGENT_BYTES,
-    BOXKOPIE_LAUTHEIT_MAX_S,
-    BOXKOPIE_LAUTHEIT_WARTE_S,
     BOXKOPIE_LOESCH_FRIST_S,
     BOXKOPIE_LOESCH_SPAETESTENS_S,
     BOXKOPIE_MESSEN_ZEITGRENZE_S,
@@ -189,7 +187,7 @@ class BoxAuftrag:
 
 @dataclass
 class BauErgebnis:
-    """Ausgang von ``baue_kopie``: ``fertig``, ``fehler``, ``wartet_auf_lautheit`` oder ``WEG``."""
+    """Ausgang von ``baue_kopie``: ``fertig``, ``fehler`` oder ``WEG`` (``wartet_auf_lautheit`` gibt es seit P57 nicht mehr; alte Store-Einträge bleiben lesbar)."""
 
     zustand: str
     grund: str | None = None
@@ -312,7 +310,6 @@ def baue_kopie(
     medien: Path,
     tmp_wurzel: Path,
     halter: dict[str, Any],
-    ohne_lautheit_ok: bool,
 ) -> BauErgebnis:
     """Synchron (Executor): Schritte 1 bis 5 von 4.2. Prüfen, Schnittstellen finden, **ein** ``ffmpeg``-Lauf mit ``segment``, Messen mit ``ffprobe``,
     Plausibilität, ``stuecke.json`` bauen. Gebaut wird in ``tmp_wurzel`` (HA-Temp), nicht auf dem NAS; ``arbeit`` ist der Ordner mit den Stücken.
@@ -340,7 +337,7 @@ def baue_kopie(
             return BauErgebnis("fehler", KODIEREN_FEHLGESCHLAGEN, quelle_dict)
         if dauer > DAUER_DECKEL_S:
             return BauErgebnis("fehler", ZU_LANG, quelle_dict)
-        # Lautheit (4.3): ohne ReplayGain-Tags des Originals wird gewartet; nach 24 h ohne gebaut
+        # Lautheit (4.3, P57): Tags des Originals kommen in jedes Stück; ohne Tags wird sofort ohne gebaut (die Box spielt Originale ohne Tags mit dem gleichen Vorverstärker)
         tags: dict[str, str] = {}
         gain = probe.tags.get("replaygain_track_gain")
         peak = probe.tags.get("replaygain_track_peak")
@@ -348,8 +345,6 @@ def baue_kopie(
             tags["REPLAYGAIN_TRACK_GAIN"] = gain
             if peak:
                 tags["REPLAYGAIN_TRACK_PEAK"] = peak
-        elif not ohne_lautheit_ok:
-            return BauErgebnis("wartet_auf_lautheit", None, quelle_dict)
         # CBR oder VBR (P55): nur CBR wird nur geschnitten. Ohne Xing-/Info-Kopf schätzt ``ffprobe`` die Dauer aus den ersten Rahmen: dann misst das Dekodieren die
         # wahre Dauer, und eine Abweichung über ``BOXKOPIE_CBR_TOLERANZ`` heißt VBR. Die gemessene Dauer gilt dann auch für den Schnittplan.
         kopfart = lese_kopfart(auftrag.quelle)
@@ -586,7 +581,6 @@ class BoxkopieDienst:
         self.bestand_gelaufen = False
         #: der Bestandslauf wurde unterbrochen (NAS weg) und läuft mit ``fortsetzen`` weiter
         self._bestand_offen = False
-        self._lautheit_abbruch: Callable[[], None] | None = None
         self._wiederholen_abbruch: Callable[[], None] | None = None
         self._loeschungen: list[_Loeschung] = []
         self._hintergrund: set[asyncio.Task] = set()
@@ -664,11 +658,11 @@ class BoxkopieDienst:
         for t in (self._task, self._bestand_task, *self._hintergrund):
             if t is not None and not t.done():
                 t.cancel()
-        for abbruch in (self._bestand_abbruch, self._lautheit_abbruch, self._wiederholen_abbruch, *(l.abbruch for l in self._loeschungen)):
+        for abbruch in (self._bestand_abbruch, self._wiederholen_abbruch, *(l.abbruch for l in self._loeschungen)):
             if abbruch is not None:
                 with contextlib.suppress(Exception):
                     abbruch()
-        self._bestand_abbruch = self._lautheit_abbruch = self._wiederholen_abbruch = None
+        self._bestand_abbruch = self._wiederholen_abbruch = None
         self._loeschungen.clear()
 
     async def warte_auf_ende(self) -> None:
@@ -981,7 +975,7 @@ class BoxkopieDienst:
         if auftrag is None:
             return
         store = self.hub.medieninfo.boxkopie(serie_id, folge)
-        if store is not None and store["zustand"] in ("fertig", "wartet_auf_lautheit"):
+        if store is not None and store["zustand"] == "fertig":  # ein alter Eintrag ``wartet_auf_lautheit`` zählt als Kandidat (P57)
             return
         if store is not None and store["zustand"] == "fehler" and (serie_id, folge) in self._versucht and not self._wiederholung_faellig(store):
             return
@@ -1018,13 +1012,6 @@ class BoxkopieDienst:
             self._halter["abgebrochen"] = False
             self._task = self.hub.hass.async_create_background_task(self._arbeite(), "tobibox_boxkopie")
 
-    def _ohne_lautheit_erlaubt(self, serie_id: str, folge: str) -> bool:
-        k = self.hub.medieninfo.boxkopie(serie_id, folge)
-        if k is None or k["zustand"] != "wartet_auf_lautheit":
-            return False
-        z = parse_iso(k.get("zeit"))
-        return z is not None and (jetzt() - z).total_seconds() >= BOXKOPIE_LAUTHEIT_MAX_S
-
     async def _arbeite(self) -> None:
         """Eine Datei zugleich."""
         hub = self.hub
@@ -1047,7 +1034,6 @@ class BoxkopieDienst:
                         hub.pfade.medien,
                         self.tmp_wurzel,
                         self._halter,
-                        self._ohne_lautheit_erlaubt(*auftrag.schluessel),
                     )
                 if erg.zustand == "fertig":
                     erg = await self._lege_ab(auftrag, erg)
@@ -1128,30 +1114,11 @@ class BoxkopieDienst:
                 bytes_=plan_modul.gesamtbytes(erg.doc),
                 grund=OHNE_LAUTHEIT if erg.ohne_lautheit else None,
             )
-        elif erg.zustand == "wartet_auf_lautheit":
-            hub.medieninfo.setze_boxkopie(sid, folge, "wartet_auf_lautheit", quelle)
-            self._plane_lautheit()
         else:
             _LOGGER.warning("Box-Kopie für %s/%s fehlgeschlagen: %s", sid, folge, erg.grund)
             hub.medieninfo.setze_boxkopie(sid, folge, "fehler", quelle, grund=erg.grund or KODIEREN_FEHLGESCHLAGEN)
             self._plane_wiederholen()
         hub.emit("medien", "serien_geaendert", {"serie_ids": [sid]})
-
-    def _plane_lautheit(self) -> None:
-        """Neuer Versuch nach 20 min für alle, die auf die Lautstärke-Messung warten (4.3)."""
-        if self._gestoppt or self._lautheit_abbruch is not None:
-            return
-
-        async def erneut(_jetzt: Any) -> None:
-            self._lautheit_abbruch = None
-            for sid, folge in self.hub.medieninfo.boxkopie_folgen():
-                k = self.hub.medieninfo.boxkopie(sid, folge)
-                if k is not None and k["zustand"] == "wartet_auf_lautheit":
-                    auftrag = self._ist_kandidat(sid, folge)
-                    if auftrag is not None:
-                        self._einreihen(auftrag, vorn=False, ausloeser=BESTAND)
-
-        self._lautheit_abbruch = self.hub.plane(BOXKOPIE_LAUTHEIT_WARTE_S, erneut)
 
     def _plane_wiederholen(self) -> None:
         """Nach einem Fehler: neuer Versuch nach 6 h (ein Bestandslauf, der nur fällige Fehler wieder einreiht)."""

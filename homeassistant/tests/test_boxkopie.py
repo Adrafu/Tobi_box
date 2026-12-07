@@ -431,23 +431,33 @@ async def test_copy_zweig_schneidet_nur_und_nie_hart(hass, integration, nas, que
 
 
 @braucht_ffmpeg
-async def test_ohne_replaygain_wartet_dann_baut_nach_24_stunden_ohne(hass, integration, nas, quellen, mit_box, monkeypatch):
+async def test_ohne_replaygain_wird_sofort_ohne_tags_gebaut(hass, integration, nas, quellen, mit_box):
+    """P57: kein Warten auf die Lautstärke-Messung; ein Original ohne Tags bekommt sofort eine Kopie ohne Tags (Grund ``ohne_lautheit``)."""
     pfad = lege_serie(nas, "Leise", "s4", {"l.mp3": quellen["ohne_gain"]})
     await richte_ein(integration, "s4", {"l.mp3": 600})
-    await baue_alles(hass, integration)
-    assert integration.medieninfo.boxkopie("s4", "l.mp3")["zustand"] == "wartet_auf_lautheit"
-    assert integration.boxkopie.folge_zustand("s4", "l.mp3") == {"zustand": "wartet_auf_lautheit"}
-    assert not (pfad / ".box").exists(), "gewartet wird, bevor etwas gebaut wird"
-    assert integration.boxkopie.kopien_von("s4") == {}
-    monkeypatch.setattr(boxkopie, "BOXKOPIE_LAUTHEIT_MAX_S", 0)  # die 24 Stunden sind um
     await baue_alles(hass, integration)
     k = integration.medieninfo.boxkopie("s4", "l.mp3")
     assert k["zustand"] == "fertig" and k["grund"] == "ohne_lautheit"
     assert integration.boxkopie.folge_zustand("s4", "l.mp3")["grund"] == "ohne_lautheit"
+    assert integration.boxkopie.kopien_von("s4")
     doc = stuecke_von(pfad, "l.mp3")
     assert box_pruefer()(doc) == []
     probe = ffprobe.probe_datei(pfad / ".box" / "l.mp3" / "001.mp3", "mp3", programm=integration.boxkopie.faehig.ffprobe)
     assert "replaygain_track_gain" not in probe.tags
+    assert not hasattr(integration.boxkopie, "_plane_lautheit") and not hasattr(boxkopie, "BOXKOPIE_LAUTHEIT_MAX_S")
+
+
+@braucht_ffmpeg
+async def test_alter_eintrag_wartet_auf_lautheit_wird_im_bestandslauf_gebaut(hass, integration, nas, quellen, mit_box):
+    """P57: Einträge aus der Zeit des Wartens (so im echten HA gespeichert) zählen als Kandidaten und werden ohne Zutun gebaut."""
+    pfad = lege_serie(nas, "Alt", "s43", {"a.mp3": quellen["ohne_gain"]})
+    await richte_ein(integration, "s43", {"a.mp3": 600})
+    st = (pfad / "a.mp3").stat()
+    integration.medieninfo.setze_boxkopie("s43", "a.mp3", "wartet_auf_lautheit", {"bytes": st.st_size, "mtime_ns": st.st_mtime_ns, "dauer_s": 600.0}, zeit="2026-12-06T10:00:00Z")
+    assert integration.boxkopie.kopien_von("s43") == {}
+    await baue_alles(hass, integration)
+    k = integration.medieninfo.boxkopie("s43", "a.mp3")
+    assert k["zustand"] == "fertig" and (pfad / ".box" / "a.mp3" / "stuecke.json").is_file()
 
 
 @braucht_ffmpeg
@@ -600,7 +610,8 @@ async def test_folge_loeschen_erst_aus_kopien_dann_nach_der_frist_die_dateien(ha
     await integration.auswahl.neu_berechnen()
     await hass.async_block_till_done()
     v = integration.auswahl.veroeffentlicht
-    assert any(e["serie"] == "s11" and e.get("kopien") == ["d.mp3"] for e in v["eintraege"])
+    # (seit P57 bekommt auch die kleine ``kurz.mp3`` ohne Lautstärke-Tags sofort eine Kopie)
+    assert any(e["serie"] == "s11" and "d.mp3" in (e.get("kopien") or []) for e in v["eintraege"])
     monkeypatch.setattr(boxkopie, "BOXKOPIE_LOESCH_FRIST_S", 0.5)
     rev = integration.auswahl.revision
     await integration.medien.folge_loeschen("s11", "d.mp3", True, None)
@@ -923,7 +934,7 @@ async def test_ch5_alter_loeschauftrag_trifft_keine_inzwischen_abgelegte_kopie(h
     dienst.folge_weg("s35", "w.mp3", "Wett", neu_bauen=False)  # Löschauftrag (noch nicht gestartet), Store-Eintrag weg
     job = dienst._loeschungen[0]
     auftrag = dienst._ist_kandidat("s35", "w.mp3")
-    erg = await hass.async_add_executor_job(boxkopie.baue_kopie, auftrag, dienst.faehig, integration.pfade.medien, dienst.tmp_wurzel, {}, False)
+    erg = await hass.async_add_executor_job(boxkopie.baue_kopie, auftrag, dienst.faehig, integration.pfade.medien, dienst.tmp_wurzel, {})
     assert erg.zustand == "fertig"
     erg = await dienst._lege_ab(auftrag, erg)  # die neue Kopie liegt auf dem NAS, ``_merke_ergebnis`` ist noch nicht gelaufen: der Store kennt sie nicht
     assert erg.zustand == "fertig" and integration.medieninfo.boxkopie("s35", "w.mp3") is None

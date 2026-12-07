@@ -19,8 +19,8 @@ hören soll. Ergebnisse trägt die Projektleitung hier ein. Nichts wird nebenher
 | Nr. | Schritt | Soll | Ergebnis |
 |---|---|---|---|
 | 0 | Vorbereitung (PL) | S0 bis S2 gebaut, Code-Reviews behoben, Tests grün, gepusht | Erledigt (07.12.): S0 `eca5733`, `8b19f94`; S2 HA `92c6033` (Python 2840 grün, 1 rot ogg, Umgebung; jsdom 1028); S1 Box `1d60754` (Unit-Tests grün, volle Reihe zuvor 4450 grün, 2 bekannte Echtzeit-Wackler) |
-| 1 | Box 1 aktualisieren | Zuhause. `cd ~/Tobi_box && git pull && sudo deploy/pi/install.sh`. Dienst „bereit“, kein ERROR. Status meldet `boxkopie` in `box_faehig` | |
-| 2 | HA einspielen und neu starten | Über das HA-Terminal von GitHub wie bisher; Neustart nur nach Tobias' Ja. HA-Protokoll zeigt die ffmpeg-Fähigkeiten (E7); Technik-Seite zeigt Schlange und keinen Grund (Abnahme 1) | |
+| 1 | Box 1 aktualisieren | Zuhause. `cd ~/Tobi_box && git pull && sudo deploy/pi/install.sh`. Dienst „bereit“, kein ERROR. Status meldet `boxkopie` in `box_faehig` | 07.12., 16:30 UTC, zuhause: `install.sh` ohne Fehler, Dienst `start` und `bereit`, kein ERROR; nur die bekannte Warnung `quiet zeit unsicher` (wie Ü-3). `box_faehig` prüfen wir in Schritt 2 über HA. Bestanden |
+| 2 | HA einspielen und neu starten | Über das HA-Terminal von GitHub wie bisher; Neustart nur nach Tobias' Ja. HA-Protokoll zeigt die ffmpeg-Fähigkeiten (E7); Technik-Seite zeigt Schlange und keinen Grund (Abnahme 1) | 07.12.: eingespielt bei `9146766` (18 Dateien geändert), Neustart 17:33 nach Tobias' Ja, E7 ohne Warnung, Technik ohne Grund. **Aber:** „nichts in Arbeit“, alle 89 langen Einzeldateien im Zustand `wartet_auf_lautheit` (S3-B1). Nach der Änderung P57 erneut prüfen |
 | 3 | Kopie entsteht | Testfolgen in der Bibliothek; HA baut (Bestandslauf oder Befehl 45 „neu erzeugen“). Folge zeigt „vorbereitet“; auf dem NAS liegt `.box/<folge>/` mit Stücken und `stuecke.json`; Rechenzeit festhalten (Abnahme 1). `rsgain` ändert `.box` nicht (10). `ffprobe` aller Stücke: nur ReplayGain-Tags, gleich (11). Rechte und QNAP-Index (2) | |
 | 4 | Zuhause, Folge fehlt | Test-Tobie auf eine fehlende Testfolge mit Kopie: Hörspiel **unter 10 s** (Abnahme 3) | |
 | 5 | Hotspot, Fall A | Neue Folge, Start bei Stück 1: **unter 30 s** (Abnahme 4) | |
@@ -34,3 +34,4 @@ hören soll. Ergebnisse trägt die Projektleitung hier ein. Nichts wird nebenher
 
 | Nr. | Befund | Stand |
 |---|---|---|
+| S3-B1 | Keine Kopie entsteht: Alle 89 Kandidaten warten auf Lautheit. Ursache: Keines der 1425 langen mp3-Originale auf dem NAS trägt ReplayGain-Tags, weil der `rsgain`-Lauf (Plan 7.2, AP 3.9 in Stufe 3b) nie gebaut wurde. Der HA-Code liest die Tags richtig. | Entscheidung P57 (Tobias, 07.12., „Sofort“): ohne Tags sofort bauen. Agent baut; 7.2 bleibt offen |

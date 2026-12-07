@@ -384,9 +384,6 @@ BOXKOPIE_PRUEFUNG_ZEITGRENZE_S: Final = 20
 BOXKOPIE_WIEDERHOLEN_S: Final = 6 * 3600
 #: P55: so weit darf die dekodierte Dauer (Anteil) von der ``ffprobe``-Schätzung abweichen, damit ein mp3 ohne Info-Kopf als CBR gilt (nur dann wird nur geschnitten)
 BOXKOPIE_CBR_TOLERANZ: Final = 0.01
-#: ``wartet_auf_lautheit`` (4.3): neuer Versuch nach 20 min; nach 24 h ohne Tags wird ohne gebaut
-BOXKOPIE_LAUTHEIT_WARTE_S: Final = 20 * 60
-BOXKOPIE_LAUTHEIT_MAX_S: Final = 24 * 3600
 #: Löschen der Kopie 10 s, nachdem die Auswahl ohne sie veröffentlicht ist (P29)
 BOXKOPIE_LOESCH_FRIST_S: Final = 10
 #: ein ausstehender Löschauftrag, der nie „frei“ wurde, läuft nach so langer Zeit trotzdem (Rückfall; die Box fällt ohne ``stuecke.json`` ohnehin aufs Original zurück)
