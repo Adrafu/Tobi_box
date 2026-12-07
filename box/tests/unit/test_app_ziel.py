@@ -939,3 +939,104 @@ async def test_konfig_ohne_auswahl_nach_der_frist_stillsein_fehlt(d, monkeypatch
     await asyncio.sleep(0.3)
     # die Ansage ``unbekannt`` kam schon beim Auflegen (``still_angesagt``): keine zweite, aber das Stillsein ``fehlt`` gilt
     assert d.app.kern.session.still_grund == "fehlt" and d.abgespielt() == []
+
+
+# --- Befund Abnahme 07.12. (Ü3-B9): ``idle`` lehnt die Ziel-Anfrage ab, das Ziel bleibt trotzdem offen (W1 6.3) ----------------------------------------------
+
+
+async def _liegt_still_fehlt(d, klasse):
+    """Netz ``klasse``, Tobie mit fehlendem Ziel wird aufgelegt: ``idle`` lehnt ab, die Sitzung ist im Stillsein ``fehlt``."""
+    await _zuordnung_auf_neu1(d)
+    await d.sim(befehl="netz", klasse=klasse)
+    d.fs.starts.clear()
+    d.fs.ende()
+    d.uhr.vor(60.0)
+    await d.auflegen(UID_NEU1)
+    await d.ruhe()
+    s = d.app.kern.session
+    assert s.still_grund == "fehlt" and d.abgespielt() == []
+    return s.still_ziel
+
+
+async def test_offline_abgelehnt_ziel_bleibt_offen_und_netz_zurueck_beginnt_mit_der_ziel_phase(d):
+    ziel = await _liegt_still_fehlt(d, "offline")
+    assert d.fs.starts == []  # ``idle`` hat selbst abgelehnt, ``app`` bekam keine Anfrage
+    assert d.app.ziele.offen is not None and d.app.ziele.offen.serie_id == ziel.serie_id and d.app.ziele.offen.ordner == "neu1"
+    assert d.app.ziele.ziel_fuer_lauf() is not None
+    # genau ein ``ende`` für die Anfrage (von ``idle``), die Vermittlung sendet keines dazu
+    assert d.zh == []
+    # Netz zurück, Takt: der Lauf beginnt mit der Ziel-Phase für dieses Ziel
+    await d.sim(befehl="netz", klasse="home")
+    await d.ruhe()
+    d.fs.takts.clear()
+    await d.sende(ev.Takt())
+    assert d.fs.takts and d.fs.takts[-1] is not None
+    assert d.fs.takts[-1].serie_id == ziel.serie_id and d.fs.takts[-1].ordner == "neu1"
+
+
+async def test_offline_abgelehnt_netz_zurueck_laeuft_die_ziel_phase_aus_dem_stillsein_mit_komet(d):
+    ziel = await _liegt_still_fehlt(d, "offline")
+    toene = len(d.toene)
+    await d.sim(befehl="netz", klasse="home")
+    await d.app._sync_starten(ev.SyncStarten("ha"))  # irgendein Lauf: bekommt das offene Ziel mit
+    assert d.fs.starts[-1][1].serie_id == ziel.serie_id
+    d.app.ziele.bei_phase("ziel", d.fs.starts[-1][1])
+    await d.ruhe()
+    s = d.app.kern.session
+    assert s.still_grund is None and s.aus_still and d.toene[toene:] == []  # nur Komet, kein Ton (Zeile W1)
+
+
+async def test_offline_abgelehnt_abheben_dazwischen_kein_ziel_mehr(d):
+    await _liegt_still_fehlt(d, "offline")
+    assert d.app.ziele.offen is not None
+    await d.abheben()
+    await d.ruhe()
+    assert d.app.ziele.offen is None and d.app.ziele.ziel_fuer_lauf() is None
+    await d.sim(befehl="netz", klasse="home")
+    d.fs.takts.clear()
+    await d.sende(ev.Takt())
+    assert all(t is None for t in d.fs.takts)  # ein Takt-Lauf ohne Ziel-Phase
+
+
+async def test_offline_abgelehnt_anderer_tobie_ersetzt_das_ziel(d):
+    await _liegt_still_fehlt(d, "offline")
+    await d.abheben()
+    await d.auflegen("04aa0002", vorgang="v2")  # kein bekannter Tobie: kein Ziel
+    await d.ruhe()
+    assert d.app.ziele.offen is None
+
+
+async def test_wiedermeldung_derselben_kennung_behaelt_das_ziel(d):
+    await _liegt_still_fehlt(d, "offline")
+    await d.auflegen(UID_NEU1, vorgang="v9")  # verlorenes REMOVED (OÜ-A1): Stillsein bleibt, Ziel bleibt
+    await d.ruhe()
+    assert d.app.kern.session.still_grund == "fehlt" and d.app.ziele.offen is not None
+
+
+async def test_zu_frueh_abgelehnt_ziel_bleibt_offen(d):
+    ziel = await _liegt_still_fehlt(d, "offline")
+    await d.abheben()
+    await d.sim(befehl="netz", klasse="home")
+    # innerhalb der 60-s-Sperre je Ziel (kein ``uhr.vor``): ``idle`` lehnt mit ``zu_frueh`` ab
+    await d.auflegen(UID_NEU1, vorgang="v3")
+    await d.ruhe()
+    s = d.app.kern.session
+    assert s.still_grund == "fehlt" and d.fs.starts == []
+    assert d.app.ziele.offen is not None and d.app.ziele.offen.serie_id == ziel.serie_id
+
+
+async def test_regel_abgelehnt_hotspot_ohne_akku_ziel_bleibt_offen(d):
+    await _zuordnung_auf_neu1(d)
+    await d.sim(befehl="netz", klasse="hotspot")
+    await d.sende(ev.AkkuStand(5))
+    d.fs.starts.clear()
+    d.uhr.vor(60.0)
+    await d.auflegen(UID_NEU1)
+    await d.ruhe()
+    assert d.app.kern.session.still_grund == "fehlt" and d.fs.starts == []
+    assert d.app.ziele.offen is not None and d.app.ziele.offen.ordner == "neu1"
+
+
+async def test_nicht_in_der_auswahl_wird_nicht_vorgemerkt(d):
+    d.app.ziele.merke(Z("gibtsnicht"), "offline")
+    assert d.app.ziele.offen is None

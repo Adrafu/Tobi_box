@@ -281,6 +281,7 @@ class App:
         self.ladeschutz: Ladeschutz | None = None  # nur mit ``[strom]`` (sonst kein Ladeschutz, Design 4.1)
         self.ha: Ha | None = None
         self.sync: Sync | None = None
+        self._abgelehnt_nr = 0  # zuletzt gesehener ``idle.abgelehnt_nr`` (``_abgelehnte_ziele_merken``)
         self.ziele: ZielVermittlung | None = None  # nur mit ``[sync]``
         self._systemuhr_ntp: TimedatectlNtp | None = None
         self._netz_bekannt = asyncio.Event()  # erste ``NetzKlasse`` ist angekommen (B7)
@@ -563,6 +564,11 @@ class App:
         self._sicher(lambda: self._melde_an_sync(e), "sync_eingabe")
         if isinstance(e, ev.Abgehoben) and self.ziele is not None:
             self._sicher(self.ziele.abgehoben, "ziel_abgehoben")  # ein wartendes Ziel (noch nicht in der Auswahl) endet
+        if self.ziele is not None and (
+            isinstance(e, (ev.Abgehoben, ev.Gesperrt))
+            or (isinstance(e, ev.Aufgelegt) and (self.kern.session.figur is None or self.kern.session.figur.uid != e.uid))  # dieselbe Kennung: Wiedermeldung (OÜ-A1)
+        ):
+            self._sicher(self.ziele.tobie_weg, "ziel_tobie_weg")  # ein nur vorgemerktes offenes Ziel (Ablehnung von ``idle``) gehört dem alten Tobie
         if isinstance(e, ev.Bestaetigt):
             # Zuerst die Outbox (``core-interface.md``, Abschnitt 3 und 7). Den Kern erreicht nur eine
             # Bestätigung für einen gelernten Tobie, die die Outbox angenommen hat (offener Eintrag, passendes
@@ -580,6 +586,7 @@ class App:
             self._marker_uid = None
         # Ab hier darf keine Ausnahme die Befehle dieses Schritts verlieren: der Kern ist schon weiter (B11)
         self._sicher(self._ton_pegel_nachfuehren, "ton_pegel")
+        self._sicher(self._abgelehnte_ziele_merken, "ziel_abgelehnt_merken")
         self._sicher(self._feste_ziele_nachfuehren, "feste_ziele")
         self._sicher(lambda: self._nachfuehren_stufe_4(e, befehle, jetzt), "stufe_4")
         self._sicher(lambda: self.ausgang.nach_kern(self.kern), "ausgang")
@@ -968,6 +975,16 @@ class App:
         if zuo is None or zuo.typ not in ("serie", "folge") or zuo.serie_id is None:
             return None
         return self.ziele.gueltig(ev.Ziel(zuo.serie_id, folge=zuo.folge if zuo.typ == "folge" else None))[0]
+
+    def _abgelehnte_ziele_merken(self) -> None:
+        """Hat ``idle`` in diesem Schritt eine Ziel-Anfrage selbst abgelehnt (``offline``, ``regel``, ``zu_frueh``), wird das Ziel zum offenen Ziel (W1 6.3):
+        Die Anfrage erreicht ``ZielVermittlung`` sonst nie, und der nächste Lauf käme ohne Ziel-Phase."""
+        idle = self.kern.teil["idle"]
+        if idle.abgelehnt_nr == self._abgelehnt_nr:
+            return
+        self._abgelehnt_nr = idle.abgelehnt_nr
+        if self.ziele is not None and idle.abgelehnt is not None:
+            self.ziele.merke(idle.abgelehnt[0], idle.abgelehnt[1])
 
     def _feste_ziele_nachfuehren(self) -> None:
         """``sync.setze_feste_ziele`` bei jeder Änderung: offenes Ziel und Ziel des liegenden Tobies."""

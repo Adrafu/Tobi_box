@@ -65,7 +65,8 @@ Sync läuft oder offen ist; ``ziel_fehlt`` zusätzlich frühestens ``ZIEL_FEHLT_
   für das Ziel ab oder merkt es vor); ohne ``ziel`` bleibt alles wie vorher;
 * die 60-s-Sperre ``ZIEL_FEHLT_SPERRE_S`` gilt **je Ziel** (``ziel_versuche``);
 * jede Ablehnung (Herunterfahren, Update, Regel, offline, Sperre) wird im selben Durchlauf als ``ZielHolen(ende, grund)`` an die Sitzung gegeben, damit
-  sie nicht auf die Antwortfrist wartet; ``grund``: ``beschaeftigt``, ``regel``, ``offline``, ``zu_frueh``;
+  sie nicht auf die Antwortfrist wartet; ``grund``: ``beschaeftigt``, ``regel``, ``offline``, ``zu_frueh``. Bei ``offline``, ``regel`` und ``zu_frueh`` merkt
+  ``idle`` die Ablehnung in ``abgelehnt`` / ``abgelehnt_nr``: ``app`` macht das Ziel zum offenen Ziel (Design W1 6.3), sonst käme der nächste Lauf ohne Ziel-Phase;
 * die Regel ist die Ziel-Regel (``sync_erlaubt(..., nur_ziel=True)``): im Hotspot genügt der Akku über ``warnung_prozent`` (kommt wie
   ``leerlauf_abschalten`` über den Zustand);
 * ``SyncAbgebrochen("ziel")`` beendet den Sync **nicht** (``app`` startet gleich neu; sonst führe die Box in der Lücke herunter);
@@ -131,6 +132,10 @@ class Zustand:
     # Sperre ``ZIEL_FEHLT_SPERRE_S`` je Ziel (W1): ``((serie_id, folge), mono)`` der letzten Versuche, höchstens die der letzten 60 s
     ziel_versuche: tuple[tuple[tuple[str, str | None], float], ...] = ()
     wartet_medien: bool = False  # die Sitzung wartet auf Medien (W1): zählt als belegt
+    # Letzte Ziel-Anfrage, die ``idle`` selbst abgelehnt hat (``offline``, ``regel``, ``zu_frueh``): ``app`` liest sie nach jedem Schritt und merkt das Ziel als
+    # offenes Ziel vor (Design W1 6.3: es überlebt ``offline`` und ``regel``). ``abgelehnt_nr`` zählt, damit auch dieselbe Ablehnung noch einmal auffällt.
+    abgelehnt: tuple[ev.Ziel, str] | None = None
+    abgelehnt_nr: int = 0
     # Umgebung
     quellen: StromQuellen = StromQuellen()  # Strom: letzter Wert je Quelle
     gemessen: bool = False  # irgendeine Quelle hat schon einen Wert geliefert (die erste Messung ist vorbei)
@@ -272,9 +277,12 @@ def _sync_bedarf(z: Zustand, e: ev.SyncBedarf, jetzt: Jetzt) -> tuple[Zustand, A
 
     def nein(grund: str, ergebnis: str = "nicht_erlaubt", ende: str | None = None) -> tuple[Zustand, Ausgabe]:
         aus: list[ev.Befehl | ev.InternesEreignis] = [_prot("INFO", "sync", ergebnis, sync_grund=e.grund, grund=grund)]
+        zn = z
         if ziel is not None and ende is not None:
             aus.append(ev.ZielHolen(ziel.serie_id, ziel.folge, "ende", ende))
-        return z, tuple(aus)
+            if ende in ("offline", "regel", "zu_frueh"):  # das Ziel bleibt offen für den nächsten erlaubten Lauf (``app`` liest ``abgelehnt``)
+                zn = replace(z, abgelehnt=(ziel, ende), abgelehnt_nr=z.abgelehnt_nr + 1)
+        return zn, tuple(aus)
 
     if z.modus == "herunterfahren":
         return nein("herunterfahren", ende="beschaeftigt")

@@ -64,6 +64,7 @@ class ZielVermittlung:
         self._vor_ende = vor_ende  # wartet auf das Teilladen der Bibliothek (Reihenfolge: ``ende`` erst nach dem letzten ``BibliothekGeladen``)
         self._nach_lauf = nach_lauf
         self.offen: ev.Ziel | None = None  # das offene Ziel (6.3); wird nicht gespeichert
+        self._merk: ev.Ziel | None = None  # offenes Ziel, das nur aus einer Ablehnung von ``idle`` stammt (``merke``); Abheben oder ein anderer Tobie löscht es
         self.ruht = False  # nach ``kein_platz`` bis ein Hauptteil gelaufen ist
         self.lauf_ziel: ev.Ziel | None = None  # Ziel der laufenden Ziel-Phase (aus ``bei_phase``)
         self.phase = "aus"
@@ -132,6 +133,28 @@ class ZielVermittlung:
         self.offen = z
         return None if self.ruht else z
 
+    def merke(self, ziel: ev.Ziel, grund: str) -> None:
+        """``idle`` hat die Anfrage für ``ziel`` selbst abgelehnt (``offline``, ``regel``, ``zu_frueh``) und der Sitzung ``ende(grund)`` gegeben; die Anfrage
+        erreicht ``anfrage`` nie. Das Ziel wird trotzdem zum offenen Ziel (6.3): Der nächste erlaubte Lauf (Netz zurück, Takt, Regel erfüllt) beginnt mit seiner
+        Ziel-Phase. Es gilt nur, solange der Tobie liegt (``tobie_weg``). Es geht kein zweites ``ende`` an die Sitzung."""
+        z, _grund = self.gueltig(ziel)
+        if z is None:
+            return  # nicht in der Auswahl oder weggelassen: nichts zu holen
+        if self.offen == z:
+            return  # läuft schon als offenes Ziel (oder ruht: ``kein_platz`` bleibt)
+        self.offen = z
+        self.ruht = False
+        self._merk = z
+        logge("app", "INFO", "ziel", "offen_vorgemerkt", daten={"serie": z.serie_id, "grund": grund})
+
+    def tobie_weg(self) -> None:
+        """Der Tobie wurde abgehoben oder ein anderer aufgelegt: ein nur vorgemerktes offenes Ziel (``merke``) gilt nicht mehr. Ein offenes Ziel aus einer
+        angenommenen Anfrage bleibt (6.3, P3)."""
+        m, self._merk = self._merk, None
+        if m is not None and self.offen == m:
+            self.offen = None
+            logge("app", "INFO", "ziel", "offen_vorgemerkt_weg", daten={"serie": m.serie_id})
+
     def feste_ziele(self) -> list[ev.Ziel]:
         """Das offene Ziel (auch ruhend) für den Schutz beim Vorab-Löschen und Aufräumen (5.4)."""
         o = self.offen
@@ -190,6 +213,7 @@ class ZielVermittlung:
         if self.offen != ziel:
             self.ruht = False
         self.offen = ziel
+        self._merk = None  # eine angenommene Anfrage: das Ziel bleibt auch nach dem Abheben (6.3, P3)
         for _ in range(2):
             if sy.laeuft:
                 self._bei_laufendem_lauf(ziel)
@@ -447,6 +471,7 @@ class ZielVermittlung:
                 return
             if self._anfrage_nr == nr:
                 self.offen = ziel  # nur, wenn seit dem Wunsch kein neueres Ziel angefragt wurde
+                self._merk = None
             if not sy.laeuft and await sy.start("ziel_fehlt", ziel):
                 self.unbeantwortet = ziel
                 gesichert = True
