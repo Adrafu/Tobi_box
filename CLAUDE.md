@@ -46,9 +46,10 @@ EGM artifact directory: docs/egm
 - Angenommenes Design Spielen während des Syncs (W1, Ziel zuerst holen, ab erstem Track spielen): `docs/designs/spielen-waehrend-sync.md` (Entstehung und Reviews:
   `docs/egm/spielen-waehrend-sync/`). Angenommen 04.12., gebaut W1-0 bis W1-3 (03aa868); Abgenommen mit Ü-3 (07.12.): `docs/egm/spielen-waehrend-sync/abnahme_w1.md`, `docs/egm/ohne-ueberraschung/abnahme_ue3.md`.
 - Angenommenes Design Ohne Überraschung (Überraschungs-Serie entfällt, unbekannter oder fehlender Tobie: Ansage, dann still, Start von selbst): `docs/designs/ohne-ueberraschung.md` (Entstehung und Reviews:
-  `docs/egm/ohne-ueberraschung/`). Angenommen 04.12., gebaut Ü-0 bis Ü-2 (0c2eef4); An Box 1 und in HA abgenommen (Ü-3, 07.12., `docs/egm/ohne-ueberraschung/abnahme_ue3.md`); HA eingespielt (af033ac), Überraschungs-Serie entfernt. Offen nur niedrige Befunde (Ü3-B1, B2, B7, B11, B12) und die Idee Ü3-B8.
+  `docs/egm/ohne-ueberraschung/`). Angenommen 04.12., gebaut Ü-0 bis Ü-2 (0c2eef4); An Box 1 und in HA abgenommen (Ü-3, 07.12., `docs/egm/ohne-ueberraschung/abnahme_ue3.md`); HA eingespielt (af033ac), Überraschungs-Serie entfernt. Niedrige Befunde Ü3-B1, B2, B7, B11, B12 behoben (d14b3dd) und mit dem Stand von S3 eingespielt; die Idee Ü3-B8 wurde zum Design Schneller Start.
 - Angenommenes Design Schneller Start bei langen Einzeldateien (HA baut eine Box-Kopie in Stücken unter `.box/`, Start über den Hotspot unter 30 s): `docs/designs/schneller-start.md` (Entstehung und Reviews:
-  `docs/egm/schneller-start/`). Angenommen 07.12. (Rev. 3.1), F4 gemessen (Hotspot Fall A 4,6 s, Fall B 9,5 s), gebaut S0 bis S2 (S1 `1d60754`, S2 `92c6033`); nächster Schritt Abnahme S3 an Box 1 (`docs/egm/schneller-start/abnahme_s3.md`).
+  `docs/egm/schneller-start/`). Angenommen 07.12. (Rev. 3.2), F4 gemessen (Hotspot Fall A 4,6 s, Fall B 9,5 s), gebaut S0 bis S2 (S1 `1d60754`, S2 `92c6033`). Abnahme S3 an Box 1 läuft (`docs/egm/schneller-start/abnahme_s3.md`): Schritte 1 bis 3 bestanden; Befund S3-B1 (kein Original hat Lautheits-Tags, es gibt keinen `rsgain`-Lauf) → P57: HA baut sofort ohne Tags (`fe52c95`, eingespielt). Weiter mit Schritt 4.
+- Lautheitsangleich (`rsgain` auf dem NAS, Plan 7.2, AP 3.9 in Stufe 3b) war nie gebaut; Fakten, Entwurf und Bau laufen ab 07.12. in `docs/egm/lautheit/`.
 - Verträge (Stufe 0): `docs/protocol/`, `docs/data-model.md`. Agents ändern
   sie nicht eigenmächtig.
 
