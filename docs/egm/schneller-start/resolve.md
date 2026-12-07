@@ -35,3 +35,35 @@ Stand 07.12. · Projektleitung · Grundlage: `review_goldfisch_box.md` (BX1 bis 
 | P17 | HA6, HA11 Auswahl und Verträge | `kopien` auch bei ganzen Serien; Prüfregel wie `folgen`; nur anhängen, wenn vorhanden; `_eintrag_ok` prüft; Tabelle 7 ergänzt (Fähigkeit `boxkopie`, `ws` 14.8, `dm` 1.6 und 10, Texte) |
 | P18 | HA9 Grenzen | je Prozess eine Zeitgrenze, freier Platz vor dem Bau, NAS weg = pausieren, Plausibilität nach Bitrate, Wiederholung nach einigen Stunden, Befehl 45 erweitert |
 | P19 | HA12, HA14, HA15, BX18 | Punkt-Ordner in `_index_neu` auslassen; Platte gilt, Store ist Zwischenspeicher („wiedergefunden“); andere Formate als bewusste Grenze; Rechte in die Abnahme; Größen korrigiert |
+
+---
+
+# Resolve der Goldfisch-Review zu Rev. 2
+
+Stand 07.12. · Projektleitung · Grundlage: `review_goldfisch_rev2.md` (R2-1 bis R2-18), `design_draft.md` Rev. 2.
+
+## Entscheidung von Tobias (07.12.)
+
+| Nr. | Frage | Entscheidung |
+|---|---|---|
+| R6 | R2-3 Sperre „alle Boxen“ | Es gibt **nur eine Box**. Die Sperre gilt **je Box**: HA baut und meldet `kopien`, sobald mindestens eine Box `boxkopie` in `box_faehig` meldet. Ersetzt P12. Betriebsregel: Eine neue Box bekommt vor ihrer Einrichtung in HA die aktuelle Software |
+
+## Entscheidungen der Projektleitung (PL)
+
+| Nr. | Befund | Entscheidung (PL) |
+|---|---|---|
+| P20 | R2-1 ersetztes Original bleibt liegen | Die beiden neuen Löscharten gelten **je Folge**, nicht je Ordner. `fest`, `unloeschbar_ordner` und `_feste_ziel_ordner` schützen sie nicht. Es schützt nur der MPD-Pfadvergleich auf die Folge (spielt oder steht in der Warteschlange). Test: Tobie liegt, Kopie vollständig, Original wird gelöscht |
+| P21 | R2-2 Voraussetzung fällt kurz weg | Die Voraussetzungen in 4.1 gelten **nur fürs Neu-Anlegen** (bauen, neu in `kopien`). Aus `kopien` fällt eine Folge nur aus fachlichem Grund: Original veraltet oder gelöscht, Kopie weg oder kaputt, Folge oder Serie abgewählt. „Kopie ohne Eintrag“ löscht die Box erst, wenn die Folge **24 h** nicht in `kopien` stand (Zeitpunkt in `var/`); sofort nur, wenn die Folge nicht mehr in der Auswahl steht. Risiko in 10 |
+| P22 | R2-4, R2-5 Zeitbudget mit Lesezeichen | Für Folgen mit Kopie **kein Z0**. Höchstens **zwei** rsync-Aufrufe: Aufruf 1 holt `serie.json` und die `stuecke.json` aller Folgen der Serie in `kopien` (wenige KB); die Ziel-Phase rechnet das Start-Stück k; Aufruf 2 holt Stück k und k+1, Start, sobald k da ist. Folgen-Tobie ohne Lesezeichen (Folge bekannt): ein Aufruf wie in Rev. 2. Budget für beide Fälle in 5.5; F4 misst beide |
+| P23 | R2-6 Soll-Liste und Reihenfolge | Die Bibliothek liest die Soll-Liste einer Kopie **immer aus `stuecke.json`** (Pfade `.box/<folge>/<datei>`). `var/teilfolgen.json` bleibt für Ordner-Folgen. „Datei da“ meldet die Ziel-Phase für ein Stück erst, wenn `stuecke.json` lokal gültig ist |
+| P24 | R2-7, R2-16 Übertrag und Restregel | Der Übertrag ersetzt den Zeiger **im Zustand beim Laden der Folge**, vor `_lesezeichen` und `_rest_regel`; gespeichert wird wie heute. Beim `Ziel` rechnet nur die Ziel-Phase. `lesezeichen_position_s` ist die **wirksame** Position (nach Rücksprung), wie `lesezeichen_track`. Tests: Restregel mit übertragenem Zeiger (Rest 20 s und 200 s), Lesezeichen 1 s nach Stückgrenze |
+| P25 | R2-8 Knopf „zurück“ | Neuer Zustand `abschnitt_auto` (gesetzt bei jedem automatischen Wechsel: `TrackWechsel`, `FolgeZuEnde` mit Teil, Warten am Ende S4, Lücke; gelöscht bei Vor, Zurück, Sprung, neuem `Abspielen`). Regel bei `kopie_art = abschnitte` und sichtbarem Abschnitt: Position **unter 3 s** und **nicht** `abschnitt_auto` → voriger Abschnitt; sonst derselbe von vorn. Maß ist die **Abspielposition**, nicht die Uhr. Tests für alle vier Wege und „zurück, zurück“ |
+| P26 | R2-9 Kapitel-Zweig | `stuecke.json` bekommt `kapitel` (Nummer, nur bei `kopie_art = kapitel`). Ein erstes Kapitel über 3 min wird zusätzlich an der Pausen-Marke bei 2 min geschnitten (für die Knöpfe dasselbe Kapitel). Zusammenlegen: Kapitel unter 20 s geht ins folgende, das Stück trägt Titel und Nummer des ersten; das letzte Kapitel unter 20 s geht ins vorige. Abnahme 5 hört einen Kapitelschnitt mitten im Ton |
+| P27 | R2-10 Nur-Schneiden-Zweig | Im Copy-Zweig **kein harter Schnitt**: Suchfenster ±300 s, sonst die Marke auslassen (längeres Stück). Risiko in 10. Abnahme 5 hört je einen Copy- und einen Neu-Kodier-Fall |
+| P28 | R2-11 Löschgrenzen im Plan | Eigene Art `r` (ersetztes Original). Zwei Summen: `loesch_bytes` für den Platz (mit `r`), eine Summe ohne `r` für die 25-%-Grenze. `r` wird am Ende ausgeführt wie `a`, ohne Eintrag im 24-h-Protokoll. Die „20 % der Dateien“ gehören zum rsync-Trockenlauf; die neuen Arten löschen nicht über rsync |
+| P29 | R2-12, R2-15 Rückfall im Hauptteil, Bündeln | Die Filterzeilen für `kopien` gelten nur für Folgen, deren `stuecke.json` in der Quellenliste des Laufs steht (`quelle.dateien`); sonst Original wie ohne `kopien`. Hinzufügen zu `kopien` darf gebündelt werden (P9), **Entfernen nie**: sofort veröffentlichen, `.box/<folge>/` erst einige Sekunden nach dem Veröffentlichen löschen |
+| P30 | R2-13 Prüfungen | Abnahme ergänzt: `rsgain` ändert `.box` nicht; `ffprobe` aller Stücke zeigt die ReplayGain-Tags; Ordnername auf `.MP3` stört den QNAP-Index nicht. Echter rsync-Test der Filterreihenfolge als automatischer Test in S1. Eine alte Box gibt es nicht (R6), kein Abnahmepunkt |
+| P31 | R2-14 Verträge | Tabelle 7 ergänzt: `dm` zu `var/teilfolgen.json` (nicht für Kopien) und `var/auswahl.json` (`kopien`), `mqtt` 3.3 Wert `boxkopie` in `box_faehig` (einziger Weg, keine Versionsprüfung), `gehoert.md` (`folge_dauer_s` und Track bei Stücken), Modulkopf `ha/hoerkopie.py`, `frontend/seiten/technik.js`. S0 ist erst fertig, wenn alle stehen |
+| P32 | R2-17 Knöpfe beim Original | Satz in 6: Solange das Original spielt, gilt das Verhalten wie heute; die Abschnitte gelten ab dem nächsten `Abspielen` |
+| P33 | R2-18 Kleinigkeiten | Kontingent `.box` 30 GB als Konstante; Papierkorb rechnet `.box` in `groesse_bytes` mit; Test, dass `.box` nie Cover-Pfad wird; 4.4 nennt, wie oft `medien/pruefen` läuft; zwischen zwei Prüfungen spielt die Box höchstens eine veraltete Kopie (hingenommen) |
+| P34 | Teil 3 Baubarkeit | S0 enthält ein kleines Skript, das aus einer mp3 ein `.box/<folge>/` mit 3 Stücken baut (mit und ohne Kapitel), für die Tests von S1. Vor S3 ist der Bestandslauf mindestens für die Testfolgen gelaufen. Abnahme 9 folgt „Entfernen sofort, Löschen später“ |
