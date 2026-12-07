@@ -16,7 +16,7 @@ Stand 07.12. · Projektleitung · Grundlage: `review_goldfisch_box.md` (BX1 bis 
 
 | Nr. | Befund | Entscheidung (PL) |
 |---|---|---|
-| P1 | BX5 MPD und Ordner mit `.` | **Vor Rev. 2 am Pi prüfen** (MPD-Test). Liest MPD `.box` nicht, heißt der Ordner `_box`, und HA und Box-Bibliothek nehmen ihn ausdrücklich aus |
+| P1 | BX5 MPD und Ordner mit `.` | Am Pi geprüft (07.12.): MPD liest Ordner mit `.` am Anfang ein (`lsinfo` zeigt `Schlummerbande/.mpdtest/test.mp3` mit Dauer). **`.box` bleibt** |
 | P2 | BX1, HA5 Original bleibt liegen | Neue Löschart **„ersetztes Original“** im Plan der Box: erst, wenn die Kopie lokal vollständig ist und das Original nicht spielt (Vorschlag BX1); zählt nach R1 nicht in die Grenzen |
 | P3 | BX2, BX10 Filter der Ziel-Phase, Reihenfolge | eine gemeinsame Hilfe für `baue_filter` und `_ziel_ablauf`; Reihenfolge der Filterzeilen und Vereinigung bei gleichem `ordner` ausgeschrieben; Test mit echtem rsync |
 | P4 | BX3, BX14 Position im Ziel, Übertrag | `Ziel` bekommt `lesezeichen_position_s`; der Kern (Sitzung) rechnet um, nicht die Bibliothek; erst Rücksprung, dann Übertrag, dann Restregel; Grenze = `start_s` des nächsten Stücks; `zaehler` und Zeit bleiben; Randfälle wie BX14 als Tests |
