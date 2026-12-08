@@ -230,6 +230,9 @@ installiere "$ASOUND_TMP" /etc/asound.conf && GEAENDERT_MPD=1
 rm -f "$ASOUND_TMP"
 installiere "$DEPLOY/mpd.conf" /etc/mpd.conf && GEAENDERT_MPD=1
 installiere "$DEPLOY/journald-tobibox.conf" /etc/systemd/journald.conf.d/tobibox.conf && systemctl restart systemd-journald
+# Schreibpuffer begrenzen (Befund S3-B7): wenig Daten warten im Puffer, beim Abschalten gibt es weniger auf die SD-Karte zu schreiben.
+installiere "$DEPLOY/sysctl.d/90-tobibox-schreibpuffer.conf" /etc/sysctl.d/90-tobibox-schreibpuffer.conf || true
+if sysctl -p /etc/sysctl.d/90-tobibox-schreibpuffer.conf >/dev/null; then info "Schreibpuffer begrenzt (vm.dirty_bytes 16 MB, vm.dirty_background_bytes 4 MB)"; else warnung "Schreibpuffer ließ sich nicht setzen"; fi
 installiere "$DEPLOY/tobibox-audio-init.sh" "$OPT/bin/tobibox-audio-init.sh" 0755 || true
 printf 'TOBIBOX_KARTE=%s\nTOBIBOX_START_PROZENT=20\n' "$KARTE" >"$OPT/config/audio.env.neu"
 if ! cmp -s "$OPT/config/audio.env.neu" "$OPT/config/audio.env" 2>/dev/null; then

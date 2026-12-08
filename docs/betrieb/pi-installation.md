@@ -43,7 +43,7 @@ Das Skript darf beliebig oft laufen. Es stellt keine Fragen und überschreibt ni
    `/var/lib/tobibox` (Zustand, `medien/`); prüft `noatime`.
 4. Kopiert den Code nach `/opt/tobibox/app/box` und baut die Python-Umgebung `/opt/tobibox/venv`.
 5. Stellt die Ausgabe ein (`klinke` oder `i2s`) und sucht die ALSA-Karte.
-6. Schreibt `/etc/asound.conf` (aus `asound.conf` und `asound.ausgang-klinke.conf` oder `-i2s.conf`), `/etc/mpd.conf` (Sicherung `*.vor-tobibox`; MPD läuft als Benutzer `mpd`), das dauerhafte Protokoll (journald) und die Ton-Regler.
+6. Schreibt `/etc/asound.conf` (aus `asound.conf` und `asound.ausgang-klinke.conf` oder `-i2s.conf`), `/etc/mpd.conf` (Sicherung `*.vor-tobibox`; MPD läuft als Benutzer `mpd`), das dauerhafte Protokoll (journald) und die Ton-Regler. Dazu legt es `/etc/sysctl.d/90-tobibox-schreibpuffer.conf` ab und wendet sie sofort an: Der Schreibpuffer des Kernels ist klein (4 MB ab, 16 MB Obergrenze), damit beim Abschalten nicht Dutzende Sekunden auf die SD-Karte geschrieben werden (Befund S3-B7). Rückweg: Datei löschen, dann `sudo sysctl --system`.
 7. Kopiert die Pi-Beispielkonfiguration, falls es noch keine gibt, und erlaubt dem Dienst das Herunterfahren
    (`/etc/sudoers.d/tobibox`, nur `systemctl poweroff`).
 8. Schreibt die udev-Regel `/dev/tobibox-leser` mit der Seriennummer des angesteckten ESP32 (genau einer muss stecken).

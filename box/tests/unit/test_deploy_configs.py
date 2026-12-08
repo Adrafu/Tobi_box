@@ -519,3 +519,25 @@ def test_stopfrist_dropins_mpd_und_swapfile():
     assert "/etc/systemd/system/dphys-swapfile.service.d/stopfrist.conf" in install
     assert "systemctl cat dphys-swapfile.service" in install  # nur, wenn die Einheit existiert
     assert install.index("dphys-swapfile.service.d/stopfrist.conf") < install.index("systemctl daemon-reload")
+
+
+# --- Schreibpuffer des Kernels (S3-B7) -----------------------------------------------------------------------------
+
+def test_schreibpuffer_datei_hat_genau_die_zwei_werte():
+    text = (PI / "sysctl.d" / "90-tobibox-schreibpuffer.conf").read_text(encoding="utf-8")
+    werte_gefunden = {}
+    for zeile in text.splitlines():
+        zeile = zeile.strip()
+        if not zeile or zeile.startswith("#"):
+            continue
+        schluessel, _, wert = zeile.partition("=")
+        werte_gefunden[schluessel.strip()] = wert.strip()
+    assert werte_gefunden == {"vm.dirty_background_bytes": "4194304", "vm.dirty_bytes": "16777216"}
+
+
+def test_install_sh_installiert_und_laedt_schreibpuffer():
+    text = (PI / "install.sh").read_text(encoding="utf-8")
+    assert "sysctl.d/90-tobibox-schreibpuffer.conf" in text
+    assert "/etc/sysctl.d/90-tobibox-schreibpuffer.conf" in text
+    assert "sysctl -p /etc/sysctl.d/90-tobibox-schreibpuffer.conf" in text
+    assert text.index("sysctl -p /etc/sysctl.d/90-tobibox-schreibpuffer.conf") > text.index("installiere \"$DEPLOY/sysctl.d/")
