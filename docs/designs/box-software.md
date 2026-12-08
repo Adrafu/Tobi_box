@@ -2019,6 +2019,10 @@ Skripte, Automationen) liegt als Dateien im Repo unter `homeassistant/`.
     (Zeilen `*deleting` gegen die Zahl der vorhandenen Dateien). Vorab prüft er
     den freien Platz; reicht er nicht, startet er nicht
     und meldet das an HA.
+    **Platzbedarf (08.12., Befund S3-B6):** „Nötig“ ist nicht die Bruttosumme der zu übertragenden Dateien, sondern der echte Bedarf:
+    neue Dateien voll, eine Datei, die lokal schon liegt (rsync ersetzt sie über eine Temp-Kopie), nur mit ihrem Zuwachs (neue minus alte Größe, nie unter 0),
+    dazu einmal die Größe der größten solchen Datei (die Temp-Kopie liegt kurz neben dem Original). Das gilt für den Spiegel-Lauf, den Auswahl-Lauf
+    (Trockenlauf mit `--out-format` für die Größe je Datei) und den Ziel-Schritt. Reserve und Toleranz bleiben; das Journal nennt die neue Zahl und zusätzlich `brutto`.
   - Danach MPD-Bibliothek aktualisieren, nicht beim Start.
   - Nie parallel zum Update. Während eines Syncs schaltet die Box nicht ab
     (Tabelle „Strom / Leerlauf“).

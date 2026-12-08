@@ -56,6 +56,7 @@ import os
 import re
 import shutil
 import signal
+import stat
 import subprocess
 import time
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
@@ -155,6 +156,52 @@ _LOESCHEN = re.compile(r"^\*deleting\s+(.*)$")
 # B10: nur echte ``--info=progress2``-Zeilen: Bytes, Prozent, Rate (``12,345  5%  1.2MB/s  0:00:01``); Itemize-Zeilen beginnen mit einem Buchstaben
 _PROZENT = re.compile(r"^\s*(\d[\d.,]*)B?\s+(\d{1,3})%\s+\S*B/s")
 _GROESSE = re.compile(r"Total transferred file size:\s*([\d.,]+)")
+#: S3-B6: Die Trockenläufe hängen jeder Zeile die neue Größe an (``--out-format``, Tab, dann ``%l``); so rechnet die Box den Zuwachs je Datei.
+TROCKEN_FORMAT = "--out-format=%i %n\t%l"
+_GROESSE_ENDE = re.compile(r"\t(\d+)\s*$")
+
+
+def lies_trockenlauf(aus: Sequence[str]) -> tuple[list[str], list[tuple[str, int]], int]:
+    """Ausgabe eines Trockenlaufs (``-i``, ``TROCKEN_FORMAT``, ``--stats``) -> ``(Zeilen ohne Größe, [(Pfad, neue Größe)] der übertragenen
+    regulären Dateien, Bruttosumme laut ``--stats``)``. Ordner, Links, Löschzeilen und reine Attributänderungen (``.f..t...``) zählen nicht;
+    der Pfad ist alles zwischen Itemize-Feld und letztem Tab (Leerzeichen im Namen sind erlaubt)."""
+    zeilen: list[str] = []
+    dateien: list[tuple[str, int]] = []
+    brutto = 0
+    for z in aus:
+        g = _GROESSE.search(z)
+        if g:
+            brutto = int(re.sub(r"[.,]", "", g.group(1)))
+        e = _GROESSE_ENDE.search(z)
+        if e is None:
+            zeilen.append(z)
+            continue
+        ohne = z[: e.start()]
+        zeilen.append(ohne)
+        m = _ITEM.match(ohne)
+        if m and m.group(1) == ">" and m.group(2) == "f":
+            dateien.append((ohne[m.end():], int(e.group(1))))
+    return zeilen, dateien, brutto
+
+
+def rechne_netto(medien: Path, dateien: Sequence[tuple[str, int]]) -> int:
+    """S3-B6: Platz, den die Übertragung wirklich braucht. Neue Dateien voll; eine Datei, die lokal schon liegt, ersetzt rsync (Temp-Kopie, dann
+    Umbenennen): sie braucht ihren Zuwachs (neu minus alt, nie unter 0). Dazu einmal die größte solche Datei, die vorübergehend neben dem Original liegt
+    (rsync überträgt nacheinander). Blockierend: in einem Thread aufrufen."""
+    netto = 0
+    groesste = 0
+    for rel, neu in dateien:
+        try:
+            st = os.stat(medien / rel)
+        except OSError:
+            netto += neu
+            continue
+        if not stat.S_ISREG(st.st_mode):
+            netto += neu
+            continue
+        netto += max(neu - st.st_size, 0)
+        groesste = max(groesste, neu)
+    return netto + groesste
 
 Ausgabe = Callable[[ev.Ereignis], "Awaitable[None] | None"]
 #: ``(phase, ziel)``: ``"ziel"`` (Beginn der Ziel-Phase), ``"haupt"`` (Beginn des Hauptteils), ``"aus"`` (der Lauf ist zu Ende, nach dem letzten Ereignis)
@@ -813,11 +860,12 @@ class Sync:
         # 2. Trockenlauf: Löschungen und Größe
         ausnahmen, auskunft1 = await self._spielende_auskunft()
         code, aus, fehl = await self._rsync_lauf(
-            self._basis(["-i", "--stats", "--delete", "--dry-run"], [kp.KOPIE_ORDNER, *ausnahmen]), lies=True
+            self._basis(["-i", "-8", TROCKEN_FORMAT, "--stats", "--delete", "--dry-run"], [kp.KOPIE_ORDNER, *ausnahmen]), lies=True
         )
         self._pruefe_abbruch()
         if code not in (0, _VANISHED):
             raise _Abbruch(self._grund_aus_code(code, fehl), fehl[-300:])
+        aus, dateien_neu, brutto = lies_trockenlauf(aus)
         geplant_loeschen = 0
         for zeile in aus:
             m = _LOESCHEN.match(zeile)
@@ -826,13 +874,9 @@ class Sync:
         vorhanden = await asyncio.to_thread(self._zaehle_dateien)
         if zu_viele_loeschungen(geplant_loeschen, vorhanden):
             raise _Abbruch("zu_viele_loeschungen", f"{geplant_loeschen} von {vorhanden}")
-        bytes_noetig = 0
-        for zeile in aus:
-            m = _GROESSE.search(zeile)
-            if m:
-                bytes_noetig = int(re.sub(r"[.,]", "", m.group(1)))
+        bytes_noetig = await self._netto_noetig(dateien_neu, brutto)
         if self._freier_platz(self.medien) < bytes_noetig + self.konfig.reserve_mb * 1024 * 1024:
-            raise _Abbruch("kein_platz", f"{bytes_noetig} Bytes nötig")
+            raise _Abbruch("kein_platz", f"{bytes_noetig} Bytes nötig (brutto {brutto})")
 
         # 3. Echter Lauf. Die spielende Datei kann sich seit dem Trockenlauf geändert haben: neu fragen.
         jetzt_ausnahmen, auskunft2 = await self._spielende_auskunft()
@@ -1013,26 +1057,28 @@ class Sync:
         await asyncio.to_thread(schreibe_filter, sp.filter_pfad, text)
         return auskunft
 
-    async def _trockenlauf(self, sp: AuswahlSpeicher, plan: Plan, *, loeschen: bool) -> tuple[list[str], int]:
-        """``(Pfade der Dateien, die rsync löschen würde, Bytes der Übertragung)``; derselbe Filter wie der echte Lauf."""
+    async def _netto_noetig(self, dateien: Sequence[tuple[str, int]], brutto: int) -> int:
+        """S3-B6: ``rechne_netto``; fehlt die Dateiliste (Ausgabe ohne Größen), gilt vorsichtig die Bruttosumme."""
+        if not dateien:
+            return brutto
+        return await asyncio.to_thread(rechne_netto, self.medien, dateien)
+
+    async def _trockenlauf(self, sp: AuswahlSpeicher, plan: Plan, *, loeschen: bool) -> tuple[list[str], int, int]:
+        """``(Pfade der Dateien, die rsync löschen würde, Bytes, die die Übertragung braucht (netto, S3-B6), Bruttosumme der Dateien)``;
+        derselbe Filter wie der echte Lauf."""
         await self._schreibe_filter(sp, plan)
-        opt = ["-i", "--stats", "--dry-run"] + (["--delete"] if loeschen else [])
+        opt = ["-i", "-8", TROCKEN_FORMAT, "--stats", "--dry-run"] + (["--delete"] if loeschen else [])
         code, aus, fehl = await self._rsync_lauf(self.befehl(opt, filter_datei=sp.filter_pfad), lies=True)
         self._pruefe_abbruch()
         if code not in (0, _VANISHED):
             raise _Abbruch(self._grund_aus_code(code, fehl), fehl[-300:])
+        aus, dateien, brutto = lies_trockenlauf(aus)
         loeschen_pfade: list[str] = []
-        bytes_noetig = 0
         for zeile in aus:
             m = _LOESCHEN.match(zeile)
-            if m:
-                if not m.group(1).rstrip().endswith("/"):
-                    loeschen_pfade.append(m.group(1).rstrip("\n"))
-                continue
-            g = _GROESSE.search(zeile)
-            if g:
-                bytes_noetig = int(re.sub(r"[.,]", "", g.group(1)))
-        return loeschen_pfade, bytes_noetig
+            if m and not m.group(1).rstrip().endswith("/"):
+                loeschen_pfade.append(m.group(1).rstrip("\n"))
+        return loeschen_pfade, await self._netto_noetig(dateien, brutto), brutto
 
     @staticmethod
     def _dateien_im_umfang(plan: Plan, lokal: dict[str, dict[str, int]]) -> int:
@@ -1162,7 +1208,7 @@ class Sync:
 
         # 4. Trockenlauf mit denselben Filtern wie der echte Lauf; rsync-Schutz (Dateien, GB-18)
         # CB-1: Ohne Auskunft von MPD löscht der Holen-Lauf nicht (Schritt 7); darum zählt der Trockenlauf auch nichts, was der rsync-Schutz bemängeln könnte.
-        geplant, bytes_noetig = await self._trockenlauf(sp, plan, loeschen=mpd_ok)
+        geplant, bytes_noetig, brutto = await self._trockenlauf(sp, plan, loeschen=mpd_ok)
         vorhanden = self._dateien_im_umfang(plan, lokal)
         if zu_viele_loeschungen(len(geplant), vorhanden):
             bytes_l = await asyncio.to_thread(_summe_lokal, lokal, geplant)
@@ -1179,9 +1225,9 @@ class Sync:
         geplantes_loeschen = plan.loesch_bytes
         grenze = frei + geplantes_loeschen - reserve
         if bytes_noetig > grenze + platz_toleranz(bytes_noetig):
-            raise _Abbruch("kein_platz", f"{bytes_noetig} Bytes nötig, frei {frei}, geplantes Löschen {geplantes_loeschen}")
+            raise _Abbruch("kein_platz", f"{bytes_noetig} Bytes nötig (brutto {brutto}), frei {frei}, geplantes Löschen {geplantes_loeschen}")
         if bytes_noetig > grenze:
-            logge("sync", "INFO", "platz", "knapp_in_toleranz", daten={"noetig": bytes_noetig, "frei": frei, "loeschen": geplantes_loeschen})
+            logge("sync", "INFO", "platz", "knapp_in_toleranz", daten={"noetig": bytes_noetig, "brutto": brutto, "frei": frei, "loeschen": geplantes_loeschen})
 
         # 6. Vorab-Löschen, nur wenn nötig (F5): Abgewähltes zuerst, dann Weggelassenes
         # AW3-Annahme: Die strenge Prüfung nach dem Vorab-Löschen gilt nur, wenn etwas zu holen ist (``bytes_noetig > 0``); sonst würde eine volle Karte das
@@ -1284,10 +1330,10 @@ class Sync:
         teil = rechne_plan(a, quelle, lokal, frei, reserve, fest, nur_ohne_loeschen=True, kopien_lokal=self._kopien_lokal)
         neu = 0
         if teil.genommen:
-            _, bytes_noetig = await self._trockenlauf(sp, teil, loeschen=False)
+            _, bytes_noetig, brutto = await self._trockenlauf(sp, teil, loeschen=False)
             frei, _gesamt = self._platz()
             if bytes_noetig and frei < bytes_noetig + reserve:
-                logge("sync", "INFO", "auswahl", "wartet_nichts_geholt", daten={"noetig": bytes_noetig, "frei": frei})
+                logge("sync", "INFO", "auswahl", "wartet_nichts_geholt", daten={"noetig": bytes_noetig, "brutto": brutto, "frei": frei})
             else:
                 await self._schreibe_filter(sp, teil)
                 # AW3-Annahme: Der Lauf beim Warten hat **kein** ``--delete`` (die Box „löscht nichts“, O5): Auch Überzähliges in den geholten Ordnern bleibt liegen.
@@ -1632,9 +1678,12 @@ class Sync:
             self._ziel_gemeldet.update(da)  # erst nach dem Rückruf: bei einem Abbruch mittendrin gelten die Tracks nicht als gemeldet
 
     def _pruefe_dateien(self, dateien: Sequence[tuple[str, int]]) -> tuple[int, bool]:
-        """``(Bytes der Dateien, die dem Namen nach fehlen, alle Dateien da und gleich groß)``. Blockierend: in einem Thread aufrufen."""
+        """``(Bytes, die der Schritt braucht, alle Dateien da und gleich groß)``. Blockierend: in einem Thread aufrufen.
+        S3-B6: Fehlende Dateien zählen voll, eine vorhandene mit anderer Größe nur mit ihrem Zuwachs (rsync ersetzt sie über eine Temp-Kopie);
+        dazu einmal die größte ersetzte Datei (Temp-Kopie neben dem Original)."""
         fehlt = 0
         gleich = True
+        groesste = 0
         for rel, b in dateien:
             try:
                 groesse = os.stat(self.medien / rel).st_size
@@ -1644,7 +1693,9 @@ class Sync:
                 continue
             if groesse != b:
                 gleich = False
-        return fehlt, gleich
+                fehlt += max(b - groesse, 0)
+                groesste = max(groesste, b)
+        return fehlt + groesste, gleich
 
     def _scanne_ordner(self, ordner: str) -> dict[str, int]:
         """Dateien eines Serien-Ordners (relativer Pfad -> Bytes), ohne Verbindungen. Blockierend."""
