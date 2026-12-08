@@ -758,7 +758,10 @@ Reihenfolge nacheinander aus.
 **Zeiger speichern wartet nicht (08.12., S3-B4).** `ZeigerSpeichern` übergibt `app.py` an einen eigenen
 Schreiber und wartet nicht auf das Schreiben; der nächste Befehl (zum Beispiel `Abspielen`) folgt sofort.
 Der Schreiber schreibt in der Reihenfolge der Übergabe, einzeln und atomar wie bisher (`data-model.md`).
-Vor dem Herunterfahren und beim Dienstende schreibt er alles Offene zu Ende (mit Frist). Der Rang bleibt.
+Vor dem Herunterfahren und beim Dienstende schreibt er alles Offene zu Ende (mit Frist): vor dem
+Herunterfahren bis zu 8 s, gezählt ab Beginn des Befehls und gleichzeitig mit dem Warten auf den Ton
+`akku_leer`; beim Dienstende bis zu 10 s, gekappt durch die Gesamtfrist des Dienstendes (16 s). Läuft eine
+Frist ab, fehlen die offenen Zeiger; das steht im Protokoll. Der Rang bleibt.
 
 **Rang 5 vor Rang 6 bleibt (Entscheidung L, 09.11.).** `Abspielen` steht vor `TonSpielen` in der
 Ausgabe, und das ändert sich nicht. „Zuerst der Ton“ ist deshalb keine Regel der Ausgabe, sondern der

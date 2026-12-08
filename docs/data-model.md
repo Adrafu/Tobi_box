@@ -123,6 +123,11 @@ Jede Zustandsdatei `<name>` im Zustandsverzeichnis wird so geschrieben:
 Folgen eines Abbruchs an jeder Stelle: `<name>` ist die alte oder die neue
 Fassung, nie eine halbe. Reste (`*.tmp`, `*.bak.tmp`) löscht `store` beim Start.
 
+**`resume.json` nach hartem Stromausfall (08.12., S3-B4).** Die Box schreibt den Zeiger im Hintergrund
+und spielt sofort (`core-interface.md` 6.4). Fällt der Strom hart aus, in den Sekunden nach dem Start der
+Wiedergabe, kann der zuletzt übergebene Zeiger fehlen. `resume.json` ist dann die vorige Fassung, nie eine
+halbe; die Box setzt an der vorigen Stelle fort.
+
 ### 1.3 Lesen und Rückfall auf `.bak`
 
 Beim Start (und bei jedem Lesen) in dieser Reihenfolge:
