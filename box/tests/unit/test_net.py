@@ -76,6 +76,90 @@ async def test_nmcli_fehlt_ist_offline(monkeypatch, caplog):
     assert await net.TimedatectlNtp().synchron() is False
 
 
+class FakeNmcli:
+    """Ersetzt ``net._lauf``: spielt eine Folge von Antworten ab (``None`` = Fehlschlag) und merkt die Aufrufe."""
+
+    def __init__(self, monkeypatch, antworten):
+        self.antworten = list(antworten)
+        self.aufrufe: list[tuple[str, ...]] = []
+        self.log: list[tuple] = []
+        monkeypatch.setattr(net, "_lauf", self._lauf)
+        monkeypatch.setattr(net, "logge", lambda *a, **kw: self.log.append((a, kw)))
+
+    async def _lauf(self, *argv):
+        self.aufrufe.append(argv)
+        return self.antworten.pop(0)
+
+
+OK_HEIM = f"no:Nachbar\nyes:{HEIM}\n"
+
+
+async def test_nmcli_ruft_ohne_suchlauf_auf(monkeypatch):
+    f = FakeNmcli(monkeypatch, [OK_HEIM])
+    assert await net.NmcliSsid().ssid() == HEIM
+    assert f.aufrufe == [("nmcli", "-t", "-f", "ACTIVE,SSID", "dev", "wifi", "list", "--rescan", "no")]
+
+
+async def test_nmcli_ein_und_zwei_fehlschlaege_behalten_die_alte_ssid(monkeypatch):
+    FakeNmcli(monkeypatch, [OK_HEIM, None, None])
+    q = net.NmcliSsid()
+    assert await q.ssid() == HEIM
+    assert await q.ssid() == HEIM
+    assert await q.ssid() == HEIM
+
+
+async def test_nmcli_dritter_fehlschlag_hintereinander_ist_offline(monkeypatch):
+    FakeNmcli(monkeypatch, [OK_HEIM, None, None, None, None])
+    q = net.NmcliSsid()
+    assert [await q.ssid() for _ in range(5)] == [HEIM, HEIM, HEIM, None, None]
+
+
+async def test_nmcli_erfolg_setzt_den_zaehler_zurueck_und_liefert_die_neue_ssid(monkeypatch):
+    FakeNmcli(monkeypatch, [OK_HEIM, None, None, f"yes:{HOTSPOT}\n", None, None, None])
+    q = net.NmcliSsid()
+    assert [await q.ssid() for _ in range(4)] == [HEIM, HEIM, HEIM, HOTSPOT]
+    # der Zähler fing neu an: erst der dritte Fehlschlag danach gilt
+    assert [await q.ssid() for _ in range(3)] == [HOTSPOT, HOTSPOT, None]
+
+
+async def test_nmcli_erfolg_ohne_aktives_wlan_ist_sofort_none(monkeypatch):
+    FakeNmcli(monkeypatch, [OK_HEIM, "no:Nachbar\n", ""])
+    q = net.NmcliSsid()
+    assert await q.ssid() == HEIM
+    assert await q.ssid() is None
+    # danach ein Fehlschlag: der letzte erfolgreiche Wert war „kein WLAN“, also bleibt es None
+    assert await q.ssid() is None
+
+
+async def test_nmcli_fehlschlag_ohne_je_erfolg_ist_sofort_none(monkeypatch):
+    FakeNmcli(monkeypatch, [None, None])
+    q = net.NmcliSsid()
+    assert await q.ssid() is None and await q.ssid() is None
+
+
+async def test_nmcli_logt_keine_flut_und_keine_ssid(monkeypatch):
+    f = FakeNmcli(monkeypatch, [OK_HEIM] + [None] * 6 + [OK_HEIM, None])
+    q = net.NmcliSsid()
+    for _ in range(9):
+        await q.ssid()
+    # erste Serie: einmal „langsam“ beim 1. Fehlschlag, einmal „fehlt“ bei Erreichen der Grenze, danach still;
+    # zweite Serie (nach Erfolg): wieder einmal „langsam“
+    namen = [a[2:4] for a, _ in f.log]
+    assert namen == [("nmcli", "langsam"), ("nmcli", "fehlt"), ("nmcli", "langsam")]
+    assert HEIM not in repr(f.log) and HOTSPOT not in repr(f.log)
+    langsam = f.log[0][1]["daten"]
+    assert langsam["fehlschlaege"] == 1
+
+
+async def test_netz_uebersteht_einen_nmcli_ausrutscher_ohne_klassenwechsel(monkeypatch):
+    FakeNmcli(monkeypatch, [OK_HEIM, None, OK_HEIM])
+    aus = Sammler()
+    n = Netz(konfig(), net.NmcliSsid(), None, None, None, aus)
+    for _ in range(3):
+        await n.pruefe()
+    assert aus.liste == [ev.NetzKlasse("home")]
+
+
 # --- Netz --------------------------------------------------------------------------------------
 
 

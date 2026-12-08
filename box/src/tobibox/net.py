@@ -27,6 +27,7 @@ from .eventlog import logge
 NAS_FRIST_S = 2.0  # so lange wartet der Verbindungsversuch zum NAS
 NTP_MARKE = Path("/run/systemd/timesync/synchronized")
 BEFEHL_FRIST_S = 5.0  # so lange darf ``nmcli`` oder ``timedatectl`` brauchen
+NMCLI_FEHLER_GRENZE = 3  # so viele Fehlschläge von ``nmcli`` hintereinander, bis das WLAN als weg gilt (S3-B8)
 
 
 # --------------------------------------------------------------------------
@@ -86,7 +87,7 @@ def _teile_nmcli(zeile: str) -> list[str]:
 
 
 def parse_nmcli(ausgabe: str) -> str | None:
-    """Aus ``nmcli -t -f ACTIVE,SSID dev wifi`` die SSID der Zeile mit ``yes`` (sonst ``None``)."""
+    """Aus ``nmcli -t -f ACTIVE,SSID dev wifi list --rescan no`` die SSID der Zeile mit ``yes`` (sonst ``None``)."""
     for zeile in ausgabe.splitlines():
         felder = _teile_nmcli(zeile)
         if len(felder) >= 2 and felder[0] == "yes" and felder[1]:
@@ -112,20 +113,40 @@ async def _lauf(*argv: str) -> str | None:
 
 
 class NmcliSsid:
-    """Pi: das aktive WLAN laut NetworkManager (``nmcli``). Ohne ``nmcli`` oder bei Fehler: kein WLAN."""
+    """Pi: das aktive WLAN laut NetworkManager (``nmcli``).
+
+    Die Abfrage startet keinen Suchlauf (``--rescan no``): Unter Last (laufender Sync) dauerte der Suchlauf länger als
+    die Frist (S3-B8). Läuft ``nmcli`` und meldet kein aktives WLAN, ist das sofort „kein WLAN“. Scheitert ``nmcli``
+    (Frist, Rückgabewert, nicht startbar), gilt die zuletzt gelesene SSID weiter, bis ``NMCLI_FEHLER_GRENZE`` Fehlschläge
+    **hintereinander** erreicht sind; erst dann ist das Netz weg. Ohne je einen Erfolg gilt ein Fehlschlag sofort."""
 
     def __init__(self) -> None:
-        self._gewarnt = False
+        self._letzte: str | None = None
+        self._hatte_erfolg = False
+        self._fehler = 0
 
     async def ssid(self) -> str | None:
-        aus = await _lauf("nmcli", "-t", "-f", "ACTIVE,SSID", "dev", "wifi")
-        if aus is None:
-            if not self._gewarnt:
-                self._gewarnt = True
+        aus = await _lauf("nmcli", "-t", "-f", "ACTIVE,SSID", "dev", "wifi", "list", "--rescan", "no")
+        if aus is not None:
+            self._fehler = 0
+            self._hatte_erfolg = True
+            self._letzte = parse_nmcli(aus)
+            return self._letzte
+        self._fehler += 1
+        if not self._hatte_erfolg:
+            if self._fehler == 1:  # einmal je Serie, keine Flut
                 logge("net", "WARNING", "nmcli", "fehlt", daten={"hinweis": "nmcli nicht ausführbar, Netz gilt als offline"})
             return None
-        self._gewarnt = False
-        return parse_nmcli(aus)
+        if self._fehler < NMCLI_FEHLER_GRENZE:
+            if self._fehler == 1:  # nur der erste Fehlschlag einer Serie; ohne SSID-Namen
+                logge(
+                    "net", "WARNING", "nmcli", "langsam",
+                    daten={"fehlschlaege": self._fehler, "grenze": NMCLI_FEHLER_GRENZE, "hinweis": "letzter Wert gilt weiter"},
+                )
+            return self._letzte
+        if self._fehler == NMCLI_FEHLER_GRENZE:
+            logge("net", "WARNING", "nmcli", "fehlt", daten={"hinweis": "nmcli nicht ausführbar, Netz gilt als offline"})
+        return None
 
 
 class SimSsid:

@@ -1954,6 +1954,13 @@ Skripte, Automationen) liegt als Dateien im Repo unter `homeassistant/`.
 - **Netz-Klasse** (Pi: NetworkManager-SSID; Mac: Simulation):
   `home` (Heim-SSID **und** NAS über Tailscale erreichbar), `hotspot`
   (Hotspot-SSID), `offline`.
+  - **(08.12., S3-B8)** Die WLAN-Abfrage ist `nmcli -t -f ACTIVE,SSID dev wifi list --rescan no`
+    (kein Suchlauf). Scheitert `nmcli` (Frist 5 s, Rückgabewert ≠ 0, nicht startbar), gilt die
+    zuletzt gelesene SSID weiter; erst 3 Fehlschläge **hintereinander** (`NMCLI_FEHLER_GRENZE`)
+    machen die Box `offline`, ein Erfolg setzt den Zähler zurück. Meldet `nmcli` erfolgreich
+    kein aktives WLAN, ist das sofort `offline`. Grund: Der Suchlauf riss unter Sync-Last die
+    Frist und brach den Sync mit `netz_weg` ab, obwohl das WLAN da war; einen echten
+    Netzverlust erkennt rsync selbst (`--timeout=60`).
 - **Medien-Sync** mit rsync über Tailscale zu einem **rsync-Daemon auf dem
   QNAP** (QNAP-SSH-Konten sind nur für Admins, deshalb kein SSH).
   - **(11.11.)** Gewählt ist der **eingebaute Rsync-Server des QNAP (HBS 3)**
