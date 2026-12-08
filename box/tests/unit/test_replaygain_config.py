@@ -61,6 +61,10 @@ def test_dockerfile_fest_und_amd64() -> None:
     text = (NAS / "Dockerfile").read_text(encoding="utf-8")
     assert "ARG RSGAIN_VERSION=3.8" in text
     assert "amd64" in text and "sha256sum -c" in text
+    assert "rsgain-${RSGAIN_VERSION}-Linux.tar.xz" in text and "xz-utils" in text  # statischer Build, kein .deb
+    assert "rsgain.deb" not in text and "_amd64.deb" not in text
+    assert "ARG RSGAIN_SHA256=4939de3b2022a50edc0751343b10a791ea8c1c9ca6505012f21413bf8de365a0" in text
+    assert "rsgain --version" in text  # Rauchtest beim Bau
     assert "latest" not in text.lower()
     assert "FROM debian:trixie-slim@sha256:" in text
     assert "TS-464" not in text

@@ -7,7 +7,7 @@ Grundlage: `fakten.md`, Review `review_goldfisch.md`. Offene Punkte stehen als *
 
 1. **Custom statt Easy-Modus.** Easy-Modus hat keine Ausschlussliste und geht in jeden Unterordner, auch in `.box/` und `_papierkorb/` (`fakten.md` a und c).
    `lautheit.sh` sucht die Dateien selbst (`find`, mit Ausschlüssen und Mindestalter) und gibt sie an `rsgain custom` weiter. Sonst bleibt D6: `-S`, −18 LUFS, Track, feste Version.
-2. **Repo:** `complexlogic/rsgain`. **Version:** v3.8 (02.09.2026), `.deb` für amd64, SHA-256 im Dockerfile. Das Basisbild `debian:trixie-slim` ist mit Digest festgenagelt.
+2. **Repo:** `complexlogic/rsgain`. **Version:** v3.8 (02.09.2026), statischer Linux-Build (`rsgain-3.8-Linux.tar.xz`, amd64; nicht das `.deb`, siehe `fakten.md`, 08.12.), SHA-256 im Dockerfile. Das Basisbild `debian:trixie-slim` ist mit Digest festgenagelt.
 3. **Kein cron, sondern eine Schleife als PID 1** (`entrypoint.sh`, alle `INTERVALL_S` = 900 s). Grund: Nur so erreicht ein Stopp-Signal den laufenden Lauf (Abschnitt 4). Die Datei `crontab` aus AP 3.9 entfällt; der Takt von 15 min bleibt.
 
 ## 2. Welche Dateien
@@ -34,7 +34,7 @@ nice -n 19 ionice -c3 rsgain custom -q -S -s i -l -18 -c p -I keep -O <höchsten
 - `-s i` schreibt (bei `PROBE=1` stattdessen `-s s`, nur messen), `-l -18` Ziel, `-c p` Clip-Schutz nur bei positivem Gain wie im Easy-Modus, `-I keep` ID3v2-Version behalten, **kein** `-a` (Track).
 - Der Custom-Modus ist einfädig. `nice` und `ionice` nur, wenn vorhanden (`ionice` kann im Container wirkungslos sein).
 - Stapel zu **5** Dateien; zwischen den Stapeln prüft das Skript, ob ein Stopp angefordert ist.
-- rsgain 3.8, `rsgain_3.8_amd64.deb`, SHA-256 `4ee99636…3020`.
+- rsgain 3.8, `rsgain-3.8-Linux.tar.xz` (statisch), SHA-256 `4939de3b…65a0`. (08.12.: .deb braucht libswresample6 (FFmpeg 8), trixie hat es nicht; umgestellt auf den statischen Linux-Build (FFmpeg 9), gleiche Version 3.8.)
 - Opus: Standard-RG-Tags (`-o d`, Voreinstellung).
 
 ## 4. Sichere Voreinstellungen und Stopp
@@ -137,3 +137,10 @@ Nach dem Goldfisch-Review (`review_goldfisch.md`, 21 Befunde):
 - **Frage 5 (Formate):** Zählung am 08.12. (HA-Terminal, ohne `.box`): 22524 mp3, 10 wav, 6 ogg, 5 m4a, 2 flac; kein m4b, aac oder opus.
   Folgen (PL): Die 13 Dateien in ogg, m4a und flac laufen einfach mit; eine eigene Stufe „nur mp3“ (Option c) lohnt nicht. Die 10 wav bleiben ohne Tags (−6 dB), das Skript nimmt wav nicht auf.
   **Neue Größenordnung:** 22524 statt der in Abschnitt 6 angenommenen ~5000 Dateien. Der erste Tag-Test liest einmal rund 27 GB (22524 × 1,25 MiB), danach nur Neues (Zustandsdatei). Mit dem Deckel 5 Dateien je 15 min wären es 480 am Tag, also rund 47 Tage: Die Deckel werden nach Stufe 1 deutlich erhöht oder aufgehoben (Ausrollen, Abschnitt 5). Wie lange rsgain wirklich braucht, zeigt die Messung an 5 Dateien in Stufe 1.
+
+## Einrichtung am NAS (08.12.), Befunde
+
+- **Hardlinks:** 11168 Dateien in `medien/` haben mehrere Namen. Die übrigen Namen liegen nur im Papierkorb der Freigabe `tobibox` (`@Recycle`, auch der alte entpackte Eingang). Außerhalb der Freigabe gibt es keine mehrfach verlinkten Dateien (Gegenprobe über Inodes: 0). Taggen ändert also nichts außerhalb von `tobibox`.
+- **Rechte:** Ordner und Dateien in `medien/` sind für alle beschreibbar; der Lauf nutzt PUID 1000, PGID 100 (`everyone`), ohne die Admin-Gruppe (`--clear-groups`).
+- **Bau:** Das `.deb` von rsgain 3.8 ließ sich auf Debian trixie nicht installieren (braucht `libswresample6`). Umgestellt auf den statischen Linux-Build derselben Version.
+- **Docker-CLI am QNAP:** braucht `DOCKER_CONFIG` auf einen beschreibbaren Ordner (z. B. `/tmp/docker-<konto>`), sonst `mkdir …/container-station/homes/<konto>: permission denied`.

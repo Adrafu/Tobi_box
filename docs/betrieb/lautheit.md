@@ -92,5 +92,5 @@ Die Werte stehen in `compose.yaml` unter `environment:`. Ungültige Zahlen (leer
 *   Container anhalten: Container Station, `tobibox-lautheit`, „Stoppen“, **nach „Lauf Ende“**. Schon getaggte Dateien bleiben getaggt.
 *   Sofort aufhören zu schreiben, ohne den Container zu stoppen: `PROBE` auf `"1"` setzen geht nur mit Neu-Erstellen; also lieber warten, bis „Lauf Ende“ im Protokoll steht.
 *   Tags entfernen gibt es hier nicht (`rsgain custom -s d <Datei>` würde sie löschen; nur nach Rücksprache). Eine beschädigte Datei stellst du aus der Sicherung wieder her.
-*   Die Version von `rsgain` steht im Dockerfile (`RSGAIN_VERSION`, `RSGAIN_SHA256`). Ein Update ist eine bewusste Änderung; die Prüfsumme gibt die GitHub-Seite des Pakets an.
+*   Die Version von `rsgain` steht im Dockerfile (`RSGAIN_VERSION`, `RSGAIN_SHA256`). Ein Update ist eine bewusste Änderung; die Prüfsumme (`RSGAIN_SHA256`) gehört zum Tarball `rsgain-<Version>-Linux.tar.xz` (statischer Linux-Build) und steht auf der GitHub-Seite der Version.
 *   Das Basisbild ist mit Digest festgenagelt; die `apt`-Pakete nicht. Ein neuer Bau kann andere Paketstände holen.
