@@ -124,3 +124,16 @@ Nach dem Goldfisch-Review (`review_goldfisch.md`, 21 Befunde):
 8. Fragen 1 und 3 neu gefasst, Fragen 4 bis 8 ergänzt (Sicherung, Formate, Zeitpunkt, Lautstärkesprung, Box 2); Frage 2 bleibt.
 9. Dieser Abschnitt hält die Entscheidungen fest.
 10. **Zustandsdatei statt Dauerlesen:** Ein kleiner Zustand im Container-Volume `/state` (Pfad, Größe, Änderungszeit, `getaggt` / `fehler:<n>`) erspart das Lesen schon geprüfter Dateien (~6 GB alle 15 min wären zu viel). Schlüssel Größe plus Zeit; nach 3 Fehlern wird die Datei übersprungen, bis sich Größe oder Zeit ändern; atomar geschrieben, nach jedem Stapel; `PROBE=1` trägt nichts als `getaggt` ein. (Als PL-Entscheidung 10 geführt.)
+
+## Antworten von Tobias (08.12.)
+
+- **Frage 1 (Reihenfolge):** (a) mit (c). Erst alle mp3 in Stufen taggen, danach baut HA die Kopien neu; andere Formate später. HA hat keinen Schalter zum Ruhen des Bestandslaufs; Kopien, die HA bis zum Taggen baut, werden einmal mehr gebaut. Das ist hingenommen.
+- **Frage 2 (Rückfall aufs Original):** Ja, in Ordnung. Kein HA-Paket „Kopie bleibt gültig“.
+- **Frage 3 (Mindestalter und Takt):** 30 min und 15 min bleiben.
+- **Frage 4 (Sicherung):** Es gibt schon eine Sicherung von `medien/`. Kein eigener Snapshot nötig.
+- **Frage 6 (Lautstärkesprung):** In Ordnung.
+- **Frage 7 (Zeitpunkt):** Alles nachts, auch Stufe 1; Prüfung am Morgen gemeinsam im Chat.
+- **Frage 8 (Box 2):** Entfällt. Es gibt keine Box 2 und noch keinen fertigen Prototyp; „Box 1“ ist Tobias' Entwicklungsboard, Kinder hören noch nicht darauf. Die fertigen Boxen holen später alles einmal mit Tags. Damit sind auch Rücksichten auf Kinder-Nutzung (Fragen 2, 6, Abschnitt 5 Punkt 5) gegenstandslos.
+- **Frage 5 (Formate):** Zählung am 08.12. (HA-Terminal, ohne `.box`): 22524 mp3, 10 wav, 6 ogg, 5 m4a, 2 flac; kein m4b, aac oder opus.
+  Folgen (PL): Die 13 Dateien in ogg, m4a und flac laufen einfach mit; eine eigene Stufe „nur mp3“ (Option c) lohnt nicht. Die 10 wav bleiben ohne Tags (−6 dB), das Skript nimmt wav nicht auf.
+  **Neue Größenordnung:** 22524 statt der in Abschnitt 6 angenommenen ~5000 Dateien. Der erste Tag-Test liest einmal rund 27 GB (22524 × 1,25 MiB), danach nur Neues (Zustandsdatei). Mit dem Deckel 5 Dateien je 15 min wären es 480 am Tag, also rund 47 Tage: Die Deckel werden nach Stufe 1 deutlich erhöht oder aufgehoben (Ausrollen, Abschnitt 5). Wie lange rsgain wirklich braucht, zeigt die Messung an 5 Dateien in Stufe 1.
