@@ -1375,7 +1375,10 @@ Parameter (monotone Uhr und Wanduhr); der Kern fragt nie selbst eine Uhr. Zeitge
 sind Ereignisse (`Takt` mit Zeitstempel). `core` reicht jedes Ereignis an alle
 Teilautomaten, sammelt die Befehle und löst Konflikte nach der Konflikt-Tabelle.
 Neue Teilautomaten trägt das Integrations-AP der Stufe in die Liste in `core` ein.
-`app.py` führt die Befehle aus und speist Ereignisse ein. Die Ereignisse des
+`app.py` führt die Befehle aus und speist Ereignisse ein. `ZeigerSpeichern` übergibt der
+Ausführer nur an einen eigenen Schreiber und wartet nicht auf die SD-Karte (S3-B4, 08.12.): Der
+Schreiber schreibt die Zeiger einzeln und in der Reihenfolge der Übergabe (atomar wie bisher), und vor
+dem Herunterfahren und am Dienstende wird er mit einer Frist leer geschrieben. Die Ereignisse des
 Players (Track-Wechsel, Folge zu Ende, Fehler, MPD weg) sind in `core-interface.md` festgelegt,
 damit Kern und `player` unabhängig gebaut werden können.
 

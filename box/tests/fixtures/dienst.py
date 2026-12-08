@@ -110,6 +110,7 @@ class Dienst:
             await self.app._leere_ereignisse()
             await self.app.befehle.join()
         await self.app.outbox.warte_gespeichert()
+        await self.app._leere_zeiger()  # S3-B4: der Zeiger-Schreiber ist leer, ``resume.json`` ist auf der Platte
 
     async def sende(self, *ereignisse: ev.Ereignis) -> None:
         for e in ereignisse:

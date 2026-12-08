@@ -137,3 +137,11 @@ Auswertung:
 
 Zusätzlich bei Tobias erfragen: Hat die Box nach dem Knopfdruck noch Ton gemacht, wann ging der Ring aus, wie lange blinkte die grüne LED am Pi und wann ging der PiSugar aus?
 Das ordnet die Wartezeit (Dienst, Aushängen oder `pisugar-poweroff`) ohne Journal ein.
+
+## Nachtrag S3-B4 (08.12.): neuer Schritt `zeiger`
+
+Seit S3-B4 schreibt ein eigener Schreiber `resume.json`; der Ausführer wartet nicht mehr darauf. Dafür gibt es zwei Stellen, an denen das Beenden auf ihn wartet:
+
+- **`beende` (Dienstende):** neuer Schritt `zeiger` nach `befehle_nach`, Frist `ZEIGER_ENDE_WARTEN_S` = 10 s (so viel, wie vorher `befehle` und `befehle_nach` zusammen auf das Schreiben warten durften). Der Schritt ist nicht `fest`: `_warte` kappt ihn auf den Rest von `ENDE_GESAMT_S` (16 s), mindestens 0,2 s. Er zählt zu den bis zu 20 Mindestschritten, die Rechnung in `test_f3_zahlen_passen_zusammen` (etwa 30 s, `TimeoutStopSec` 45 s) bleibt unverändert gültig.
+- **`Herunterfahren`:** Das Leeren läuft parallel zum Warten auf `akku_leer` (5 s), Frist `ZEIGER_VOR_HERUNTERFAHREN_S` = 8 s. Es liegt vor dem `poweroff`, nicht im Stopp-Auftrag von systemd, und verbraucht deshalb nichts vom `TimeoutStopSec`. Schlimmster Fall bis `poweroff`: 8 s.
+- Bei Zeitüberschreitung steht `beende zeiger_offen` mit der Zahl noch offener Zeiger im Journal. In dem Fall fehlt der letzte Hörstand; `resume.json` bleibt als alter, ganzer Stand erhalten (atomares Schreiben).

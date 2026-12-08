@@ -100,6 +100,14 @@ THREAD_PRAEFIX = "tobibox-w"
 ENDE_GESAMT_S = 16.0
 ENDE_MIN_SCHRITT_S = 0.2
 GEHOERT_ENDE_WARTEN_S = 4.0  # F5, A-1: „Gehört“ schreiben (``fsync`` im Thread); feste Frist, unabhängig von der Gesamtfrist
+#: S3-B4: Zeiger-Schreiber am Dienstende leeren. So viel wie vorher ``befehle`` und ``befehle_nach`` zusammen (je 5 s) auf das Schreiben warten durften;
+#: der Schritt zählt zur Gesamtfrist ``ENDE_GESAMT_S`` (nicht ``fest``), ``_warte`` kappt ihn auf den Rest, er geht nie darüber hinaus.
+ZEIGER_ENDE_WARTEN_S = 10.0
+#: S3-B4: Beim ``Herunterfahren`` läuft das Leeren des Schreibers **parallel** zum Warten auf ``akku_leer`` (``TON_VOR_HERUNTERFAHREN_S``, 5 s) und gilt ab Beginn des Befehls,
+#: ``poweroff`` kommt also nach höchstens ``max(5, 8)`` s statt nach 5 + 8 s. Es ist kein Teil von ``ENDE_GESAMT_S`` (``beende`` ist ein anderer Weg). Worst Case bis ``poweroff``:
+#: 8 s (Zeiger) + wenige ``to_thread``-Aufrufe (``lauf.loesche``); danach beendet systemd den Dienst über ``beende`` (höchstens ~30 s, siehe oben), gerechnet ab ``poweroff``,
+#: nicht ab dem Befehl. ``TimeoutStopSec`` (45 s) zählt erst ab dem Stopp-Auftrag, die 8 s liegen davor und verbrauchen nichts davon.
+ZEIGER_VOR_HERUNTERFAHREN_S = 8.0
 OUTBOX_ENDE_WARTEN_S = 2.0  # A-1: Outbox am Ende von ``beende``; feste Frist
 SCHLEIFE_AUFGABEN_WARTEN_S = 1.0  # ``lauf_mit_frist``: Aufgaben, die nach dem Lauf noch offen sind
 LOESCHRESTE_WARTEN_S = 60.0  # A-5: Aufräumen von ``.loeschen-*`` beim Start
@@ -220,6 +228,10 @@ class App:
         self._herunterfahren = False  # nach Herunterfahren kein Marker mehr
         zustand = konfig.pfade.zustand
         self.resume = ResumeStore(zustand)
+        # S3-B4: ``ZeigerSpeichern`` wird nur übergeben; ein Schreiber schreibt in der Reihenfolge der Übergabe, der Ausführer wartet nicht auf die SD-Karte
+        self._zeiger_schlange: asyncio.Queue[tuple[ev.ZeigerSpeichern, float]] = asyncio.Queue()
+        self._zeiger_schreiber: asyncio.Task | None = None
+        self._zeiger_offen = 0  # übergeben, noch nicht fertig geschrieben (für die Meldung bei Zeitüberschreitung)
         self.konfig_store = KonfigStore(zustand)
         self.auswahl = AuswahlSpeicher(zustand)  # ``var/auswahl.json`` (Auswahl je Box); ``ha`` und ``sync`` teilen ihn
         self.bibliothek = library.Bibliothek(())
@@ -271,7 +283,7 @@ class App:
         self._stopp = asyncio.Event()
         self._ende_bis: float | None = None  # F3: Ablauf der Gesamtfrist (``loop.time()``), gesetzt von ``beende``
         self._aufgaben: list[asyncio.Task] = []
-        self._hintergrund: set[asyncio.Task] = set()  # kurze Aufgaben (Sync abbrechen, Bibliothek neu laden)
+        self._hintergrund: set[asyncio.Task] = set()  # kurze Aufgaben (Sync abbrechen, Bibliothek neu laden) und der Zeiger-Schreiber (lebt dauerhaft, ``_raeume_auf`` bricht ihn ab)
         self._bibliothek_laedt = False
         # W1-3 (6.2): ein Laden nach dem anderen; Anforderungen während eines Ladens werden gemerkt, nicht verworfen
         self._lade_sperre = asyncio.Lock()
@@ -1114,7 +1126,7 @@ class App:
         elif isinstance(b, ev.Abspielen):
             await self._abspielen(b)
         elif isinstance(b, ev.ZeigerSpeichern):
-            await asyncio.to_thread(self.resume.speichern, b, mono)
+            self._zeiger_uebergeben(b, mono)  # S3-B4: nicht abwarten, ``Abspielen`` folgt sofort
         elif isinstance(b, ev.TonSpielen):
             self.toene.spiele(b.ton)
         elif isinstance(b, ev.Protokoll):
@@ -1123,11 +1135,17 @@ class App:
             self.leser.ping()
         elif isinstance(b, ev.Herunterfahren):
             self._herunterfahren = True
+            # S3-B4: Was an Zeigern noch aussteht, muss auf der Platte sein, bevor ``poweroff`` kommt (mit Frist)
+            # Das Leeren läuft parallel zum Warten auf den Ton und zum Beenden des Syncs (B-1): ``poweroff`` verzögert sich nicht um die Schreibzeit.
+            zeiger_leeren = asyncio.get_running_loop().create_task(
+                self._zeiger_leeren("zeiger_vor_herunterfahren", ZEIGER_VOR_HERUNTERFAHREN_S), name="tobibox-zeiger-leeren"
+            )
             if self.sync is not None and self.sync.laeuft:  # F1, Netz und doppelter Boden: ``idle`` hat ``SyncAbbrechen`` meist schon gegeben (erster Grund gewinnt)
                 self._spawn(self.sync.abbrechen("herunterfahren"), "tobibox-sync-abbrechen")
             await asyncio.to_thread(lauf.loesche, self.konfig.pfade.zustand)
             eventlog.logge("app", "INFO", "herunterfahren", "angefordert", daten={"grund": b.grund})
             await self._warte_ton_ende()  # ``akku_leer`` soll noch zu hören sein (B12)
+            await zeiger_leeren  # fängt selbst Zeitüberschreitung und Fehler ab
             if self.power is not None:
                 # Pi: pisugar/systemctl poweroff. Schlägt es fehl (oder ist es simuliert), sendet ``power`` ``HerunterfahrenFehlgeschlagen``
                 await self.power.fuehre_aus(b)
@@ -1456,6 +1474,52 @@ class App:
         """Vorgangs-ID des letzten Auflegens oder Abhebens (für Zeilen von Befehlen ohne eigene ID)."""
         return self._letzter_vorgang
 
+    def _zeiger_schreiber_sicher(self) -> None:
+        """Der Schreiber läuft, solange etwas in der Schlange liegt; ist er gestorben (oder abgebrochen), startet er neu."""
+        if self._zeiger_schlange.qsize() > 0 and (self._zeiger_schreiber is None or self._zeiger_schreiber.done()):
+            self._zeiger_schreiber = self._spawn(self._zeiger_schreiben(), "tobibox-zeiger-schreiber")
+            self._zeiger_schreiber.add_done_callback(self._zeiger_schreiber_ende)
+
+    def _zeiger_schreiber_ende(self, t: asyncio.Task) -> None:
+        if not t.cancelled() and t.exception() is not None:  # sonst erst beim Prozessende „never retrieved“
+            with contextlib.suppress(Exception):
+                eventlog.logge("app", "ERROR", "zeiger_schreiber", "gestorben", daten={"detail": repr(t.exception())[:200]})
+
+    def _zeiger_uebergeben(self, b: ev.ZeigerSpeichern, mono: float) -> None:
+        """``ZeigerSpeichern`` an den einen Schreiber geben (S3-B4); er startet beim ersten Zeiger und nach einem Ausfall neu."""
+        self._zeiger_offen += 1
+        self._zeiger_schlange.put_nowait((b, mono))
+        self._zeiger_schreiber_sicher()
+
+    async def _zeiger_schreiben(self) -> None:
+        """Der Schreiber: ein Zeiger nach dem anderen, in Übergabe-Reihenfolge, im Thread (``resume.speichern`` schreibt atomar mit ``fsync``)."""
+        while True:
+            b, mono = await self._zeiger_schlange.get()
+            try:
+                await asyncio.to_thread(self.resume.speichern, b, mono)
+            except Exception as e:  # noqa: BLE001 - wie vorher im Ausführer: loggen, der Schreiber macht weiter
+                with contextlib.suppress(Exception):  # auch ein Fehler beim Loggen beendet den Schreiber nicht
+                    eventlog.logge("app", "ERROR", "befehl_fehler", "fehler", daten={"befehl": type(b).__name__, "detail": repr(e)})
+            finally:
+                self._zeiger_offen -= 1
+                self._zeiger_schlange.task_done()
+
+    async def _leere_zeiger(self) -> None:
+        """Wartet, bis alle übergebenen Zeiger geschrieben sind (der Aufrufer setzt die Frist). Startet einen toten Schreiber neu."""
+        self._zeiger_schreiber_sicher()
+        await self._zeiger_schlange.join()
+
+    async def _zeiger_leeren(self, schritt: str, frist_s: float) -> None:
+        """``_leere_zeiger`` mit Frist (von ``_warte`` auf die Gesamtfrist gekappt); bei Zeitüberschreitung steht die Zahl der offenen Zeiger im Journal."""
+        offen = self._zeiger_offen
+        if offen == 0:
+            return
+        try:
+            await self._warte(self._leere_zeiger(), schritt, frist_s)
+        finally:
+            if self._zeiger_offen > 0:
+                eventlog.logge("app", "WARNING", "beende", "zeiger_offen", daten={"schritt": schritt, "offen": self._zeiger_offen})
+
     async def _ausfuehrer(self) -> None:
         while True:
             b, mono = await self.befehle.get()
@@ -1733,6 +1797,7 @@ class App:
             # danach die daraus entstandenen Befehle (Zeiger speichern).
             await self._warte(self._leere_ereignisse(), "ereignisse_nach")
             await self._warte(self.befehle.join(), "befehle_nach")
+            await self._zeiger_leeren("zeiger", ZEIGER_ENDE_WARTEN_S)  # S3-B4: Zeiger aus den letzten Befehlen, innerhalb ``ENDE_GESAMT_S``
             # auch ohne laufende Wiedergabe; ``fsync`` im Thread und mit Frist (F5), die Ereignisschleife steht nie darauf. Im Normalfall ist es vor ``poweroff`` fertig.
             # Der Zustand wird auf der Schleife gerechnet und als Abzug im Thread geschrieben (A-2): kein gemeinsamer Zugriff.
             await self._warte(self.gehoert.dienst_ende_async(self.uhr.jetzt()), "gehoert_dienst_ende", GEHOERT_ENDE_WARTEN_S, fest=True)
