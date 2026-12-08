@@ -400,11 +400,80 @@ def test_install_sh_testmedien_ueberschreiben_nichts():
     assert any((d / "serie.json").is_file() for d in medien.iterdir() if d.is_dir())
 
 
-def test_install_sh_prueft_pisugar_poweroff_nur_mit_hinweis():
+def test_install_sh_ersetzt_pisugar_poweroff_durch_hook():
     text = (PI / "install.sh").read_text(encoding="utf-8")
-    m = re.search(r"systemctl is-enabled --quiet pisugar-poweroff\.service.*?\nfi\n", text, re.S)
-    assert m and "TODO+=" in m.group(0)
-    assert "systemctl enable pisugar" not in text  # prüfen, nie ändern
+    m = re.search(r"if \[ -x /usr/bin/pisugar-poweroff \]; then.*?\nfi\n", text, re.S)
+    assert m
+    block = m.group(0)
+    assert "systemctl disable pisugar-poweroff.service" in block
+    assert "mask" not in block and "systemctl enable pisugar" not in text  # deaktivieren, nicht maskieren
+    assert "install -d -o root -g root -m 0755 /usr/lib/systemd/system-shutdown" in block
+    assert re.search(
+        r'install -m 0755 -o root -g root "\$DEPLOY/system-shutdown/tobibox-pisugar-aus" /usr/lib/systemd/system-shutdown/tobibox-pisugar-aus',
+        block,
+    )
+    assert "TODO+=" in block and "WARNUNG" not in block and "warnung" in block  # fehlt das Programm: Warnung + TODO
+
+
+HOOK = PI / "system-shutdown" / "tobibox-pisugar-aus"
+
+
+def lauf_hook(tmp_path: Path, arg: str, opts: str | None, programm: bool = True) -> list[str] | None:
+    """Hook mit sh und Fake-Programm laufen lassen; gibt die Argumente zurück, mit denen das Programm gerufen wurde (None: nicht gerufen)."""
+    out = tmp_path / "args.txt"
+    out.unlink(missing_ok=True)
+    (tmp_path / "fake-poweroff").unlink(missing_ok=True)
+    fake = tmp_path / "fake-poweroff"
+    if programm:
+        fake.write_text('#!/bin/sh\nfor a in "$@"; do printf \'%s\\n\' "$a"; done > "' + str(out) + '"\n', encoding="utf-8")
+        fake.chmod(0o755)
+    defaults = tmp_path / "defaults"
+    if opts is not None:
+        defaults.write_text(f"# Hersteller\nOPTS={opts}\n", encoding="utf-8")
+    env = {"PATH": "/usr/bin:/bin", "PISUGAR_POWEROFF_BIN": str(fake), "PISUGAR_DEFAULTS": str(defaults)}
+    r = subprocess.run(["sh", str(HOOK), arg], env=env, capture_output=True, text=True, check=False)
+    assert r.returncode == 0, r.stderr
+    return out.read_text(encoding="utf-8").splitlines() if out.exists() else None
+
+
+def test_hook_ist_ausfuehrbar_und_posix_sh():
+    assert HOOK.stat().st_mode & 0o111
+    assert HOOK.read_text(encoding="utf-8").startswith("#!/bin/sh\n")
+
+
+def test_hook_zerlegt_anfuehrungszeichen_und_setzt_countdown_null(tmp_path):
+    args = lauf_hook(tmp_path, "poweroff", "\"--model 'PiSugar 3' --countdown 3\"")
+    assert args == ["--model", "PiSugar 3", "--countdown", "0"]
+
+
+def test_hook_liest_die_echte_zeile_der_box_ohne_anfuehrungszeichen(tmp_path):
+    # So steht sie auf der Box: Leerzeichen nach "=", kein Anführungszeichen um den Wert; "." würde "--model" als Befehl ausführen.
+    args = lauf_hook(tmp_path, "poweroff", " --model 'PiSugar 3' --countdown 3")
+    assert args == ["--model", "PiSugar 3", "--countdown", "0"]
+
+
+def test_hook_entfernt_countdown_in_allen_formen(tmp_path):
+    for opts in ["\"--countdown=7 --model 'PiSugar 3'\"", "\"-m 'PiSugar 3' -c 7\"", "\"-c 7 -m 'PiSugar 3'\"", "\"-m 'PiSugar 3' -c7\""]:
+        args = lauf_hook(tmp_path, "poweroff", opts)
+        assert args is not None and args[-2:] == ["--countdown", "0"], opts
+        assert args.count("--countdown") == 1 and "7" not in args and "PiSugar 3" in args, opts
+        assert len(args) == 4, opts
+
+
+def test_hook_behaelt_andere_optionen(tmp_path):
+    args = lauf_hook(tmp_path, "poweroff", "\"--model 'PiSugar 3' --retries 5\"")
+    assert args == ["--model", "PiSugar 3", "--retries", "5", "--countdown", "0"]
+
+
+def test_hook_tut_bei_halt_dasselbe_aber_nicht_bei_reboot_und_kexec(tmp_path):
+    assert lauf_hook(tmp_path, "halt", "\"-m 'PiSugar 3'\"") == ["-m", "PiSugar 3", "--countdown", "0"]
+    for arg in ["reboot", "kexec", ""]:
+        assert lauf_hook(tmp_path, arg, "\"-m 'PiSugar 3'\"") is None, arg
+
+
+def test_hook_still_ohne_datei_oder_programm(tmp_path):
+    assert lauf_hook(tmp_path, "poweroff", None) is None
+    assert lauf_hook(tmp_path, "poweroff", "\"-m 'PiSugar 3'\"", programm=False) is None
 
 
 def test_alle_skripte_ausfuehrbar():

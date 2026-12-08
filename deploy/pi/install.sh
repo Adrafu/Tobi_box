@@ -462,12 +462,22 @@ else
     warnung "pisugar-server läuft nicht"
     TODO+=("pisugar-server mit dem Hersteller-Skript installieren (Modell: PiSugar 3), danach: sudo systemctl restart tobiboxd")
 fi
-# pisugar-poweroff.service schaltet den PiSugar nach "poweroff" ab (sonst bleibt der Akku am Pi hängen). Nur prüfen, nie ändern.
-if systemctl is-enabled --quiet pisugar-poweroff.service 2>/dev/null; then
-    info "pisugar-poweroff.service ist aktiviert"
+# Befund S3-B5: Die Hersteller-Einheit pisugar-poweroff.service läuft parallel zum Stoppen der Dienste und kappt den Strom vor dem
+# Aushängen der SD-Karte (am Netzteil dauert es dafür 2 min). Sie wird deaktiviert (nicht maskiert); stattdessen ruft der Hook
+# tobibox-pisugar-aus das Hersteller-Programm ganz am Ende des Herunterfahrens auf (systemd-shutdown, ohne Countdown).
+if [ -x /usr/bin/pisugar-poweroff ]; then
+    if systemctl is-enabled --quiet pisugar-poweroff.service 2>/dev/null; then
+        systemctl disable pisugar-poweroff.service >/dev/null 2>&1 || warnung "pisugar-poweroff.service ließ sich nicht deaktivieren"
+        info "pisugar-poweroff.service deaktiviert (der Hook schaltet den PiSugar am Ende des Herunterfahrens ab)"
+    else
+        info "pisugar-poweroff.service ist schon deaktiviert"
+    fi
+    install -d -o root -g root -m 0755 /usr/lib/systemd/system-shutdown
+    install -m 0755 -o root -g root "$DEPLOY/system-shutdown/tobibox-pisugar-aus" /usr/lib/systemd/system-shutdown/tobibox-pisugar-aus
+    info "Hook /usr/lib/systemd/system-shutdown/tobibox-pisugar-aus installiert"
 else
-    warnung "pisugar-poweroff.service ist nicht aktiviert"
-    TODO+=("pisugar-poweroff.service prüfen (systemctl is-enabled pisugar-poweroff): Er schaltet den PiSugar nach 'poweroff' ab; ohne ihn bleibt die Stromversorgung nach dem Herunterfahren an")
+    warnung "/usr/bin/pisugar-poweroff fehlt"
+    TODO+=("pisugar-server mit dem Hersteller-Skript installieren (bringt /usr/bin/pisugar-poweroff mit), dann install.sh nochmal ausführen: Der Hook tobibox-pisugar-aus schaltet damit den PiSugar nach 'poweroff' ab; ohne ihn bleibt die Stromversorgung nach dem Herunterfahren an")
 fi
 if [ -e /dev/i2c-1 ]; then
     info "I2C ist an (/dev/i2c-1)"

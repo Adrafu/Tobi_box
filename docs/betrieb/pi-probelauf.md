@@ -286,7 +286,7 @@ done
 
 - **Soll:** `sudo -n systemctl poweroff` läuft mit dem Dienstbenutzer; danach schaltet der PiSugar ab (Power bleibt unberührt).
   Quelle: `pi-installation.md`, Schritt 7; `pisugar-wecker.md`, Abschnitt 3a; `mac-prototyp.md`, Abschnitt 13.12 (Frist 60 s).
-- **Werkzeug:** `journalctl -u tobiboxd -b -o cat | grep herunterfahren`; `systemctl status pisugar-poweroff`.
+- **Werkzeug:** `journalctl -u tobiboxd -b -o cat | grep herunterfahren`; `systemctl is-enabled pisugar-poweroff` (seit 08.12. `disabled`; der Hook `tobibox-pisugar-aus` schaltet den PiSugar am Ende des Herunterfahrens ab, siehe `pi-installation.md`, Schritt 12).
 - **Methode:** Hauptknopf lang (BTN) drücken. Danach prüfen, ob der Pi aus ist und der PiSugar mit ausgeht.
 - **Ergebnis:**
 - **Status:** erledigt am 01.12. für den Hauptknopf; Dienst-Kommando am Pi noch zu bestätigen (Frist 60 s offen)

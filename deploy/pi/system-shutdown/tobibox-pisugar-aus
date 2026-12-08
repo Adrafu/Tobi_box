@@ -1,0 +1,54 @@
+#!/bin/sh
+# systemd-shutdown-Hook: schaltet den PiSugar ganz am Ende des Herunterfahrens ab (Befund S3-B5, Entscheidung Tobias 08.12.).
+#
+# systemd-shutdown ruft diese Datei als letztes auf, wenn alle Dienste gestoppt und die Dateisysteme nur noch lesbar
+# sind ($1 = poweroff | halt | reboot | kexec). Die Hersteller-Einheit pisugar-poweroff.service ist deshalb
+# deaktiviert: sie lief parallel zum Stoppen der Dienste und kappte den Strom vor dem Aushängen der SD-Karte.
+#
+# poweroff und halt: wie die Hersteller-Einheit (Before=poweroff.target halt.target); bei halt bliebe sonst der Akku am Pi.
+# reboot und kexec: nichts tun (der Pi muss weiterlaufen).
+# Schreibt nichts ins Dateisystem (es ist nur noch lesbar). Fehlt Datei oder Programm: still beenden.
+# Pfade nur für Tests überschreibbar.
+
+BIN="${PISUGAR_POWEROFF_BIN:-/usr/bin/pisugar-poweroff}"
+DEFAULTS="${PISUGAR_DEFAULTS:-/etc/default/pisugar-poweroff}"
+
+case "${1:-}" in
+    poweroff | halt) ;;
+    *) exit 0 ;;
+esac
+
+[ -x "$BIN" ] || exit 0
+[ -r "$DEFAULTS" ] || exit 0
+
+# Die Datei ist eine systemd-EnvironmentFile (z. B. "OPTS= --model 'PiSugar 3' --countdown 3", auch ohne Anführungszeichen
+# um den Wert) und darf nicht mit "." gelesen werden: sh würde "--model" als Befehl ausführen. Also die Zeile als Text lesen.
+WERT=$(sed -n 's/^[[:space:]]*\(export[[:space:]][[:space:]]*\)\{0,1\}OPTS=[[:space:]]*//p' "$DEFAULTS" 2>/dev/null | sed -n '1{s/[[:space:]]*$//;p;}')
+case "$WERT" in
+    \"*\") WERT=${WERT#\"}; WERT=${WERT%\"} ;;   # umschließende "..." wie bei systemd entfernen
+esac
+[ -n "$WERT" ] || exit 0
+
+# Wert mit Anführungszeichen in Argumente zerlegen (die Datei gehört root).
+eval "set -- $WERT" 2>/dev/null || exit 0
+
+# --countdown/-c samt Wert entfernen: Der Countdown war nur nötig, solange der Aufruf parallel zum Herunterfahren lief.
+n=$#
+while [ "$n" -gt 0 ]; do
+    arg="$1"
+    shift
+    n=$((n - 1))
+    case "$arg" in
+        --countdown | -c)
+            if [ "$n" -gt 0 ]; then
+                shift
+                n=$((n - 1))
+            fi
+            ;;
+        --countdown=* | -c=*) ;;
+        -c?*) ;;   # -c3
+        *) set -- "$@" "$arg" ;;
+    esac
+done
+
+exec "$BIN" "$@" --countdown 0
