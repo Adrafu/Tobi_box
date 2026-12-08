@@ -435,3 +435,18 @@ def test_starter_ist_gueltiges_shell(tmp_path):
     datei.write_text(starter_text(), encoding="utf-8")
     r = subprocess.run(["bash", "-n", str(datei)], capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
+
+
+# --- Stopp-Fristen beim Abschalten (S3-B3) -------------------------------------------------------------------------
+
+def test_stopfrist_dropins_mpd_und_swapfile():
+    for name in ("mpd.service.d/stopfrist.conf", "dphys-swapfile.service.d/stopfrist.conf"):
+        u = lies_unit(name)
+        assert u["Service"]["TimeoutStopSec"] == ["10"]
+        assert "ExecStart" not in u.get("Service", {})  # nur Drop-in, ersetzt die Einheit nicht
+    install = (PI / "install.sh").read_text(encoding="utf-8")
+    assert "mpd.service.d/stopfrist.conf" in install and "/etc/systemd/system/mpd.service.d/stopfrist.conf" in install
+    assert "dphys-swapfile.service.d/stopfrist.conf" in install
+    assert "/etc/systemd/system/dphys-swapfile.service.d/stopfrist.conf" in install
+    assert "systemctl cat dphys-swapfile.service" in install  # nur, wenn die Einheit existiert
+    assert install.index("dphys-swapfile.service.d/stopfrist.conf") < install.index("systemctl daemon-reload")

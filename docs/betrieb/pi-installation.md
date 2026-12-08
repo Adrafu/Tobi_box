@@ -47,7 +47,7 @@ Das Skript darf beliebig oft laufen. Es stellt keine Fragen und überschreibt ni
 7. Kopiert die Pi-Beispielkonfiguration, falls es noch keine gibt, und erlaubt dem Dienst das Herunterfahren
    (`/etc/sudoers.d/tobibox`, nur `systemctl poweroff`).
 8. Schreibt die udev-Regel `/dev/tobibox-leser` mit der Seriennummer des angesteckten ESP32 (genau einer muss stecken).
-9. Installiert die Dienste `tobiboxd`, `tobibox-fruehton`, `tobibox-audio` und das Drop-in für MPD. Keiner wartet auf das Netz. Außerdem erzeugt es `/etc/systemd/system/mpd.service` aus der Debian-Einheit, ohne `network.target` in `After=` (MPD wartete bisher ohne Grund auf den NetworkManager).
+9. Installiert die Dienste `tobiboxd`, `tobibox-fruehton`, `tobibox-audio` und das Drop-in für MPD. Keiner wartet auf das Netz. Außerdem erzeugt es `/etc/systemd/system/mpd.service` aus der Debian-Einheit, ohne `network.target` in `After=` (MPD wartete bisher ohne Grund auf den NetworkManager). Dazu kommen kurze Stopp-Fristen (`TimeoutStopSec=10`) als Drop-ins für `mpd` und `dphys-swapfile`, damit das Abschalten nicht 90 s an einem hängenden Dienst wartet (Befund S3-B3).
 10. Schaltet `NetworkManager-wait-online`, `e2scrub_reap`, `ModemManager`, `bluetooth`, `hciuart` und `keyboard-setup` ab (Startzeit); mit `--schneller-start an` auch die initramfs.
 11. Stellt das WLAN so ein, dass NetworkManager nie aufgibt (siehe „WLAN“).
 12. Prüft `pisugar-server`, `pisugar-poweroff.service` (schaltet den PiSugar nach `poweroff` ab; fehlt er, steht ein Hinweis unter „Noch zu tun“) und I²C.

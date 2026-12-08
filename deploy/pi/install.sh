@@ -318,6 +318,14 @@ install -m 0644 "$DEPLOY/tobibox-fruehton.service" /etc/systemd/system/tobibox-f
 install -m 0644 "$DEPLOY/tobibox-audio.service" /etc/systemd/system/tobibox-audio.service
 install -d /etc/systemd/system/mpd.service.d
 install -m 0644 "$DEPLOY/mpd.service.d/startvolume.conf" /etc/systemd/system/mpd.service.d/startvolume.conf
+install -m 0644 "$DEPLOY/mpd.service.d/stopfrist.conf" /etc/systemd/system/mpd.service.d/stopfrist.conf
+# Kurze Stopp-Frist auch für die Auslagerungsdatei (Befund S3-B3, 07.12.: swapoff hing beim Abschalten 90 s), nur wenn es die Einheit gibt.
+if systemctl cat dphys-swapfile.service >/dev/null 2>&1; then
+    install -d /etc/systemd/system/dphys-swapfile.service.d
+    install -m 0644 "$DEPLOY/dphys-swapfile.service.d/stopfrist.conf" /etc/systemd/system/dphys-swapfile.service.d/stopfrist.conf
+else
+    info "dphys-swapfile.service nicht vorhanden: keine Stopp-Frist dafür"
+fi
 # MPD ohne Warten auf network.target (Befund 01.12.: mpd.service @6.4 s, basic.target @4.4 s; ein Drop-in kann After= nicht entfernen).
 # Die Einheit wird aus der installierten Debian-Einheit erzeugt (nur After= ändert sich), nicht als Kopie im Repo: sie bleibt zur
 # Paketversion passend und wird bei jedem Lauf neu erzeugt. Passt das Muster nicht, bleibt die Debian-Einheit unverändert.
