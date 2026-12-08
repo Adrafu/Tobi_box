@@ -144,3 +144,4 @@ Nach dem Goldfisch-Review (`review_goldfisch.md`, 21 Befunde):
 - **Rechte:** Ordner und Dateien in `medien/` sind für alle beschreibbar; der Lauf nutzt PUID 1000, PGID 100 (`everyone`), ohne die Admin-Gruppe (`--clear-groups`).
 - **Bau:** Das `.deb` von rsgain 3.8 ließ sich auf Debian trixie nicht installieren (braucht `libswresample6`). Umgestellt auf den statischen Linux-Build derselben Version.
 - **Docker-CLI am QNAP:** braucht `DOCKER_CONFIG` auf einen beschreibbaren Ordner (z. B. `/tmp/docker-<konto>`), sonst `mkdir …/container-station/homes/<konto>: permission denied`.
+- **tar am QNAP:** Beim Entpacken des Tarballs scheitert `tar` mit `Cannot change mode ... Bad address` (QNAP-Kern, Docker 27.1.2-qnap, seccomp kennt den neuen chmod-Aufruf der trixie-glibc nicht); `chmod` aus coreutils geht. Darum streamt der Bau nur die Datei `rsgain` aus dem Archiv (`tar -xJO`), ohne Ordner und Rechte; `presets/` braucht nur der Easy-Modus.
