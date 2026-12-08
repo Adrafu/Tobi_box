@@ -755,6 +755,11 @@ Kopfhörerwechsel: Die neue Grenze (Rang 1) steht immer **vor** dem
 `AusgangWaehlen` (Rang 2). `app.py` führt die Befehle genau in dieser
 Reihenfolge nacheinander aus.
 
+**Zeiger speichern wartet nicht (08.12., S3-B4).** `ZeigerSpeichern` übergibt `app.py` an einen eigenen
+Schreiber und wartet nicht auf das Schreiben; der nächste Befehl (zum Beispiel `Abspielen`) folgt sofort.
+Der Schreiber schreibt in der Reihenfolge der Übergabe, einzeln und atomar wie bisher (`data-model.md`).
+Vor dem Herunterfahren und beim Dienstende schreibt er alles Offene zu Ende (mit Frist). Der Rang bleibt.
+
 **Rang 5 vor Rang 6 bleibt (Entscheidung L, 09.11.).** `Abspielen` steht vor `TonSpielen` in der
 Ausgabe, und das ändert sich nicht. „Zuerst der Ton“ ist deshalb keine Regel der Ausgabe, sondern der
 Ausführung: Beim Ausführen übergibt `app.py` Töne nur an die Tonspur (das blockiert nie); ein `Abspielen`
