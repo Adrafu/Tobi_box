@@ -384,3 +384,95 @@ def test_probe_traegt_nichts_als_getaggt_ein(tmp_path: Path, falsches_rsgain: Pa
     _lauf(medien, falsches_rsgain, tmp_path / "log", PROBE="1")
     zeilen = _zustand(tmp_path)
     assert [z[0].rsplit("/", 1)[1] for z in zeilen] == ["schon.mp3"]  # nur, was wirklich schon getaggt war
+
+
+# --- Tag-Test: UTF-16, grosser ID3v2-Tag, Dateien nach Fehlern (08.12.) --------------------------------------------
+
+
+def _synchsafe(n: int) -> bytes:
+    return bytes([(n >> 21) & 127, (n >> 14) & 127, (n >> 7) & 127, n & 127])
+
+
+def _id3(rahmen: bytes, fuellung: int = 0, flags: int = 0) -> bytes:
+    """ID3v2.3-Kopf mit Rahmen und ``fuellung`` Nullbytes (wie ein Cover-Rahmen, nur ohne Text) danach."""
+    return b"ID3\x03\x00" + bytes([flags]) + _synchsafe(len(rahmen) + fuellung) + rahmen + b"\0" * fuellung
+
+
+
+def _txxx_utf16() -> bytes:
+    text = "replaygain_track_gain".encode("utf-16-le") + b"\0\0" + "-3 dB".encode("utf-16-le")
+    inhalt = b"\x01\xff\xfe" + text  # Kodierung 1 (UTF-16 mit BOM)
+    return b"TXXX" + len(inhalt).to_bytes(4, "big") + b"\0\0" + inhalt
+
+
+@pytest.mark.skipif(BASH is None, reason="bash fehlt")
+def test_tag_in_utf16_wird_erkannt(tmp_path: Path, falsches_rsgain: Path) -> None:
+    medien = tmp_path / "medien"
+    _datei(medien, "s/utf16.mp3", inhalt=_id3(_txxx_utf16()) + b"\xff\xfb" * 100)
+    _datei(medien, "s/ohne.mp3", inhalt=_id3(b"") + b"\xff\xfb" * 100)
+    time.sleep(2.1)
+    _, dateien = _lauf(medien, falsches_rsgain, tmp_path / "log")
+    assert dateien == ["s/ohne.mp3"]
+    assert ["getaggt"] == [z[3] for z in _zustand(tmp_path) if z[0].endswith("utf16.mp3")]
+
+
+@pytest.mark.skipif(BASH is None, reason="bash fehlt")
+def test_tag_hinter_1_mib_in_grossem_id3v2_tag(tmp_path: Path, falsches_rsgain: Path) -> None:
+    medien = tmp_path / "medien"
+    gross = _id3(b"", fuellung=1_400_000)  # "Cover"
+    gross += _txxx_utf16()
+    # Groesse im Kopf neu setzen: Fuellung + TXXX-Rahmen
+    n = 1_400_000 + len(_txxx_utf16())
+    gross = gross[:6] + _synchsafe(n) + gross[10:]
+    _datei(medien, "s/cover.mp3", inhalt=gross + b"\xff\xfb" * 100)
+    # gleiche Grösse des Kopfes, aber kein Tag: darf nicht als getaggt gelten
+    leer = _id3(b"", fuellung=1_400_000)
+    _datei(medien, "s/leer.mp3", inhalt=leer + b"\xff\xfb" * 100)
+    # Kein ID3-Kopf: nach 1 MiB wird nicht mehr gesucht
+    _datei(medien, "s/roh.mp3", inhalt=b"\0" * 1_400_000 + b"replaygain_track_gain" + b"\0" * 300_000)
+    time.sleep(2.1)
+    assert gross.index(b"r\0e\0p\0l") > 1_048_576
+    _, dateien = _lauf(medien, falsches_rsgain, tmp_path / "log")
+    assert dateien == ["s/leer.mp3", "s/roh.mp3"]
+    assert ["getaggt"] == [z[3] for z in _zustand(tmp_path) if z[0].endswith("cover.mp3")]
+
+
+@pytest.mark.skipif(BASH is None, reason="bash fehlt")
+def test_id3v2_footer_flag_und_deckel(tmp_path: Path, falsches_rsgain: Path) -> None:
+    medien = tmp_path / "medien"
+    # Tag-Text liegt hinter der Groesse aus dem Kopf, aber innerhalb der 10 Byte des Footers
+    kopf = _id3(b"", fuellung=1_100_000, flags=0x10)
+    _datei(medien, "s/footer.mp3", inhalt=kopf + b"3DI" + b"replaygain_track_gain")
+    # ID3-Tag ueber 16 MiB: Suche endet bei 16 MiB
+    riesig = b"ID3\x03\x00\x00" + _synchsafe(20 * 1024 * 1024) + b"\0" * (17 * 1024 * 1024) + b"replaygain_track_gain" + b"\0" * (300 * 1024)
+    _datei(medien, "s/riesig.mp3", inhalt=riesig)
+    time.sleep(2.1)
+    _, dateien = _lauf(medien, falsches_rsgain, tmp_path / "log")
+    assert dateien == ["s/riesig.mp3"]
+
+
+def _zustand_schreiben(tmp_path: Path, datei: Path, ergebnis: str) -> None:
+    st = datei.stat()
+    (tmp_path / "state").mkdir(exist_ok=True)
+    with (tmp_path / "state" / "lautheit.state").open("a") as f:
+        f.write(f"{datei}\t{st.st_size}\t{int(st.st_mtime)}\t{ergebnis}\n")
+
+
+@pytest.mark.skipif(BASH is None, reason="bash fehlt")
+def test_datei_nach_fehlern_mit_tag_wird_getaggt_ohne_tag_bleibt_uebersprungen(tmp_path: Path, falsches_rsgain: Path) -> None:
+    medien = tmp_path / "medien"
+    mit = _datei(medien, "s/mit.mp3", inhalt=_id3(_txxx_utf16()))
+    ohne = _datei(medien, "s/ohne.mp3", inhalt=_id3(b""))
+    _zustand_schreiben(tmp_path, mit, "fehler:3")
+    _zustand_schreiben(tmp_path, ohne, "fehler:3")
+    time.sleep(2.1)
+    r, dateien = _lauf(medien, falsches_rsgain, tmp_path / "log")
+    assert dateien == []  # rsgain wird nie aufgerufen
+    assert not (tmp_path / "log").exists()
+    assert "fehler>=3(uebersprungen)=1 geheilt=1" in r.stdout
+    assert r.stdout.count("uebersprungen nach Fehlern") == 1 and "s/ohne.mp3" in r.stdout and "s/mit.mp3" not in r.stdout
+    zustand = {z[0].rsplit("/", 1)[1]: z[3] for z in _zustand(tmp_path)}
+    assert zustand == {"mit.mp3": "getaggt", "ohne.mp3": "fehler:3"}
+    # naechster Lauf: mit.mp3 ist Merker, ohne.mp3 weiter uebersprungen
+    r2, d2 = _lauf(medien, falsches_rsgain, tmp_path / "log2")
+    assert d2 == [] and "getaggt(Merker)=1 fehler>=3(uebersprungen)=1 geheilt=0" in r2.stdout

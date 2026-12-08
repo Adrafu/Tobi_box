@@ -61,11 +61,24 @@ trap 'rm -rf "$TMP"' EXIT
 # Dateigroesse in Byte (GNU stat, sonst BSD stat)
 groesse() { stat -c %s "$1" 2>/dev/null || stat -f %z "$1" 2>/dev/null || echo 0; }
 
-# Hat die Datei schon einen ReplayGain-Tag? Gesucht wird ohne Gross-/Kleinschreibung im ersten 1 MiB
-# (ID3v2, Vorbis-Kommentar, m4a-Atom) und in den letzten 256 KiB (m4a mit Atomen am Ende, ID3v1/APE).
+# Hat die Datei schon einen ReplayGain-Tag? Gesucht wird ohne Gross-/Kleinschreibung am Anfang (ID3v2,
+# Vorbis-Kommentar, m4a-Atom) und in den letzten 256 KiB (m4a mit Atomen am Ende, ID3v1/APE).
+# Nullbytes fallen vor dem grep weg: So wird auch ein UTF-16-Rahmen (ID3v2.3/2.4) gefunden.
+# Anfang = mindestens 1 MiB; beginnt die Datei mit "ID3", der ganze ID3v2-Tag (Groesse aus den Bytes 6-9,
+# je 7 Bit, plus 10 Byte Kopf, plus 10 bei Footer-Flag), hoechstens 16 MiB (ein grosses Cover schiebt den Text weit nach hinten).
 hat_tag() {
-    head -c 1048576 "$1" 2>/dev/null | grep -qai 'replaygain_track_gain' && return 0
-    tail -c 262144 "$1" 2>/dev/null | grep -qai 'replaygain_track_gain' && return 0
+    local datei="$1" n=1048576 b t
+    if [ "$(head -c 3 "$datei" 2>/dev/null)" = "ID3" ]; then
+        read -ra b < <(head -c 10 "$datei" 2>/dev/null | od -An -tu1)
+        if [ "${#b[@]}" -eq 10 ]; then
+            t=$(( ((b[6] & 127) << 21) + ((b[7] & 127) << 14) + ((b[8] & 127) << 7) + (b[9] & 127) + 10 ))
+            [ $(( b[5] & 16 )) -ne 0 ] && t=$((t + 10))
+            [ "$t" -gt 16777216 ] && t=16777216
+            [ "$t" -gt "$n" ] && n=$t
+        fi
+    fi
+    head -c "$n" "$datei" 2>/dev/null | LC_ALL=C tr -d '\000' | LC_ALL=C grep -qai 'replaygain_track_gain' && return 0
+    tail -c 262144 "$datei" 2>/dev/null | LC_ALL=C tr -d '\000' | LC_ALL=C grep -qai 'replaygain_track_gain' && return 0
     return 1
 }
 
@@ -120,7 +133,7 @@ speichere() {
 }
 
 # 3. Pro Kandidat Groesse und Zeit holen und gegen den Zustand halten:
-#    G = unveraendert und getaggt (nichts lesen), X = nach MAX_FEHLER Fehlern uebersprungen, P = Tag-Test noetig.
+#    G = unveraendert und getaggt (nichts lesen), X = nach MAX_FEHLER Fehlern (nur Tag-Test, Schritt 4a), P = Tag-Test noetig.
 ZSONDER=0
 : >"$TMP/meta.liste"
 while IFS= read -r -d '' datei; do
@@ -141,10 +154,24 @@ awk -F'\t' -v maxf="$MAX_FEHLER" -v st="$STATEFILE" '
 
 KANDIDATEN=$(wc -l <"$TMP/klass" | tr -d ' ')
 ZG=$(grep -c '^G' "$TMP/klass")
-ZX=$(grep -c '^X' "$TMP/klass")
 grep '^P' "$TMP/klass" >"$TMP/klassP"
 
-# 4. Nur Dateien ohne Tag, dann die Deckel (Anzahl und Bytes). Alles in fester Reihenfolge.
+# 4a. Dateien nach MAX_FEHLER Fehlern: nur der billige Tag-Test (nie an rsgain). Tag da = getaggt (heilt Fehlalarme),
+#     sonst bleiben sie uebersprungen. Der Zaehler Tagtest zaehlt nur die Dateien ohne Zustandseintrag.
+ZX=0
+ZXH=0
+: >"$TMP/xrest"
+while IFS=$'\t' read -r k datei g m n; do
+    if hat_tag "$datei"; then
+        printf '%s\t%s\t%s\tgetaggt\n' "$datei" "$g" "$m" >>"$TMP/upd"
+        ZXH=$((ZXH + 1))
+    else
+        ZX=$((ZX + 1))
+        printf '%s\n' "$datei" >>"$TMP/xrest"
+    fi
+done < <(grep '^X' "$TMP/klass")
+
+# 4b. Nur Dateien ohne Tag, dann die Deckel (Anzahl und Bytes). Alles in fester Reihenfolge.
 TAGTEST=0
 liste=()
 lg=()
@@ -168,9 +195,9 @@ done <"$TMP/klassP"
 speichere
 
 echo "$(zeit) Lauf Start: Kandidaten=$KANDIDATEN Tagtest=$TAGTEST gewaehlt=${#liste[@]} Bytes=$summe Deckel=$MAX_DATEIEN MaxBytes=$MAX_BYTES Mindestalter=${MIN_ALTER_MIN}min Probe=$PROBE Ziel=${ZIEL_LUFS}LUFS"
-echo "$(zeit) Zustand: getaggt(Merker)=$ZG fehler>=${MAX_FEHLER}(uebersprungen)=$ZX Namen-mit-Tab=$ZSONDER"
+echo "$(zeit) Zustand: getaggt(Merker)=$ZG fehler>=${MAX_FEHLER}(uebersprungen)=$ZX geheilt=$ZXH Namen-mit-Tab=$ZSONDER"
 if [ "$ZX" -gt 0 ]; then
-    grep '^X' "$TMP/klass" | head -n 5 | cut -f2 | sed 's/^/    uebersprungen nach Fehlern: /'
+    head -n 5 "$TMP/xrest" | sed 's/^/    uebersprungen nach Fehlern: /'
 fi
 RC=0
 [ "$FEHLERSUCHE" -eq 1 ] && RC=1

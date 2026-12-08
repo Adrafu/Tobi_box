@@ -74,7 +74,7 @@ Die Werte stehen in `compose.yaml` unter `environment:`. Ungültige Zahlen (leer
 
 *   Im Protokoll alle 15 Minuten: `Lauf Start: Kandidaten=… gewaehlt=…` und `Lauf Ende: OK (…s)`.
 *   `Lauf Ende: FEHLER`: ein Teil ging nicht (kaputte Datei, kein Schreibrecht) oder `FEHLER bei der Suche` (Zugriffsfehler beim Durchsuchen). Die Zeilen darüber nennen den Grund. Der Lauf macht mit den übrigen Stapeln weiter.
-*   `Zustand: getaggt(Merker)=… fehler>=3(uebersprungen)=…`: wie viele Dateien übersprungen werden. Bei `fehler>=3` stehen darunter bis zu 5 Dateinamen; prüfe sie (kaputt oder nicht beschreibbar?). `Tagtest=…` in der Startzeile zeigt, wie viele Dateien der Lauf wirklich gelesen hat; im Dauerbetrieb sollte es klein sein.
+*   `Zustand: getaggt(Merker)=… fehler>=3(uebersprungen)=… geheilt=…`: wie viele Dateien übersprungen werden; `geheilt` zählt Dateien, die nach Fehlern doch einen Tag haben und nun als getaggt gelten. Bei `fehler>=3` stehen darunter bis zu 5 Dateinamen; prüfe sie (kaputt oder nicht beschreibbar?). `Tagtest=…` in der Startzeile zeigt, wie viele Dateien der Lauf wirklich gelesen hat; im Dauerbetrieb sollte es klein sein.
 *   `Lauf uebersprungen: der vorige laeuft noch`: in Ordnung, wenn ein Stapel länger als 15 Minuten dauert.
 *   Eine Datei prüfen: `ffprobe` wie oben.
 
