@@ -1,6 +1,6 @@
 # Start mit Polster und leise Lücken: Concepts Brief (Brainstorm)
 
-Stand 09.12. · Status: **Brainstorm läuft, Q1 bis Q5 beantwortet, Messung F1/F2 offen** · EGM-Schritt 1
+Stand 09.12. · Status: **Brainstorm abgeschlossen (09.12.), Q1 bis Q5 beantwortet, F1 und F1b gemessen** · weiter mit dem Entwurf · EGM-Schritt 1
 
 ## Anlass
 
@@ -53,12 +53,21 @@ Folgerungen der PL:
 - Zwischen 15 und 20 MB liegt nur **etwa eine** Einzeldatei. Die Grenze für Box-Kopien auf 15 MB zu senken kostet fast nichts und gibt eine einheitliche Regel
   für Einzeldateien und Ordner-Folgen (Q4, Vorschlag).
 - Gezählt ist nur der **erste** Track. Startet ein Lesezeichen in einem späteren großen Track, gilt dasselbe Problem. Wie viele Ordner-Folgen irgendeinen Track
-  über 15 MB haben, ist noch nicht gezählt (F1b, Werkzeug erweitern).
+  über 15 MB haben, zählt F1b:
+
+| F1b (09.12., gleiche Messung, `--nur-zusammenfassung`) | Zahl |
+|---|---|
+| Ordner-Folgen mit mindestens einem Track über 5 / 10 / 15 / 25 MB | 588 / 403 / **242** / 125 |
+| Tracks über 15 MB in Ordner-Folgen zusammen | **1079** |
+
+Folgerung: Mit der Regel „ein Track über 15 MB“ bekommen **242 Ordner-Folgen** (38 %) eine Box-Kopie, dazu 90 Einzeldateien. Das ist fast dreimal so viel
+Arbeit für HA wie bei Schneller Start (89 Kopien) und mehr Platz auf dem NAS. Der Entwurf rechnet Bauzeit und Platz durch und prüft, ob nur die großen
+Tracks geteilt werden müssen (Q3, Weg „nur große Tracks teilen“) statt der ganzen Folge.
 
 ## Fakten, die noch fehlen
 
 - **F1 Größe der ersten Tracks:** erledigt, siehe oben.
-- **F1b Größter Track je Ordner-Folge:** wie viele Ordner-Folgen irgendeinen Track über 15 MB haben.
+- **F1b Größter Track je Ordner-Folge:** erledigt, siehe oben.
 - **F2 Kurze Tracks:** wie viele Ordner-Folgen mit sehr kurzen Tracks (unter 30 s) beginnen, also wo das Polster mehr als einen Track braucht.
 
 ## Fragen an Tobias
@@ -68,7 +77,7 @@ Folgerungen der PL:
 | Q1 | **Größe des Polsters:** eine feste Zahl, und welche (30 s, 45 s, 60 s)? | **45 s** (09.12.) |
 | Q2 | **Polster auch nach einer Lücke?** Wenn die Box doch einmal mitten in der Folge warten musste (länger als 3 s): erst weiter, wenn wieder ein Polster da ist, oder sofort, wenn der nächste Track da ist? | **Wieder mit Polster** (09.12.): weiter erst, wenn wieder 45 s da sind (oder der Rest der Folge ganz da ist). |
 | Q3 | **Große erste Tracks (S3-B10):** Wie sollen Ordner-Folgen mit großem ersten Track schnell starten? Vorschlag der PL: Auch sie bekommen eine Box-Kopie in Stücken (Schneller Start ausgeweitet), sobald ein Track über einer Grenze liegt. Andere Wege: nur den ersten Track teilen, oder akzeptieren, dass sie langsamer starten. | **Box-Kopie auch für sie** (09.12.). Grenze nach Messung F1. |
-| Q4 | **Einzeldateien zwischen etwa 15 und 20 MB:** Grenze für Box-Kopien senken (zum Beispiel auf 10 MB), damit auch sie unter 30 s starten? | **Nach Messung festlegen** (09.12.): PL schlägt nach F1 eine Grenze vor. |
+| Q4 | **Einzeldateien zwischen etwa 15 und 20 MB:** Grenze für Box-Kopien senken (zum Beispiel auf 10 MB), damit auch sie unter 30 s starten? | **15 MB** (09.12., nach Messung F1): eine Regel für Einzeldateien und Ordner-Folgen, ein Track über 15 MB bekommt eine Box-Kopie. |
 | Q5 | **Ring und Ton im stillen Warten:** In den ersten 3 s einer Lücke bleibt alles wie beim Spielen (kein Ton, Ring unverändert)? Nach 3 s Ton `holen` und Ring „lädt“ wie heute? | **Ja, aber 5 s statt 3 s** (09.12.): die ersten 5 s einer Lücke ganz unverändert, danach Ton `holen` und Ring „lädt“. Gilt damit auch für A. |
 
 ## Annahmen der Projektleitung (PL, 09.12.; im Review prüfen)
