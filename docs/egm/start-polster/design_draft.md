@@ -118,6 +118,7 @@ Ist es noch nicht erfüllt, bleibt sie im Warten; Ton und Ring wie heute seit `Z
 - Alle Ausgänge von `_ende_nach_warten` (Antwortfrist, Frist, Netz, `ZielHolen(ende)`): Die Box spielt ab dem Start-Ort, was da ist. Stillsein bleibt nur, wenn vom Ziel **nichts**
   Spielbares da ist (`ohne-ueberraschung.md`). `_start_nach_warten(z, jetzt, polster: bool)`: `_bibliothek` ruft mit `True`, `_ende_nach_warten` mit `False`.
 - Hauptknopf (`_ziel_start`), stumm, Lernmodus, `kein_selbststart` und Dienst-Neustart: ohne Polster.
+- Starts aus dem Stillsein (`fehlt` wird spielbar): ohne Polster (Code-Review P1).
 
 **Beim Auflegen (Entscheidung A7, nur mit Selbststart):** Ist der Start-Track da, aber das Polster nicht erfüllt (Folge halb geholt), prüft eine eigene Funktion `_polster_fehlt(z, serie, art, folge)`
 (**keine** Art von `_ziel_fehlt_art`). Dann stellt die Sitzung `SyncBedarf("ziel_fehlt", ziel)` und wartet wie bei einem fehlenden Track.
@@ -130,7 +131,7 @@ Ist es noch nicht erfüllt, bleibt sie im Warten; Ton und Ring wie heute seit `Z
 `_warten_am_ende_bereit(z, mit_polster: bool)` (`session.py:892`):
 - `BibliothekGeladen` nach einer lauten Lücke: Track da **und** Polster ab dem Zeiger (fehlender Track, Position 0) erfüllt.
 - `BibliothekGeladen` in der stillen Frist: nur Track da (4.1 Punkt 3).
-- `ZielHolen(ende)` und Netz: nur Track da (GB-2). Ist der Track da, spielt die Box; der Zeiger springt nicht in die nächste Folge.
+- `ZielHolen(ende)`, Netz und die Frist der Restregel R2-5: nur Track da (GB-2, Code-Review P1). Ist der Track da, spielt die Box; der Zeiger springt nicht in die nächste Folge.
 
 ### 5.4 Ziel-Phase bleibt
 

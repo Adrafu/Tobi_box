@@ -490,7 +490,11 @@ class LedLogik:
 
     @staticmethod
     def _pausiert(m: ev.ZustandMelden | None) -> bool:
-        return m is not None and m.sitzung in ("pausiert", "gehalten", "beendet")
+        return m is not None and m.sitzung in ("pausiert", "gehalten", "beendet") and not m.leise_luecke  # stille Frist am Ende gilt wie „spielt“ (Start mit Polster 4.2)
+
+    @staticmethod
+    def _laeuft(m: ev.ZustandMelden | None) -> bool:
+        return m is not None and (m.sitzung == "spielt" or m.leise_luecke)
 
     def _pause_pruefen(self, alt: ev.ZustandMelden | None, neu: ev.ZustandMelden, jetzt_mono: float) -> None:
         """Entscheidung V: Die 10 s der Pause beginnen, wenn die Sitzung in eine Pause wechselt (nicht bei jeder Wiederholung der Meldung)."""
@@ -505,10 +509,12 @@ class LedLogik:
     def _laeuft_pruefen(self, alt: ev.ZustandMelden | None, neu: ev.ZustandMelden, jetzt_mono: float) -> None:
         """HW1: Die 10 s des hellen Atmens beginnen, wenn die Sitzung zu ``spielt`` wechselt (Start, Fortsetzen) oder beim Spielen Serie, Folge oder
         Track wechseln (neuer Tobie, Weiter, Zurück, nächste Folge); eine wiederholte Meldung startet sie nicht neu."""
-        if neu.sitzung != "spielt":
+        if not self._laeuft(neu):
             self._laeuft_ab = None
             return
-        if alt is None or alt.sitzung != "spielt" or (alt.serie_id, alt.folge, alt.track) != (neu.serie_id, neu.folge, neu.track):
+        # die stille Frist am Ende und der Weg zurück zum Spielen (der Zeiger steht auf dem fehlenden Track) starten das Atmen nicht neu (Start mit Polster 4.2, CP-5)
+        gleich = (alt.serie_id, alt.folge, alt.track) == (neu.serie_id, neu.folge, neu.track) if alt is not None else False
+        if alt is None or not self._laeuft(alt) or not (gleich or neu.leise_luecke or alt.leise_luecke):
             ab = jetzt_mono
             if self._aufwachen_ab is not None:
                 ab = max(ab, self._aufwachen_ab + AUFWACHEN_S)  # erst das Lauflicht des Aufwachens
@@ -593,7 +599,7 @@ class LedLogik:
             return STILL  # Ü4: hinter „stumm“ (dort kein Pulsieren), vor Pause und Gute Nacht; auch im Leerlauf mit liegendem Tobie
         if z.strom != "aktiv" and not (z.strom == "leerlauf" and (z.figur_liegt or self._pause_laeuft(z, jetzt_mono))):
             return AUS  # Leerlauf ohne Tobie; mit liegendem Tobie zeigt der Ring die Pause weiter (Entscheidung O), nach dem Abheben die 10 s (V)
-        if z.sitzung == "spielt":
+        if z.sitzung == "spielt" or z.leise_luecke:  # Start mit Polster (T1): in der stillen Frist am Ende zeigt der Ring weiter „spielt“, nicht die Pause-Anzeige
             if z.gute_nacht != "aus":
                 return GUTE_NACHT
             if self._laeuft_ab is not None and jetzt_mono - self._laeuft_ab >= LAEUFT_ANZEIGE_S:

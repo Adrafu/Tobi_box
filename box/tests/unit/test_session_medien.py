@@ -41,14 +41,15 @@ ZUORD = {
 # Serie mit Soll f1, f2, f3; f2 fehlt noch ("lk")
 LK = ev.Serie("lk", "Lücke", "normal", "lk", ("f1", "f3"), {"f1": ("f1",), "f3": ("f3",)}, soll=("f1", "f2", "f3"))
 # Serie "tf": f1 ist eine Teilfolge (Track 1 da, 2 und 3 fehlen), f2 fehlt
+# (Start mit Polster: der erste Track dauert 60 s, das Polster von 45 s ist beim Auflegen erfüllt; die Dauer der fehlenden Tracks ist unbekannt)
 TF = ev.Serie(
     "tf", "Teil", "normal", "tf", ("f1",), {"f1": ("f1/01.mp3", "f1/02.mp3", "f1/03.mp3")}, soll=("f1", "f2"),
-    fehlende_tracks={"f1": frozenset({"f1/02.mp3", "f1/03.mp3"})},
+    dauern={"f1": (60.0, None, None)}, fehlende_tracks={"f1": frozenset({"f1/02.mp3", "f1/03.mp3"})},
 )
 # dieselbe Serie, Track 2 ist inzwischen da, Track 3 fehlt noch
 TF2 = ev.Serie(
     "tf", "Teil", "normal", "tf", ("f1",), {"f1": ("f1/01.mp3", "f1/02.mp3", "f1/03.mp3")}, soll=("f1", "f2"),
-    fehlende_tracks={"f1": frozenset({"f1/03.mp3"})},
+    dauern={"f1": (60.0, 60.0, None)}, fehlende_tracks={"f1": frozenset({"f1/03.mp3"})},
 )
 # vollständig da
 TF_VOLL = ev.Serie(
@@ -497,14 +498,16 @@ def test_folge_zu_ende_teil_track_fehlt_geholt_wird_s4_ton_zeiger_warten():
     h = teil_harnisch()
     h.auflegen(UID_TEIL)
     out = h.sende(ev.FolgeZuEnde("tf", "f1", gen=h.z.gen, teil=True))
-    assert out == [
+    assert out == [  # Start mit Polster 4.1: die Lücke ist zuerst still, kein Ton
         zeiger_speichern("tf", "f1", 0, 0.0, "folgenende", track=1),
         ev.Pausieren("folgenende"),
-        ev.TonSpielen("holen"),
     ]
     assert h.modus == "beendet" and h.z.medien_ziel is not None and h.z.medien_wartet_bis is None
     assert (h.z.datei, h.z.track) == ("f1", 1)
-    assert session.wartet_medien(h.z)  # das Holen läuft: Ring
+    assert h.z.leise_luecke and not session.wartet_medien(h.z)  # stille Frist: Ring „spielt“, nicht „lädt“
+    assert h.takt(session.STILLE_S - 0.5) == [] and h.z.leise_luecke
+    assert h.takt(1.0) == [ev.TonSpielen("holen")]  # nach 5 s: Ton ``holen``, jetzt eine laute Lücke
+    assert session.wartet_medien(h.z) and not h.z.leise_luecke  # das Holen läuft: Ring
 
 
 def test_s4_bibliothek_mit_dem_track_spielt_ab_zeiger_ohne_ton():
@@ -539,7 +542,7 @@ def test_s4_zehn_minuten_ohne_neue_datei_beenden_das_warten():
     h = teil_harnisch()
     h.auflegen(UID_TEIL)
     h.sende(ev.FolgeZuEnde("tf", "f1", gen=h.z.gen, teil=True))
-    assert h.takt(session.MEDIEN_NETZ_S - 5.0, schritt=5.0) == []
+    assert h.takt(session.MEDIEN_NETZ_S - 5.0, schritt=5.0) == [ev.TonSpielen("holen")]  # der Ton nach der stillen Frist, sonst nichts
     assert h.z.medien_ziel is not None
     h.takt(10.0, schritt=5.0)
     assert h.z.medien_ziel is None and h.modus == "beendet"
@@ -575,6 +578,7 @@ def test_s4_vor_tut_nichts_hauptknopf_nur_ton():
     h = teil_harnisch()
     h.auflegen(UID_TEIL)
     h.sende(ev.FolgeZuEnde("tf", "f1", gen=h.z.gen, teil=True))
+    h.takt(session.STILLE_S + 0.5)  # die stille Frist ist um (laute Lücke)
     assert h.sende(ev.Weiter()) == []
     assert tonfolge(h.sende(ev.Hauptknopf("kurz"), dt=session.HOLEN_TON_ABSTAND_S)) == ["holen"]
     assert h.modus == "beendet"
@@ -633,7 +637,8 @@ def test_folge_zu_ende_naechste_folge_fehlt_geholt_wird_s4_zeiger_auf_die_fehlen
     assert h.z.datei == "f1"
     out = h.sende(ev.FolgeZuEnde("lk", "f1", gen=h.z.gen))
     assert zeiger_speichern("lk", "f2", 1, 0.0, "folgenende") in out
-    assert ev.TonSpielen("holen") in out and ev.Pausieren("folgenende") in out
+    assert ev.TonSpielen("holen") not in out and ev.Pausieren("folgenende") in out  # Start mit Polster 4.1: still
+    assert h.z.leise_luecke and h.takt(session.STILLE_S + 0.5) == [ev.TonSpielen("holen")]
     assert (h.modus, h.z.datei, h.z.index, h.z.track) == ("beendet", "f2", 1, 0)
     assert h.z.medien_ziel is not None and h.z.medien_wartet_bis is None and h.z.ende == ("lk", "f1")
     # f2 kommt: weiter ab Zeiger
@@ -669,7 +674,7 @@ def test_vor_naechster_track_fehlt_geholt_wird_s4():
 def test_vor_naechster_track_fehlt_ohne_holen_naechster_vorhandener_track():
     tf_luecke = ev.Serie(
         "tf", "Teil", "normal", "tf", ("f1",), {"f1": ("f1/01.mp3", "f1/02.mp3", "f1/03.mp3")}, soll=("f1", "f2"),
-        fehlende_tracks={"f1": frozenset({"f1/02.mp3"})},
+        dauern={"f1": (60.0, None, 60.0)}, fehlende_tracks={"f1": frozenset({"f1/02.mp3"})},
     )
     h = harnisch(serien=(S1, UEB, tf_luecke))
     h.auflegen(UID_TEIL)
@@ -703,6 +708,8 @@ def test_restregel_entfaellt_bei_teilfolgen():
     )
     h = harnisch(serien=(S1, UEB, tf_dauer), zeiger_liste=(z,))
     out = h.auflegen(UID_TEIL)
+    assert not abspielen_aus(out) and h.z.medien_ziel is not None  # Start mit Polster: 4 s bis zur Lücke, die Box fragt und wartet (5.2)
+    out = h.sende(ev.ZielHolen("tf", None, "ende", "offline"))  # offline: sofort spielen (GB-9)
     (b,) = abspielen_aus(out)
     assert b.datei == "f1" and b.position_s == pytest.approx(56.0)
     assert not protokoll(h, "rest_regel")
@@ -830,7 +837,7 @@ UID_TF_FOLGE = "04aa0010"
 # Teilfolge mit Lücke in der Mitte: Track 2 fehlt, Track 3 ist da
 TFG = ev.Serie(
     "tf", "Teil", "normal", "tf", ("f1",), {"f1": ("f1/01.mp3", "f1/02.mp3", "f1/03.mp3")}, soll=("f1",),
-    fehlende_tracks={"f1": frozenset({"f1/02.mp3"})},
+    dauern={"f1": (60.0, None, 60.0)}, fehlende_tracks={"f1": frozenset({"f1/02.mp3"})},
 )
 
 

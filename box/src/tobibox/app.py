@@ -60,6 +60,7 @@ from pathlib import Path
 from . import __version__, bootid, core, eventlog, fruehton, lauf, library, nachfuehrung, notify, selftest, store, uhrregel
 from . import config as konfig_modul
 from . import idle as idle_modul
+from . import session as session_modul
 from . import simzustand
 from . import sync as sync_modul
 from . import events as ev
@@ -134,6 +135,10 @@ AUSWAHL_ABBRUCH_RUHE_S = 60.0
 AUSWAHL_THEMA_WARTEN_S = 60.0
 #: W1-3 (6.2): Teilladen der Bibliothek für den Ziel-Ordner höchstens so oft (das erste nach einem Warten sofort)
 TEILLADEN_ABSTAND_S = 5.0
+#: Start mit Polster 4.3: so oft prüft die Drosselung des Teilladens, ob die Sitzung inzwischen auf Medien wartet (dann entfällt sie)
+TEILLADEN_PRUEFEN_S = 0.25
+#: Start mit Polster 4.3 (CP-1): Mindestabstand zwischen zwei Teilladen, solange die Sitzung auf Medien wartet (statt ``TEILLADEN_ABSTAND_S``)
+TEILLADEN_WARTEN_ABSTAND_S = 1.0
 #: W1-3: ``bei_ziel_ende`` wartet höchstens so lange auf das Teilladen, bevor ``ZielHolen(ende)`` in den Kern geht
 TEILLADEN_WARTEN_MAX_S = 15.0
 ENV_KONFIG = "TOBIBOX_CONFIG"
@@ -946,12 +951,18 @@ class App:
                 self._teil_aufgabe = self._spawn(self._teil_lauf(), "tobibox-teilladen")
 
     async def _teil_lauf(self) -> None:
-        """Höchstens ein Teilladen je ``TEILLADEN_ABSTAND_S``, das erste nach einem Warten sofort."""
+        """Höchstens ein Teilladen je ``TEILLADEN_ABSTAND_S``, das erste nach einem Warten sofort; mit nur ``TEILLADEN_WARTEN_ABSTAND_S`` Abstand, solange die Sitzung auf Medien wartet (4.3)."""
         try:
             while self._teil_offen:
-                rest = self._teil_zuletzt + TEILLADEN_ABSTAND_S - time.monotonic()
-                if rest > 0:
-                    await asyncio.sleep(rest)
+                # Start mit Polster 4.3: Wartet die Sitzung auf Medien (oder läuft die stille Frist), entfällt die Drosselung. Die Sitzung kann auch während des Wartens
+                # zu warten beginnen: darum in kleinen Schritten schlafen und neu prüfen
+                while True:
+                    # beim Warten nur der kleine Mindestabstand (CP-1: die Last bleibt gedeckelt), sonst die Drosselung; sie gilt wieder, sobald das Warten endet
+                    abstand = TEILLADEN_WARTEN_ABSTAND_S if session_modul.wartet_auf_ziel(self.kern.session) else TEILLADEN_ABSTAND_S
+                    rest = self._teil_zuletzt + abstand - time.monotonic()
+                    if rest <= 0:
+                        break
+                    await asyncio.sleep(min(rest, TEILLADEN_PRUEFEN_S))
                 ordner = sorted(self._teil_offen)
                 self._teil_offen.clear()
                 self._teil_zuletzt = time.monotonic()

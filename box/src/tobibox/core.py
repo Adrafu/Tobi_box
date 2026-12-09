@@ -109,6 +109,7 @@ def _zusammenfassung(teil: Mapping[str, Any]) -> ev.ZustandMelden:
         folge=sz.datei if sz.serie_id is not None else None,
         track=sz.track if sz.serie_id is not None and sz.datei is not None else None,
         wartet_medien=session.wartet_medien(sz),
+        leise_luecke=sz.leise_luecke,
         still=still,  # type: ignore[arg-type]
         still_serie=still_serie,
         still_folge=still_folge,

@@ -70,7 +70,7 @@ Sync läuft oder offen ist; ``ziel_fehlt`` zusätzlich frühestens ``ZIEL_FEHLT_
 * die Regel ist die Ziel-Regel (``sync_erlaubt(..., nur_ziel=True)``): im Hotspot genügt der Akku über ``warnung_prozent`` (kommt wie
   ``leerlauf_abschalten`` über den Zustand);
 * ``SyncAbgebrochen("ziel")`` beendet den Sync **nicht** (``app`` startet gleich neu; sonst führe die Box in der Lücke herunter);
-* Warten auf Medien (``SitzungGeaendert.wartet_medien``) zählt als belegt; jedes ``ZielHolen`` löscht ``sync_offen``.
+* Warten auf Medien (``SitzungGeaendert.wartet_medien``) und die stille Frist am Ende (``leise_luecke``) zählen als belegt; jedes ``ZielHolen`` löscht ``sync_offen``.
 """
 
 from __future__ import annotations
@@ -132,6 +132,7 @@ class Zustand:
     # Sperre ``ZIEL_FEHLT_SPERRE_S`` je Ziel (W1): ``((serie_id, folge), mono)`` der letzten Versuche, höchstens die der letzten 60 s
     ziel_versuche: tuple[tuple[tuple[str, str | None], float], ...] = ()
     wartet_medien: bool = False  # die Sitzung wartet auf Medien (W1): zählt als belegt
+    leise_luecke: bool = False  # stille Frist am Ende (Start mit Polster 4.2): zählt als belegt
     # Letzte Ziel-Anfrage, die ``idle`` selbst abgelehnt hat (``offline``, ``regel``, ``zu_frueh``): ``app`` liest sie nach jedem Schritt und merkt das Ziel als
     # offenes Ziel vor (Design W1 6.3: es überlebt ``offline`` und ``regel``). ``abgelehnt_nr`` zählt, damit auch dieselbe Ablehnung noch einmal auffällt.
     abgelehnt: tuple[ev.Ziel, str] | None = None
@@ -175,7 +176,7 @@ def kennzeichen(zustand: Zustand) -> str:
 
 def belegt(z: Zustand) -> bool:
     """Gegenteil von Leerlauf: es spielt etwas oder die Sitzung wartet auf Medien (ein liegender Tobie allein zählt nicht, Entscheidung O)."""
-    return z.spielt or z.unbekannt or z.wartet_medien
+    return z.spielt or z.unbekannt or z.wartet_medien or z.leise_luecke
 
 
 def ausschalten_laeuft(z: Zustand) -> bool:
@@ -455,7 +456,7 @@ def _leser_verbindung(z: Zustand, jetzt: Jetzt, grund: str) -> tuple[Zustand, Au
 
 def _verarbeite(z: Zustand, e: ev.Ereignis | ev.InternesEreignis, jetzt: Jetzt) -> tuple[Zustand, Ausgabe]:
     if isinstance(e, ev.SitzungGeaendert):
-        z = replace(z, spielt=e.spielt, figur_liegt=e.figur_liegt, unbekannt=e.zustand == "unbekannt", wartet_medien=e.wartet_medien)
+        z = replace(z, spielt=e.spielt, figur_liegt=e.figur_liegt, unbekannt=e.zustand == "unbekannt", wartet_medien=e.wartet_medien, leise_luecke=e.leise_luecke)
         if ausschalten_laeuft(z) and not z.spielt:
             # vor oder während des Ausblendens hat das Hörspiel geendet (Folge zu Ende, abgehoben): nichts mehr auszublenden
             return _herunterfahren(z, z.aus_grund, ev.GrenzeGesetzt(GRENZE_AUSBLENDEN, None))
@@ -608,7 +609,7 @@ def _im_herunterfahren(z: Zustand, e: ev.Ereignis | ev.InternesEreignis, jetzt: 
         return _zurueck_aus_herunterfahren(z, jetzt, _prot("INFO", "herunterfahren", "simulation_zurueck"))
     # Umgebung nachführen, damit die Rückkehr auf dem richtigen Stand beginnt (keine Befehle)
     if isinstance(e, ev.SitzungGeaendert):
-        z = replace(z, spielt=e.spielt, figur_liegt=e.figur_liegt, unbekannt=e.zustand == "unbekannt", wartet_medien=e.wartet_medien)
+        z = replace(z, spielt=e.spielt, figur_liegt=e.figur_liegt, unbekannt=e.zustand == "unbekannt", wartet_medien=e.wartet_medien, leise_luecke=e.leise_luecke)
     elif isinstance(e, ev.LernenGeaendert):
         z = replace(z, lernt=e.aktiv)
     elif isinstance(e, ev.LaderGeaendert):

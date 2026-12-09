@@ -8,6 +8,7 @@ Ohne rsync: ``Sync`` ist durch ``FakeSync`` ersetzt (Zustand, ``start``, ``ziel_
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import time
 
 import pytest
@@ -442,6 +443,88 @@ async def test_teilladen_hoechstens_alle_5_s_das_erste_sofort(d, monkeypatch):
     assert zeiten[1] - zeiten[0] >= 0.35  # (``TEILLADEN_ABSTAND_S`` im Test 0,4 s)
     await asyncio.sleep(0.6)
     assert len(zeiten) == 2  # drei Meldungen, ein Teilladen
+
+
+async def test_teilladen_ohne_drosselung_solange_die_sitzung_auf_medien_wartet(d, monkeypatch):
+    """Start mit Polster 4.3: Wartet die Sitzung (stille Frist oder Warten auf Medien), entfällt die Drosselung von 5 s (im Test 0,4 s)."""
+    from tobibox import session as session_modul
+
+    zeiten = []
+    echt = library.lade_teil
+
+    def lade(*a, **k):
+        zeiten.append(time.monotonic())
+        return echt(*a, **k)
+
+    monkeypatch.setattr(library, "lade_teil", lade)
+    monkeypatch.setattr(app_modul, "TEILLADEN_ABSTAND_S", 30.0)  # ohne Warten läge das zweite Teilladen weit hinten
+    ziel = ev.Ziel("s-neu1", ordner="neu1")
+    neue_serie(d)
+    d.app._datei_da(ziel, ("neu1/01.wav",))
+    await d.warte(lambda: len(zeiten) == 1, 2.0, "erstes Teilladen")
+    # die Sitzung beginnt zu warten (stille Frist am Ende), während die Drosselung noch läuft
+    d.app._datei_da(ziel, ("neu1/01.wav",))
+    await asyncio.sleep(0.5)
+    assert len(zeiten) == 1  # gedrosselt
+    wartend = dataclasses.replace(d.app.kern.session, leise_luecke=True)
+    assert session_modul.wartet_auf_ziel(wartend)
+    d.app.kern = dataclasses.replace(d.app.kern, teil={**d.app.kern.teil, "session": wartend})
+    t0 = time.monotonic()
+    await d.warte(lambda: len(zeiten) == 2, 2.0, "zweites Teilladen ohne Drosselung")
+    assert zeiten[1] - t0 < 1.0
+
+
+async def test_teilladen_beim_warten_hat_einen_mindestabstand(d, monkeypatch):
+    """CP-1: Zwei „Datei da“ im Abstand von 0,1 s beim Warten ergeben ein Laden, nicht zwei."""
+    from tobibox import session as session_modul
+
+    zeiten = []
+    echt = library.lade_teil
+
+    def lade(*a, **k):
+        zeiten.append(time.monotonic())
+        return echt(*a, **k)
+
+    monkeypatch.setattr(library, "lade_teil", lade)
+    monkeypatch.setattr(app_modul, "TEILLADEN_ABSTAND_S", 30.0)
+    monkeypatch.setattr(app_modul, "TEILLADEN_WARTEN_ABSTAND_S", 0.6)
+    wartend = dataclasses.replace(d.app.kern.session, leise_luecke=True)
+    d.app.kern = dataclasses.replace(d.app.kern, teil={**d.app.kern.teil, "session": wartend})
+    ziel = ev.Ziel("s-neu1", ordner="neu1")
+    neue_serie(d)
+    d.app._datei_da(ziel, ("neu1/01.wav",))
+    await d.warte(lambda: len(zeiten) == 1, 2.0, "erstes Teilladen")
+    await asyncio.sleep(0.1)
+    d.app._datei_da(ziel, ("neu1/01.wav",))
+    await asyncio.sleep(0.3)
+    assert len(zeiten) == 1  # Mindestabstand
+    await d.warte(lambda: len(zeiten) == 2, 2.0, "zweites Teilladen nach dem Mindestabstand")
+    assert 0.5 <= zeiten[1] - zeiten[0] < 5.0
+
+
+async def test_teilladen_drosselung_gilt_nach_dem_ende_des_wartens_wieder(d, monkeypatch):
+    """CP-6: Endet das Warten, während die Schleife schläft, gilt wieder ``TEILLADEN_ABSTAND_S``."""
+    zeiten = []
+    echt = library.lade_teil
+
+    def lade(*a, **k):
+        zeiten.append(time.monotonic())
+        return echt(*a, **k)
+
+    monkeypatch.setattr(library, "lade_teil", lade)
+    monkeypatch.setattr(app_modul, "TEILLADEN_ABSTAND_S", 30.0)
+    monkeypatch.setattr(app_modul, "TEILLADEN_WARTEN_ABSTAND_S", 0.3)
+    ruhig = d.app.kern.session
+    wartend = dataclasses.replace(ruhig, leise_luecke=True)
+    d.app.kern = dataclasses.replace(d.app.kern, teil={**d.app.kern.teil, "session": wartend})
+    ziel = ev.Ziel("s-neu1", ordner="neu1")
+    neue_serie(d)
+    d.app._datei_da(ziel, ("neu1/01.wav",))
+    await d.warte(lambda: len(zeiten) == 1, 2.0, "erstes Teilladen")
+    d.app._datei_da(ziel, ("neu1/01.wav",))
+    d.app.kern = dataclasses.replace(d.app.kern, teil={**d.app.kern.teil, "session": ruhig})  # das Warten endet, die Schleife schläft schon
+    await asyncio.sleep(1.0)
+    assert len(zeiten) == 1  # wieder gedrosselt (30 s)
 
 
 async def test_bibliothek_neu_laden_waehrend_eines_ladens_wird_gemerkt_und_nachgeholt(d, monkeypatch):

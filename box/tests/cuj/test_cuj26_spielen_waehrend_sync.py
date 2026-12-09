@@ -4,7 +4,8 @@
   ist gebremst, ein Track braucht länger, als er spielt.
 * **When**: Ein Tobie mit diesem Hörspiel liegt auf.
 * **Then**: Die Box wartet mit Ton ``holen`` und Ring ``laedt``, spielt ab dem ersten fertigen Track (nicht erst, wenn alles da ist). Endet der Track vor
-  dem nächsten: Pause mit Ton ``holen``, dann geht es von selbst weiter.
+  dem nächsten: erst eine stille Frist (kein Ton, Ring „spielt“), dann Pause mit Ton ``holen``, dann geht es von selbst weiter.
+* **Polster** (zweiter Fall): Ist das Polster größer als ein Track, startet die Box erst, wenn Track 2 da ist.
 """
 
 from __future__ import annotations
@@ -25,6 +26,7 @@ from tobibox import app as app_modul
 from tobibox import auswahl as auswahl_modul
 from tobibox import config as konfig_modul
 from tobibox import events as ev
+from tobibox import session as session_modul
 from tobibox import store
 from tobibox.app import App
 from tobibox.auswahl import scanne_lokal
@@ -63,6 +65,10 @@ async def welt(mpd, rsync_daemon, kurz, tmp_path, monkeypatch):
     )
     monkeypatch.setattr(app_modul.notify, "stoppt", lambda: None)
     monkeypatch.setattr(app_modul, "TEILLADEN_ABSTAND_S", 0.5)
+    # Start mit Polster (09.12.): Die Tracks dieses Tests dauern nur 2 s; die Regeln gelten darum im Maßstab der Tracks (Polster 1,5 s statt 45 s, stille Frist 1 s statt 5 s, Abstand der Töne ``holen`` 1 s statt 10 s)
+    monkeypatch.setattr(session_modul, "POLSTER_S", 1.5)
+    monkeypatch.setattr(session_modul, "STILLE_S", 1.0)
+    monkeypatch.setattr(session_modul, "HOLEN_TON_ABSTAND_S", 1.0)
     a = App(konfig_modul.lade(toml), melde_bereit=False)
     a.sync._zusatz = ("--bwlimit=7",)  # 7 KB/s: ein Track (32 KB) braucht etwa 4,5 s, er spielt 2 s
     toene: list[str] = []
@@ -189,3 +195,18 @@ async def test_abbruch_fuer_das_ziel_nach_geholtem_liest_mpd_ein_bevor_die_bibli
     await warte(lambda: spielt_aus(port, "reihe/f1", "01.wav"), 30.0, "(Track 1 spielt)")
     assert fehler == [] and verletzt == []
     await warte(lambda: not a.sync.laeuft, 90.0, "(Lauf fertig)")
+
+
+async def test_start_erst_mit_polster_track_2_muss_da_sein(welt, monkeypatch):
+    """Start mit Polster (CP-2): ``POLSTER_S`` 3 s bei Tracks von 2 s: Track 1 allein reicht nicht, die Box wartet (Ring ``laedt``) und startet, wenn Track 2 da ist."""
+    monkeypatch.setattr(session_modul, "POLSTER_S", 3.0)
+    a, box, port = welt["app"], welt["box"], welt["mpd"].port
+    a.sync.setze_netz("home")
+    a.sync.letzter_start = a.sync._mono()
+    await a.sim.verarbeite(json.dumps({"befehl": "netz", "klasse": "home"}))
+    a.ereignisse.put_nowait(ev.Aufgelegt(UID, "ntag", False, 0, "v1"))
+    await warte(lambda: (box / "reihe" / "f1" / "01.wav").exists(), 20.0, "(Track 1 da)")
+    assert not (box / "reihe" / "f1" / "02.wav").exists()
+    assert (await mpd_status(port))["state"] != "play"  # 2 s Polster < 3 s
+    await warte(lambda: spielt_aus(port, "reihe/f1", "01.wav"), 30.0, "(Start nach Track 2)")
+    assert (box / "reihe" / "f1" / "02.wav").exists()

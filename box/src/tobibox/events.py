@@ -578,6 +578,8 @@ class SitzungGeaendert(InternesEreignis):
     serie_id: str | None
     #: 04.12., W1: Die Sitzung wartet auf Medien (Holen läuft); für ``idle`` ist das „belegt“.
     wartet_medien: bool = False
+    #: Start mit Polster (``start-polster.md`` 4.2): stille Frist am Ende (Lücke unter 5 s): kein Ring ``laedt``, aber für ``idle`` belegt.
+    leise_luecke: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -762,6 +764,8 @@ class ZustandMelden(Befehl):
     track: int | None = None
     #: 04.12., W1: Die Sitzung wartet auf Medien und das Holen läuft (der Ring zeigt ``laedt``); ``session`` berechnet es wie ``kennzeichen``
     wartet_medien: bool = False
+    #: Start mit Polster (``start-polster.md`` 4.2): stille Frist beim Warten am Ende (Zustand ``beendet``): der Ring zeigt weiter „spielt“ (T1), nicht die Pause-Anzeige
+    leise_luecke: bool = False
     #: Ohne Überraschung (04.12.): der Grund des Stillseins (``still_grund`` der Sitzung); ``None`` außerhalb des Stillseins, gesetzt genau im Stillsein. Für den
     #: Ring ``still`` und das Statusfeld ``still``. ``sitzung`` bekommt keinen neuen Wert.
     still: Literal["ohne_zuordnung", "gesperrt", "fehlt"] | None = None

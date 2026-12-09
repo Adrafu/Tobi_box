@@ -161,6 +161,37 @@ def uebertrage_zeiger(serie: Serie, zeiger: Zeiger) -> Zeiger:
     return zeiger
 
 
+def polster_s(serie: Serie, folge: str, track: int, position_s: float) -> float:
+    """Das Polster (``start-polster.md`` 5.1): Spielzeit ab dem Start-Ort (``track``, ``position_s`` im Track, schon mit Rücksprung) bis vor den ersten fehlenden Track **derselben Folge**.
+
+    Rest des Start-Tracks ``max(0, dauer - position_s)``, dann die Dauern der folgenden Tracks. Die Grenze ist ``Serie.fehlende_tracks`` (nicht ``None``):
+    ein vorhandener Track ohne Dauer (``None``) zählt 0 und die Summe läuft weiter. Fehlt ab dem Start-Track bis zum Ende der Folge nichts, ist es die Summe
+    bis zum Ende (ob das Polster dann erfüllt ist, sagt ``polster_erfuellt``). Bei einer Box-Kopie zählen die Stücke (ihre ``dauern``, genau). Unbekannte Folge: 0."""
+    tracks = tracks_von(serie, folge)
+    if not 0 <= track < len(tracks):
+        return 0.0
+    dauern = serie.dauern.get(folge, ())
+    fehlt = serie.fehlende_tracks.get(folge, frozenset())
+    summe = 0.0
+    for i in range(track, len(tracks)):
+        if tracks[i] in fehlt:
+            break
+        d = dauern[i] if i < len(dauern) else None
+        if d is None:
+            continue  # vorhanden, Dauer unbekannt: zählt 0
+        summe += max(0.0, d - position_s) if i == track else d
+    return summe
+
+
+def polster_erfuellt(serie: Serie, folge: str, track: int, position_s: float, grenze_s: float) -> bool:
+    """Ist das Polster erfüllt? ``polster_s`` ab ``grenze_s`` **oder** ab dem Start-Track fehlt bis zum Ende der Folge nichts (``start-polster.md`` 3, 5.1)."""
+    tracks = tracks_von(serie, folge)
+    fehlt = serie.fehlende_tracks.get(folge, frozenset())
+    if not any(t in fehlt for t in tracks[max(track, 0):]):
+        return True
+    return polster_s(serie, folge, track, position_s) >= grenze_s - _EPS
+
+
 def _track_und_position(serie: Serie, datei: str, zeiger: Zeiger) -> tuple[int, float, bool]:
     """(Track, Position mit Rücksprung, Track fehlte). Fehlender Track: Track 0, Position 0."""
     if zeiger.track >= len(tracks_von(serie, datei)):
