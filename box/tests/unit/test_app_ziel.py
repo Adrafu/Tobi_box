@@ -1163,3 +1163,76 @@ async def test_luecke_verworfener_start_beim_herunterfahren_merkt_das_ziel_als_o
     monkeypatch.setattr(d.app, "_herunterfahren_laeuft", lambda: True)
     await d.app._sync_starten(anfrage(Z("x")))
     assert d.app.ziele.offen == Z("x")  # Lücke ohne Netz 5: bleibt offen, damit die Wiederholung greift
+
+
+# --- Befund S3-B9: Ziel-Anfrage vor der ersten Netz-Einstufung wird vorgemerkt, nicht verworfen --------------------------------------------------------------
+
+
+async def _liegt_vor_der_einstufung(d):
+    """Tobie mit fehlendem Ziel liegt, bevor ``NetzKlasse`` je ankam (``idle.klasse`` ist ``None``)."""
+    from dataclasses import replace
+
+    await _zuordnung_auf_neu1(d)
+    k = d.app.kern
+    d.app.kern = replace(k, teil={**k.teil, "idle": replace(k.teil["idle"], klasse=None)})  # wie nach dem Start: noch keine Einstufung
+    d.fs.starts.clear()
+    d.uhr.vor(60.0)
+    await d.auflegen(UID_NEU1)
+    await d.ruhe()
+    return d.app.kern.session.still_ziel
+
+
+async def test_anfrage_vor_der_einstufung_wird_vorgemerkt_dann_home_ziel_zuerst(d):
+    ziel = await _liegt_vor_der_einstufung(d)
+    assert d.fs.starts == []  # ``idle`` hat selbst abgelehnt
+    assert d.app.ziele.offen is not None and d.app.ziele.offen.ordner == "neu1" and d.app.ziele.offen.serie_id == ziel.serie_id
+    await d.sim(befehl="netz", klasse="home")
+    await d.ruhe()
+    await d.app._start_sync_nach_netz(ev.SyncStarten("start_lader"))  # der Start-Sync am Lader wartet auf die Einstufung
+    assert d.fs.starts and d.fs.starts[-1][1] is not None
+    assert d.fs.starts[-1][1].serie_id == ziel.serie_id and d.fs.starts[-1][1].ordner == "neu1"  # das Ziel kommt zuerst
+
+
+async def test_anfrage_vor_der_einstufung_dann_offline_bleibt_vorgemerkt_ohne_lauf(d):
+    ziel = await _liegt_vor_der_einstufung(d)
+    await d.sim(befehl="netz", klasse="offline")
+    await d.ruhe()
+    assert d.fs.starts == []
+    assert d.app.ziele.offen is not None and d.app.ziele.offen.serie_id == ziel.serie_id  # bleibt für den nächsten erlaubten Lauf
+    assert d.app.kern.session.still_grund == "fehlt"
+    await d.sim(befehl="netz", klasse="home")
+    await d.ruhe()
+    d.fs.takts.clear()
+    await d.sende(ev.Takt())
+    assert d.fs.takts and d.fs.takts[-1] is not None and d.fs.takts[-1].ordner == "neu1"
+
+
+async def test_anfrage_vor_der_einstufung_ziel_noch_nicht_in_der_auswahl_gilt_mit_der_naechsten_auswahl(d):
+    """Auswahl noch alt (Box war aus, als zugeordnet wurde): die von ``idle`` abgelehnte Anfrage geht nicht verloren, sondern gilt mit der Auswahl."""
+    from dataclasses import replace
+
+    from tobibox import events as _ev
+
+    k = d.app.kern.session.konfig
+    z = {**k.zuordnungen, UID_NEU1: _ev.Zuordnung("serie", "dddddddddddd")}
+    await d.sende(ev.KonfigGeladen(_ev.Konfig(k.revision + 1, k.liste_id, z, k.leise_zeiten, k.gute_nacht, k.lesezeichen_tage)))
+    k = d.app.kern
+    d.app.kern = replace(k, teil={**k.teil, "idle": replace(k.teil["idle"], klasse=None)})
+    d.fs.starts.clear()
+    d.uhr.vor(60.0)
+    await d.auflegen(UID_NEU1)
+    await d.ruhe()
+    assert d.fs.starts == [] and d.app.ziele.offen is None  # nicht in der Auswahl: noch nichts zu holen
+    r = a.parse_auswahl({"v": 1, "revision": 1030, "liste_id": LISTE, "auswahl_id": "i30", "gekuerzt": False,
+                         "eintraege": [{"serie": "dddddddddddd", "ordner": "neu1", "grund": "tobie", "bytes": 0}]})
+    d.app.auswahl.annehmen(r.auswahl)
+    await d.sim(befehl="netz", klasse="home")
+    await d.sende(ev.AuswahlNeu(1030, LISTE, r.auswahl))
+    await d.ruhe()
+    assert d.app.ziele.offen is not None and d.app.ziele.offen.ordner == "neu1"
+    await d.app._start_sync_nach_netz(ev.SyncStarten("start_lader"))
+    assert d.fs.starts[-1][1] is not None and d.fs.starts[-1][1].ordner == "neu1"
+    # Abheben löscht das Vorgemerkte
+    await d.abheben()
+    await d.ruhe()
+    assert d.app.ziele.offen is None

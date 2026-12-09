@@ -64,6 +64,7 @@ class ZielVermittlung:
         self._vor_ende = vor_ende  # wartet auf das Teilladen der Bibliothek (Reihenfolge: ``ende`` erst nach dem letzten ``BibliothekGeladen``)
         self._nach_lauf = nach_lauf
         self.offen: ev.Ziel | None = None  # das offene Ziel (6.3); wird nicht gespeichert
+        self._merk_wartet: ev.Ziel | None = None  # von ``idle`` abgelehntes Ziel, das noch nicht in der Auswahl steht: wird beim Eintreffen der Auswahl zum vorgemerkten Ziel (S3-B9)
         self._merk: ev.Ziel | None = None  # offenes Ziel, das nur aus einer Ablehnung von ``idle`` stammt (``merke``); Abheben oder ein anderer Tobie löscht es
         self.ruht = False  # nach ``kein_platz`` bis ein Hauptteil gelaufen ist
         self.lauf_ziel: ev.Ziel | None = None  # Ziel der laufenden Ziel-Phase (aus ``bei_phase``)
@@ -137,9 +138,14 @@ class ZielVermittlung:
         """``idle`` hat die Anfrage für ``ziel`` selbst abgelehnt (``offline``, ``regel``, ``zu_frueh``) und der Sitzung ``ende(grund)`` gegeben; die Anfrage
         erreicht ``anfrage`` nie. Das Ziel wird trotzdem zum offenen Ziel (6.3): Der nächste erlaubte Lauf (Netz zurück, Takt, Regel erfüllt) beginnt mit seiner
         Ziel-Phase. Es gilt nur, solange der Tobie liegt (``tobie_weg``). Es geht kein zweites ``ende`` an die Sitzung."""
-        z, _grund = self.gueltig(ziel)
+        z, grund = self.gueltig(ziel)
         if z is None:
-            return  # nicht in der Auswahl oder weggelassen: nichts zu holen
+            if grund in ("keine_auswahl", "nicht_in_auswahl"):
+                # S3-B9: Kurz nach dem Start fehlt die Auswahl oft noch (sie kommt über MQTT): das Ziel bleibt vorgemerkt, bis die nächste Auswahl es enthält
+                self._merk_wartet = ziel
+                logge("app", "INFO", "ziel", "vorgemerkt_wartet_auf_auswahl", daten={"serie": ziel.serie_id, "grund": grund})
+            return  # sonst weggelassen: nichts zu holen
+        self._merk_wartet = None
         if self.offen == z:
             return  # läuft schon als offenes Ziel (oder ruht: ``kein_platz`` bleibt)
         self.offen = z
@@ -150,6 +156,7 @@ class ZielVermittlung:
     def tobie_weg(self) -> None:
         """Der Tobie wurde abgehoben oder ein anderer aufgelegt: ein nur vorgemerktes offenes Ziel (``merke``) gilt nicht mehr. Ein offenes Ziel aus einer
         angenommenen Anfrage bleibt (6.3, P3)."""
+        self._merk_wartet = None
         m, self._merk = self._merk, None
         if m is not None and self.offen == m:
             self.offen = None
@@ -185,6 +192,7 @@ class ZielVermittlung:
         angefragt = b.ziel
         assert angefragt is not None
         self._anfrage_nr += 1
+        self._merk_wartet = None  # eine Anfrage, die ``app`` erreicht, löst ein nur vorgemerktes Warten ab
         ziel, grund = self.gueltig(angefragt)
         if ziel is None:
             if self.offen == angefragt:
@@ -281,6 +289,9 @@ class ZielVermittlung:
     def auswahl_neu(self) -> None:
         """Eine neue Auswahl ist angenommen (``app._auswahl_neu``). Enthält sie das wartende Ziel, gilt es: die Ziel-Phase beginnt jetzt
         (``anfrage`` setzt das offene Ziel; läuft ein Lauf, gilt die W1-Regel). Enthält sie es nicht, endet es sofort."""
+        mw = self._merk_wartet
+        if mw is not None and self.gueltig(mw)[0] is not None:
+            self.merke(mw, "auswahl_neu")  # S3-B9: die vorgemerkte Anfrage gilt jetzt (setzt ``_merk_wartet`` zurück)
         w = self.wartend
         if w is None:
             return
