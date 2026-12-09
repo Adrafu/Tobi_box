@@ -105,6 +105,14 @@ Berrybase entfällt damit ganz.
 
 **Bestellt von Tobias am 25.11.:** Reichelt, Mouser (mit Reserve) und Tinytronics.
 
+## Lieferstand (09.12., aus der Teileliste)
+
+- **Reichelt:** alles da (1 bis 12).
+- **Mouser:** MAX98357A 4 von 4, SN74AHCT125N 4 von 4, **LED-Ring 1 von 3** (2 kommen nach).
+- **Tinytronics:** PiSugar 3 Plus 2 von 2 (einer am Pi 3 A+ von Box 1).
+- **Raspberry Pi 3 A+:** in der Teileliste 2 von 2 abgehakt; Notiz: einer ist da, Herkunft und Stand der Conrad-Bestellung offen.
+- Charge 2 (Magnete, USB-Tester, PCM5102A, Klinkenbuchse) weiter nicht bestellt.
+
 ## Nicht bei Reichelt, später oder anders
 
 - **Neodym-Magnete 10 × 3 mm** (Nachtest Deckel-Magnet): Reichelt hat keine.
