@@ -1,0 +1,195 @@
+#!/usr/bin/env python3
+"""Messung: Wie groß ist der erste Track jeder Ordner-Folge auf dem NAS? (Frage für das Design Schneller Start / Lautheit.)
+
+Start am Pi (Dienstbenutzer ``tobibox``, damit die Passwortdatei lesbar ist; der laufende Dienst darf weiterlaufen):
+
+    cd ~/Tobi_box/box && sudo -u tobibox /opt/tobibox/venv/bin/python tools/messung_erste_tracks.py --config /opt/tobibox/config/tobibox.toml
+
+Die installierte Kopie liegt unter ``/opt/tobibox/app/box/tools/``; sie gibt es erst, wenn der Stand per ``install.sh`` eingespielt ist.
+
+Was es tut: Es listet die Medienquelle des NAS einmal mit ``rsync --list-only -r`` (über ``Sync.befehl``, also mit denselben Optionen, Ausschlüssen,
+Passwortweg und Zeitgrenzen wie die Box). Es schreibt nichts, löscht nichts und lädt keine Datei. Für jede Ordner-Folge
+(``<serie>/<folge>/<track>.mp3``) wird die Größe des ersten Tracks in natürlicher Sortierung gemeldet (dieselbe Reihenfolge wie die Bibliothek),
+dazu Anzahl der Tracks und Gesamtgröße der Folge. Einzeldatei-Folgen (``<serie>/<datei>.mp3``) werden für den Vergleich gezählt.
+
+Die Ausgabe nennt nur Serien- und Folgennamen und Zahlen. Passwörter, Hostnamen, Modulnamen, Adressen und rsync-Fehlertexte werden nie ausgegeben.
+MB heißt hier 1.000.000 Bytes (wie in ``messung_f4.py``).
+
+Optional ``--csv PFAD``: schreibt die Tabelle der Ordner-Folgen zusätzlich als CSV (UTF-8, Trennzeichen Komma).
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import csv
+import os
+import shutil
+import statistics
+import sys
+import tempfile
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Mapping, Sequence
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from tobibox import config as konfig_modul  # noqa: E402
+from tobibox import events as ev  # noqa: E402
+from tobibox.auswahl import parse_list_only  # noqa: E402
+from tobibox.library import folgen_ordner_name_gueltig, ist_audio, natuerlicher_schluessel, sortiere_natuerlich  # noqa: E402
+from tobibox.sync import Sync, pruefe_rsync  # noqa: E402
+
+MB = 1_000_000
+SCHWELLEN_MB = (5, 10, 15, 25)
+EINZEL_SCHWELLE_MB = 15
+
+
+@dataclass(frozen=True)
+class Folge:
+    serie: str
+    folge: str
+    tracks: int
+    erster_track: str  # nur intern (Sortierung); wird nicht ausgegeben
+    erste_bytes: int
+    gesamt_bytes: int
+
+
+@dataclass(frozen=True)
+class Einzel:
+    serie: str
+    datei: str
+    bytes: int
+
+
+@dataclass(frozen=True)
+class Ergebnis:
+    folgen: list[Folge]
+    einzel: list[Einzel]
+
+
+def auswerten(dateien: Mapping[str, int]) -> Ergebnis:
+    """Reine Auswertung einer Dateiliste (relativer Pfad -> Bytes), wie sie ``parse_list_only`` liefert.
+
+    Zählt nur, was die Bibliothek auch als Folge oder Track zählen würde: versteckte Ordner wie ``.box`` und Systemordner fallen weg,
+    Nicht-Audio (``serie.json``, Cover, Textdateien) auch. Tiefer verschachtelte Pfade werden ignoriert."""
+    tracks_je_folge: dict[tuple[str, str], dict[str, int]] = {}
+    einzel: list[Einzel] = []
+    for pfad, groesse in dateien.items():
+        teile = pfad.split("/")
+        if len(teile) == 2:
+            serie, datei = teile
+            if not folgen_ordner_name_gueltig(serie) or not ist_audio(datei):
+                continue
+            einzel.append(Einzel(serie, datei, groesse))
+        elif len(teile) == 3:
+            serie, folge, datei = teile
+            if not (folgen_ordner_name_gueltig(serie) and folgen_ordner_name_gueltig(folge)) or not ist_audio(datei):
+                continue
+            tracks_je_folge.setdefault((serie, folge), {})[datei] = groesse
+    folgen: list[Folge] = []
+    for (serie, folge), tracks in tracks_je_folge.items():
+        if not tracks:
+            continue
+        namen = sortiere_natuerlich(list(tracks))
+        folgen.append(
+            Folge(
+                serie=serie,
+                folge=folge,
+                tracks=len(namen),
+                erster_track=namen[0],
+                erste_bytes=tracks[namen[0]],
+                gesamt_bytes=sum(tracks.values()),
+            )
+        )
+    folgen.sort(key=lambda f: (-f.erste_bytes, natuerlicher_schluessel(f.serie), natuerlicher_schluessel(f.folge)))
+    einzel.sort(key=lambda e: (natuerlicher_schluessel(e.serie), natuerlicher_schluessel(e.datei)))
+    return Ergebnis(folgen, einzel)
+
+
+def zusammenfassung(erg: Ergebnis) -> list[str]:
+    """Die Zeilen der Zusammenfassung (ohne Tabelle)."""
+    zeilen = [f"Ordner-Folgen: {len(erg.folgen)}"]
+    for schwelle in SCHWELLEN_MB:
+        anzahl = sum(1 for f in erg.folgen if f.erste_bytes > schwelle * MB)
+        zeilen.append(f"  erster Track > {schwelle} MB: {anzahl}")
+    if erg.folgen:
+        median = statistics.median(f.erste_bytes / MB for f in erg.folgen)
+        zeilen.append(f"Median erster Track: {median:.2f} MB")
+    else:
+        zeilen.append("Median erster Track: -")
+    zeilen.append("")
+    zeilen.append(f"Einzeldatei-Folgen (<serie>/<datei>.mp3): {len(erg.einzel)}")
+    gross = sum(1 for e in erg.einzel if e.bytes > EINZEL_SCHWELLE_MB * MB)
+    zeilen.append(f"  davon > {EINZEL_SCHWELLE_MB} MB: {gross}")
+    return zeilen
+
+
+def tabelle(erg: Ergebnis) -> list[str]:
+    """Die Tabelle: erster Track MB | Tracks | Folge gesamt MB | Serie / Folge (absteigend nach erstem Track)."""
+    zeilen = ["erster Track MB | Tracks | Folge gesamt MB | Serie / Folge"]
+    for f in erg.folgen:
+        zeilen.append(f"{f.erste_bytes / MB:>13.2f} | {f.tracks:>6} | {f.gesamt_bytes / MB:>16.2f} | {f.serie} / {f.folge}")
+    return zeilen
+
+
+def csv_schreiben(pfad: Path, erg: Ergebnis) -> None:
+    with open(pfad, "w", encoding="utf-8", newline="") as fh:
+        schreiber = csv.writer(fh)
+        schreiber.writerow(["erster_track_mb", "tracks", "folge_gesamt_mb", "serie", "folge"])
+        for f in erg.folgen:
+            schreiber.writerow([f"{f.erste_bytes / MB:.2f}", f.tracks, f"{f.gesamt_bytes / MB:.2f}", f.serie, f.folge])
+
+
+async def liste_quelle(k_sync, wurzel: Path) -> dict[str, int]:
+    """Eine ``--list-only -r``-Liste der Quelle, genau wie die Box sie holt (``Sync.befehl`` und ``_rsync_lauf``)."""
+
+    async def nichts(_e: ev.Ereignis) -> None:
+        return None
+
+    medien = wurzel / "medien"
+    medien.mkdir()
+    rsync = k_sync.rsync or "rsync"
+    pruefe_rsync(rsync)
+    sync = Sync(k_sync, medien, ausgabe=nichts, rsync=rsync, zustand=wurzel / "var", partial_dir=wurzel / ".rsync-partial")
+    cmd = sync.befehl(["--list-only", "-r", "-8"])
+    code, aus, fehl = await sync._rsync_lauf(cmd, lies=True)
+    if code != 0:
+        raise RuntimeError(f"rsync fehlgeschlagen ({sync._grund_aus_code(code, fehl)}, Code {code})")
+    return dict(parse_list_only(aus).dateien)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    p = argparse.ArgumentParser(description="Messung: Größe des ersten Tracks je Ordner-Folge auf dem NAS (nur Lesen, eine Liste).")
+    p.add_argument(
+        "--config",
+        default=os.environ.get("TOBIBOX_CONFIG", "/opt/tobibox/config/tobibox.toml"),
+        help="tobibox.toml (sonst $TOBIBOX_CONFIG)",
+    )
+    p.add_argument("--csv", metavar="PFAD", help="zusätzlich die Tabelle der Ordner-Folgen als CSV in diese Datei schreiben")
+    args = p.parse_args(argv)
+    wurzel = Path(tempfile.mkdtemp(prefix="messung-erste-tracks-"))
+    try:
+        k = konfig_modul.lade(args.config)
+        if k.sync is None:
+            print("In der Konfiguration gibt es keinen Abschnitt [sync].")
+            return 2
+        dateien = asyncio.run(liste_quelle(k.sync, wurzel))
+        erg = auswerten(dateien)
+        print("\n".join(tabelle(erg)))
+        print()
+        print("\n".join(zusammenfassung(erg)))
+        if args.csv:
+            csv_schreiben(Path(args.csv), erg)
+            print(f"\nCSV geschrieben: {args.csv}")
+        return 0
+    except Exception as e:  # noqa: BLE001 - Meldungen können Pfade oder Werte der Konfiguration enthalten: nur die Art ausgeben
+        grund = getattr(e, "grund", None)
+        print(f"Abbruch: {type(e).__name__}" + (f" ({grund})" if grund else ""))
+        return 1
+    finally:
+        shutil.rmtree(wurzel, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
