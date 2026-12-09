@@ -114,7 +114,7 @@ antwortet dann `quelle_nicht_sim` (gewollt, B9). Die Testserien kennt HA nicht; 
 
 ## WLAN (Stand 01.12.)
 
-- **Was passiert ist:** Das Profil `preconfigured` (aus dem Raspberry Pi Imager) wird von NetworkManager nur 4-mal automatisch
+- **Was passiert ist:** Das WLAN-Profil, das der Raspberry Pi Imager anlegt, wird von NetworkManager nur 4-mal automatisch
   versucht. Der Hotspot antwortete nicht, NetworkManager gab auf (`config -> failed`, `no-secrets`) und versuchte es minutenlang
   nicht mehr. Der Pi blieb offline, obwohl der Hotspot wieder da war.
 - **Was `install.sh` setzt (Schritt 11):** `connection.autoconnect-retries 0` (unbegrenzt) bei **allen** WLAN-Profilen, egal wie sie heißen,
