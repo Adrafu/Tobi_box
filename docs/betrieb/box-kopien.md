@@ -1,23 +1,23 @@
-# Tobi Box: Box-Kopien für lange Einzeldateien (für den Administrator)
+# Tobi Box: Box-Kopien für lange Einzeldateien und Ordner-Folgen (für den Administrator)
 
-Was beim Einspielen und Einrichten zu beachten ist, damit lange Hörspiele, die aus einer einzigen Datei bestehen, nach dem Auflegen schnell anfangen. Grundlage: `docs/designs/schneller-start.md` (Rev. 3.1, angenommen am 07.12.; nicht zu verwechseln mit dem Schalter `--schneller-start` für die Startzeit der Box in `pi-installation.md`). Stand: Verträge (S0) sind geschrieben; Box (S1) und Home Assistant (S2) sind noch nicht gebaut.
+Was beim Einspielen und Einrichten zu beachten ist, damit lange Hörspiele, die aus einer einzigen Datei oder aus einem Ordner mit großen Tracks bestehen, nach dem Auflegen schnell anfangen. Grundlage: `docs/designs/schneller-start.md` (Rev. 3.1, angenommen am 07.12.; nicht zu verwechseln mit dem Schalter `--schneller-start` für die Startzeit der Box in `pi-installation.md`). Ab 09.12. gelten die Grenze von 10 MB und die Ordner-Folgen aus `docs/designs/start-polster.md` (Rev. 2, Abschnitte 6.1 und 6.6). Stand 09.12.: Einzeldatei-Kopien sind gebaut und eingespielt (S1, S2, Abnahme S3 läuft); Ordner-Kopien sind beschlossen, aber noch nicht gebaut.
 
 ## 1. Worum es geht
 
-Home Assistant legt für jede lange Einzeldatei eine **Box-Kopie** an: neu kodiert (128 kbit/s) und in Stücke geteilt, im Serien-Ordner unter `.box/<Name der Folge>/` auf dem NAS. Die Boxen holen und spielen die Stücke statt des Originals und fangen nach dem ersten Stück (etwa 2 Minuten Hörspiel) an. Das Original bleibt auf dem NAS für Home Assistant (Bibliothek, Reinhören, Hörstellen). Auf den Boxen wird der Platz sogar weniger, weil die Kopie das Original ersetzt.
+Home Assistant legt für jede Folge, die eine **Box-Kopie** bekommt, eine an: Das sind Einzeldateien und Ordner-Folgen, bei denen alle Audio-Tracks mp3 sind und mindestens ein Track ab 10 MB groß ist. Die Kopie ist neu kodiert (128 kbit/s) und in Stücke geteilt, im Serien-Ordner unter `.box/<Name der Folge>/` auf dem NAS. Bei einer Ordner-Folge enthält sie die ganze Folge, über alle Tracks nummeriert. Die Boxen holen und spielen die Stücke statt des Originals und fangen nach dem ersten Stück (etwa 2 Minuten Hörspiel) an. Das Original bleibt auf dem NAS für Home Assistant (Bibliothek, Reinhören, Hörstellen). Auf den Boxen wird der Platz sogar weniger, weil die Kopie das Original ersetzt.
 
 ## 2. Einspielen: erst die Box, dann Home Assistant
 
 Die Reihenfolge ist wichtig:
 
-1. **Zuerst die Box** auf den neuen Stand bringen (wie in `pi-installation.md`, Abschnitt „Aktualisieren“). Eine Box, die den neuen Stand hat, meldet im Status die Fähigkeit `boxkopie`.
+1. **Zuerst die Box** auf den neuen Stand bringen (wie in `pi-installation.md`, Abschnitt „Aktualisieren“). Eine Box, die den neuen Stand hat, meldet im Status die Fähigkeit `boxkopie`. Für Ordner-Folgen braucht sie zusätzlich `boxkopie_tracks` (Software ab 09.12.).
 2. **Dann Home Assistant** einspielen (direkt von GitHub über das HA-Terminal, wie bisher).
 
-Home Assistant baut Box-Kopien und meldet sie den Boxen erst, wenn **mindestens eine** Box `boxkopie` meldet. Dazwischen gilt alles wie bisher. Würde Home Assistant zuerst eingespielt, passiert noch nichts Schlimmes, es werden nur keine Kopien gebaut, bis die Box so weit ist.
+Home Assistant baut Box-Kopien und meldet sie den Boxen erst, wenn **mindestens eine** Box `boxkopie` meldet. Ordner-Folgen baut HA erst, wenn **mindestens eine** Box `boxkopie_tracks` meldet. Dazwischen gilt alles wie bisher. Würde Home Assistant zuerst eingespielt, passiert noch nichts Schlimmes, es werden nur keine Kopien gebaut, bis die Box so weit ist.
 
 ## 3. Betriebsregel: eine neue Box bekommt zuerst die aktuelle Software
 
-**Eine neue Box bekommt vor ihrer Einrichtung in Home Assistant die aktuelle Software.** Der Grund: Eine Box mit alter Software kennt `.box` nicht. Sie würde das Original **und** die Kopien holen (etwa 40 % mehr Platz) und MPD würde die Kopien als eigene Titel einlesen. Es gibt zurzeit nur eine Box (Box 1); für die zweite Box gilt die Regel, sobald sie dazukommt.
+**Eine neue Box bekommt vor ihrer Einrichtung in Home Assistant die aktuelle Software.** Der Grund: Eine Box mit alter Software kennt `.box` nicht. Sie würde das Original **und** die Kopien holen (etwa 40 % mehr Platz) und MPD würde die Kopien als eigene Titel einlesen. Meldet keine Box `boxkopie_tracks`, nimmt HA Ordner-Folgen nicht in `kopien` auf; die Box holt dann wie bisher das Original. Es gibt zurzeit nur eine Box (Box 1); für die zweite Box gilt die Regel, sobald sie dazukommt.
 
 ## 4. Rechte der Freigabe für `.box`
 
@@ -26,8 +26,8 @@ Die Box holt die Medien über den rsync-Dienst des NAS (`tailscale-nas.md`, Absc
 - Der rsync-Dienst liefert den **versteckten Ordner** `.box/` im Serien-Ordner aus. Probe vom Pi aus: `rsync --list-only` auf `…/medien/<Serie>/.box/` (Adresse und Konto wie in der Konfiguration der Box, nie ins Repo schreiben).
 - Home Assistant darf in `medien/<Serie>/` einen Ordner `.box/` **anlegen und beschreiben** (die SMB-Freigabe, über die HA schreibt, hat Schreibrecht auf `medien/`; `.box/` ist nach `serie.json` und dem Cover der zweite Schreibbereich von HA dort).
 - Ein Ordnername, der auf `.MP3` endet (`.box/<Folge>.MP3/`), stört den Medien-Index des NAS nicht (Abnahme 2). Der Lautheits-Lauf (`rsgain`) darf `.box` lesen, ändert dort aber nichts (Abnahme 10); die Stücke tragen die Lautheits-Tags schon.
-- Das Kontingent für `.box` auf dem NAS ist 30 GB; bei 89 Folgen sind es etwa 6 GB.
+- Das Kontingent für `.box` auf dem NAS ist vorläufig 30 GB und wird nach Messung F3 neu festgelegt (`docs/designs/start-polster.md`, Abschnitt 7); bei 89 Folgen sind es etwa 6 GB.
 
 ## 5. Was du in Home Assistant siehst (nach S2)
 
-In der Ansicht einer langen Einzeldatei steht eine Zeile, zum Beispiel „Für die Boxen vorbereitet (14 Stücke, 72 MB).“, „Wird für die Boxen vorbereitet.“ oder „Wartet auf die Lautstärke-Messung.“ Unter „Technik“ steht die Länge der Warteschlange der Box-Kopien. Das Vorbereiten läuft im Hintergrund und kann bei 89 Folgen einige Stunden dauern. Mit dem Befehl zum Neu-Erzeugen (Befehl 45, mit der Variante für Box-Kopien) lassen sich Kopien im Zustand „Fehler“ neu bauen.
+In der Ansicht einer Folge mit Box-Kopie (lange Einzeldatei oder Ordner-Folge) steht eine Zeile, zum Beispiel „Für die Boxen vorbereitet (14 Stücke, 72 MB).“, „Wird für die Boxen vorbereitet.“ oder „Wartet auf die Lautstärke-Messung.“ Unter „Technik“ steht die Länge der Warteschlange der Box-Kopien. Das Vorbereiten läuft im Hintergrund und kann bei 89 Folgen einige Stunden dauern. Mit dem Befehl zum Neu-Erzeugen (Befehl 45, mit der Variante für Box-Kopien) lassen sich Kopien im Zustand „Fehler“ neu bauen.

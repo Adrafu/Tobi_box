@@ -7,6 +7,8 @@
     `guard.py`, seit 16.11. der Beobachter `gehoert`) und die HA-Integration (`media.py`, `store.py`, `mqtt.py`, seit 16.11. der Speicher für „Gehört“, seit 18.11. der Speicher der Online-Suche).
 *   Ein AP, das ein Schema einführt oder ändert, ergänzt dieses Dokument
     (siehe Umsetzungsplan).
+*   **Änderung 09.12. (Start mit Polster, Rev. 2, Abschnitt 8; von Tobias freigegeben am 09.12.; alles additiv, `schema_version` bleibt):** Grundlage `docs/designs/start-polster.md` (Rev. 2, Abschnitte 6.2 bis 6.4 und 8).
+    **Box-Kopie:** `stuecke.json` (Abschnitt 5) bleibt `v` 1 und bekommt für Ordner-Folgen `kopie_art` `tracks`, `quelle.tracks` und je Stück `quell_track` und `quell_start_s`. Der Zeiger in `resume.json` steht immer im Original (Abschnitt 3). `var/teilfolgen.json` gilt nur für die Original-Fassung (Abschnitt „Teilfolgen“). Papierkorb (9) und Store (5a) zählen Ordner-Kopien mit.
 *   **Änderung 07.12. (Schneller Start bei langen Einzeldateien, Paket S0; von Tobias freigegeben am 07.12.: „Ja, freigeben“; alles additiv, `schema_version` bleibt):** Grundlage `docs/designs/schneller-start.md` (Rev. 3.1, Abschnitte 3, 4.4, 4.5, 5.1 bis 5.6, 7).
     **NAS:** neuer reservierter Name `.box` im Serien-Ordner: `medien/<serie-ordner>/.box/<folge>/` mit den Stücken (`001.mp3` …) und der Beschreibung `stuecke.json` (Box-Kopie, Abschnitt 5; zweiter Schreibbereich von HA in `medien/`, 1.6 und 10).
     **HA:** Feld `boxkopie` im Store `tobibox.medieninfo` (5a); `uebertrage_folge` nimmt es nicht mit, `loesche_folge` und `bereinige` räumen es; der Papierkorb rechnet `.box` in `groesse_bytes` mit (9). **Box:** `kopien` je Eintrag in `var/auswahl.json` (1.6), der Zeitpunkt „nicht in `kopien` seit“ in `var/auswahl.json` (1.6), `var/teilfolgen.json` gilt nur für Ordner-Folgen (1.6), der Übertrag des Zeigers beim Laden einer Folge mit Kopie (3).
@@ -349,7 +351,7 @@ Datei bedeutet Einschalten (CUJ 20). Kein `schema_version`, nicht im Sync, nicht
 *   **Entfallen:** Ein Eintrag fällt weg, sobald alle seine Tracks da sind oder seine Serie nicht mehr auf der Box ist. Das wird am Ende jedes Schritts und jedes Laufs geprüft.
 *   **Lesen:** Die Bibliothek liest die Datei nur. Für eine Ordner-Folge mit Eintrag ist `Serie.tracks[folge]` die Soll-Liste; `Serie.fehlende_tracks[folge]` nennt die Tracks, die noch nicht da sind. Ohne Eintrag gilt wie bisher: Tracks ist, was im Ordner liegt.
 *   **Fehlt die Datei**, gilt sie als leer (Normalfall, kein Eintrag im Protokoll). **Ist sie kaputt oder hat sie eine neuere `schema_version`** (1.5), gilt sie ebenfalls als leer, mit WARNING im Protokoll; die Bibliothek liest nur und verschiebt nichts, der nächste Schreibvorgang von `sync` ersetzt die Datei. Die Bibliothek sieht Ordner-Folgen dann wie bisher. Kein `.bak` und keine Rückfall-Sicherung beim Update: Die nächste Quellen-Liste (Z0 oder Hauptteil) schreibt die Einträge neu (PL, 04.12.).
-*   **Nur für Ordner-Folgen (Schneller Start, 07.12.):** Die Datei gilt **nicht** für Box-Kopien. Die Soll-Liste einer Kopie liest die Bibliothek immer aus `stuecke.json` (Abschnitt 5; Pfade `.box/<folge>/<datei>`); für sie gibt es keinen Eintrag in `var/teilfolgen.json` (`schneller-start.md` 5.3, P23).
+*   **Nur die Original-Fassung (Schneller Start, 07.12.; Start mit Polster, 09.12., Abschnitt 6.3):** Die Datei gilt **nur** für die Original-Fassung einer Ordner-Folge. Eine Box-Kopie hat dafür keinen Eintrag; ihre Soll-Liste liest die Bibliothek immer aus `stuecke.json` (Abschnitt 5; Pfade `.box/<folge>/<datei>`; `schneller-start.md` 5.3, P23). Wird das Original gelöscht (Art `r`), fällt der Eintrag mit weg.
 
 **Auswahl je Box (01.12.; `docs/designs/auswahl-je-box.md`, 4.5, 4.6, 5.1, 5.3, 5.4, 5.6):**
 
@@ -588,7 +590,7 @@ Ein Zeiger ist (Folge, Track, Position) (Entscheidung F, 05.11.). Es gibt zwei A
 | `serien` | object | ja (darf leer sein) | Serien-Zeiger. Schlüssel = Serien-ID |
 | `serien.<id>.folge` | string | ja | Name der aktuellen Folge (Dateiname oder Ordnername, nur der Name) |
 | `serien.<id>.index` | int ≥ 0 | ja | Nummer der Folge in der Reihenfolge der Serie, ab 0; Hinweis für den Fall, dass die Folge fehlt |
-| `serien.<id>.track` | int ≥ 0 | ja (Version 1: fehlt, gilt als 0) | Nummer des Tracks in der Folge, ab 0 (bei einer Folge aus einer Datei immer 0) |
+| `serien.<id>.track` | int ≥ 0 | ja (Version 1: fehlt, gilt als 0) | Nummer des Tracks **im Original** (Index in der Folge, ab 0; bei einer Folge aus einer Datei immer 0). Auch bei einer Box-Kopie steht der Zeiger im Original (siehe unten) |
 | `serien.<id>.position_s` | number ≥ 0 | ja | Position in Sekunden **im Track**, **ohne** den Rücksprung von 3 s (den rechnet die Box beim Abspielen), auf 1 Nachkommastelle **abgerundet**. 0 heißt: der Track beginnt vorn (z. B. nach einem Folgenende). |
 | `serien.<id>.zaehler` | int ≥ 1 | ja | Anzahl der Schreibungen dieses Zeigers; wird bei jedem Speichern um 1 erhöht. Dient der Fehlersuche und der Kontrolle des Schreibbudgets. |
 | `serien.<id>.benutzt_am` | string (Zeitstempel, UTC, `…Z`, auf die Sekunde) | nein | **(09.11., Entscheidung N)** Wann der Zeiger zuletzt benutzt wurde: zuletzt gespeichert beim Spielen (alle 30 s), Pausieren oder Abheben. Die Box schreibt ihn nur bei sicherer Uhr (`jetzt.zeit_ok`); bei unsicherer Uhr bleibt ein vorhandener Wert stehen. **Fehlt das Feld** (alte Datei, Uhr nie sicher), läuft der Zeiger nie ab; er bekommt den Zeitstempel beim nächsten Speichern mit sicherer Uhr. Ein Wert, der kein Zeitstempel dieser Form ist, macht die Datei ungültig (Rückfall auf `.bak`, 1.3). Additiv, `schema_version` bleibt 2. |
@@ -616,7 +618,12 @@ gibt, bleibt stehen und schadet nicht.
     05.11.): Nach einem Neustart des Dienstes gibt es keine „eben beendete Folge“;
     die Sitzung beginnt ohne Wiedergabe mit dem gespeicherten Zeiger
     (`core-interface.md`, 9.12).
-*   **Übertrag bei einer Folge mit Box-Kopie (Schneller Start, 07.12.; `schneller-start.md` 5.6, P24):** `resume.json` ändert sich **nicht** (kein neues Feld, `schema_version` bleibt 2). Bei einer Folge aus den Stücken einer Box-Kopie ist `track` die Nummer des Stücks (ab 0) und `position_s` die Position **im Stück**. Ein vorhandener Zeiger aus der Zeit des Originals (`track` 0, `position_s` ab dem `start_s` von Stück 2) wird **beim Laden der Folge** im Zustand umgerechnet, **ohne Rücksprung** (der Rücksprung von 3 s bleibt in `pointer._track_und_position`, wirkt einmal und innerhalb des Stücks, bei 0 begrenzt; P36): Stück = das letzte mit `start_s` ≤ Position, Position − `start_s`; gespeichert wird die umgerechnete Stelle wie heute bei der nächsten regulären Speicherung, `zaehler` und `benutzt_am` ändern sich durch den Übertrag nicht. Rückweg (P48), wenn die Box wieder das Original nimmt (die Folge hat keine Kopie-Fassung mehr) und `stuecke.json` lokal noch vorliegt: Position = `start_s[k]` + Position im Stück; ohne `stuecke.json` beginnt die Folge von vorn. Regeln und Reihenfolge (Restregel, Übertrag, Rücksprung): `core-interface.md`, 6.3.
+*   **Zeiger immer im Original (Schneller Start, 07.12.; Start mit Polster, 09.12., Abschnitt 6.4, T3):** `resume.json` ändert sich in der Form nicht (kein neues Feld, `schema_version` bleibt 2). Gespeichert wird **immer** im Original: `track` ist der Track des Originals (bei einer Einzeldatei 0), `position_s` die Position in diesem Track.
+    - **Laden (Original zu Box-Kopie):** Die Box rechnet den Zeiger in ein Stück um: Stück k ist das letzte Stück mit `quell_track` = `track` und `quell_start_s` ≤ `position_s`; Position im Stück = `position_s` − `quell_start_s[k]`. Der Rücksprung von 3 s wirkt danach im Stück und ist bei 0 begrenzt.
+    - **Speichern (Box-Kopie zu Original):** Die Box rechnet zurück: `track` = `quell_track[k]`, `position_s` = `quell_start_s[k]` + Position im Stück.
+    - **Fassungswechsel** während des Wartens am Ende: Der Zeiger wird über das Original in die neue Fassung umgerechnet.
+    - **Grenzen:** `track` ist nicht kleiner als die Zahl der Tracks in `quelle.tracks`, oder das Original liegt lokal und sein Name weicht von `quelle.tracks[track].datei` ab: Die Folge beginnt von vorn, Protokollzeile. Liegt die Position hinter dem Ende des Quell-Tracks, gilt das letzte Stück dieses Tracks.
+    - **Alte Zeiger:** Zeiger aus der Zeit der Einzeldatei-Kopien stehen in Stück-Koordinaten. Sie bleiben lesbar; die Erkennung in `pointer.py:157` bleibt dafür.
 
 Beispiel:
 
@@ -835,6 +842,28 @@ Regeln (aus dem Design, hier zusammengefasst):
     }
     ```
 
+    Bei `kopie_art` = `tracks` (Ordner-Folge mit zwei Tracks; Start mit Polster, 6.2) steht je Stück der Quell-Track und die Position darin:
+
+    ```json
+    {
+      "v": 1,
+      "kopie_art": "tracks",
+      "quelle": {
+        "bytes": 55100000, "mtime_ns": 1733400000000000000, "dauer_s": 1378.7,
+        "tracks": [
+          { "datei": "01 Teil 1.mp3", "bytes": 52000000, "mtime_ns": 1733400000000000000, "dauer_s": 1301.2 },
+          { "datei": "02 Teil 2.mp3", "bytes": 3100000,  "mtime_ns": 1733300000000000000, "dauer_s": 77.5 }
+        ]
+      },
+      "kbit": 128,
+      "stuecke": [
+        { "datei": "001.mp3", "start_s": 0.0,    "dauer_s": 118.4, "bytes": 1894400, "titel": null, "quell_track": 0, "quell_start_s": 0.0 },
+        { "datei": "002.mp3", "start_s": 118.4,  "dauer_s": 301.7, "bytes": 4827392, "titel": null, "quell_track": 0, "quell_start_s": 118.4 },
+        { "datei": "006.mp3", "start_s": 1301.2, "dauer_s": 77.5,  "bytes": 1240000, "titel": null, "quell_track": 1, "quell_start_s": 0.0 }
+      ]
+    }
+    ```
+
     Bei `kopie_art` = `kapitel` tragen die Stücke zusätzlich `kapitel`:
 
     ```json
@@ -844,18 +873,20 @@ Regeln (aus dem Design, hier zusammengefasst):
     | Feld | Typ | Pflicht | Bedeutung |
     |---|---|---|---|
     | `v` | int | ja | `1` |
-    | `kopie_art` | `"kapitel"` oder `"abschnitte"` | ja | `kapitel`: an Kapiteln der Datei geschnitten; `abschnitte`: an Pausen. Eigener Name, weil `art` in `pointer.py` die Zeigerart `serie`/`folge` ist |
-    | `quelle` | object | ja | `bytes` (int), `mtime_ns` (int, Änderungszeit in ns) und `dauer_s` (Zahl) des Originals, aus dem die Kopie gebaut ist |
-    | `kbit` | int oder `null` | ja | Bitrate der Stücke; `null`, wenn nur geschnitten und nicht neu kodiert wurde |
+    | `kopie_art` | `"kapitel"`, `"abschnitte"` oder `"tracks"` | ja | `kapitel`: an Kapiteln der Datei geschnitten; `abschnitte`: an Pausen; `tracks`: Ordner-Folge, aus allen Tracks des Originals geschnitten, Stücke über die ganze Folge nummeriert (Start mit Polster, 6.2). Eigener Name, weil `art` in `pointer.py` die Zeigerart `serie`/`folge` ist. Die Liste der Arten steht an einer Stelle in HA (`KOPIE_ARTEN`) |
+    | `quelle` | object | ja | `bytes` (int), `mtime_ns` (int, Änderungszeit in ns) und `dauer_s` (Zahl) des Originals, aus dem die Kopie gebaut ist. Bei `tracks` sind das die Summe der Größen, die größte `mtime_ns` und die Summe der Dauern. Bei `tracks` zusätzlich `tracks`: je Track des Originals in natürlicher Sortierung `datei`, `bytes` (int), `mtime_ns` (int), `dauer_s` (Zahl). Der Index in dieser Liste ist `quell_track` |
+    | `kbit` | int oder `null` | ja | Bitrate der Stücke, wenn alle Stücke mit derselben Bitrate neu kodiert wurden; sonst `null` (nur geschnitten, oder Tracks verschieden behandelt; Start mit Polster 6.2, GH-7) |
     | `stuecke` | array | ja (mindestens ein Eintrag) | in Spielreihenfolge |
     | `stuecke[].datei` | string | ja | `001.mp3`, `002.mp3` … (drei Stellen; hat die Kopie mindestens 1000 Stücke, heißen **alle** vierstellig: `0001.mp3` …) |
-    | `stuecke[].start_s` | Zahl | ja | Summe der **gemessenen** Dauern der Stücke davor (nicht die geplante Schnittstelle) |
+    | `stuecke[].start_s` | Zahl | ja | Summe der **gemessenen** Dauern der Stücke davor (nicht die geplante Schnittstelle); über die ganze Kopie, bei `tracks` über alle Tracks zusammen |
     | `stuecke[].dauer_s` | Zahl | ja | gemessen mit `ffprobe` |
     | `stuecke[].bytes` | int | ja | echte Größe der Datei |
     | `stuecke[].titel` | string oder `null` | ja | bei `kapitel` der Kapiteltitel, sonst `null` |
     | `stuecke[].kapitel` | int | nur bei `kopie_art` = `kapitel` | Nummer des Kapitels. Stücke mit gleicher Nummer sind ein Kapitel (weiter geteilte Kapitel); ein zusammengelegtes Stück trägt die Nummer des ersten Kapitels (P26) |
+    | `stuecke[].quell_track` | int | bei `tracks` Pflicht; bei einer Einzeldatei fehlt es (gilt 0) | Index des Quell-Tracks in `quelle.tracks` (Track des Originals, ab 0). Steigt nie (Start mit Polster, 6.2) |
+    | `stuecke[].quell_start_s` | Zahl | wie `quell_track` (bei einer Einzeldatei gilt `start_s`) | Position im Quell-Track; je Quell-Track bei 0 beginnend und lückenlos fortlaufend |
 
-    **Gültigkeit (P49; Box und HA prüfen gleich, ebenso das Skript `box/tools/testkopie.py`):** gültiges JSON mit `v` = 1; `kopie_art` bekannt; `quelle` mit `bytes`, `mtime_ns` (int) und `dauer_s` (Zahl); `kbit` positive ganze Zahl oder `null`; `stuecke` nicht leer; `datei` fortlaufend in der obigen Namensform; `dauer_s` > 0 und `bytes` > 0; `start_s[0]` = 0 und `start_s[i+1]` = `start_s[i]` + `dauer_s[i]` mit Toleranz **± 0,5 s**; `titel` ein String oder `null` (auch bei `kapitel`: ein Kapitel ohne Titel hat `null`); bei `kapitel` ist `kapitel` eine ganze Zahl ≥ 1, **aufsteigend** (gleiche Nummer = weiter geteiltes Kapitel, Lücken erlaubt wegen Zusammenlegen), bei `abschnitte` fehlt `kapitel`. Unbekannte Felder werden ignoriert (1.4). Ein Fehler macht die Kopie ungültig (es gilt das Original). Platte gilt: `stuecke.json` ist die Wahrheit, der Store in HA (5a) ein Zwischenspeicher.
+    **Gültigkeit (P49; Box und HA prüfen gleich, ebenso das Skript `box/tools/testkopie.py`):** gültiges JSON mit `v` = 1; `kopie_art` bekannt; `quelle` mit `bytes`, `mtime_ns` (int) und `dauer_s` (Zahl), bei `tracks` zusätzlich `quelle.tracks` (je Track `datei`, `bytes`, `mtime_ns`, `dauer_s`, natürlich sortiert); `kbit` positive ganze Zahl oder `null`; `stuecke` nicht leer; `datei` fortlaufend in der obigen Namensform; `dauer_s` > 0 und `bytes` > 0; `start_s[0]` = 0 und `start_s[i+1]` = `start_s[i]` + `dauer_s[i]` mit Toleranz **± 0,5 s**; `titel` ein String oder `null` (auch bei `kapitel`: ein Kapitel ohne Titel hat `null`); bei `kapitel` ist `kapitel` eine ganze Zahl ≥ 1, **aufsteigend** (gleiche Nummer = weiter geteiltes Kapitel, Lücken erlaubt wegen Zusammenlegen), bei `abschnitte` und `tracks` fehlt `kapitel`. Fehlen `quell_track` und `quell_start_s` (Einzeldatei), gilt `quell_track` = 0 und `quell_start_s` = `start_s`. Bei `tracks` gilt zusätzlich: `quell_track` steigt nie und ist höchstens `len(quelle.tracks)` − 1; jeder Quell-Track hat mindestens ein Stück; `quell_start_s` ist je Quell-Track lückenlos; die Summe der Stück-Dauern eines Quell-Tracks weicht höchstens 2 s von dessen `dauer_s` in `quelle.tracks` ab. Unbekannte Felder werden ignoriert (1.4). Ein Fehler macht die Kopie ungültig (es gilt das Original). Platte gilt: `stuecke.json` ist die Wahrheit, der Store in HA (5a) ein Zwischenspeicher.
 
 Beispiel (normale Serie):
 
@@ -919,7 +950,7 @@ Abgeleitete Werte, die ein Hintergrundlauf berechnet und jederzeit neu berechnen
 | `….codecs` | Liste von Strings, **je Track** | Audiocodec aus `ffprobe` (`mp3`, `aac`, `vorbis`, `opus`, `flac`, `alac`, `pcm_s16le` …); `braucht_hoerkopie(codec)` entscheidet je Track |
 | `….hoerkopie` | object `{"zustand", "zeit", "grund"?}` | `zustand`: `"nicht_angelegt"`, `"wartet"`, `"fertig"`, `"fehler"`; fehlt = nicht nötig oder noch nicht geprüft |
 | `<serie_id>.cover_suche` | object `{"ergebnis": "tags"\|"datei"\|"keine", "zeit": <Zeitstempel>}` | Marke „schon gesucht“ |
-| `<serie_id>.folgen.<name>.boxkopie` (Schneller Start, 07.12.) | object `{"zustand", "quelle", "kopie_art", "stuecke", "bytes", "zeit", "grund"?}` | Box-Kopie der Folge (Abschnitt 5). `zustand`: `"fertig"`, `"fehler"` oder `"wartet_auf_lautheit"` (`"wartet"` in der Schlange steht nur im Arbeitsspeicher); `quelle` wie in `stuecke.json`; `kopie_art` wie dort; `stuecke` Zahl der Stücke; `bytes` Summe der Größen; `grund` bei `fehler` und bei `fertig` ohne Lautstärke-Messung (`ohne_lautheit`). Fehlt = keine lange Einzeldatei oder noch nicht geprüft. Die Platte gilt: eine gültige `stuecke.json` mit passender `quelle` wird beim Start „wiedergefunden“ (`schneller-start.md` 3.1, 4.5) |
+| `<serie_id>.folgen.<name>.boxkopie` (Schneller Start, 07.12.) | object `{"zustand", "quelle", "kopie_art", "stuecke", "bytes", "zeit", "grund"?}` | Box-Kopie der Folge (Abschnitt 5). `zustand`: `"fertig"`, `"fehler"` oder `"wartet_auf_lautheit"` (`"wartet"` in der Schlange steht nur im Arbeitsspeicher); `quelle` wie in `stuecke.json` (bei `tracks` mit `quelle.tracks`); `kopie_art` wie dort (`kapitel`, `abschnitte` oder `tracks`); `stuecke` Zahl der Stücke; `bytes` Summe der Größen; `grund` bei `fehler` und bei `fertig` ohne Lautstärke-Messung (`ohne_lautheit`). Fehlt = keine lange Einzeldatei oder Ordner-Folge mit Kopie oder noch nicht geprüft. Die Platte gilt: eine gültige `stuecke.json` mit passender `quelle` wird beim Start „wiedergefunden“ (`schneller-start.md` 3.1, 4.5) |
 
 Die Hörstellen (`tobibox.hoerstellen`, Vertrag W, 14.6) sind ein zweiter Store mit eigener Form; sie gehören je Benutzer und liegen ebenfalls nur in HA.
 
@@ -1103,7 +1134,7 @@ Das Schreiben ist atomar (`.tmp`, `fsync`, umbenennen, 1.2 ohne `.bak`). Eine
 nächsten Prüfen der Freigabe protokolliert (`papierkorb_unvollstaendig`) und nicht
 angeboten.
 
-**Größe mit `.box` (Schneller Start, 07.12.):** `groesse_bytes` und `dateien` rechnen den Ordner `.box/` einer Serie mit (eine Serie im Papierkorb nimmt ihre Box-Kopien mit; sie bleiben gültig, weil sie nur vom Namen der Folge abhängen, `schneller-start.md` 4.4).
+**Größe mit `.box` (Schneller Start, 07.12.; Start mit Polster, 09.12., Abschnitt 8):** `groesse_bytes` und `dateien` rechnen den Ordner `.box/` einer Serie mit (eine Serie im Papierkorb nimmt ihre Box-Kopien mit; sie bleiben gültig, weil sie nur vom Namen der Folge abhängen, `schneller-start.md` 4.4). Ordner-Kopien (`kopie_art` = `tracks`) zählen genauso mit; bei ihnen prüft HA das Wiederfinden über die Signatur der Tracks, nicht über die Ordnerzeit (Start mit Polster, 6.2).
 
 **Aufbewahrung (18.11., BB1):** Ein Eintrag bleibt höchstens 30 Tage (`PAPIERKORB_TAGE`) nach `geloescht_am` im
 Papierkorb; danach löscht die Integration ihn einmal am Tag endgültig (`ha-websocket-v1.md`, Nr. 12, „Automatik“).

@@ -190,12 +190,12 @@ Ordner und Namen wie Schneller Start 3: `.box/<folge>/` mit `stuecke.json`, `001
 | `start_s` | **unverändert** kumulativ über die ganze Kopie |
 | `stuecke[].quell_track` | neu: Index in `quelle.tracks` |
 | `stuecke[].quell_start_s` | neu: Position im Quell-Track; je Quell-Track bei 0 beginnend und fortlaufend |
-| `kbit` | Zahl, wenn alle Stücke dieselbe Bitrate haben, sonst `null` (GH-7) |
+| `kbit` | Zahl, wenn alle Stücke mit derselben Bitrate neu kodiert wurden; sonst `null` (nur geschnitten oder gemischt, wie bisher; GH-7) |
 
 Fehlen `quell_track` und `quell_start_s` (Einzeldatei), gilt `quell_track = 0` und `quell_start_s = start_s`. So gibt es auf der Box **einen** Rechenweg für beide Arten.
 
 **Prüfung** (`pruefe_stuecke` in HA, `parse_stuecke` auf der Box) zusätzlich: `quell_track` steigt nie, ist höchstens `len(quelle.tracks) − 1`, jeder Quell-Track hat mindestens ein Stück,
-`quell_start_s` je Quell-Track lückenlos; Plausibilität der Dauern **je Track** (±2 s).
+`quell_start_s` je Quell-Track lückenlos; Plausibilität **je Track**: Summe der Stück-Dauern eines Quell-Tracks gegen dessen Dauer in `quelle.tracks` (±2 s). Bei `tracks` sind `quell_track` und `quell_start_s` Pflicht.
 
 **Bau (GH-6):** `BoxAuftrag.tracks` (Liste von Pfad und Größe; Einzeldatei = ein Eintrag); `baue_kopie` als Schleife über `_baue_track`; der Einzeldatei-Weg bleibt gleich.
 - Schnitte je Track nach Schneller Start 4.2: Ein Track unter 3 min wird ein Stück; ein längerer Track wird an Pausen geteilt. Nur das **erste Stück der ganzen Folge** hat etwa 2 min
@@ -233,7 +233,7 @@ Fehlen `quell_track` und `quell_start_s` (Einzeldatei), gilt `quell_track = 0` u
 ### 6.5 Knöpfe (ändert P26)
 
 Bei `kopie_art = tracks` setzt die Bibliothek `kapitel_nr = quell_track + 1`, und die Knöpfe laufen über die vorhandene Kapitel-Logik (`pointer.py:261-262`, `:333-342`):
-„vor“ springt zum nächsten Quell-Track, „zurück“ zum Anfang des Quell-Tracks (unter 3 s im Quell-Track: zum vorigen). Für das Kind verhält sich die Folge wie ohne Kopie.
+„vor“ springt zum nächsten Quell-Track, „zurück“ zum Anfang des Quell-Tracks (unter 3 s im Quell-Track: zum vorigen). Für das Kind verhält sich die Folge wie ohne Kopie. Die Regel gilt immer (Lage „immer“ wie bei `kapitel`, PL 09.12.).
 
 ### 6.6 Sync, Löschen, Fähigkeit
 

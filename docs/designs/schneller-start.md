@@ -1,10 +1,12 @@
 # Schneller Start bei langen Einzeldateien: Design
 
-Rev. 3.2 · 07.12. · **Angenommen (Tobias, 07.12.: „Ja, annehmen“), Vertragsänderungen aus Abschnitt 7 freigegeben (Tobias, 07.12.: „Ja, freigeben“)** · Entstehung: `docs/egm/schneller-start/` (Fakten, Concepts Brief, Entwurf Rev. 1 bis 3, drei Goldfisch-Reviews, `resolve.md`). Grundlage: `concepts_brief.md` (Vorgaben 1 bis 12), `fakten.md` (Verweise `Pfad:Zeile`),
+Rev. 4 · 09.12. · **Angenommen mit Start mit Polster** (`start-polster.md` Rev. 2, Tobias 09.12.: „Ja, P0 und P1 starten“) · Rev. 3.2 · 07.12. · **Angenommen (Tobias, 07.12.: „Ja, annehmen“), Vertragsänderungen aus Abschnitt 7 freigegeben (Tobias, 07.12.: „Ja, freigeben“)** · Entstehung: `docs/egm/schneller-start/` (Fakten, Concepts Brief, Entwurf Rev. 1 bis 3, drei Goldfisch-Reviews, `resolve.md`). Grundlage: `concepts_brief.md` (Vorgaben 1 bis 12), `fakten.md` (Verweise `Pfad:Zeile`),
 `resolve.md` (Entscheidungen R1 bis R6 von Tobias, P1 bis P34 der Projektleitung), `review_goldfisch_rev2.md` (R2-1 bis R2-18).
 Kurzformen wie in `fakten.md`: `dm` = `docs/data-model.md`, `ci` = `docs/protocol/core-interface.md`, `mqtt` = `docs/protocol/mqtt-v1.md`,
 `ws` = `docs/protocol/ha-websocket-v1.md`, `bs` = `docs/designs/box-software.md`, `w1` = `docs/designs/spielen-waehrend-sync.md`,
 `aw` = `docs/designs/auswahl-je-box.md`.
+
+**Rev. 4 gegenüber Rev. 3.2 (09.12., Start mit Polster, `docs/designs/start-polster.md` Rev. 2, Tobias 09.12.):** Ordner-Folgen mit mindestens einem Track ab 10 MB bekommen jetzt auch eine Box-Kopie (`kopie_art = tracks`, start-polster 6.1, 6.2). Die Grenze ist **10 MB** statt 20 MB (start-polster E1). Die Box startet erst mit 45 s Polster (start-polster 5.2). Zeiger werden immer im Original gespeichert, der Rückweg beim Speichern (start-polster 6.4). Geändert sind die Abschnitte 1, 2, 3.1, 4.1, 4.2, 4.4, 5.3, 5.6 und 6. Die Stellen sind mit „(geändert durch Start mit Polster, `start-polster.md` X.Y)“ markiert. Nicht geändert (offen für eine spätere Runde): 5.5 (Zeitbudget), 7 bis 11.
 
 **Rev. 3.2 (07.12., Abnahme S3, P57, Tobias: „Sofort“):** Ohne Lautheits-Tags im Original baut HA sofort, kein Warten mehr (4.3).
 
@@ -20,17 +22,16 @@ Lautheit (4.3), erstes Stück 2 min (4.2), Kapitel-Weg (6), „zurück“ (6), E
 
 ## 1. Ziel und Grenzen
 
-**Ziel:** Liegt ein Tobie auf, dessen Hörspiel eine lange Einzeldatei ist und noch nicht auf der Box liegt, beginnt das Hörspiel **unter 30 s**
+**Ziel:** Liegt ein Tobie auf, dessen Hörspiel ein Kandidat ist (2, geändert durch Start mit Polster) und noch nicht auf der Box liegt, beginnt das Hörspiel **unter 30 s**
 nach dem Auflegen, auch über den Handy-Hotspot (Relais, etwa 0,75 MiB/s, Ping etwa 1,3 s; Brief). Zuhause **unter 10 s**.
 
-**Weg:** HA legt für jede lange Einzeldatei eine **Box-Kopie** an: neu kodiert (128 kbit/s) und in **Stücke** geteilt (an Kapiteln, sonst an Pausen; das
-erste Stück etwa 2 min, die weiteren etwa 5 min). Die Box holt und spielt die Stücke statt des Originals. Weil die Box eine Folge aus mehreren Tracks schon
-heute nach dem ersten Track spielt (W1, `fakten.md` 9), startet sie nach dem ersten Stück (etwa 2 MB).
+**Weg:** HA legt für jeden Kandidaten (Einzeldatei oder Ordner-Folge, `start-polster.md` 6.1) eine **Box-Kopie** an: neu kodiert (128 kbit/s) und in **Stücke** geteilt (an Kapiteln, sonst an Pausen; das
+erste Stück etwa 2 min, die weiteren etwa 5 min). Die Box holt und spielt die Stücke statt des Originals. Die Box startet nicht mehr nach dem ersten Stück (etwa 2 MB), sondern erst mit 45 s Polster (geändert durch Start mit Polster, `start-polster.md` 5.2; bisher nach dem ersten Track, W1, `fakten.md` 9).
 
 **Nicht Ziel:**
 - Kein Eingriff am Router (Brief 3).
 - HA selbst (Bibliothek, Reinhören, Hörstellen, Kapitelanzeige, „Gehört“) arbeitet weiter mit dem **Original**.
-- Ordner-Folgen und kurze Einzeldateien bleiben, wie sie sind.
+- Kurze Einzeldateien und Ordner-Folgen ohne Track ab 10 MB bleiben, wie sie sind (geändert durch Start mit Polster, `start-polster.md` 6.1; bisher: Ordner-Folgen ohne Kopie).
 - **Andere Formate als mp3** bekommen keine Kopie (heute gibt es auf der Box nur mp3, Brief). FLAC, m4a usw. sind eine bewusste Grenze für später (HA15).
 - Kein Spielen einer halb geladenen Datei.
 
@@ -41,10 +42,12 @@ alle zusammen etwa 6 GB zusätzlich auf dem NAS (BX18). Auf den Boxen wird es **
 
 | Begriff | Bedeutung |
 |---|---|
-| **lange Einzeldatei** | eine Folge aus genau einer mp3-Datei mit mindestens `BOXKOPIE_AB_BYTES` (20 MB) |
+| **lange Einzeldatei** | eine Folge aus genau einer mp3-Datei mit mindestens `BOXKOPIE_AB_BYTES` (10 MB; geändert durch Start mit Polster, `start-polster.md` 2, E1; bisher 20 MB) |
+| **Kandidat** | Einzeldatei oder Ordner-Folge, deren Tracks alle mp3 sind und von denen mindestens einer `BOXKOPIE_AB_BYTES` groß ist; eine Einzeldatei ist der Fall mit einem Track (geändert durch Start mit Polster, `start-polster.md` 6.1, E2) |
+| **Quell-Track** | Track des Originals, aus dem ein Stück geschnitten ist; Index in `quelle.tracks` (geändert durch Start mit Polster, `start-polster.md` 3) |
 | **Box-Kopie** | der Ordner `.box/<folge>/` mit den Stücken und der Beschreibung `stuecke.json` |
 | **Stück** | eine mp3-Datei der Box-Kopie; für die Box ein Track der Folge |
-| **Kopie-Art** (`kopie_art`) | `kapitel` (an Kapiteln der Datei geschnitten) oder `abschnitte` (an Pausen). Eigener Name, weil `art` in `pointer.py` schon die Zeigerart `serie`/`folge` ist (BX16) |
+| **Kopie-Art** (`kopie_art`) | `kapitel` (an Kapiteln der Datei geschnitten) oder `abschnitte` (an Pausen), neu `tracks` (Ordner-Folge, je Track geschnitten; geändert durch Start mit Polster, `start-polster.md` 6.2). Eigener Name, weil `art` in `pointer.py` schon die Zeigerart `serie`/`folge` ist (BX16) |
 | **vollständig** (auf der Box) | `stuecke.json` gültig und alle Stücke daraus mit der Größe aus `stuecke.json` lokal vorhanden |
 
 ## 3. Wo die Box-Kopie liegt (NAS)
@@ -71,7 +74,7 @@ medien/<serie-ordner>/
 
 ### 3.1 `stuecke.json`
 
-HA schreibt sie als **letzte** Datei der Kopie (4.2). Ohne gültige `stuecke.json` gilt die Kopie als nicht vorhanden.
+HA schreibt sie als **letzte** Datei der Kopie (4.2). Ohne gültige `stuecke.json` gilt die Kopie als nicht vorhanden. Geändert durch Start mit Polster (`start-polster.md` 6.2, GH-3): `v` bleibt 1, alle neuen Felder sind zusätzlich; eine alte Box lehnt `kopie_art = tracks` ab.
 
 ```json
 {
@@ -90,11 +93,12 @@ Bei `kopie_art = kapitel` tragen die Stücke zusätzlich `kapitel` (Nummer), z. 
 
 | Feld | Bedeutung |
 |---|---|
-| `kopie_art` | `kapitel` oder `abschnitte` (Knöpfe, 6) |
-| `quelle` | Größe, Änderungszeit (ns) und Dauer des Originals, aus dem die Kopie gebaut ist |
-| `kbit` | Bitrate der Stücke; `null`, wenn nur geschnitten und nicht neu kodiert wurde |
+| `kopie_art` | `kapitel`, `abschnitte` oder `tracks` (Knöpfe, 6; `tracks` geändert durch Start mit Polster, `start-polster.md` 6.2) |
+| `quelle` | Größe, Änderungszeit (ns) und Dauer des Originals, aus dem die Kopie gebaut ist. Bei `tracks` zusätzlich `tracks`: je Track des Originals in natürlicher Sortierung Name, Größe, Änderungszeit und Dauer (geändert durch Start mit Polster, `start-polster.md` 6.2) |
+| `kbit` | Bitrate der Stücke, wenn alle Stücke mit derselben Bitrate neu kodiert wurden; sonst `null` (nur geschnitten, wie bisher, oder Tracks verschieden behandelt). Geändert durch Start mit Polster (`start-polster.md` 6.2, GH-7) |
 | `stuecke` | in Spielreihenfolge. `start_s` = Summe der **gemessenen** Dauern der Stücke davor (nicht die geplante Schnittstelle, BX14.8, HA8.5); `dauer_s` gemessen mit `ffprobe`; `bytes` echte Größe; `titel` bei Kapiteln der Kapiteltitel, sonst `null` |
 | `stuecke[].kapitel` | Nummer des Kapitels (Zahl), **nur** bei `kopie_art = kapitel`. Stücke mit gleicher Nummer sind ein Kapitel (weiter geteilte Kapitel, 4.2); ein zusammengelegtes Stück trägt die Nummer des ersten Kapitels (P26) |
+| `stuecke[].quell_track`, `stuecke[].quell_start_s` | neu (geändert durch Start mit Polster, `start-polster.md` 6.2): Index des Quell-Tracks in `quelle.tracks` und Position im Quell-Track; je Quell-Track bei 0 beginnend und fortlaufend. Fehlen sie (Einzeldatei), gilt `quell_track = 0` und `quell_start_s = start_s` |
 
 Namen der Stücke `001.mp3`, `002.mp3` … (drei Stellen, ab 1000 Stücken vier), damit natürliche Sortierung und rsync dieselbe Reihenfolge haben.
 
@@ -110,25 +114,27 @@ beide `nice 10` und mit Speichergrenze (`ha/hoerkopie.py:219-227`) (`resolve.md`
 
 Auslöser, in dieser Reihenfolge des Vorrangs:
 1. **Gebraucht:** Eine Folge steht in einem Eintrag mit `grund` `tobie` (neue Zuordnung oder Folge neu in einem `tobie`-Eintrag): **vorn** in die Schlange (HA10).
-2. **Neu einsortiert:** nach dem Einsortieren einer langen Einzeldatei (Einhängestelle neben `ha/eingang.py:1329`).
-3. **Bestand:** ein Hintergrundlauf über alle langen Einzeldateien ohne gültige Kopie, gestartet mit Verzögerung nach dem Start der Integration. Reihenfolge:
+2. **Neu einsortiert:** nach dem Einsortieren eines Kandidaten (Einzeldatei oder Ordner-Folge; geändert durch Start mit Polster, `start-polster.md` 6.1) (Einhängestelle neben `ha/eingang.py:1329`).
+3. **Bestand:** ein Hintergrundlauf über alle Kandidaten ohne gültige Kopie (geändert durch Start mit Polster, `start-polster.md` 6.1; bisher nur lange Einzeldateien), gestartet mit Verzögerung nach dem Start der Integration. Reihenfolge:
    Folgen in Auswahl-Einträgen (`tobie` vor den anderen), dann der Rest. Er **pausiert**, solange der Eingang sortiert oder `medien/pruefen` läuft (HA9.6).
 4. **Veraltet:** `quelle` passt nicht mehr zum Original (4.4).
 
-**Voraussetzungen gelten nur fürs Neu-Anlegen (P21):** Sie gelten, wenn eine Kopie **gebaut** wird oder eine Folge **neu in `kopien`** aufgenommen wird, nie fürs Entfernen aus `kopien` (5.1):
+**Voraussetzungen gelten nur fürs Neu-Anlegen (P21; gilt auch für `boxkopie_tracks`, `start-polster.md` 6.6):** Sie gelten, wenn eine Kopie **gebaut** wird oder eine Folge **neu in `kopien`** aufgenommen wird, nie fürs Entfernen aus `kopien` (5.1):
 - ffmpeg kann es (E7, 9),
-- **mindestens eine Box** meldet `boxkopie` in `box_faehig` (`mqtt` 3.3; Sperre **je Box**, nicht für alle, R6, ersetzt P12; es gibt nur eine Box, 11),
+- **mindestens eine Box** meldet `boxkopie` in `box_faehig` (`mqtt` 3.3; Sperre **je Box**, nicht für alle, R6, ersetzt P12; es gibt nur eine Box, 11); für Ordner-Folgen `boxkopie_tracks` (geändert durch Start mit Polster, `start-polster.md` 6.6, GH-4),
 - freier Platz auf dem NAS für die Kopie plus Reserve (`dateien.freier_platz`),
-- Kontingent `.box` nicht überschritten (Summe `boxkopie.bytes` im Store gegen `BOXKOPIE_KONTINGENT_BYTES`, 30 GB, 4.5, HA9.2),
+- Kontingent `.box` nicht überschritten (Summe `boxkopie.bytes` im Store gegen `BOXKOPIE_KONTINGENT_BYTES`, 4.5, HA9.2; Wert heute 30 GB, nach Messung F3 festzulegen, `start-polster.md` 7),
 - Original hat **ReplayGain-Tags** (4.3).
 
 ### 4.2 Schritte
 
 Gebaut wird **im HA-Temp-Verzeichnis**, nicht auf dem NAS (HA1); erst die fertige Kopie geht auf das NAS.
 
-1. **Prüfen:** Einzeldatei, mp3, mindestens `BOXKOPIE_AB_BYTES`, Dauer bekannt (Medieninfo), Original hat ReplayGain-Tags (sonst 4.3).
+**Bau je Track (geändert durch Start mit Polster, `start-polster.md` 6.2):** Bei einer Ordner-Folge (`kopie_art = tracks`) läuft der Bau über jeden Track der Folge (`BoxAuftrag.tracks`, Schleife über `_baue_track`; Einzeldatei = ein Eintrag). Schnitte, Bitrate und ReplayGain gelten je Track (Schritte 2, 3, 5). Die Stücke sind über die ganze Folge nummeriert. Zeitgrenzen gelten je ffmpeg-Lauf, die Platzprüfung über die Summe.
+
+1. **Prüfen:** Kandidat (Einzeldatei oder Ordner-Folge): alle Tracks mp3, mindestens ein Track ab `BOXKOPIE_AB_BYTES` (10 MB; geändert durch Start mit Polster, `start-polster.md` 6.1), Dauer bekannt (Medieninfo), Original hat ReplayGain-Tags (sonst 4.3).
 2. **Schnittstellen finden.** Ob neu kodiert oder nur geschnitten wird (Schritt 3), steht vorher fest (Bitrate des Originals, E7).
-   - **Kapitel** (Medieninfo `kapitel`, mindestens zwei): an den Kapitelanfängen schneiden, `kopie_art = kapitel`. Jedes Stück trägt `kapitel` (Nummer) und `titel` (3.1, P26).
+   - **Kapitel** (nur Einzeldatei; Medieninfo `kapitel`, mindestens zwei; bei `tracks` werden ID3-Kapitel nicht benutzt, `start-polster.md` 6.2): an den Kapitelanfängen schneiden, `kopie_art = kapitel`. Jedes Stück trägt `kapitel` (Nummer) und `titel` (3.1, P26).
      - **Zusammenlegen:** Ein Kapitel unter 20 s geht ins folgende; das Stück trägt Titel und Nummer des **ersten**. Ein **letztes** Kapitel unter 20 s geht ins vorige.
      - **Erstes Kapitel über 3 min:** zusätzlich an der Pausen-Marke bei 2 min schneiden (Suche wie unten, Fenster ±30 s), damit das erste Stück klein bleibt. Für die Knöpfe ist das dasselbe Kapitel (6). Dafür läuft auch bei `kapitel` ein `silencedetect`-Lauf.
      - Ein Kapitel über 10 min bekommt zusätzlich Schnitte an Pausen (wie unten); die Teile zählen für die Knöpfe als **ein** Kapitel (6).
@@ -139,16 +145,17 @@ Gebaut wird **im HA-Temp-Verzeichnis**, nicht auf dem NAS (HA1); erst die fertig
      - **Neu-Kodieren:** **harter Schnitt** an der Marke.
      - **Copy-Zweig: kein harter Schnitt** (P27, R2-10): Suchfenster ±300 s, sonst die Marke **auslassen** (längeres Stück, Risiko in 10).
      Ein letztes Stück unter 60 s wird an das vorige gehängt.
+   - **Bei `tracks`** (geändert durch Start mit Polster, `start-polster.md` 6.2; je Track): Ein Track unter 3 min wird ein Stück; ein längerer Track wird an Pausen geteilt (Regeln wie oben). Nur das **erste Stück der ganzen Folge** hat etwa 2 min (`plane_schnitte(..., erster_der_folge)`), alle weiteren etwa 5 min. Die Pausensuche läuft je Track.
 3. **Kodieren und schneiden in einem Lauf** (**E3**, HA8.2): ein ffmpeg-Aufruf liest das Original und schreibt mit dem Muxer `segment` und `segment_times` direkt die Stücke.
    - `-map 0:a:0 -vn -map_metadata -1` (kein Bild, keine Tags, HA8.1).
    - `-c:a libmp3lame -b:a 128k -reservoir 0` (kein Bit-Reservoir: jeder Rahmen steht für sich, auch ein harter Schnitt klingt sauber, BX17, HA8.4).
    - **Kanäle und Abtastrate des Originals** behalten; ein Mono-Original bekommt 64 kbit/s (HA8.6).
    - Kopfdaten je Stück so, dass kein Decoder an der Grenze Vor- oder Nachlauf abschneidet (Option `write_xing` im Segment-Format prüfen, HA8.3); Prüfung in der Abnahme 5.
-   - Hat das Original schon höchstens 160 kbit/s, oder fehlt `libmp3lame`: **nur schneiden** (`-c copy`, ebenfalls ohne Bild und Tags), `kbit: null`. Hier wirkt `-reservoir 0` nicht, das Bit-Reservoir des Originals bleibt;
+   - Hat das Original schon höchstens 160 kbit/s (bei `tracks` jeder Track für sich, geändert durch Start mit Polster, `start-polster.md` 6.2, GH-7), oder fehlt `libmp3lame`: **nur schneiden** (`-c copy`, ebenfalls ohne Bild und Tags), `kbit: null`. Hier wirkt `-reservoir 0` nicht, das Bit-Reservoir des Originals bleibt;
      darum gibt es im Copy-Zweig keinen harten Schnitt (Schritt 2), und die Abnahme 5 hört einen Copy-Fall.
-4. **Messen:** jedes Stück mit `ffprobe` (Dauer); `start_s` als Summe der echten Dauern. **Plausibilität** (HA9.4): Summe der Dauern weicht höchstens 2 s von
+4. **Messen:** jedes Stück mit `ffprobe` (Dauer); `start_s` als Summe der echten Dauern. **Plausibilität** (HA9.4; bei `tracks` je Track gegen `quelle.tracks`, `start-polster.md` 6.2): Summe der Dauern weicht höchstens 2 s von
    `quelle.dauer_s` ab; Größe je Stück passt zur Bitrate (±20 %). Sonst Fehler `unplausibel`.
-5. **Lautheit:** In jedes Stück die ReplayGain-Tags des Originals (`REPLAYGAIN_TRACK_GAIN`, `REPLAYGAIN_TRACK_PEAK`) **ausdrücklich** schreiben (aus dem `ffprobe` des Originals) (HA1).
+5. **Lautheit:** In jedes Stück die ReplayGain-Tags des Originals (`REPLAYGAIN_TRACK_GAIN`, `REPLAYGAIN_TRACK_PEAK`) **ausdrücklich** schreiben (aus dem `ffprobe` des Originals; bei `tracks` aus dem jeweiligen Track, geändert durch Start mit Polster, `start-polster.md` 6.2) (HA1).
    Alle Stücke haben damit denselben Gain; `rsgain -S` überspringt sie, falls es sie je liest.
 6. **Ablegen unter der Serien-Sperre** (HA4), im Executor:
    - prüfen: Serien-Ordner und Original noch da, `quelle` unverändert; sonst verwerfen.
@@ -179,11 +186,11 @@ Die Boxen melden die Revision nicht zurück; die Frist ist kurz, und der Filter 
 | Original ersetzt oder geändert (`quelle` passt nicht; geprüft in `medien/pruefen` über `pruefung_signatur` und beim Start, HA7) | **zuerst** aus `kopien` nehmen (neue Auswahl sofort), 10 s nach dem Veröffentlichen `.box/<folge>/` löschen, dann neu bauen |
 | Folge löschen (Papierkorb), Folge verschieben, Serien zusammenführen, „Anders einsortieren“ | Folge aus `kopien` nehmen, 10 s nach dem Veröffentlichen `.box/<folge>/` löschen, Store-Eintrag `boxkopie` entfernen (`uebertrage_folge` nimmt ihn nicht mit) |
 | Zusammenführen | die Quell-Serie wird vor dem Papierkorb von `.box/` bereinigt |
-| Wiederherstellen aus dem Papierkorb | nur das Original kommt zurück. Die Platte gilt (P44): HA liest `stuecke.json`, prüft `quelle` gegen das Original und legt den Store-Eintrag neu an („wiedergefunden“); bis dahin ändert sich `kopien` nicht. Sonst Bau anstoßen (neben `self.hub.dauer.anstossen`, `media.py`, Folge und Serie) |
+| Wiederherstellen aus dem Papierkorb | nur das Original kommt zurück. Die Platte gilt (P44): HA liest `stuecke.json`, prüft `quelle` gegen das Original (bei Ordner-Folgen gegen die Signatur aus `stat_folge`, geändert durch Start mit Polster, `start-polster.md` 6.2) und legt den Store-Eintrag neu an („wiedergefunden“); bis dahin ändert sich `kopien` nicht. Sonst Bau anstoßen (neben `self.hub.dauer.anstossen`, `media.py`, Folge und Serie) |
 | Serie ganz in den Papierkorb, Serie wiederherstellen (auch unter anderem Ordnernamen) | `.box/` geht mit dem Serien-Ordner; die Kopien bleiben gültig, weil sie nur vom Namen der Folge abhängen |
 | Waise (Kopie ohne Folge), `@…`-Reste | Aufräumen beim Start und nach dem Bestandslauf, nur nach gelungener Freigabeprüfung (`geprueft_am`), nie bei fehlendem NAS (HA4) |
 
-**HA-Seite (P44):** „Original veraltet“ prüft `quelle` aus `stuecke.json` gegen `stat` des Originals (kein eigener Signatur-Speicher). „Anders einsortieren“ löscht die Kopie wie die übrigen Bewegungen (E8). ffprobe wird neben dem ffmpeg von HA gesucht, sonst `shutil.which`; fehlt es, gibt es keine Fähigkeit `boxkopie` (E7). Die Technik-Seite hört auf `serien_geaendert`. „Entfernen sofort“ sitzt in `Auswahl._halten` und `_nachsenden`.
+**HA-Seite (P44; geändert durch Start mit Polster, `start-polster.md` 6.2, GH-1, GH-2, GH-10):** „Original veraltet“ prüft `quelle` aus `stuecke.json` gegen `stat` des Originals; bei Ordner-Folgen gegen die Signatur aus `stat_folge` (Name, Größe, Änderungszeit je Track), im Speicher bei jedem `medien/pruefen`. `lege_ab` prüft kurz vor dem Ablegen dieselbe Signatur; `lese_kopie` prüft die Stücke mit einem `scandir` je Kopie statt `stat` je Stück. Es gibt keinen eigenen Signatur-Speicher. „Anders einsortieren“ löscht die Kopie wie die übrigen Bewegungen (E8). ffprobe wird neben dem ffmpeg von HA gesucht, sonst `shutil.which`; fehlt es, gibt es keine Fähigkeit `boxkopie` (E7). Die Technik-Seite hört auf `serien_geaendert`. „Entfernen sofort“ sitzt in `Auswahl._halten` und `_nachsenden`.
 
 **Wie oft `medien/pruefen` läuft (P33):** alle 10 min (`PRUEF_INTERVALL_S` = 600, Timer `_timer_pruefung` in `hub.py`), beim Start der Integration und wenn die Seite geöffnet wird. Zwischen zwei Prüfungen kann die Box höchstens eine **veraltete Kopie** spielen,
 weil das Original schon ersetzt ist. Das wird hingenommen (10).
@@ -243,7 +250,8 @@ Ausschlüsse schützen auf der Box vor `--delete`; gelöscht wird über den Plan
 Die **Soll-Liste** einer Kopie liest die Bibliothek **immer aus `stuecke.json`**, mit den Pfaden `.box/<folge>/<datei>` (nicht als `<folge>/<n>` wie bei Ordner-Folgen, `library.py:333`). `var/teilfolgen.json` bleibt für Ordner-Folgen.
 
 Sonst gilt das Original. Liegt das Original vollständig auf der Box und kommt die Kopie erst nach und nach, spielt die Box bis zur Vollständigkeit weiter das Original.
-Die Bibliothek merkt sich je Folge `kopie_art` und `start_s` der Stücke.
+Die Bibliothek merkt sich je Folge `kopie_art` und `start_s` der Stücke; bei `tracks` zusätzlich `quell_tracks` und `quell_start_s` (geändert durch Start mit Polster, `start-polster.md` 6.3).
+**Ordner-Folgen (geändert durch Start mit Polster, `start-polster.md` 6.3, GB-10):** „Original lokal“ heißt bei einer Ordner-Folge: mindestens ein Track ist da (ein leerer Rumpf zählt nicht). Die Kopie gilt, wenn sie vollständig ist oder das Original nicht lokal ist; sonst das Original. `quell_tracks` und `quell_start_s` liefert die Bibliothek für jede Folge mit lokaler gültiger `stuecke.json`, auch wenn das Original gilt (für den Rückweg, 5.6).
 
 **Wechsel während des Spielens (BX9):** Die Folge, die gerade spielt, behält ihre Fassung bis zum nächsten `Abspielen` (neue Sitzung, Folgenwechsel, Sprung).
 
@@ -295,17 +303,20 @@ Zuhause etwa 2 bis 3 s. Fall B liegt knapp unter dem Ziel von 30 s; die Messung 
 
 Der Zeiger bleibt (Folge, Track, Position im Track) (`dm:573-585`). Bei einer Folge aus Stücken ist Track = Stück.
 
-**Übertrag (E6, P4, BX14, P24):** Zeigt ein Zeiger auf **Track 0** mit einer Position **ab `start_s` von Stück 2**, gehört er zum Original und wird umgerechnet:
+**Gespeichert wird immer im Original (geändert durch Start mit Polster, `start-polster.md` 6.4, T3):** Der Zeiger ist (Track t, Position p) im **Original**; bei einer Einzeldatei ist t = 0. Kein neues Feld. Alte Zeiger einer Einzeldatei-Kopie in Stück-Koordinaten bleiben lesbar (`pointer.py:157`).
+
+**Übertrag (E6, P4, BX14, P24; geändert durch Start mit Polster, `start-polster.md` 6.4):** Beim Laden rechnet die Sitzung den gespeicherten Zeiger in das Stück um (Original → Kopie). Bisher: Zeigt ein Zeiger auf **Track 0** mit einer Position **ab `start_s` von Stück 2**, gehört er zum Original und wird umgerechnet.
 1. **Wer und wann:** Der Übertrag ersetzt den Zeiger **im Zustand beim Laden der Folge** (Sitzung), **vor** `_lesezeichen` und `_rest_regel`, denn beide lesen den Zeiger aus dem Zustand (`session.py:371`, `:416`).
    Gespeichert wird wie heute bei der nächsten regulären Speicherung; `zaehler` und `benutzt_am` ändern sich durch den Übertrag nicht. **Beim Bilden des `Ziel`** ist die Folge noch nicht lokal: Dort rechnet der Kern nicht um, sondern nur die Ziel-Phase (Punkt 3).
-2. **Reihenfolge (P36):** Der Übertrag rechnet den **gespeicherten** Zeiger (Position im Original, ohne Rücksprung) um: Stück k = das letzte mit `start_s` ≤ Position, Position − `start_s[k]`. Die Restregel misst wie heute vor dem Rücksprung (mit dem übertragenen Zeiger gegen die Dauer des Stücks). Der Rücksprung bleibt in `pointer._track_und_position`, wirkt einmal und **innerhalb des Stücks** (bei 0 begrenzt; Stücke beginnen an Pausen oder Kapiteln).
+2. **Reihenfolge (P36):** Der Übertrag rechnet den **gespeicherten** Zeiger (Position im Original, ohne Rücksprung) um: Stück k = das letzte mit `quell_track` = t und `quell_start_s` ≤ Position (bei Einzeldatei `start_s`), Position − `quell_start_s[k]` (geändert durch Start mit Polster, `start-polster.md` 6.4). Die Restregel misst wie heute vor dem Rücksprung (mit dem übertragenen Zeiger gegen die Dauer des Stücks). Der Rücksprung bleibt in `pointer._track_und_position`, wirkt einmal und **innerhalb des Stücks** (bei 0 begrenzt; Stücke beginnen an Pausen oder Kapiteln).
 3. **Ziel:** `Ziel` bekommt `lesezeichen_position_s`; das ist die **gespeicherte** Position im Original (P36); `lesezeichen_track` bleibt der wirksame Start (`ci` 3.8, BX3, R2-16).
-   Die Ziel-Phase rechnet nach `stuecke.json` (Aufruf 1, 5.5) das Start-Stück aus und holt Stück k und k+1 zuerst. Ist das Lesezeichen abgelaufen (Entscheidung N), ist `lesezeichen_track = 0` und die Position wird nicht benutzt: Start bei Stück 1.
+   Die Ziel-Phase rechnet nach `stuecke.json` (Aufruf 1, 5.5) das Start-Stück aus und holt Stück k und k+1 zuerst. Bei `tracks` rechnet sie dafür mit `quell_track` und `quell_start_s` (`_ziel_kopie_start`, `start-polster.md` 6.4). Ist das Lesezeichen abgelaufen (Entscheidung N), ist `lesezeichen_track = 0` und die Position wird nicht benutzt: Start bei Stück 1.
 4. **Fehlt das Stück noch** (Teilfolge), wartet die Sitzung wie heute (S4).
-5. **Rückweg (P48):** Welche Fassung gilt, sagt allein `kopie_art` (Folge darin = Stücke). Die Bibliothek liefert `start_s` für jede Folge mit lokaler `stuecke.json`, auch für eine Kopie ohne Eintrag (sie bleibt 24 h liegen, P21). Zeigt der Zeiger auf Stück k > 0 und die Folge ist nicht in `kopie_art`: Position = `start_s[k]` + Position im Stück; ohne `start_s` beginnt die Folge von vorn.
+5. **Rückweg (P48; geändert durch Start mit Polster, `start-polster.md` 6.4): Der Rückweg läuft beim Speichern, nicht beim Laden.** Welche Fassung gilt, sagt allein `kopie_art` (Folge darin = Stücke). Die Bibliothek liefert `start_s` (bei `tracks`: `quell_tracks` und `quell_start_s`) für jede Folge mit lokaler `stuecke.json`, auch für eine Kopie ohne Eintrag (sie bleibt 24 h liegen, P21). `_speichern` rechnet Stück k und Position q zurück: Track `quell_track[k]`, Position `quell_start_s[k] + q` (bei Einzeldatei `start_s[k] + q`); die Sitzung kennt dafür die gehaltene Fassung (`_fassung_halten`). Ohne `start_s` beginnt die Folge von vorn.
    Sonst gilt die bestehende Regel (`ci:605-608`, Anfang) als bekannte Grenze.
 6. **Tests:** Position bei `start_s[k]` − 0,1 s, = `start_s[k]`, + 0,1 s, hinter dem Gesamtende; Lesezeichen abgelaufen; Serien- und Folgen-Zeiger; Rücksprung über eine Stückgrenze;
    **Restregel mit übertragenem Zeiger** (Rest 20 s und Rest 200 s); **Lesezeichen 1 s nach einer Stückgrenze** (der Rücksprung bleibt im Stück, bei 0 begrenzt; die Ziel-Phase holt Stück k und k+1).
+   Dazu für Ordner-Kopien (geändert durch Start mit Polster): die Tests aus `start-polster.md` 9 (Übertrag: (t, p) ↔ Stück k an den Grenzen, Speichern im Original, t außerhalb von `quelle.tracks`, Namen weicht ab, Fassungswechsel im Warten am Ende).
 
 ### 5.7 Was HA von der Box sieht
 
@@ -322,6 +333,7 @@ Der Zeiger bleibt (Folge, Track, Position im Track) (`dm:573-585`). Bei einer Fo
 | `kapitel` | immer | nächstes Kapitel (Brief 5, R4); im letzten Kapitel wie heute beim letzten Track | wie heute bei Tracks, je Kapitel |
 | `abschnitte` | sichtbar | nächster Abschnitt; im letzten Abschnitt wie heute beim letzten Track (Serie: nächste Folge, bei einer Folge von vorn; Folge: Hinweiston) | Position **unter 3 s** und `abschnitt_auto` **nicht** gesetzt: voriger Abschnitt; sonst dieser Abschnitt von vorn (R2, P25) |
 | `abschnitte` | sonst | nächste Folge (Abschnitte unsichtbar) | ganze Folge von vorn (wie heute bei einer Einzeldatei) |
+| `tracks` (geändert durch Start mit Polster, `start-polster.md` 6.5) | immer (wie `kapitel`; PL 09.12.) | nächster Quell-Track (Kapitel-Logik, `kapitel_nr = quell_track + 1`) | Position unter 3 s im Quell-Track: voriger Quell-Track; sonst Anfang dieses Quell-Tracks |
 
 **„zurück“ bei `abschnitte` (P25, R2-8):** Neuer Zustand `abschnitt_auto` (bool). Gesetzt bei **jedem automatischen** Wechsel: `TrackWechsel`, `FolgeZuEnde` mit Teil, Warten am Ende (S4), Lücke.
 Gelöscht bei Vor, Zurück, Sprung und neuem `Abspielen`. Maß ist die **Abspielposition** im Abschnitt, nicht die Uhr (Pause und Warten zählen nicht mit).
@@ -329,6 +341,8 @@ Tests: alle vier automatischen Wechselwege und „zurück, zurück“ (der zweit
 
 „Kapitel“ bei `kopie_art = kapitel`: Ist ein Kapitel an Pausen weiter geteilt (4.2, über 10 min oder erstes Kapitel über 3 min), springen die Knöpfe über alle Teile dieses Kapitels. Dafür trägt jedes
 Stück in `stuecke.json` `kapitel` (Nummer) und `titel`; aufeinanderfolgende Stücke mit gleicher Nummer gelten als ein Kapitel (P26). Ein zusammengelegtes Stück trägt Nummer und Titel des ersten Kapitels.
+
+„Tracks“ bei `kopie_art = tracks` (geändert durch Start mit Polster, `start-polster.md` 6.5, P26): Die Knöpfe laufen über die vorhandene Kapitel-Logik der Box (`pointer.py:261-262`, `:333-342`) mit `kapitel_nr = quell_track + 1`, also nach Quell-Tracks, nicht nach Stücken. Für das Kind verhält sich die Folge wie ohne Kopie.
 
 **Solange das Original spielt** (die Kopie ist noch nicht vollständig, 5.3), gilt das Verhalten wie heute; die Abschnitte gelten ab dem nächsten `Abspielen` (P32).
 

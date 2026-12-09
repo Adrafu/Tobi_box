@@ -1,12 +1,14 @@
 # Spielen während des Syncs (W1): Design
 
-Rev. 5 (07.12., Nachtrag Ü-3, siehe unten) · Rev. 4: **angepasst nach `ohne-ueberraschung.md` (angenommen 04.12.)** · Geschichte: Rev. 3 angenommen (Tobias, 04.12.: „Ja, freigeben“, mit den Vertragsänderungen aus Abschnitt 10) · Entstehung: `docs/egm/spielen-waehrend-sync/`
+Rev. 6 (09.12., Start mit Polster, siehe unten) · Rev. 5 (07.12., Nachtrag Ü-3) · Rev. 4: **angepasst nach `ohne-ueberraschung.md` (angenommen 04.12.)** · Geschichte: Rev. 3 angenommen (Tobias, 04.12.: „Ja, freigeben“, mit den Vertragsänderungen aus Abschnitt 10) · Entstehung: `docs/egm/spielen-waehrend-sync/`
 (Concepts Brief, Fakten, Entwurf Rev. 1 bis 3, drei Goldfisch-Reviews, `resolve.md`).
 
 Grundlage: `concepts_brief.md` (W1-S1 bis W1-S8, Tobias 04.12.; P1 bis P7, PL),
 `fakten.md` (Bestand mit Datei:Zeile, 04.12.), `resolve.md` (Befunde G1 bis G14, K1 bis K22, R2-1 bis R2-17; Entscheidungen K3, K14, K7, K9, K18 von Tobias).
-Bezüge: `docs/designs/box-software.md`, `docs/designs/auswahl-je-box.md` (Rev. 3, mit B9), `docs/protocol/core-interface.md`,
+Bezüge: `docs/designs/start-polster.md` (Rev. 2, 09.12.), `docs/designs/box-software.md`, `docs/designs/auswahl-je-box.md` (Rev. 3, mit B9), `docs/protocol/core-interface.md`,
 `docs/protocol/mqtt-v1.md`, `docs/data-model.md`.
+
+**Rev. 6 gegenüber Rev. 5 (Start mit Polster, 09.12.; `docs/designs/start-polster.md` Rev. 2, Tobias 09.12.):** K14 (Start nach dem ersten Track) wird durch den Start mit Polster eingeschränkt: Die Box startet erst mit 45 s Spielzeit ohne Lücke (start-polster 5.2). Die Pause am Folgen- und Track-Ende (W1-S4) und der Ton `holen` (E7) kommen erst nach einer stillen Frist von 5 s (start-polster 4.1, T1, T2). Betroffen: Abschnitt 3 (K14, W1-S4, E7), 7.2 und 7.3. Die Stellen sind mit „(geändert durch Start mit Polster, `start-polster.md` X.Y)“ markiert.
 
 **Rev. 5 gegenüber Rev. 4 (Nachtrag 07.12., Abnahme Ü-3; Ü3-B4, Ü3-B9, Ü3-B10; Festlegung PL und Tobias, 07.12.):** Ein Ziel, das nicht in der gültigen
 Auswahl steht, wartet in `app` höchstens 10 s auf eine neuere Auswahl (Ü3-B4; 5.4, 5.5, 6.1). Ein von `idle` abgelehntes Ziel (`offline`, `regel`, `zu_frueh`)
@@ -57,8 +59,12 @@ Nicht Ziel: Streamen vom NAS; paralleles Holen; Anzeige in HA (W1-S8); Änderung
   Ton und Ring „lädt“ (W1-S7), HA unverändert (W1-S8).
   **Ohne Überraschung (04.12.):** W1-S3 entfällt. W1-S5 gilt nur noch für `nur_lesezeichen` (nächste vorhandene Folge nach 2 Minuten, P2); sonst gilt Ü2 (Warten ohne
   Grenze, danach Stillsein). W1-S1, W1-S2, W1-S4, W1-S6, W1-S7, W1-S8 bleiben.
-- **K14 Erster Track reicht:** Bei einer Ordner-Folge spielt die Box ab dem ersten fertigen Track am Lesezeichen; der Rest kommt nach. Fehlt beim
-  Weiterspielen der nächste Track noch, gilt W1-S4 auf Track-Ebene.
+- **K14 Start mit Polster (geändert durch Start mit Polster, `start-polster.md` 5.2; ersetzt „Erster Track reicht“):** Bei einer Ordner-Folge startet die Box
+  nicht mehr ab dem ersten fertigen Track am Lesezeichen, sondern erst, wenn der Start-Track da ist **und** das Polster (45 s Spielzeit ohne Lücke) erfüllt ist.
+  Nicht bei Hauptknopf, „stumm“, Lernmodus und Neustart (start-polster 5.2). Fehlt beim Weiterspielen der nächste Track noch, gilt W1-S4 auf Track-Ebene.
+- **W1-S4 mit stiller Frist (geändert durch Start mit Polster, `start-polster.md` 4.1, 5.3, T1, T2):** Eine Lücke am Folgen- oder Track-Ende, die von selbst
+  entsteht, bleibt die ersten **5 s** still: kein Ton, Ring „spielt“. Kommt der Track in dieser Zeit, geht es ohne Polster weiter. Erst nach 5 s: Ton `holen`,
+  Ring „lädt“ (laute Lücke). Danach startet es erst mit Polster (start-polster 5.3). „Vor“ auf einen fehlenden Track ist keine stille Lücke: Ton sofort (T2).
 - **K3 Serie da, Lesezeichen-Folge fehlt:** Erst warten wie W1-S1. Geht Holen nicht oder dauert es über 2 Minuten: die nächste vorhandene Folge der
   eigenen Serie (wie heute). Keine Überraschung und kein späteres Umschalten. Bleibt (P2, Ohne Überraschung, 04.12.): die 2 Minuten zählen ab dem Moment,
   in dem die Art `nur_lesezeichen` ist.
@@ -74,8 +80,8 @@ Nicht Ziel: Streamen vom NAS; paralleles Holen; Anzeige in HA (W1-S8); Änderung
 - **E5 Ein Ereignis für das Holen:** `ZielHolen(stand="laeuft" | "ende", grund)`. „Track da“ erfährt die Sitzung über `BibliothekGeladen`.
 - **E6 Tasten im Warten:** Hauptknopf kurz: Ton `holen` als Rückmeldung (höchstens alle 10 s; Tobias 04.12.). Vor: nichts.
   Zurück: im W1-S4-Warten wie heute in `beendet` (eben gehörte Folge noch einmal). Abnehmen beendet das Warten (P3); geholt wird weiter.
-- **E7 Ein Ton für Warten:** neuer Ton `holen` (kurz, freundlich, Pegel nach Entscheidung J): bei Beginn des Wartens, beim Beginn des Holens auch aus dem Stillsein (`ohne-ueberraschung.md`, `aus_still`; 07.12., Ü3-B10: genau einmal je Warten,
-  sonst beim Start), wenn das Hörspiel kommt, und bei der Pause am Folgen- oder Track-Ende (W1-S4). Das Umschalten aus der Überraschung entfällt
+- **E7 Ein Ton für Warten:** neuer Ton `holen` (kurz, freundlich, Pegel nach Entscheidung J): bei Beginn des Wartens (nicht bei einer stillen Lücke am Ende, siehe W1-S4 oben), beim Beginn des Holens auch aus dem Stillsein (`ohne-ueberraschung.md`, `aus_still`; 07.12., Ü3-B10: genau einmal je Warten,
+  sonst beim Start), wenn das Hörspiel kommt, und bei der Pause am Folgen- oder Track-Ende (W1-S4), dort erst nach der stillen Frist von 5 s (geändert durch Start mit Polster, `start-polster.md` 4.1, T1; bei „Vor“ auf einen fehlenden Track sofort, T2). Das Umschalten aus der Überraschung entfällt
   (Ohne Überraschung, 04.12.).
 - **E8 „stumm“:** Unter „stumm“ wartet die Box nicht, startet nie von selbst und holt ohne Vorrang (wie heute, keine Ziel-Phase, keine Akku-Ausnahme).
 
@@ -271,23 +277,26 @@ Nur bei `bibliothek_da`. **„Serie da“** heißt: mindestens eine Folge der Se
 |---|---|---|---|
 | `leer`, `pausiert`, `beendet` | `PLACED`, Ziel fehlt, nicht „stumm“, `holen` ist dieses Ziel | wie Zeile `ZielHolen(laeuft)` (Frist läuft weiter ab `laeuft_seit`) | Warten |
 | `leer`, `pausiert`, `beendet` | `PLACED`, Ziel fehlt, nicht „stumm“, sonst | `SyncBedarf("ziel_fehlt", ziel)`, Antwortfrist 5 s, still | Warten |
-| Warten | `ZielHolen(laeuft)` für das Ziel | `holen` setzen, `TonSpielen("holen")` (höchstens alle 10 s), Ring; Frist 120 s nur bei `nur_lesezeichen`, ab Wechsel der Art (P2; Ohne Überraschung, 04.12.) | Warten |
+| Warten | `ZielHolen(laeuft)` für das Ziel | `holen` setzen, `TonSpielen("holen")` (höchstens alle 10 s; in der stillen Frist `leise_luecke` kein Ton, `start-polster.md` 4.1, geändert durch Start mit Polster), Ring; Frist 120 s nur bei `nur_lesezeichen`, ab Wechsel der Art (P2; Ohne Überraschung, 04.12.) | Warten |
 | Warten (still) | `ZielHolen(vorgemerkt)` | Antwortfrist auf 30 s ab Auflegen verlängern; kein Ton, kein Ring | Warten (still) |
 | Warten (still) | Antwortfrist abgelaufen ohne `laeuft` | `nur_lesezeichen`: nächste vorhandene Folge, `spielt`; sonst Stillsein `fehlt` (`ohne-ueberraschung.md` 5.2, OÜ-W2, OÜ-W3; Ohne Überraschung, 04.12.) | `spielt` bzw. Stillsein |
-| Warten | `BibliothekGeladen`, Lesezeichen-Track jetzt da | Abspielen ab Lesezeichen (ohne Ton) | `spielt` |
-| Warten | `ZielHolen(ende)`, Antwortfrist oder Frist abgelaufen, Ziel fehlt weiter | `holen` löschen (bei `ende`); `nur_lesezeichen`: nächste vorhandene Folge, `spielt`; sonst Stillsein `fehlt` (`ohne-ueberraschung.md` 5.2, OÜ-W6 bis OÜ-W9; Ohne Überraschung, 04.12.) | `spielt` bzw. Stillsein |
+| Warten | `BibliothekGeladen`, Lesezeichen-Track jetzt da, Polster erfüllt (geändert durch Start mit Polster, `start-polster.md` 5.2; ersetzt K14) | Abspielen ab Lesezeichen (ohne Ton). Polster nicht erfüllt: Warten bleibt, ohne Ton | `spielt` bzw. Warten |
+| Warten | `ZielHolen(ende)`, Antwortfrist oder Frist abgelaufen, Ziel fehlt weiter | Ohne Polster-Prüfung (`start-polster.md` 5.2). `holen` löschen (bei `ende`); `nur_lesezeichen`: nächste vorhandene Folge, `spielt`; sonst Stillsein `fehlt` (`ohne-ueberraschung.md` 5.2, OÜ-W6 bis OÜ-W9; Ohne Überraschung, 04.12.) | `spielt` bzw. Stillsein |
 | Warten | `REMOVED` | Warten beenden (geholt wird weiter) | `pausiert` (ohne Tobie) |
-| Warten | Hauptknopf kurz | `TonSpielen("holen")` (höchstens alle 10 s) | Warten |
+| Warten | Hauptknopf kurz | `TonSpielen("holen")` (höchstens alle 10 s); in der stillen Frist nichts (`start-polster.md` 4.1, geändert durch Start mit Polster) | Warten |
 | Warten | Vor | nichts | Warten |
 | Warten | `StummBeginnt` | Warten beenden wie bei `spielt` | `gehalten` |
 | Warten | `KonfigGeladen`, Zuordnung zeigt jetzt anders | wie neues `PLACED` mit dem neuen Ziel | je nach Ziel |
 | Warten | `KonfigGeladen`, Zuordnung gleich | nichts | Warten |
 | Warten | `LernenGeaendert(True)`, `HerunterfahrenAngefordert`, `DienstEndet` | Warten beenden (wie Abnehmen), dann wie heute; ohne spielbares Ziel Stillsein (`ohne-ueberraschung.md` 5.2, OÜ-W10) | wie heute |
 | `spielt` | `FolgeZuEnde(teil=True)`, nächster Track inzwischen da | `Abspielen` ab dem nächsten Track (ohne Ton, ohne Pause) | `spielt` |
-| `spielt` | Vor, nächster Track fehlt, `holen` ist diese Serie | wie Zeile W1-S4 unten (Zeiger auf den fehlenden Track, Ton, Warten) | `beendet` + Warten |
+| `spielt` | Vor, nächster Track fehlt, `holen` ist diese Serie | wie Zeile W1-S4 unten (Zeiger auf den fehlenden Track, Ton, Warten), aber **Ton sofort, ohne stille Frist** (T2, `start-polster.md` 4.1, geändert durch Start mit Polster) | `beendet` + Warten |
 | `spielt` | Vor, nächster Track fehlt, sonst | nächster vorhandener Track, sonst nächste Folge (wie heute) | `spielt` |
-| `spielt` | Folge oder Teilfolge (`teil=True`) zu Ende, nächster Track oder nächste Folge (in `soll`) fehlt, `holen` ist diese Serie | Zeiger auf den fehlenden Track bzw. die fehlende Folge (Track 0, Position 0) speichern; `TonSpielen("holen")` | `beendet` + Warten (ohne Frist) |
-| `beendet` + Warten (W1-S4) | `BibliothekGeladen`, der Track ist da | Abspielen ab Zeiger | `spielt` |
+| `spielt` | Folge oder Teilfolge (`teil=True`) zu Ende, nächster Track oder nächste Folge (in `soll`) fehlt, `holen` ist diese Serie | Zeiger auf den fehlenden Track bzw. die fehlende Folge (Track 0, Position 0) speichern; **kein** Ton, `leise_luecke` setzen, `stille_bis` = jetzt + 5 s (`start-polster.md` 4.1, geändert durch Start mit Polster; vorher Ton sofort) | `beendet` + Warten, stille Frist (ohne Frist) |
+| `beendet` + Warten, stille Frist (`leise_luecke`) | `BibliothekGeladen`, der Track ist da (vor Ablauf der Frist) | Abspielen ab Zeiger, ohne Ton, ohne Polster-Prüfung (`start-polster.md` 4.1, Punkt 3) | `spielt` |
+| `beendet` + Warten, stille Frist (`leise_luecke`) | `stille_bis` erreicht, Track fehlt weiter | `leise_luecke` löschen, `wartet_medien` setzen (Ring „lädt“), Ton `holen`, wenn `HOLEN_TON_ABSTAND_S` es erlaubt (`start-polster.md` 4.1, Punkt 4) | `beendet` + Warten (laute Lücke) |
+| `beendet` + Warten, stille Frist (`leise_luecke`) | `ZielHolen(ende)` oder Netz | wie Zeile „`beendet` + Warten (W1-S4)“ unten, ohne Ton (`start-polster.md` 4.1) | wie heute |
+| `beendet` + Warten (W1-S4, laute Lücke) | `BibliothekGeladen`, der Track ist da und das Polster erfüllt | Abspielen ab Zeiger (`start-polster.md` 5.3, geändert durch Start mit Polster) | `spielt` |
 | `beendet` + Warten (W1-S4) | `ZielHolen(ende)` und Track fehlt weiter, oder 10 min ohne neue Datei des Ziels | Warten beenden; bei einer Track-Lücke zuerst die übrigen vorhandenen Tracks derselben Folge, sonst wie heutiges Folgenende (nächste vorhandene Folge, sonst `beendet`) (PL, Review W1-2) | wie heute |
 | `beendet` + Warten (W1-S4) | `PLACED` eines anderen Tobies | wie heute (`_auflegen` löscht das Warten) | je nach Tobie |
 | `beendet` + Warten (W1-S4) | Zurück | wie heute in `beendet` (eben gehörte Folge noch einmal) | `spielt` |
@@ -309,12 +318,12 @@ weiterspielt (Pausenregel wie heute, 30 Minuten). Die 60-s-Regel bei unbekannter
 ### 7.3 Zeiger, nächste Folge, Abspielen
 
 - **Eine** Funktion „nächste Folge“ über `soll` für alle Aufrufer: Folgenende, Restregel (Entscheidung I), Lesezeichen-Ablauf (N), Vor/`springe`,
-  `_player_fehler`. Fehlt die nächste Folge und ist `holen` diese Serie: W1-S4. Sonst wie heute (nächste vorhandene Folge).
+  `_player_fehler`. Fehlt die nächste Folge und ist `holen` diese Serie: W1-S4. Sonst wie heute (nächste vorhandene Folge). Bei einem Folgenende gilt dabei die stille Frist von 5 s, kein Ton davor; bei „Vor“ (7.2) nicht (`start-polster.md` 4.1, geändert durch Start mit Polster).
 - Ohne `soll` (keine `serie.json`) wie heute über die vorhandenen Folgen.
 - `Zeiger.index` zählt in `soll`. **Alle** Zeigerfunktionen (`index_am_zeiger`, `ort_am_zeiger`, `aktueller_index`, `springe`, `pointer.py`) rechnen in `soll`
   (R2-16). Zeiger nie zurück auf Folge 1, solange geholt wird.
 - Der Lesezeichen-Ablauf ist schon vor der Anfrage angewandt (5.1). Nach dem Warten prüft der Start die Restregel; bei einer Teilfolge entfällt sie
-  (Dauer unbekannt). Ergibt sie eine fehlende nächste Folge, beginnt ein neues Warten mit **neuer** Frist von 2 Minuten, ohne neuen Ton (R2-5). Dieses Warten hat die Art `nur_lesezeichen` (die Serie ist da); die Frist gilt darum weiter, `k3_seit` beginnt neu (Ohne Überraschung, 04.12., PL).
+  (Dauer unbekannt). Ergibt sie eine fehlende nächste Folge, beginnt ein neues Warten mit **neuer** Frist von 2 Minuten, ohne neuen Ton (R2-5); die Restregel hat keine stille Frist (`start-polster.md` 4.1, geändert durch Start mit Polster). Dieses Warten hat die Art `nur_lesezeichen` (die Serie ist da); die Frist gilt darum weiter, `k3_seit` beginnt neu (Ohne Überraschung, 04.12., PL).
 - **Abspielen einer Teilfolge, solange `holen` diese Serie ist** (R2-3): `Abspielen.tracks` ist die Soll-Liste **bis vor den ersten fehlenden Track ab dem
   Start-Track**, `gekuerzt = True`. Fehlende Tracks vor dem
   Start-Track überspringt der Player schon heute (`player._vorhandene_tracks`). So spielt MPD nie über eine Lücke, und die Nummern der Tracks bleiben die der
@@ -383,7 +392,7 @@ Unverändert (W1-S8). `mqtt-v1.md` bleibt: `sitzung` ist im Warten `pausiert` bz
   Ziel ist im Aufräumen fest.
 - **`app`:** genau ein `ZielHolen(ende)` je Ziel-Phase für jeden Grund, auch beim Ersetzen (altes Ziel bekommt `ersetzt`, neues kein falsches `ende`);
   `vorgemerkt` in Phasen ohne Abbruch; Antworten ohne Lauf; Takt-Lauf mit offenem Ziel meldet `laeuft`; Teilladen; Reihenfolge nach `BibliothekGeladen`; offenes Ziel überlebt `offline` und startet den nächsten Lauf mit Ziel-Phase.
-- **CUJ:** Tobie auf fehlendes Hörspiel, langsames Holen: Ton, Ring „lädt“, Start nach dem ersten Track; Track-Ende vor dem nächsten Track: Pause, weiter.
+- **CUJ:** Tobie auf fehlendes Hörspiel, langsames Holen: Ton, Ring „lädt“, Start mit 45 s Polster (Rev. 6; vorher nach dem ersten Track); Track-Ende vor dem nächsten Track: bis 5 s still weiter (Ring „spielt“), danach Ton und weiter mit Polster. Tests dazu: `start-polster.md` 9.
 - **Am Pi (Abnahme):** über den Hotspot (Relais) messen, wie lange vom Auflegen bis zum ersten Ton des Hörspiels vergeht.
 
 ## 12. Risiken und offene Punkte
