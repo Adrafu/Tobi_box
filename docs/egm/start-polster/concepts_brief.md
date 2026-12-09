@@ -36,10 +36,29 @@ Tobias (09.12.): Schneller Start soll **bei allen Folgen und Serien** funktionie
 - Unter 30 s über den Hotspot schafft eine Datei nur bis etwa **15 MB** (rund 20 s Holen plus Aufbau und Einlesen).
   Damit liegen zwei Gruppen über dem Ziel: Ordner-Folgen mit großem ersten Track (S3-B10) und Einzeldateien zwischen etwa 15 und 20 MB (unter der Grenze für Box-Kopien).
 
+## Messung F1 (09.12., Box 1 über den Hotspot, `box/tools/messung_erste_tracks.py`)
+
+| Was | Zahl |
+|---|---|
+| Ordner-Folgen auf dem NAS | 636 |
+| erster Track über 5 / 10 / 15 / 25 MB | 391 / 174 / **115** / 55 |
+| Median erster Track | 7,05 MB |
+| größte erste Tracks | 106, 105, 103, 77 MB (vier Folgen), dann 58 MB abwärts |
+| Einzeldatei-Folgen | 168, davon **90 über 15 MB** (Box-Kopien ab 20 MB heute: 89) |
+| sehr kleine erste Tracks (unter 0,5 MB, etwa 30 s) | etwa 15 Folgen, z. B. „Ostwind“ (0,35 MB, 50 Tracks) |
+
+Folgerungen der PL:
+
+- Über den Hotspot schafft ein erster Track bis etwa 15 MB den Start unter 30 s. **115 Ordner-Folgen (18 %)** liegen darüber. Sie brauchen eine Box-Kopie (Q3).
+- Zwischen 15 und 20 MB liegt nur **etwa eine** Einzeldatei. Die Grenze für Box-Kopien auf 15 MB zu senken kostet fast nichts und gibt eine einheitliche Regel
+  für Einzeldateien und Ordner-Folgen (Q4, Vorschlag).
+- Gezählt ist nur der **erste** Track. Startet ein Lesezeichen in einem späteren großen Track, gilt dasselbe Problem. Wie viele Ordner-Folgen irgendeinen Track
+  über 15 MB haben, ist noch nicht gezählt (F1b, Werkzeug erweitern).
+
 ## Fakten, die noch fehlen
 
-- **F1 Größe der ersten Tracks:** wie viele Ordner-Folgen auf dem NAS einen ersten Track über 5, 10, 15 und 25 MB haben, und wie viele Einzeldateien zwischen
-  15 und 20 MB liegen. Messung über die Box (`rsync --list-only`, Werkzeug `box/tools/messung_erste_tracks.py`, in Arbeit).
+- **F1 Größe der ersten Tracks:** erledigt, siehe oben.
+- **F1b Größter Track je Ordner-Folge:** wie viele Ordner-Folgen irgendeinen Track über 15 MB haben.
 - **F2 Kurze Tracks:** wie viele Ordner-Folgen mit sehr kurzen Tracks (unter 30 s) beginnen, also wo das Polster mehr als einen Track braucht.
 
 ## Fragen an Tobias
