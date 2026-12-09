@@ -1,6 +1,6 @@
 # Start mit Polster und leise Lücken: Concepts Brief (Brainstorm)
 
-Stand 09.12. · Status: **Brainstorm läuft, Q1 bis Q4 beantwortet, Q5 und Messung F1/F2 offen** · EGM-Schritt 1
+Stand 09.12. · Status: **Brainstorm läuft, Q1 bis Q5 beantwortet, Messung F1/F2 offen** · EGM-Schritt 1
 
 ## Anlass
 
@@ -17,7 +17,7 @@ Tobias (09.12.): Schneller Start soll **bei allen Folgen und Serien** funktionie
 ## Entscheidungen von Tobias (09.12.)
 
 - **A Leise kurze Lücken:** Fehlt mitten in einer Folge der nächste Track noch, wartet die Box zuerst still. Den Ton `holen` gibt es erst nach **etwa 3 s** Warten.
-  Kürzere Lücken bleiben still.
+  Kürzere Lücken bleiben still. **Präzisiert mit Q5 (09.12.): 5 s.**
 - **C Start mit Polster:** Die Box startet ein Hörspiel, das sie gerade holt, erst, wenn ein **Polster von etwa 30 bis 60 s Spielzeit** da ist, nicht schon nach
   dem ersten Track.
 
@@ -50,7 +50,7 @@ Tobias (09.12.): Schneller Start soll **bei allen Folgen und Serien** funktionie
 | Q2 | **Polster auch nach einer Lücke?** Wenn die Box doch einmal mitten in der Folge warten musste (länger als 3 s): erst weiter, wenn wieder ein Polster da ist, oder sofort, wenn der nächste Track da ist? | **Wieder mit Polster** (09.12.): weiter erst, wenn wieder 45 s da sind (oder der Rest der Folge ganz da ist). |
 | Q3 | **Große erste Tracks (S3-B10):** Wie sollen Ordner-Folgen mit großem ersten Track schnell starten? Vorschlag der PL: Auch sie bekommen eine Box-Kopie in Stücken (Schneller Start ausgeweitet), sobald ein Track über einer Grenze liegt. Andere Wege: nur den ersten Track teilen, oder akzeptieren, dass sie langsamer starten. | **Box-Kopie auch für sie** (09.12.). Grenze nach Messung F1. |
 | Q4 | **Einzeldateien zwischen etwa 15 und 20 MB:** Grenze für Box-Kopien senken (zum Beispiel auf 10 MB), damit auch sie unter 30 s starten? | **Nach Messung festlegen** (09.12.): PL schlägt nach F1 eine Grenze vor. |
-| Q5 | **Ring und Ton im stillen Warten:** In den ersten 3 s einer Lücke bleibt alles wie beim Spielen (kein Ton, Ring unverändert)? Nach 3 s Ton `holen` und Ring „lädt“ wie heute? | offen |
+| Q5 | **Ring und Ton im stillen Warten:** In den ersten 3 s einer Lücke bleibt alles wie beim Spielen (kein Ton, Ring unverändert)? Nach 3 s Ton `holen` und Ring „lädt“ wie heute? | **Ja, aber 5 s statt 3 s** (09.12.): die ersten 5 s einer Lücke ganz unverändert, danach Ton `holen` und Ring „lädt“. Gilt damit auch für A. |
 
 ## Annahmen der Projektleitung (PL, 09.12.; im Review prüfen)
 
