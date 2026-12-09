@@ -201,6 +201,26 @@ test('statusSatz(): still mit den drei Gründen; herunterfahren geht vor; Akku f
   assert.equal(statusSatz({ ...b, zustand: 'herunterfahren', still: { grund: 'gesperrt' } }).satz, 'Box 1 geht gerade aus.');
 });
 
+test('Karte (Lücke ohne Netz): figur_liegt und still.grund luecke bis in den Satz; ältere Box ohne Feld', MIT_DOM, async () => {
+  const s = await geraete();
+  const send = (st, extra = {}) => sende(s, { ...box(s), anzeige: 'Küche', online: true, ...extra, status: { ...box(s).status, zustand: 'beendet', serie: null, folge: null, akku_prozent: 80, lader: false, ...st } });
+  await send({ figur_liegt: true });
+  assert.equal(satz(s), 'Küche: Die Folge ist zu Ende. Der Tobie liegt noch auf.');
+  await send({ zustand: 'gehalten', figur_liegt: true });
+  assert.equal(satz(s), 'Küche ist bereit. Ein Tobie liegt auf.');
+  await send({ zustand: 'gehalten' });
+  assert.equal(satz(s), 'Küche ist bereit.', 'ältere Box ohne Feld');
+  await send({ zustand: 'leer', figur_liegt: false });
+  assert.equal(satz(s), 'Küche ist bereit. Es liegt kein Tobie auf.');
+  await send({ figur_liegt: true, still: { grund: 'luecke' } });
+  assert.equal(satz(s), 'Küche: Ein Hörspiel wartet auf den Rest. Der Tobie kann liegen bleiben.');
+  await send({ figur_liegt: true, netz: 'offline', still: { grund: 'luecke' } });
+  assert.match(s.q('[data-nebentext]').textContent, /^Die Box ist gerade nicht im WLAN\. Akku 80 %\.$/);
+  await send({ figur_liegt: true, serie: { id: 's1', name: 'Die drei ???' }, still: { grund: 'luecke' } });
+  assert.equal(satz(s), 'Küche: „Die drei ???“ wartet auf den Rest. Der Tobie kann liegen bleiben.');
+  weg();
+});
+
 test('Karte: still + spielt/pausiert, zwei Boxen mit verschiedenen fehlenden Serien', MIT_DOM, async () => {
   const s = await geraete();
   const still = (id, st, zustand = 'leer') => sende(s, { ...box(s, id), online: true, status: { ...box(s, id).status, zustand, serie: null, folge: null, akku_prozent: 80, lader: false, still: st } });

@@ -236,6 +236,13 @@ export const STATUS = {
   still_gesperrt: '{anzeige}: Ein Tobie liegt auf, den die Box nicht lesen kann.',
   still_fehlt: '{anzeige}: „{serie}“ ist noch nicht auf der Box.',
   still_fehlt_ohne_serie: '{anzeige}: Ein Hörspiel ist noch nicht auf der Box.', // Name nicht in der eigenen Bibliothek
+  // Lücke ohne Netz (Design 6, Zeilen 3 bis 8): stilles Warten auf den Rest einer Folge; `figur_liegt` entscheidet über den Satz bei „bereit“
+  still_luecke: '{anzeige}: „{serie}“ wartet auf den Rest. Der Tobie kann liegen bleiben.',
+  still_luecke_ohne_serie: '{anzeige}: Ein Hörspiel wartet auf den Rest. Der Tobie kann liegen bleiben.',
+  luecke_nicht_im_wlan: 'Die Box ist gerade nicht im WLAN.',
+  beendet_liegt: '{anzeige}: Die Folge ist zu Ende. Der Tobie liegt noch auf.',
+  bereit_liegt: '{anzeige} ist bereit. Ein Tobie liegt auf.',
+  bereit_ohne_angabe: '{anzeige} ist bereit.', // ältere Box ohne `figur_liegt`
 };
 
 // Leere Zustände (Design 6.2): Bildbeschreibung, Satz, Knopf.
@@ -711,12 +718,13 @@ export function akkuArt(lader, laedt) {
 }
 
 // `status.still.grund` -> Schlüssel in STATUS; ein unbekannter Grund (neuere Box) ändert den Satz nicht
-const STILL_SAETZE = { ohne_zuordnung: 'still_ohne_zuordnung', gesperrt: 'still_gesperrt', fehlt: 'still_fehlt' };
+const STILL_SAETZE = { ohne_zuordnung: 'still_ohne_zuordnung', gesperrt: 'still_gesperrt', fehlt: 'still_fehlt', luecke: 'still_luecke' };
 
 // Satz, Nebentext und Warnung für eine Box-Karte (Design 5.1.1).
 // box: { anzeige, online (true|false|null), zustand, serie, folge, folge_nummer,
 //        akku_prozent, lader, laedt (true|false|null|fehlt), zeit_letzte_meldung, konfig_stand, abweichung_min,
-//        still ({ grund: 'ohne_zuordnung'|'gesperrt'|'fehlt' } oder fehlt; `serie` = Name aus der eigenen Bibliothek, sonst leer) }
+//        figur_liegt (true|false|fehlt), netz ('home'|'hotspot'|'offline'|fehlt),
+//        still ({ grund: 'ohne_zuordnung'|'gesperrt'|'fehlt'|'luecke' } oder fehlt; `serie` = Name aus der eigenen Bibliothek, sonst leer) }
 export function statusSatz(box = {}) {
   const anzeige = box.anzeige || DEFAULT.box;
   const serie = box.serie || '';
@@ -745,9 +753,11 @@ export function statusSatz(box = {}) {
     }
   } else if (box.zustand !== 'herunterfahren' && STILL_SAETZE[box.still?.grund]) {
     lage = 'still';
-    satz = box.still.grund === 'fehlt' && !serie
-      ? fuellen(STATUS.still_fehlt_ohne_serie, { anzeige })
-      : fuellen(STATUS[STILL_SAETZE[box.still.grund]], { anzeige, serie });
+    const grund = box.still.grund;
+    satz = (grund === 'fehlt' || grund === 'luecke') && !serie
+      ? fuellen(grund === 'luecke' ? STATUS.still_luecke_ohne_serie : STATUS.still_fehlt_ohne_serie, { anzeige })
+      : fuellen(STATUS[STILL_SAETZE[grund]], { anzeige, serie });
+    if (grund === 'luecke' && box.netz === 'offline') nebe.push(STATUS.luecke_nicht_im_wlan);
     nebe.push(akku(akkuSatz));
   } else if (box.zustand === 'spielt') {
     lage = 'spielt';
@@ -769,7 +779,10 @@ export function statusSatz(box = {}) {
     satz = fuellen(STATUS.herunterfahren, { anzeige });
   } else {
     lage = 'bereit';
-    satz = fuellen(STATUS.bereit, { anzeige });
+    const nachFolge = ['beendet', 'gehalten', 'unbekannt'].includes(box.zustand);
+    if (nachFolge && box.figur_liegt === true) satz = fuellen(box.zustand === 'beendet' ? STATUS.beendet_liegt : STATUS.bereit_liegt, { anzeige });
+    else if (nachFolge && (box.figur_liegt === undefined || box.figur_liegt === null)) satz = fuellen(STATUS.bereit_ohne_angabe, { anzeige });
+    else satz = fuellen(STATUS.bereit, { anzeige });
     nebe.push(akku(akkuSatz));
   }
 

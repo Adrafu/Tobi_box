@@ -151,10 +151,52 @@ test('Status: pausiert ohne Laden', () => {
   assert.equal(s.nebentext, 'Akku 80 %.');
 });
 
-test('Status: leer, beendet, gehalten und unbekannt sind „bereit“', () => {
-  for (const zustand of ['leer', 'beendet', 'gehalten', 'unbekannt']) {
-    assert.equal(statusSatz({ anzeige: 'Box 1', online: true, zustand }).satz, 'Box 1 ist bereit. Es liegt kein Tobie auf.');
+test('Status: leer und figur_liegt falsch sind „bereit. Es liegt kein Tobie auf.“ (Zeile 9)', () => {
+  const alt = 'Box 1 ist bereit. Es liegt kein Tobie auf.';
+  assert.equal(statusSatz({ anzeige: 'Box 1', online: true, zustand: 'leer' }).satz, alt);
+  assert.equal(statusSatz({ anzeige: 'Box 1', online: true, zustand: 'leer', figur_liegt: false }).satz, alt);
+  for (const zustand of ['beendet', 'gehalten', 'unbekannt']) {
+    assert.equal(statusSatz({ anzeige: 'Box 1', online: true, zustand, figur_liegt: false }).satz, alt);
   }
+  assert.equal(statusSatz({ anzeige: 'Box 1', online: true, zustand: 'leer', figur_liegt: true }).satz, alt, 'leer: figur_liegt wird nicht ausgewertet');
+});
+
+test('Status (Lücke ohne Netz, Zeilen 6 bis 8): beendet, gehalten, unbekannt je nach figur_liegt', () => {
+  const sz = (zustand, extra) => statusSatz({ anzeige: 'Box 1', online: true, zustand, ...extra });
+  assert.deepEqual(sz('beendet', { figur_liegt: true }), { lage: 'bereit', satz: 'Box 1: Die Folge ist zu Ende. Der Tobie liegt noch auf.', nebentext: '', warnung: false });
+  for (const zustand of ['gehalten', 'unbekannt']) assert.equal(sz(zustand, { figur_liegt: true }).satz, 'Box 1 ist bereit. Ein Tobie liegt auf.');
+  for (const zustand of ['beendet', 'gehalten', 'unbekannt']) {
+    assert.equal(sz(zustand).satz, 'Box 1 ist bereit.', 'ältere Box ohne Feld');
+    assert.equal(sz(zustand, { figur_liegt: null }).satz, 'Box 1 ist bereit.');
+  }
+  const w = sz('beendet', { figur_liegt: true, akku_prozent: 15, lader: false });
+  assert.equal(w.warnung, true, 'Akku-Warnung bleibt');
+  assert.equal(w.nebentext, 'Akku fast leer (15 %). Bitte laden.');
+});
+
+test('Status (Lücke ohne Netz, Zeile 3): still.grund luecke mit und ohne Serie, Nebentext offline, Akku', () => {
+  const b = { anzeige: 'Box 1', online: true, zustand: 'beendet', figur_liegt: true, still: { grund: 'luecke' }, akku_prozent: 80, lader: false };
+  assert.deepEqual(statusSatz({ ...b, serie: 'Lange Serie' }),
+    { lage: 'still', satz: 'Box 1: „Lange Serie“ wartet auf den Rest. Der Tobie kann liegen bleiben.', nebentext: 'Akku 80 %.', warnung: false });
+  assert.equal(statusSatz(b).satz, 'Box 1: Ein Hörspiel wartet auf den Rest. Der Tobie kann liegen bleiben.');
+  assert.equal(statusSatz({ ...b, serie: '' }).satz, 'Box 1: Ein Hörspiel wartet auf den Rest. Der Tobie kann liegen bleiben.');
+  assert.equal(statusSatz({ ...b, netz: 'offline' }).nebentext, 'Die Box ist gerade nicht im WLAN. Akku 80 %.');
+  for (const netz of ['home', 'hotspot', undefined]) assert.equal(statusSatz({ ...b, netz }).nebentext, 'Akku 80 %.');
+  const knapp = statusSatz({ ...b, netz: 'offline', akku_prozent: 15 });
+  assert.equal(knapp.nebentext, 'Die Box ist gerade nicht im WLAN. Akku fast leer (15 %). Bitte laden.');
+  assert.equal(knapp.warnung, true);
+  assert.equal(statusSatz({ ...b, figur_liegt: undefined }).satz, 'Box 1: Ein Hörspiel wartet auf den Rest. Der Tobie kann liegen bleiben.', 'unabhängig von figur_liegt');
+  assert.equal(statusSatz({ ...b, zustand: 'herunterfahren' }).satz, 'Box 1 geht gerade aus.', 'herunterfahren geht vor');
+  const off = statusSatz({ ...b, online: false, netz: 'offline' });
+  assert.equal(off.lage, 'offline', 'Zeile 2: offline wie heute');
+  assert.equal(off.satz, 'Box 1 ist aus oder nicht im WLAN.');
+});
+
+test('Status: unbekannter still.grund wird wie fehlendes still behandelt', () => {
+  const b = { anzeige: 'Box 1', online: true, zustand: 'beendet', figur_liegt: true, still: { grund: 'etwas_neues' } };
+  assert.equal(statusSatz(b).satz, 'Box 1: Die Folge ist zu Ende. Der Tobie liegt noch auf.');
+  assert.equal(statusSatz({ ...b, figur_liegt: undefined, still: undefined }).satz, 'Box 1 ist bereit.');
+  assert.equal(statusSatz({ ...b, zustand: 'spielt', serie: 'S', folge: 'F' }).lage, 'spielt');
 });
 
 test('Status: herunterfahren ohne Nebentext', () => {
