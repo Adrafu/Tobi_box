@@ -84,23 +84,53 @@ def test_hw1_gluehen_ist_am_echten_ring_sichtbar():
     assert led0[0] & 0x1F >= 1 and led0[2] >= 1  # Grünkanal leuchtet (Stufe >= 1, Farbwert >= 1)
 
 
-@pytest.mark.parametrize("wechsel", ["pause", "tobie", "track", "folge"])
-def test_hw1_wechsel_startet_das_helle_atmen_neu(wechsel):
+@pytest.mark.parametrize("wechsel", ["tobie", "folge", "serie_gleiche_folge"])
+def test_hw1_neue_folge_oder_neuer_tobie_startet_das_helle_atmen_neu(wechsel):
     lg = LedLogik()
     lg.beobachte(melden("spielt", serie_id="a", folge="f1", track=0), 0.0)
     assert lg.zustand(30.0) == led.LAEUFT_GLUEHEN
-    if wechsel == "pause":
-        lg.beobachte(melden("pausiert", serie_id="a", folge="f1", track=0), 30.0)
-        lg.beobachte(melden("spielt", serie_id="a", folge="f1", track=0), 40.0)
-        jetzt = 40.0
-    else:
-        neu = {"tobie": dict(serie_id="b", folge="f1", track=0), "track": dict(serie_id="a", folge="f1", track=1),
-               "folge": dict(serie_id="a", folge="f2", track=0)}[wechsel]
-        lg.beobachte(melden("spielt", **neu), 40.0)
-        jetzt = 40.0
-    assert lg.zustand(jetzt + 0.1) == led.LAEUFT
-    assert lg.zustand(jetzt + led.LAEUFT_ANZEIGE_S - 0.1) == led.LAEUFT
-    assert lg.zustand(jetzt + led.LAEUFT_ANZEIGE_S + 0.1) == led.LAEUFT_GLUEHEN
+    neu = {"tobie": dict(serie_id="b", folge="f1", track=0), "folge": dict(serie_id="a", folge="f2", track=0),
+           "serie_gleiche_folge": dict(serie_id="c", folge="f1", track=0)}[wechsel]
+    lg.beobachte(melden("spielt", **neu), 40.0)
+    assert lg.zustand(40.1) == led.LAEUFT
+    assert lg.zustand(40.0 + led.LAEUFT_ANZEIGE_S - 0.1) == led.LAEUFT
+    assert lg.zustand(40.0 + led.LAEUFT_ANZEIGE_S + 0.1) == led.LAEUFT_GLUEHEN
+
+
+@pytest.mark.parametrize("wechsel", ["track", "weiter_track_null", "kapitel_folge_none"])
+def test_hw1_trackwechsel_in_derselben_folge_startet_kein_neues_atmen(wechsel):
+    folge = None if wechsel == "kapitel_folge_none" else "f1"
+    lg = LedLogik()
+    lg.beobachte(melden("spielt", serie_id="a", folge=folge, track=0), 0.0)
+    assert lg.zustand(30.0) == led.LAEUFT_GLUEHEN
+    lg.beobachte(melden("spielt", serie_id="a", folge=folge, track=5 if wechsel != "weiter_track_null" else None), 40.0)
+    assert lg.zustand(40.1) == led.LAEUFT_GLUEHEN
+
+
+def test_hw1_pause_und_fortsetzen_startet_das_atmen():
+    lg = LedLogik()
+    lg.beobachte(melden("spielt", serie_id="a", folge="f1", track=0), 0.0)
+    lg.beobachte(melden("pausiert", serie_id="a", folge="f1", track=0), 30.0)
+    lg.beobachte(melden("spielt", serie_id="a", folge="f1", track=0), 40.0)
+    assert lg.zustand(40.1) == led.LAEUFT
+    assert lg.zustand(40.0 + led.LAEUFT_ANZEIGE_S + 0.1) == led.LAEUFT_GLUEHEN
+    # auch wenn die Pause kurz nach dem Start kam
+    lg2 = LedLogik()
+    lg2.beobachte(melden("spielt", serie_id="a", folge="f1", track=0), 0.0)
+    lg2.beobachte(melden("pausiert", serie_id="a", folge="f1", track=0), 3.0)
+    lg2.beobachte(melden("spielt", serie_id="a", folge="f1", track=0), 4.0)
+    assert lg2.zustand(4.1) == led.LAEUFT
+    assert lg2.zustand(4.0 + led.LAEUFT_ANZEIGE_S - 0.1) == led.LAEUFT
+
+
+def test_hw1_abheben_und_wiederauflegen_desselben_tobies_startet_das_atmen():
+    lg = LedLogik()
+    lg.beobachte(melden("spielt", serie_id="a", folge="f1", track=0, figur_liegt=True), 0.0)
+    assert lg.zustand(30.0) == led.LAEUFT_GLUEHEN
+    lg.beobachte(melden("pausiert", serie_id="a", folge="f1", track=0, figur_liegt=False), 30.0)
+    lg.beobachte(melden("spielt", serie_id="a", folge="f1", track=0, figur_liegt=True), 40.0)
+    assert lg.zustand(40.1) == led.LAEUFT
+    assert lg.zustand(40.0 + led.LAEUFT_ANZEIGE_S + 0.1) == led.LAEUFT_GLUEHEN
 
 
 def test_hw1_wiederholte_meldung_startet_die_10_s_nicht_neu():

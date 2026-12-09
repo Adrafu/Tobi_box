@@ -57,7 +57,7 @@ AKKU_ENTPRELL_S = 1.0  # eine zweite Anforderung der Akku-Anzeige so kurz nach d
 ATMEN_S = 6.0  # Periode beim Atmen (läuft)
 # HW1 (11.11.): Beim Start der Wiedergabe und bei jedem Wechsel (neuer Tobie, Weiter/Zurück, Fortsetzen nach Pause) atmet der Ring grün wie bisher,
 # nach ``LAEUFT_ANZEIGE_S`` geht er (Überblendung ``UEBERGANG_S``) in ein schwaches Glühen über: spart Strom am echten Ring und stört beim Hören nicht.
-LAEUFT_ANZEIGE_S = 10.0  # so lange atmet „läuft“ nach Start oder Wechsel hell (12 bis 25 %), danach Glühen
+LAEUFT_ANZEIGE_S = 10.0  # so lange atmet „läuft“ nach Auflegen, neuer Folge oder Fortsetzen hell (12 bis 25 %), danach Glühen
 LAEUFT_GLUEHEN_HELL_MIN = 2.0  # Prozent, unterer Punkt des Glühens (über Farbwerte am echten Ring sichtbar, ``apa102_rahmen``)
 LAEUFT_GLUEHEN_HELL_MAX = 3.0  # Prozent, oberer Punkt
 LAEUFT_GLUEHEN_S = 8.0  # Periode des Glühens (langsamer als das Atmen)
@@ -331,8 +331,8 @@ class LedLogik:
     Entscheidung X (11.11.): Wo der Ring sonst „aus“ wäre, zeigt er am Strom bei nicht vollem Akku dauernd den Füllstand (``LADEN``, blau,
     ``LADEN_HELL`` oder in „leiser“/„stumm“ ``LADEN_HELL_RUHE``); alles Folgende hat Vorrang. Beim Herunterfahren bleibt er aus.
 
-    HW1 (11.11.): „läuft“ ist nach Start der Wiedergabe oder einem Wechsel (neuer Tobie, Weiter/Zurück, Fortsetzen nach Pause) ``LAEUFT_ANZEIGE_S`` lang
-    das helle grüne Atmen, danach ``LAEUFT_GLUEHEN`` (schwaches Glühen, weich überblendet). Gute Nacht, Lernmodus, „stumm“ und Akku-Anzeigen gehen vor.
+    HW1 (11.11., geändert 09.12.): „läuft“ ist nach dem Auflegen eines Tobies oder einer neuen Folge oder dem Fortsetzen nach einer Pause ``LAEUFT_ANZEIGE_S`` lang
+    das helle grüne Atmen (nicht bei Track-/Stückwechsel in derselben Folge), danach ``LAEUFT_GLUEHEN`` (schwaches Glühen, weich überblendet). Gute Nacht, Lernmodus, „stumm“ und Akku-Anzeigen gehen vor.
 
     Rangfolge (oben gewinnt): Aufwachen, Akku (Tiefstand oder Anzeige), unbekannte Karte
     (Blinken beim Auflegen eines unbekannten Tobies, ``BLINK_UNBEKANNT_ANZEIGE_S`` lang), Leser unterbrochen (Sitzung „unbekannt“,
@@ -367,7 +367,9 @@ class LedLogik:
         self._akku_bis: float | None = None
         self._unbekannt_ab: float | None = None  # ein unbekannter Tobie wurde aufgelegt: Magenta blinkt ab diesem Zeitpunkt
         self._pause_ab: float | None = None  # Entscheidung V: Beginn der Pause-Anzeige
-        self._laeuft_ab: float | None = None  # HW1: Beginn des hellen Atmens (Start der Wiedergabe oder Wechsel)
+        self._laeuft_ab: float | None = None  # HW1: Beginn des hellen Atmens (Auflegen eines Tobies oder neue Folge)
+        self._atem_folge: tuple[str | None, str | None] | None = None  # (serie_id, folge) des letzten hellen Atmens
+        self._abgehoben: bool = False  # seit dem letzten Atmen wurde ein Tobie abgehoben
         self._stumm_ab: float | None = None  # Entscheidung U: Beginn der dunkelroten Anzeige unter „stumm“
         self.ausblenden_faktor: float | None = None  # Gute Nacht: 1 bis 0 während des Ausblendens, sonst ``None``
 
@@ -507,18 +509,22 @@ class LedLogik:
             self._pause_ab = ab
 
     def _laeuft_pruefen(self, alt: ev.ZustandMelden | None, neu: ev.ZustandMelden, jetzt_mono: float) -> None:
-        """HW1: Die 10 s des hellen Atmens beginnen, wenn die Sitzung zu ``spielt`` wechselt (Start, Fortsetzen) oder beim Spielen Serie, Folge oder
-        Track wechseln (neuer Tobie, Weiter, Zurück, nächste Folge); eine wiederholte Meldung startet sie nicht neu."""
+        """HW1 (geändert 09.12.): Die 10 s des hellen Atmens beginnen beim Auflegen eines Tobies (auch wenn derselbe abgehoben und wieder aufgelegt wird),
+        bei einer neuen Folge (``serie_id`` oder ``folge`` ändert sich) und beim Fortsetzen nach einer Pause. Track-, Kapitel- und Stückwechsel
+        und Weiter/Zurück in derselben Folge sowie die stille Frist starten es nicht. Eine wiederholte Meldung startet es nicht neu."""
+        if alt is not None and alt.figur_liegt and not neu.figur_liegt:
+            self._abgehoben = True  # der Tobie wurde abgehoben: das nächste Spielen ist ein neues Auflegen
         if not self._laeuft(neu):
             self._laeuft_ab = None
             return
-        # die stille Frist am Ende und der Weg zurück zum Spielen (der Zeiger steht auf dem fehlenden Track) starten das Atmen nicht neu (Start mit Polster 4.2, CP-5)
-        gleich = (alt.serie_id, alt.folge, alt.track) == (neu.serie_id, neu.folge, neu.track) if alt is not None else False
-        if alt is None or not self._laeuft(alt) or not (gleich or neu.leise_luecke or alt.leise_luecke):
+        folge = (neu.serie_id, neu.folge)
+        if self._atem_folge is None or folge != self._atem_folge or self._abgehoben or alt is None or not self._laeuft(alt):
             ab = jetzt_mono
             if self._aufwachen_ab is not None:
                 ab = max(ab, self._aufwachen_ab + AUFWACHEN_S)  # erst das Lauflicht des Aufwachens
             self._laeuft_ab = ab
+            self._atem_folge = folge
+            self._abgehoben = False
 
     @staticmethod
     def _wegen_stumm(m: ev.ZustandMelden | None) -> bool:

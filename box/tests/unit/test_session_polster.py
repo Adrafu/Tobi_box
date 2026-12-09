@@ -330,6 +330,24 @@ def test_ring_zeigt_in_der_stillen_frist_spielt_danach_laedt():
     assert lg2.zustand(1.0) == led.PAUSE  # ohne ``leise_luecke`` bleibt es die Pause-Anzeige
 
 
+def test_ring_box_kopie_stueckwechsel_startet_kein_neues_atmen():
+    from tobibox.led import LedLogik
+
+    def melden(**kw):
+        felder = dict(sitzung="spielt", strom="aktiv", serie_id="po", lernmodus=False, ruhe="normal", gute_nacht="aus", figur_liegt=True, folge="f1", track=0)
+        felder.update(kw)
+        return ev.ZustandMelden(**felder)
+
+    lg = LedLogik()
+    lg.beobachte(melden(), 0.0)
+    assert lg.zustand(1.0) == led.LAEUFT
+    assert lg.zustand(30.0) == led.LAEUFT_GLUEHEN
+    lg.beobachte(melden(track=1), 40.0)  # nächstes Stück der Box-Kopie (gleiche Folge)
+    assert lg.zustand(40.1) == led.LAEUFT_GLUEHEN
+    lg.beobachte(melden(folge="f2", track=0), 50.0)  # neue Folge: das helle Atmen beginnt
+    assert lg.zustand(50.1) == led.LAEUFT
+
+
 def test_core_meldet_leise_luecke_im_zustand_melden():
     from conftest import KernHarnisch
 

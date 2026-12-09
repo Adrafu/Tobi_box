@@ -984,8 +984,8 @@ Zustände, Übergänge und Konflikte: siehe „Kern-Zustände“.
         auch der Lernmodus bleibt blau. Es gibt keinen Dimm-Faktor 0,4 mehr; er ersetzt den Vorschlag von AP 4.8. `led` erkennt beides aus `ZustandMelden`
         (`ruhe` = `stumm` und Sitzung `spielt` oder `gehalten` neu); der Übergang `spielt` zu `gehalten` startet die 5 s nicht neu, Abheben und erneutes Auflegen schon.
         Keine neue Schnittstelle des Kerns.
-    *   **Läuft: nach 10 s schwaches Glühen (HW1, 11.11.):** Beim Start der Wiedergabe und bei jedem Wechsel (neuer Tobie, Weiter, Zurück, nächste Folge, Fortsetzen nach einer Pause)
-        atmet der Ring wie bisher grün (12 bis 25 %, 6 s). Nach **10 s** (`LAEUFT_ANZEIGE_S`) blendet er in `UEBERGANG_S` (0,5 s, die vorhandene Überblendung) in das **Glühen** über
+    *   **Läuft: nach 10 s schwaches Glühen (HW1, 11.11.):** **Geändert 09.12. (Tobias):** Nur beim Auflegen eines Tobies, bei einer **neuen Folge** (nächste Folge von selbst, „Vor“/„Zurück“ in eine andere Folge) und beim Fortsetzen nach einer Pause
+        atmet der Ring wie bisher grün; **nicht** bei einem Track-, Kapitel- oder Stückwechsel und nicht bei „Vor“/„Zurück“ in derselben Folge. Bisher: bei jedem Wechsel (neuer Tobie, Weiter, Zurück, nächste Folge, Fortsetzen nach einer Pause). Er atmet (12 bis 25 %, 6 s). Nach **10 s** (`LAEUFT_ANZEIGE_S`) blendet er in `UEBERGANG_S` (0,5 s, die vorhandene Überblendung) in das **Glühen** über
         (Zustandsname `laeuft_gluehen`, grün, weiter langsam atmend, Periode 8 s `LAEUFT_GLUEHEN_S`, 2 bis 3 % `LAEUFT_GLUEHEN_HELL_MIN`/`_MAX`; am echten Ring über die Farbwerte sichtbar,
         siehe „Hinweis zur Hardware“). Die 10 s beginnen, wenn die Sitzung zu `spielt` wechselt oder sich beim Spielen Serie, Folge oder Track ändern (`ZustandMelden`); eine wiederholte
         Meldung startet sie nicht neu. Gute Nacht, Lernmodus, „stumm“, Leise-Zeiten und die Akku-Anzeigen behalten ihre Regeln und ihren Vorrang (das Glühen gilt nur dort, wo vorher „läuft“ stand).
