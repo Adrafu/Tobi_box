@@ -101,9 +101,53 @@ def test_leere_quelle():
     assert "Median erster Track: -" in met.zusammenfassung(erg)
 
 
-def test_tabelle_hat_die_vier_spalten():
+def test_tabelle_hat_die_fuenf_spalten():
     d = liste(("Serie/Folge/1.mp3", 2 * MB), ("Serie/Folge/2.mp3", 3 * MB))
     kopf, zeile = met.tabelle(met.auswerten(d))
-    assert kopf == "erster Track MB | Tracks | Folge gesamt MB | Serie / Folge"
+    assert kopf == "erster Track MB | groesster Track MB | Tracks | Folge gesamt MB | Serie / Folge"
     assert zeile.endswith("| Serie / Folge")
-    assert "2.00" in zeile and "5.00" in zeile
+    assert "2.00" in zeile and "3.00" in zeile and "5.00" in zeile
+
+
+def test_groesster_track_ist_der_groesste_nicht_der_erste():
+    d = liste(("Serie/Folge/1.mp3", 2 * MB), ("Serie/Folge/2.mp3", 9 * MB), ("Serie/Folge/3.mp3", 4 * MB))
+    f = met.auswerten(d).folgen[0]
+    assert f.erste_bytes == 2 * MB
+    assert f.groesste_bytes == 9 * MB
+
+
+def test_zusammenfassung_any_track_schwellen_und_tracks_ueber_15():
+    d = liste(
+        ("A/f1/1.mp3", 3 * MB), ("A/f1/2.mp3", 4 * MB),  # A: kein Track > 5
+        ("B/f1/1.mp3", 2 * MB), ("B/f1/2.mp3", 12 * MB),  # B: größter 12 -> > 5, > 10
+        ("C/f1/1.mp3", 6 * MB), ("C/f1/2.mp3", 16 * MB), ("C/f1/3.mp3", 26 * MB),  # C: 16 und 26 > 15 -> > 25 auch
+        ("D/f1/1.mp3", 30 * MB), ("D/f1/2.mp3", 1 * MB),  # D: erster Track klein, größter 30 -> alle Schwellen
+    )
+    erg = met.auswerten(d)
+    zeilen = met.zusammenfassung(erg)
+    assert "  mit mindestens einem Track > 5 MB: 3" in zeilen  # B, C, D
+    assert "  mit mindestens einem Track > 10 MB: 3" in zeilen  # B, C, D (B: 12 > 10)
+    assert "  mit mindestens einem Track > 15 MB: 2" in zeilen  # C, D
+    assert "  mit mindestens einem Track > 25 MB: 2" in zeilen  # C, D
+    # über 15 MB: C 16 und 26, D 30 -> 3 Tracks
+    assert "Tracks über 15 MB (alle Ordner-Folgen zusammen): 3" in zeilen
+    # die Zählung über den ersten Track bleibt unverändert
+    assert "  erster Track > 5 MB: 2" in zeilen  # C (6 MB) und D (30 MB)
+
+
+def test_nur_zusammenfassung_ohne_tabelle(monkeypatch, capsys):
+    d = liste(("Serie/Folge/1.mp3", 20 * MB), ("Serie/Folge/2.mp3", 1 * MB))
+
+    async def quelle(_k_sync, _wurzel):
+        return d
+
+    monkeypatch.setattr(met, "liste_quelle", quelle)
+    monkeypatch.setattr(met.konfig_modul, "lade", lambda _pfad: type("K", (), {"sync": object()})())
+    assert met.main(["--config", "x.toml", "--nur-zusammenfassung"]) == 0
+    aus = capsys.readouterr().out
+    assert "erster Track MB |" not in aus
+    assert "Ordner-Folgen: 1" in aus
+    assert "Tracks über 15 MB (alle Ordner-Folgen zusammen): 1" in aus
+
+    assert met.main(["--config", "x.toml"]) == 0
+    assert "erster Track MB | groesster Track MB" in capsys.readouterr().out

@@ -16,6 +16,8 @@ Die Ausgabe nennt nur Serien- und Folgennamen und Zahlen. Passwörter, Hostnamen
 MB heißt hier 1.000.000 Bytes (wie in ``messung_f4.py``).
 
 Optional ``--csv PFAD``: schreibt die Tabelle der Ordner-Folgen zusätzlich als CSV (UTF-8, Trennzeichen Komma).
+Die Tabelle zeigt auch den größten Track je Folge. Die Zusammenfassung zählt, wie viele Folgen einen Track über 5/10/15/25 MB haben
+und wie viele Tracks insgesamt über 15 MB sind. Optional ``--nur-zusammenfassung``: nur die Zusammenfassung, ohne Tabelle.
 """
 
 from __future__ import annotations
@@ -43,6 +45,7 @@ from tobibox.sync import Sync, pruefe_rsync  # noqa: E402
 MB = 1_000_000
 SCHWELLEN_MB = (5, 10, 15, 25)
 EINZEL_SCHWELLE_MB = 15
+TRACK_SCHWELLE_MB = 15  # Zählung „Tracks über 15 MB“ in den Ordner-Folgen
 
 
 @dataclass(frozen=True)
@@ -52,7 +55,9 @@ class Folge:
     tracks: int
     erster_track: str  # nur intern (Sortierung); wird nicht ausgegeben
     erste_bytes: int
+    groesste_bytes: int
     gesamt_bytes: int
+    tracks_ueber_schwelle: int  # Anzahl der Tracks dieser Folge über TRACK_SCHWELLE_MB
 
 
 @dataclass(frozen=True)
@@ -92,6 +97,7 @@ def auswerten(dateien: Mapping[str, int]) -> Ergebnis:
         if not tracks:
             continue
         namen = sortiere_natuerlich(list(tracks))
+        groessen = list(tracks.values())
         folgen.append(
             Folge(
                 serie=serie,
@@ -99,7 +105,9 @@ def auswerten(dateien: Mapping[str, int]) -> Ergebnis:
                 tracks=len(namen),
                 erster_track=namen[0],
                 erste_bytes=tracks[namen[0]],
-                gesamt_bytes=sum(tracks.values()),
+                groesste_bytes=max(groessen),
+                gesamt_bytes=sum(groessen),
+                tracks_ueber_schwelle=sum(1 for g in groessen if g > TRACK_SCHWELLE_MB * MB),
             )
         )
     folgen.sort(key=lambda f: (-f.erste_bytes, natuerlicher_schluessel(f.serie), natuerlicher_schluessel(f.folge)))
@@ -118,6 +126,11 @@ def zusammenfassung(erg: Ergebnis) -> list[str]:
         zeilen.append(f"Median erster Track: {median:.2f} MB")
     else:
         zeilen.append("Median erster Track: -")
+    for schwelle in SCHWELLEN_MB:
+        anzahl = sum(1 for f in erg.folgen if f.groesste_bytes > schwelle * MB)
+        zeilen.append(f"  mit mindestens einem Track > {schwelle} MB: {anzahl}")
+    gross_tracks = sum(f.tracks_ueber_schwelle for f in erg.folgen)
+    zeilen.append(f"Tracks über {TRACK_SCHWELLE_MB} MB (alle Ordner-Folgen zusammen): {gross_tracks}")
     zeilen.append("")
     zeilen.append(f"Einzeldatei-Folgen (<serie>/<datei>.mp3): {len(erg.einzel)}")
     gross = sum(1 for e in erg.einzel if e.bytes > EINZEL_SCHWELLE_MB * MB)
@@ -126,19 +139,23 @@ def zusammenfassung(erg: Ergebnis) -> list[str]:
 
 
 def tabelle(erg: Ergebnis) -> list[str]:
-    """Die Tabelle: erster Track MB | Tracks | Folge gesamt MB | Serie / Folge (absteigend nach erstem Track)."""
-    zeilen = ["erster Track MB | Tracks | Folge gesamt MB | Serie / Folge"]
+    """Die Tabelle: erster Track MB | größter Track MB | Tracks | Folge gesamt MB | Serie / Folge (absteigend nach erstem Track)."""
+    zeilen = ["erster Track MB | groesster Track MB | Tracks | Folge gesamt MB | Serie / Folge"]
     for f in erg.folgen:
-        zeilen.append(f"{f.erste_bytes / MB:>13.2f} | {f.tracks:>6} | {f.gesamt_bytes / MB:>16.2f} | {f.serie} / {f.folge}")
+        zeilen.append(
+            f"{f.erste_bytes / MB:>13.2f} | {f.groesste_bytes / MB:>18.2f} | {f.tracks:>6} | {f.gesamt_bytes / MB:>16.2f} | {f.serie} / {f.folge}"
+        )
     return zeilen
 
 
 def csv_schreiben(pfad: Path, erg: Ergebnis) -> None:
     with open(pfad, "w", encoding="utf-8", newline="") as fh:
         schreiber = csv.writer(fh)
-        schreiber.writerow(["erster_track_mb", "tracks", "folge_gesamt_mb", "serie", "folge"])
+        schreiber.writerow(["erster_track_mb", "groesster_track_mb", "tracks", "folge_gesamt_mb", "serie", "folge"])
         for f in erg.folgen:
-            schreiber.writerow([f"{f.erste_bytes / MB:.2f}", f.tracks, f"{f.gesamt_bytes / MB:.2f}", f.serie, f.folge])
+            schreiber.writerow(
+                [f"{f.erste_bytes / MB:.2f}", f"{f.groesste_bytes / MB:.2f}", f.tracks, f"{f.gesamt_bytes / MB:.2f}", f.serie, f.folge]
+            )
 
 
 async def liste_quelle(k_sync, wurzel: Path) -> dict[str, int]:
@@ -167,6 +184,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="tobibox.toml (sonst $TOBIBOX_CONFIG)",
     )
     p.add_argument("--csv", metavar="PFAD", help="zusätzlich die Tabelle der Ordner-Folgen als CSV in diese Datei schreiben")
+    p.add_argument("--nur-zusammenfassung", action="store_true", help="nur die Zusammenfassung ausgeben, ohne die (lange) Tabelle")
     args = p.parse_args(argv)
     wurzel = Path(tempfile.mkdtemp(prefix="messung-erste-tracks-"))
     try:
@@ -176,8 +194,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 2
         dateien = asyncio.run(liste_quelle(k.sync, wurzel))
         erg = auswerten(dateien)
-        print("\n".join(tabelle(erg)))
-        print()
+        if not args.nur_zusammenfassung:
+            print("\n".join(tabelle(erg)))
+            print()
         print("\n".join(zusammenfassung(erg)))
         if args.csv:
             csv_schreiben(Path(args.csv), erg)
