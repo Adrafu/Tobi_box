@@ -6,6 +6,8 @@
 *   **Gilt für:** Modul `ha` des Box-Dienstes und `mqtt.py` der
     HA-Integration `tobibox`. Schemas der Inhalte: `data-model.md`. Ereignisse
     und Befehle im Kern: `core-interface.md`.
+*   **Änderung 09.12. (Lücke ohne Netz, Paket N0; Grundlage `docs/designs/luecke-ohne-netz.md` Rev. 2, Abschnitt 7; von Tobias freigegeben am 09.12.; additiv, `v` bleibt 1):**
+    Neu sind das optionale Statusfeld `figur_liegt` (3.3) und der Grund `luecke` in `still` (3.3): Ein Tobie liegt, dem Hörspiel fehlt ein Teil, und die Box wartet ohne Holen (stilles Warten, `zustand` `beendet`). Eine ältere HA ignoriert beides (Abschnitt 8). **Einspielen: HA zuerst, dann die Box** (Design E8); sonst zeigt eine ältere HA im stillen Warten „Es liegt kein Tobie auf.“
 *   **Änderung 07.12. (Schneller Start, Paket S0; Grundlage `docs/designs/schneller-start.md` Rev. 3.1, Abschnitte 5.1, 5.7, 7; von Tobias freigegeben am 07.12.; additiv, `v` bleibt 1):**
     Neu sind: das optionale Feld `kopien` je Eintrag von `tobibox/auswahl` (3.9) mit Prüfregel, `bytes`, `auswahl_id` und der Regel zum Bündeln; der Wert `boxkopie` in `status.box_faehig` (3.3; **einziger Weg**, die Fähigkeit zu erkennen, keine Versionsprüfung); `status.folge.track` ist bei einer Folge aus Stücken die Nummer des Stücks (3.3). Eine Box ohne diese Änderung kennt `kopien` nicht und ignoriert es (Abschnitt 8): Sie holt dann das Original und die `.box`-Ordner, deshalb baut HA Kopien und nimmt Folgen **neu** in `kopien` auf, erst wenn mindestens eine Box `boxkopie` meldet (nur fürs Neu-Anlegen; das Entfernen aus `kopien` hängt nie davon ab, P21) (Betriebsregel: `docs/betrieb/box-kopien.md`).
 *   **Änderung 04.12. (Ohne Überraschung, Ü-0; Grundlage `docs/designs/ohne-ueberraschung.md` Rev. 3.1, Abschnitte 6 und 7; von Tobias freigegeben am 04.12.; additiv, `v` bleibt 1):**
@@ -184,7 +186,7 @@ und woher jedes Feld stammt (einschließlich der Abbildung von `leser`), steht i
 |---|---|---|
 | `v` | int | `1` |
 | `ts` | string | Zeitpunkt der Nachricht (Wanduhr der Box) |
-| `zustand` | string | Zustand der Wiedergabe-Sitzung: `leer`, `spielt`, `pausiert`, `beendet`, `gehalten`, `unbekannt`; während des Herunterfahrens `herunterfahren` |
+| `zustand` | string | Zustand der Wiedergabe-Sitzung: `leer`, `spielt`, `pausiert`, `beendet`, `gehalten`, `unbekannt`; während des Herunterfahrens `herunterfahren`. **(Lücke ohne Netz, 09.12.)** `beendet` mit `still` (Grund `luecke`) ist das stille Warten: Die Box wartet am fehlenden Teil, ohne zu holen |
 | `lernmodus` | bool | Lernmodus aktiv |
 | `serie` | object oder `null` | aktuelle Serie `{"id": …, "name": …}`; `null`, wenn keine |
 | `folge` (optional) | object | aktuelle Folge `{"name": <Name der Folge>, "track": <int ab 0>}` (Entscheidung F, 05.11.); fehlt oder `null`, wenn keine Folge gewählt ist. Optionales Feld, `v` bleibt `1`. **(Schneller Start, 07.12.)** Bei einer Folge aus den Stücken einer Box-Kopie ist `track` die Nummer des **Stücks** (ab 0); `name` bleibt der Name der Folge (des Originals). HA zeigt den Track bei Einzeldateien nicht an |
@@ -209,7 +211,14 @@ und woher jedes Feld stammt (einschließlich der Abbildung von `leser`), steht i
 | `gehoert_verworfen` (optional, seit 16.11.) | int ≥ 0 | Gesamtzahl der gespielten Sitzungen, die die Box beim Überlauf ihres Puffers (500 Zeilen) verworfen hat (`data-model.md`, 1.6); wächst nur, geht mit dem Verlust der Puffer-Datei auf 0 zurück |
 | `ladeschutz` (optional, seit 02.12., Ladeschutz) | object | Echo des gültigen Solls und seiner Auswertung (Design 4.4): `soll` (`an`, `aus` oder `aus_bis`); `bis` (immer vorhanden; ganze Zahl, Unix-Sekunden, nur bei `aus_bis` vor dem Ablauf; sonst `null`, auch nach dem Ablauf und bei `an`/`aus`, damit der Vergleich in HA mit dem Soll `an` passt; PL, 02.12.); `abgelaufen` (bool; `true`, wenn `bis` erreicht ist, dann meldet die Box `soll` `an`); `an` (bool, ausgewertetes Soll nach 3.10 und der Notregel); `ist` (bool oder `null`, Meldung des PiSugar; `null` = unbekannt, am Mac oder bei der Notbremse); `notregel` (bool, `true`, solange die Notregel den Schutz aussetzt, Design 4.6). Alte Boxen senden das Feld nicht |
 | `laedt` (optional, seit 02.12., Ladeschutz) | bool oder `null` | Schätzung, ob der Akku gerade wirklich Strom bekommt (Design 4.5; der PiSugar meldet das nicht). `true` = lädt (Median der letzten 3 min mindestens 3 Punkte über dem von vor 15 min); `false` = lädt nicht (0 oder weniger; an der Grenze: Schutz an und Median mindestens 77 %, oder Schutz aus und Median mindestens 97 %); dazwischen bleibt der vorige Wert. `null` = kein Strom am Eingang oder noch keine 15 min Verlauf am Strom. Alte Boxen senden das Feld nicht |
-| `still` (optional, Ohne Überraschung, 04.12.) | object oder fehlt | Liegt ein Tobie still, ein Objekt `{"grund": …, "serie_id": …, "folge": …}`. `grund` ist `ohne_zuordnung` (Kennung gelesen, keine Zuordnung), `gesperrt` (Kennung nicht lesbar) oder `fehlt` (Zuordnung da, Hörspiel nicht auf der Box, Holen läuft nicht). `serie_id` und `folge` gibt es nur bei `fehlt`; `folge` ist bei einem Ziel `serie` `null`. Fehlt das Feld oder ist es `null`, liegt kein Tobie still. Additiv: Ältere HA ignoriert das Feld. HA sucht den Seriennamen in der eigenen Bibliothek |
+| `still` (optional, Ohne Überraschung, 04.12.) | object oder fehlt | Liegt ein Tobie still, ein Objekt `{"grund": …, "serie_id": …, "folge": …}`. `grund` ist `ohne_zuordnung` (Kennung gelesen, keine Zuordnung), `gesperrt` (Kennung nicht lesbar) oder `fehlt` (Zuordnung da, Hörspiel nicht auf der Box, Holen läuft nicht). `serie_id` und `folge` gibt es nur bei `fehlt`; `folge` ist bei einem Ziel `serie` `null`. Fehlt das Feld oder ist es `null`, liegt kein Tobie still. **(Lücke ohne Netz, 09.12.)** `grund` kann auch `luecke` sein: Ein Tobie liegt, dem Hörspiel fehlt ein Teil (der Track oder bei einem Serien-Tobie die nächste Folge), und die Box wartet ohne Holen. Bei `luecke` gibt es weder `serie_id` noch `folge`; den Namen der Serie liefert `status.serie`. Additiv: Ältere HA ignoriert das Feld. HA sucht den Seriennamen in der eigenen Bibliothek |
+| `figur_liegt` (optional, Lücke ohne Netz, 09.12.) | bool | `true`, wenn ein Tobie auf der Box liegt, sonst `false`. Die Box sendet das Feld, sobald ein Zustand der Sitzung vorliegt; davor fehlt es. Bei unbekannter oder gesperrter Karte `true`. Eine unterbrochene Leser-Verbindung gilt als liegend. Ältere HA ignoriert das Feld. Die Abbildung steht in `core-interface.md`, 12.1 |
+
+**Beispiel (Lücke ohne Netz, 09.12.)**, nur die betroffenen Felder: Ein Tobie liegt, der Teil der Folge fehlt, die Box wartet ohne Holen.
+
+```json
+{"zustand": "beendet", "figur_liegt": true, "still": {"grund": "luecke"}}
+```
 
 **`auswahl` (seit 01.12.).** Der Status ist retained und wird bei jeder Änderung gesendet; das Objekt bleibt deshalb klein (höchstens 64 KiB je Nachricht, Abschnitt 1). Aufbau:
 
@@ -1104,6 +1113,7 @@ topic write homeassistant/+/tobibox_box1/+/config
     (HA legt sie nicht ab, die Box hat keine) und unbekannte Werte in `status.box_faehig`. Das galt vor Stufe B für die Integration nicht (sie
     legte jede `art` in die Liste der Meldungen); darum schützt der Handshake (4.5): Eine Box sendet `gespielt` nur an eine Integration, die ihn
     beantwortet hat.
+*   **Lücke ohne Netz (09.12.):** Ein Empfänger behandelt einen unbekannten `still.grund` wie fehlendes `still`. Neue Felder und der neue Grund `luecke` sind additiv; `v` bleibt 1.
 *   **Ladeschutz (02.12.), Zusammenspiel:** Eine alte Box abonniert `vorgaben` nicht und sendet die neuen `status`-Felder `ladeschutz` und `laedt` nicht. Eine alte Integration sendet `vorgaben` nicht. Die Box nimmt dann die Vorgabe `an` bzw. den Stand aus `var/vorgaben.json` (3.10). `v` bleibt 1.
 *   **Erhöhung** von `v` bei: Feld entfernt oder umbenannt, Bedeutung oder
     Wertebereich geändert, neues Pflichtfeld. Ein Empfänger, der ein größeres `v`
@@ -1192,3 +1202,4 @@ Projektleitung (P) entschieden oder aus dem Goldfisch-Review übernommen
     (3.9) mit Revision als Unix-Zeit (5.4), `status.auswahl` und `status.speicher_gesamt_mb` (3.3), Box-Befehl `loeschen_bestaetigen` (3.7), Ereignis `auswahl_abgelehnt` (3.4),
     Sensor „Auswahl“ (6.2), Leserecht (7). Additiv, `v` bleibt 1.
 20. **Ladeschutz (02.12., LS0; Design `docs/designs/akku-ladeschutz.md` Rev. 2.2, Abschnitt 8, von Tobias freigegeben):** eigenes retained Thema `tobibox/<box>/vorgaben` ohne Revision (3.10; P3, P4), Statusfelder `ladeschutz` und `laedt` (3.3), Fehlercode `akku_faellt_am_strom` (3.4), Eingabe `ui/ladeschutz` (3.8), Auswahl-Entität durch die Integration (6.3), Leserecht (7). Additiv, `v` bleibt 1.
+21. **Lücke ohne Netz (09.12., N0; Design `docs/designs/luecke-ohne-netz.md` Rev. 2, Abschnitt 7, von Tobias freigegeben):** Status-Feld `figur_liegt` (3.3), Grund `luecke` in `still` (3.3), `zustand` `beendet` mit `still` als stilles Warten. Einspielen HA zuerst, dann Box (E8). Additiv, `v` bleibt 1.

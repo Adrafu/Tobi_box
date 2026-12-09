@@ -1,12 +1,14 @@
 # Spielen während des Syncs (W1): Design
 
-Rev. 6 (09.12., Start mit Polster, siehe unten) · Rev. 5 (07.12., Nachtrag Ü-3) · Rev. 4: **angepasst nach `ohne-ueberraschung.md` (angenommen 04.12.)** · Geschichte: Rev. 3 angenommen (Tobias, 04.12.: „Ja, freigeben“, mit den Vertragsänderungen aus Abschnitt 10) · Entstehung: `docs/egm/spielen-waehrend-sync/`
+Rev. 7 (09.12., Lücke ohne Netz, siehe unten) · Rev. 6 (09.12., Start mit Polster) · Rev. 5 (07.12., Nachtrag Ü-3) · Rev. 4: **angepasst nach `ohne-ueberraschung.md` (angenommen 04.12.)** · Geschichte: Rev. 3 angenommen (Tobias, 04.12.: „Ja, freigeben“, mit den Vertragsänderungen aus Abschnitt 10) · Entstehung: `docs/egm/spielen-waehrend-sync/`
 (Concepts Brief, Fakten, Entwurf Rev. 1 bis 3, drei Goldfisch-Reviews, `resolve.md`).
 
 Grundlage: `concepts_brief.md` (W1-S1 bis W1-S8, Tobias 04.12.; P1 bis P7, PL),
 `fakten.md` (Bestand mit Datei:Zeile, 04.12.), `resolve.md` (Befunde G1 bis G14, K1 bis K22, R2-1 bis R2-17; Entscheidungen K3, K14, K7, K9, K18 von Tobias).
 Bezüge: `docs/designs/start-polster.md` (Rev. 2, 09.12.), `docs/designs/box-software.md`, `docs/designs/auswahl-je-box.md` (Rev. 3, mit B9), `docs/protocol/core-interface.md`,
 `docs/protocol/mqtt-v1.md`, `docs/data-model.md`.
+
+**Rev. 7 gegenüber Rev. 6 (Lücke ohne Netz, 09.12.; `docs/designs/luecke-ohne-netz.md` Rev. 2, Abschnitt 7, Tobias 09.12. freigegeben):** Das Warten am Ende **ohne Holen** wird zum stillen Warten: kein Ton `holen`, das Lesezeichen bleibt am fehlenden Teil, die Box spielt von selbst weiter, sobald der Teil da ist und der Tobie liegt (L1, L2). Die Restregel (R2-5) und das Abspielen einer Teilfolge (E2) gelten dafür auch ohne Holen. „Vor“ am Ende einer Folge, deren nächste Folge fehlt, wartet (T2). Betroffen: 7.2 (Zeilen zum Warten am Ende), 7.3. Die Stellen sind mit „(geändert durch Lücke ohne Netz, `luecke-ohne-netz.md` X.Y)“ markiert.
 
 **Rev. 6 gegenüber Rev. 5 (Start mit Polster, 09.12.; `docs/designs/start-polster.md` Rev. 2, Tobias 09.12.):** K14 (Start nach dem ersten Track) wird durch den Start mit Polster eingeschränkt: Die Box startet erst mit 45 s Spielzeit ohne Lücke (start-polster 5.2). Die Pause am Folgen- und Track-Ende (W1-S4) und der Ton `holen` (E7) kommen erst nach einer stillen Frist von 5 s (start-polster 4.1, T1, T2). Betroffen: Abschnitt 3 (K14, W1-S4, E7), 7.2 und 7.3. Die Stellen sind mit „(geändert durch Start mit Polster, `start-polster.md` X.Y)“ markiert.
 
@@ -293,14 +295,26 @@ Nur bei `bibliothek_da`. **„Serie da“** heißt: mindestens eine Folge der Se
 | `spielt` | Vor, nächster Track fehlt, `holen` ist diese Serie | wie Zeile W1-S4 unten (Zeiger auf den fehlenden Track, Ton, Warten), aber **Ton sofort, ohne stille Frist** (T2, `start-polster.md` 4.1, geändert durch Start mit Polster) | `beendet` + Warten |
 | `spielt` | Vor, nächster Track fehlt, sonst | nächster vorhandener Track, sonst nächste Folge (wie heute) | `spielt` |
 | `spielt` | Folge oder Teilfolge (`teil=True`) zu Ende, nächster Track oder nächste Folge (in `soll`) fehlt, `holen` ist diese Serie | Zeiger auf den fehlenden Track bzw. die fehlende Folge (Track 0, Position 0) speichern; **kein** Ton, `leise_luecke` setzen, `stille_bis` = jetzt + 5 s (`start-polster.md` 4.1, geändert durch Start mit Polster; vorher Ton sofort) | `beendet` + Warten, stille Frist (ohne Frist) |
+| `spielt` | Folge oder Teilfolge (`teil=True`) zu Ende oder Vor am letzten Track, nächster Teil fehlt, `holen` ist diese Serie **nicht** (geändert durch Lücke ohne Netz, `luecke-ohne-netz.md` 4.1, L1, L2, T2) | Zeiger auf den fehlenden Teil speichern; stille Frist 5 s wie oben (`leise_luecke`, kein Ton, Ring „spielt“). Kommt `ZielHolen(laeuft)` in dieser Zeit: Warten mit Holen. Sonst **stilles Warten**: `luecke_still`, Ring `STILL`, Ton `luecke` einmal je Lücke (F1, E5), **kein** Ton `holen` (GB-15) | `beendet` + stilles Warten |
+| `beendet` + stilles Warten (`luecke_still`) | `ZielHolen(laeuft)` | `luecke_still` aus, `letzte_datei` und `medien_seit` = jetzt (GB-2), Warten mit Holen; Ton `holen` mit dem üblichen Abstand (F3) | `beendet` + Warten |
+| `beendet` + stilles Warten (`luecke_still`) | `BibliothekGeladen`, der Teil ist da | Abspielen ab Zeiger, wenn `selbststart_erlaubt`; mit Polster (`start-polster.md` 5.3), wenn geholt wird; ohne Holen spielt die Box, was da ist (GB-19) | `spielt` |
+| `beendet` + stilles Warten (`luecke_still`) | Hauptknopf kurz | Ton `luecke` wiederholen (höchstens alle 10 s), `SyncBedarf("ziel_fehlt", ziel)` neu anfragen (GB-7) | Warten (still) |
+| `beendet` + stilles Warten (`luecke_still`) | Vor | fehlt ein Track und liegt dahinter in derselben Folge ein vorhandener: dorthin (F2); fehlt nur noch die nächste Folge: nichts (T2) | `spielt` bzw. Warten (still) |
+| `beendet` + stilles Warten (`luecke_still`) | Zurück | Folge von vorn; das Lesezeichen wandert mit (GB-7) | `spielt` |
+| `beendet` + stilles Warten (`luecke_still`) | `ZielHolen(ende)` mit Grund „kommt nie“ oder „vergeblich“ | Warten beenden wie heute (übrige vorhandene Tracks, sonst Folgenende) (`luecke-ohne-netz.md` 4.3) | wie heute |
+| `beendet` + stilles Warten (`luecke_still`) | `ZielHolen(ende)` mit einem anderen Grund | stilles Warten bleibt (4.3, E3) | Warten (still) |
+| `beendet` + stilles Warten (`luecke_still`) | Abheben, anderer Tobie, Lernmodus, Herunterfahren, „stumm“ | wie heute; `luecke_still` und `luecke_angesagt` löschen (GH-10); Zeiger bleibt gespeichert | je nach Fall |
+| `beendet` + stilles Warten (`luecke_still`) | Netz da, 5 min seit dem letzten Versuch | Ziel erneut anfragen (Takt, GB-10) | Warten (still) |
 | `beendet` + Warten, stille Frist (`leise_luecke`) | `BibliothekGeladen`, der Track ist da (vor Ablauf der Frist) | Abspielen ab Zeiger, ohne Ton, ohne Polster-Prüfung (`start-polster.md` 4.1, Punkt 3) | `spielt` |
 | `beendet` + Warten, stille Frist (`leise_luecke`) | `stille_bis` erreicht, Track fehlt weiter | `leise_luecke` löschen, `wartet_medien` setzen (Ring „lädt“), Ton `holen`, wenn `HOLEN_TON_ABSTAND_S` es erlaubt (`start-polster.md` 4.1, Punkt 4) | `beendet` + Warten (laute Lücke) |
 | `beendet` + Warten, stille Frist (`leise_luecke`) | `ZielHolen(ende)` oder Netz | wie Zeile „`beendet` + Warten (W1-S4)“ unten, ohne Ton (`start-polster.md` 4.1) | wie heute |
 | `beendet` + Warten (W1-S4, laute Lücke) | `BibliothekGeladen`, der Track ist da und das Polster erfüllt | Abspielen ab Zeiger (`start-polster.md` 5.3, geändert durch Start mit Polster) | `spielt` |
-| `beendet` + Warten (W1-S4) | `ZielHolen(ende)` und Track fehlt weiter, oder 10 min ohne neue Datei des Ziels | Warten beenden; bei einer Track-Lücke zuerst die übrigen vorhandenen Tracks derselben Folge, sonst wie heutiges Folgenende (nächste vorhandene Folge, sonst `beendet`) (PL, Review W1-2) | wie heute |
+| `beendet` + Warten (W1-S4, mit Holen) | `ZielHolen(ende)` und Track fehlt weiter, oder 10 min ohne neue Datei des Ziels | Warten beenden; bei einer Track-Lücke zuerst die übrigen vorhandenen Tracks derselben Folge, sonst wie heutiges Folgenende (nächste vorhandene Folge, sonst `beendet`) (PL, Review W1-2) | wie heute |
 | `beendet` + Warten (W1-S4) | `PLACED` eines anderen Tobies | wie heute (`_auflegen` löscht das Warten) | je nach Tobie |
 | `beendet` + Warten (W1-S4) | Zurück | wie heute in `beendet` (eben gehörte Folge noch einmal) | `spielt` |
 | `leer`, `pausiert` | `PLACED`, Ziel fehlt, „stumm“ | `gehalten`, Hinweiston, `SyncBedarf` **ohne** Ziel (E8); ohne spielbares Ziel Stillsein `fehlt` (`ohne-ueberraschung.md` 5.2, OÜ-A9; Ohne Überraschung, 04.12.) | `gehalten` |
+
+**Zeilen „W1-S4“ in 7.2 gelten nur noch mit Holen** (geändert durch Lücke ohne Netz, `luecke-ohne-netz.md` 4.1, 4.2): Ohne Holen gilt das stille Warten.
 
 **Rückfall (K3, geändert; Ohne Überraschung, 04.12.):**
 
@@ -308,7 +322,7 @@ Nur bei `bibliothek_da`. **„Serie da“** heißt: mindestens eine Folge der Se
   steht in `ohne-ueberraschung.md` 5.2 und wird hier nicht wiederholt. Kommt das Ziel später, startet es von selbst (kein W1-S3).
 - **Serie da, nur Lesezeichen-Folge oder Lesezeichen-Track fehlt** (`nur_lesezeichen`): nach 2 Minuten, bei `ZielHolen(ende)` oder ohne `laeuft` nach der Antwortfrist die
   erste vorhandene Folge in `soll` nach dem Lesezeichen (heute `zeiger_folge_fehlt`). Kein späteres Umschalten. Unter „stumm“ oder nach Neustart wird sie still gesetzt
-  (`ohne-ueberraschung.md` OÜ-A10a, OÜ-W10).
+  (`ohne-ueberraschung.md` OÜ-A10a, OÜ-W10). **Geändert durch Lücke ohne Netz (`luecke-ohne-netz.md` 4.4):** Liegt beim Auflegen, nach „stumm“ aus, nach dem Lernmodus aus oder nach dem Neustart mit Hauptknopf der Zeiger auf einem fehlenden Teil, der noch kommen kann, gilt das Warten am Ende aus 4.1: Anfrage, stille Frist, dann stilles Warten. Der Skip nach 2 Minuten bleibt nur, wenn das Ziel „kommt nie“ meldet.
 
 **Unter „stumm“** startet die Sitzung nie von selbst: kein Warten, kein Selbststart aus dem Stillsein, kein W1-S4-Weiter (E8; `selbststart_erlaubt`, `ohne-ueberraschung.md` 5.1).
 
@@ -318,18 +332,18 @@ weiterspielt (Pausenregel wie heute, 30 Minuten). Die 60-s-Regel bei unbekannter
 ### 7.3 Zeiger, nächste Folge, Abspielen
 
 - **Eine** Funktion „nächste Folge“ über `soll` für alle Aufrufer: Folgenende, Restregel (Entscheidung I), Lesezeichen-Ablauf (N), Vor/`springe`,
-  `_player_fehler`. Fehlt die nächste Folge und ist `holen` diese Serie: W1-S4. Sonst wie heute (nächste vorhandene Folge). Bei einem Folgenende gilt dabei die stille Frist von 5 s, kein Ton davor; bei „Vor“ (7.2) nicht (`start-polster.md` 4.1, geändert durch Start mit Polster).
+  `_player_fehler`. Fehlt die nächste Folge und ist `holen` diese Serie: W1-S4. Fehlt sie ohne Holen: stilles Warten am Ende an der fehlenden Folge (geändert durch Lücke ohne Netz, `luecke-ohne-netz.md` L2, 4.1). Die nächste vorhandene Folge gilt nur bei „kommt nie“ oder „vergeblich“ (4.3), sonst wie heute. Bei einem Folgenende gilt dabei die stille Frist von 5 s, kein Ton davor; bei „Vor“ (7.2) nicht (`start-polster.md` 4.1, geändert durch Start mit Polster).
 - Ohne `soll` (keine `serie.json`) wie heute über die vorhandenen Folgen.
 - `Zeiger.index` zählt in `soll`. **Alle** Zeigerfunktionen (`index_am_zeiger`, `ort_am_zeiger`, `aktueller_index`, `springe`, `pointer.py`) rechnen in `soll`
   (R2-16). Zeiger nie zurück auf Folge 1, solange geholt wird.
 - Der Lesezeichen-Ablauf ist schon vor der Anfrage angewandt (5.1). Nach dem Warten prüft der Start die Restregel; bei einer Teilfolge entfällt sie
-  (Dauer unbekannt). Ergibt sie eine fehlende nächste Folge, beginnt ein neues Warten mit **neuer** Frist von 2 Minuten, ohne neuen Ton (R2-5); die Restregel hat keine stille Frist (`start-polster.md` 4.1, geändert durch Start mit Polster). Dieses Warten hat die Art `nur_lesezeichen` (die Serie ist da); die Frist gilt darum weiter, `k3_seit` beginnt neu (Ohne Überraschung, 04.12., PL).
-- **Abspielen einer Teilfolge, solange `holen` diese Serie ist** (R2-3): `Abspielen.tracks` ist die Soll-Liste **bis vor den ersten fehlenden Track ab dem
+  (Dauer unbekannt). Ergibt sie eine fehlende nächste Folge, beginnt ein neues Warten mit **neuer** Frist von 2 Minuten, ohne neuen Ton (R2-5). **Geändert durch Lücke ohne Netz (`luecke-ohne-netz.md` 4.1, GB-9):** Ohne Holen gilt stattdessen das stille Warten ohne Frist (kein Skip); mit Holen bleibt es bei der Frist; die Restregel hat keine stille Frist (`start-polster.md` 4.1, geändert durch Start mit Polster). Dieses Warten hat die Art `nur_lesezeichen` (die Serie ist da); die Frist gilt darum weiter, `k3_seit` beginnt neu (Ohne Überraschung, 04.12., PL).
+- **Abspielen einer Teilfolge** (R2-3; geändert durch Lücke ohne Netz, E2: auch ohne Holen): `Abspielen.tracks` ist die Soll-Liste **bis vor den ersten fehlenden Track ab dem
   Start-Track**, `gekuerzt = True`. Fehlende Tracks vor dem
   Start-Track überspringt der Player schon heute (`player._vorhandene_tracks`). So spielt MPD nie über eine Lücke, und die Nummern der Tracks bleiben die der
   Soll-Liste (Lesezeichen bleibt richtig). `FolgeZuEnde(teil=True)` am Ende dieses Stücks führt in die Zeilen von 7.2.
-- **Ohne Holen:** die ganze Soll-Liste, `gekuerzt = False`; der Player überspringt fehlende Tracks wie heute. So geht kein vorhandener Track hinter einer
-  Lücke verloren.
+- **Ohne Holen** (geändert durch Lücke ohne Netz, E2, 09.12.): dasselbe, die Liste endet vor der ersten Lücke, `gekuerzt = True`. Der Player spielt nie über eine Lücke;
+  die Folge endet an der Lücke als `FolgeZuEnde(teil=True)` und geht ins stille Warten (7.2). So geht kein vorhandener Track hinter einer Lücke verloren.
 - Zurück auf einen fehlenden Track vor dem Lesezeichen spielt still den aktuellen Track neu (der Player überspringt die Lücke). Bekannt, harmlos.
 
 ### 7.4 Wo im Code (K12)

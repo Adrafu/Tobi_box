@@ -186,6 +186,8 @@ Die 2-Minuten-Frist gibt es nur noch bei `nur_lesezeichen` (P2). Die Frist nach 
 **Warten am Ende (S4)**: unverändert nach W1 Rev. 3 (Zeilen „`beendet` + Warten“, Frist, Netz 10 min, Track-Lücke, Zurück). Ein Tobie im S4-Warten
 kommt nie ins Stillsein und behält seinen Zeiger. Unter „stumm“ wie W1 (kein S4-Weiter).
 
+**Hinweis Lücke ohne Netz (09.12., `luecke-ohne-netz.md` 4.2):** Das stille Warten am Ende (fehlender Teil, Box holt nicht, Tobie liegt) teilt sich mit diesem Design den Ring `STILL` und das Statusfeld `still` (Grund `luecke`). Es ist selbst **kein** Stillsein: Es setzt kein `still_grund` und gehört zum Warten am Ende. Der Test in `test_session_ohne_ueberraschung.py` (774) bleibt wahr.
+
 **Stillsein**
 
 | Nr. | Zustand | Ereignis | Aktion | neuer Zustand |
