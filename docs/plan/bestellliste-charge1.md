@@ -110,7 +110,7 @@ Berrybase entfällt damit ganz.
 - **Reichelt:** alles da (1 bis 12).
 - **Mouser:** MAX98357A 4 von 4, SN74AHCT125N 4 von 4, **LED-Ring 1 von 3** (2 kommen nach).
 - **Tinytronics:** PiSugar 3 Plus 2 von 2 (einer am Pi 3 A+ von Box 1).
-- **Raspberry Pi 3 A+:** in der Teileliste 2 von 2 abgehakt; Notiz: einer ist da, Herkunft und Stand der Conrad-Bestellung offen.
+- **Raspberry Pi 3 A+:** beide da, von LToys (Tobias, 09.12.). Die Conrad-Bestellung (Lieferung April 2027) ist damit überflüssig; Stornierung offen.
 - Charge 2 (Magnete, USB-Tester, PCM5102A, Klinkenbuchse) weiter nicht bestellt.
 
 ## Nicht bei Reichelt, später oder anders
