@@ -312,7 +312,7 @@ class SimPlayer:
                 self.elapsed = dauer
                 self.spielt = False
                 self._position(False)
-                self.senden(ev.FolgeZuEnde(b.serie_id, b.datei))
+                self.senden(ev.FolgeZuEnde(b.serie_id, b.datei, gen=b.gen, teil=b.gekuerzt))  # wie ``player.py``: gekürzte Liste = ``teil``
         elif self._seit_position >= 1.0 - 1e-9:
             self._seit_position = 0.0
             self._position(True)

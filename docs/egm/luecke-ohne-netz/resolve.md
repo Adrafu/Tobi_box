@@ -61,6 +61,18 @@ Stand 09.12. · EGM-Schritt 4 · Grundlage: `design_draft.md` Rev. 1, Reviews `r
 | GH-15 Statusmeldungen, Gehört | Stilles Warten erzeugt keine Hörzeit; Tests. |
 | GH-16 Tests | In Rev. 2, 9. |
 
+## Code-Review Box (09.12., `review_code_box.md`), Festlegungen PL
+
+| Befund | Festlegung |
+|---|---|
+| CB-1 Wiedereintritt nur ohne Holen | Gilt auch, wenn schon geholt wird; K3 mit Skip nur bei „kommt nie“ |
+| CB-2 „Zurück“ nach Wiedereintritt stumm | Spielt die Folge von vorn |
+| CB-3 30 min über langes Holen | `luecke_still_seit` neu bei jedem neuen stillen Warten |
+| CB-4 Ton unter „stumm“ | wie Ansage `fehlt` |
+| CB-5 Zuordnung entfernt | Warten endet, dann wie bei `gehalten`/`pausiert` (Ohne Überraschung) |
+| CB-6 `nicht_eingerichtet` | zählt als „kommt nie“ (ohne [sync] kommt nie etwas) |
+| CB-7 Testlücken | ergänzen |
+
 ## Weiter
 
 Rev. 2 des Entwurfs, dann Freigabe der Verträge durch Tobias, dann Bau (N0 bis N3).

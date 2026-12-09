@@ -482,10 +482,12 @@ class Sync:
         Kommt die Box neu in ein Netz, in dem ein Sync erlaubt ist (CUJ 12: heim oder in den Hotspot), gilt das Intervall des
         Takts nicht mehr: Der nächste ``takt`` startet sofort einen Sync, auch nach einem Abbruch durch den Netzverlust."""
         war_erlaubt = self.erlaubt()
+        war_ziel_erlaubt = self.erlaubt(nur_ziel=True)
         self._netz = klasse
         if klasse == "offline" and self.laeuft:
             self._abbrechen_anfordern("netz_weg")
-        if not war_erlaubt and self.erlaubt():
+        if (not war_erlaubt and self.erlaubt()) or (not war_ziel_erlaubt and self.erlaubt(nur_ziel=True)):
+            # Lücke ohne Netz 5: auch die Ziel-Regel öffnet den Takt (Hotspot ohne Lader bei Akku zwischen Warnschwelle und 50 %); ein offenes Ziel startet sofort
             self.letzter_start = None
 
     def setze_lader(self, am_lader: bool) -> None:

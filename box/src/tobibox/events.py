@@ -580,6 +580,9 @@ class SitzungGeaendert(InternesEreignis):
     wartet_medien: bool = False
     #: Start mit Polster (``start-polster.md`` 4.2): stille Frist am Ende (Lücke unter 5 s): kein Ring ``laedt``, aber für ``idle`` belegt.
     leise_luecke: bool = False
+    #: Lücke ohne Netz (``docs/designs/luecke-ohne-netz.md`` 4.2, T1): stilles Warten am Ende ohne Holen. ``luecke_still_seit``: ``mono`` seines Beginns; ``idle`` zählt es höchstens 30 min als belegt.
+    luecke_still: bool = False
+    luecke_still_seit: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -730,6 +733,7 @@ class TonSpielen(Befehl):
         "holen",
         "gesperrt",
         "fehlt",
+        "luecke",  # Lücke ohne Netz (F1): „Hier geht es gleich weiter.“
     ]
 
 
@@ -768,7 +772,8 @@ class ZustandMelden(Befehl):
     leise_luecke: bool = False
     #: Ohne Überraschung (04.12.): der Grund des Stillseins (``still_grund`` der Sitzung); ``None`` außerhalb des Stillseins, gesetzt genau im Stillsein. Für den
     #: Ring ``still`` und das Statusfeld ``still``. ``sitzung`` bekommt keinen neuen Wert.
-    still: Literal["ohne_zuordnung", "gesperrt", "fehlt"] | None = None
+    #: Lücke ohne Netz (09.12.): ``luecke`` = stilles Warten (Tobie liegt, ein Teil der Folge fehlt, die Box wartet ohne Holen); ohne ``serie_id``/``folge``.
+    still: Literal["ohne_zuordnung", "gesperrt", "fehlt", "luecke"] | None = None
     #: nur bei ``still="fehlt"``: das fehlende Ziel (``Ziel.serie_id``, ``Ziel.folge``; ``folge`` ist bei einem Ziel ``serie`` ``None``), für die Statuszeile in HA
     still_serie: str | None = None
     still_folge: str | None = None

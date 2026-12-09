@@ -50,6 +50,8 @@ class FakeSync:
         self.abbrueche = 0
         self.feste: list[tuple] = []
         self.takts: list = []
+        self.takt_intervalle: list = []
+        self.konfig = type("K", (), {"intervall_s": 3600.0})()
         self.netz_bekannt = True
         self.holen_revision = None
         self.letzter_start = None
@@ -73,6 +75,7 @@ class FakeSync:
 
     async def takt(self, intervall_s=None, ziel=None):
         self.takts.append(ziel)
+        self.takt_intervalle.append(intervall_s)
         return False
 
     async def warte_ende(self):
@@ -1123,3 +1126,40 @@ async def test_regel_abgelehnt_hotspot_ohne_akku_ziel_bleibt_offen(d):
 async def test_nicht_in_der_auswahl_wird_nicht_vorgemerkt(d):
     d.app.ziele.merke(Z("gibtsnicht"), "offline")
     assert d.app.ziele.offen is None
+
+
+# --- Lücke ohne Netz 5 (CB-7) -------------------------------------------------------------------------------------------------
+
+
+def im_stillen_warten(d, still=True):
+    """Setzt ``luecke_still`` im Zustand des Kerns (der Kern selbst ist in ``test_session_luecke.py`` geprüft)."""
+    k = d.app.kern
+    sz = dataclasses.replace(k.session, luecke_still=still)
+    d.app.kern = dataclasses.replace(k, teil={**k.teil, "session": sz})
+
+
+async def test_luecke_im_stillen_warten_versucht_der_takt_es_alle_5_minuten_mit_offenem_ziel(d):
+    await d.app._sync_starten(anfrage(Z("x")))
+    await d.app.ziele.bei_ziel_ende(Z("x"), "netz_weg")  # bleibt offen
+    await lauf_ende(d, ev.SyncAbgebrochen("netz_weg"))
+    d.fs.takt_intervalle.clear()
+    await d.sende(ev.Takt())
+    assert d.fs.takt_intervalle and d.fs.takt_intervalle[-1] is None  # ohne stilles Warten: das übliche Intervall ``[sync] intervall_s``
+    im_stillen_warten(d)
+    d.fs.takt_intervalle.clear()
+    await d.sende(ev.Takt())
+    assert d.fs.takt_intervalle[-1] == app_modul.LUECKE_WIEDERHOLUNG_S == 300.0
+    assert d.fs.takts[-1] == Z("x")  # mit dem offenen Ziel (die Netz-Prüfung macht ``Sync.takt``)
+
+
+async def test_luecke_ohne_offenes_ziel_bleibt_der_takt_beim_ueblichen_intervall(d):
+    im_stillen_warten(d)
+    d.fs.takt_intervalle.clear()
+    await d.sende(ev.Takt())
+    assert d.fs.takt_intervalle and d.fs.takt_intervalle[-1] is None
+
+
+async def test_luecke_verworfener_start_beim_herunterfahren_merkt_das_ziel_als_offen(d, monkeypatch):
+    monkeypatch.setattr(d.app, "_herunterfahren_laeuft", lambda: True)
+    await d.app._sync_starten(anfrage(Z("x")))
+    assert d.app.ziele.offen == Z("x")  # Lücke ohne Netz 5: bleibt offen, damit die Wiederholung greift

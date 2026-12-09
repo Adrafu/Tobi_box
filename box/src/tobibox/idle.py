@@ -133,6 +133,8 @@ class Zustand:
     ziel_versuche: tuple[tuple[tuple[str, str | None], float], ...] = ()
     wartet_medien: bool = False  # die Sitzung wartet auf Medien (W1): zählt als belegt
     leise_luecke: bool = False  # stille Frist am Ende (Start mit Polster 4.2): zählt als belegt
+    luecke_still: bool = False  # stilles Warten (Lücke ohne Netz): zählt höchstens ``LUECKE_WACH_S`` ab ``luecke_still_seit`` als belegt (T1)
+    luecke_still_seit: float | None = None
     # Letzte Ziel-Anfrage, die ``idle`` selbst abgelehnt hat (``offline``, ``regel``, ``zu_frueh``): ``app`` liest sie nach jedem Schritt und merkt das Ziel als
     # offenes Ziel vor (Design W1 6.3: es überlebt ``offline`` und ``regel``). ``abgelehnt_nr`` zählt, damit auch dieselbe Ablehnung noch einmal auffällt.
     abgelehnt: tuple[ev.Ziel, str] | None = None
@@ -174,8 +176,16 @@ def kennzeichen(zustand: Zustand) -> str:
     return zustand.modus
 
 
-def belegt(z: Zustand) -> bool:
-    """Gegenteil von Leerlauf: es spielt etwas oder die Sitzung wartet auf Medien (ein liegender Tobie allein zählt nicht, Entscheidung O)."""
+#: Lücke ohne Netz (T1): So lange zählt das stille Warten höchstens als belegt (ab ``luecke_still_seit``); danach gilt die normale Regel
+LUECKE_WACH_S = 1800.0
+
+
+def belegt(z: Zustand, jetzt: Jetzt | None = None) -> bool:
+    """Gegenteil von Leerlauf: es spielt etwas oder die Sitzung wartet auf Medien (ein liegender Tobie allein zählt nicht, Entscheidung O).
+
+    Das stille Warten (``luecke_still``) zählt ``LUECKE_WACH_S`` ab seinem Beginn als belegt; ohne ``jetzt`` gilt es als belegt."""
+    if z.luecke_still and (jetzt is None or z.luecke_still_seit is None or jetzt.mono - z.luecke_still_seit < LUECKE_WACH_S):
+        return True
     return z.spielt or z.unbekannt or z.wartet_medien or z.leise_luecke
 
 
@@ -381,10 +391,10 @@ def _auswerten(z: Zustand, jetzt: Jetzt) -> tuple[Zustand, Ausgabe]:
     z, w = _widerspruch(z, jetzt)
     out.extend(w)
 
-    if z.modus == "aktiv" and not belegt(z):
+    if z.modus == "aktiv" and not belegt(z, jetzt):
         z = replace(z, modus="leerlauf", frist_bis=None, faellig=False)
         out.append(_prot("DEBUG", "leerlauf", "bereit"))
-    elif z.modus == "leerlauf" and belegt(z):
+    elif z.modus == "leerlauf" and belegt(z, jetzt):
         z = replace(z, modus="aktiv", faellig=False, frist_bis=None)
         out.append(_prot("DEBUG", "leerlauf", "zaehler_verworfen"))
 
@@ -432,7 +442,7 @@ def _strom_geaendert(z: Zustand, e: ev.LaderGeaendert, jetzt: Jetzt) -> tuple[Zu
     if z.modus == "herunterfahren" or not _sperre_frei(z, jetzt):
         return z, (_prot("DEBUG", "strom", "rueckmeldung_gesperrt", strom=neu),)
     z = replace(z, rueckmeldung_mono=jetzt.mono)
-    belegt_jetzt = belegt(z)
+    belegt_jetzt = belegt(z, jetzt)
     dauer = ANDOCK_RING_SPIELT_S if belegt_jetzt else ANDOCK_RING_S
     out: list[ev.Befehl | ev.InternesEreignis] = [
         _prot("INFO", "strom", "andocken" if neu else "abziehen", pisugar=z.quellen.pisugar, leser=z.quellen.leser),
@@ -456,7 +466,7 @@ def _leser_verbindung(z: Zustand, jetzt: Jetzt, grund: str) -> tuple[Zustand, Au
 
 def _verarbeite(z: Zustand, e: ev.Ereignis | ev.InternesEreignis, jetzt: Jetzt) -> tuple[Zustand, Ausgabe]:
     if isinstance(e, ev.SitzungGeaendert):
-        z = replace(z, spielt=e.spielt, figur_liegt=e.figur_liegt, unbekannt=e.zustand == "unbekannt", wartet_medien=e.wartet_medien, leise_luecke=e.leise_luecke)
+        z = replace(z, spielt=e.spielt, figur_liegt=e.figur_liegt, unbekannt=e.zustand == "unbekannt", wartet_medien=e.wartet_medien, leise_luecke=e.leise_luecke, luecke_still=e.luecke_still, luecke_still_seit=e.luecke_still_seit)
         if ausschalten_laeuft(z) and not z.spielt:
             # vor oder während des Ausblendens hat das Hörspiel geendet (Folge zu Ende, abgehoben): nichts mehr auszublenden
             return _herunterfahren(z, z.aus_grund, ev.GrenzeGesetzt(GRENZE_AUSBLENDEN, None))
@@ -609,7 +619,7 @@ def _im_herunterfahren(z: Zustand, e: ev.Ereignis | ev.InternesEreignis, jetzt: 
         return _zurueck_aus_herunterfahren(z, jetzt, _prot("INFO", "herunterfahren", "simulation_zurueck"))
     # Umgebung nachführen, damit die Rückkehr auf dem richtigen Stand beginnt (keine Befehle)
     if isinstance(e, ev.SitzungGeaendert):
-        z = replace(z, spielt=e.spielt, figur_liegt=e.figur_liegt, unbekannt=e.zustand == "unbekannt", wartet_medien=e.wartet_medien, leise_luecke=e.leise_luecke)
+        z = replace(z, spielt=e.spielt, figur_liegt=e.figur_liegt, unbekannt=e.zustand == "unbekannt", wartet_medien=e.wartet_medien, leise_luecke=e.leise_luecke, luecke_still=e.luecke_still, luecke_still_seit=e.luecke_still_seit)
     elif isinstance(e, ev.LernenGeaendert):
         z = replace(z, lernt=e.aktiv)
     elif isinstance(e, ev.LaderGeaendert):

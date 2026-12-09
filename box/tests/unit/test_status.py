@@ -218,3 +218,35 @@ def test_status_dicts_sind_unabhaengige_kopien():
     d = s.als_dict(J, [], 1)
     d["sync"]["zustand"] = "kaputt"
     assert s.als_dict(J, [], 1)["sync"]["zustand"] == "idle"
+
+
+def test_luecke_ohne_netz_still_ohne_serie_und_folge_und_serie_bleibt_gefuellt():
+    """Lücke ohne Netz (4.2, L3): im stillen Warten meldet der echte Kern ``still.grund = luecke`` (ohne ``serie_id``/``folge`` darin),
+    ``figur_liegt`` und weiter die ``serie`` des Tobies (wie bei ``beendet`` mit ``medien_ziel``)."""
+    from conftest import KernHarnisch, mk_konfig
+
+    from tobibox import session
+
+    UID = "04dd0001"
+    lu = ev.Serie(
+        "lu", "Lücke", "normal", "lu", ("f1",), {"f1": ("f1/01.mp3", "f1/02.mp3")}, dauern={"f1": (60.0, None)}, soll=("f1",),
+        fehlende_tracks={"f1": frozenset({"f1/02.mp3"})},
+    )
+    k = KernHarnisch(serien=(lu,))
+    k.sende(ev.KonfigGeladen(mk_konfig({UID: ev.Zuordnung("serie", "lu")})))
+    s = Statussammler()
+    s.beobachte(ev.GeraeteEinstellungen(60, 40, 25), J)
+
+    def melde(out):
+        for b in out:
+            if isinstance(b, ev.ZustandMelden):
+                s.befehl(b, J)
+
+    melde(k.sende(ev.Aufgelegt(UID, "ntag", False, 0, "v1")))
+    melde(k.sende(ev.FolgeZuEnde("lu", "f1", gen=k.z.session.gen, teil=True)))
+    melde(k.sende(ev.Takt(), dt=session.STILLE_S + 0.5))
+    assert k.z.session.luecke_still
+    d = s.als_dict(J, (lu,), 1)
+    assert d["still"] == {"grund": "luecke"}
+    assert d["serie"] == {"id": "lu", "name": "Lücke"}  # ``serie`` bleibt gefüllt
+    assert session.figur_liegt(k.z.session)

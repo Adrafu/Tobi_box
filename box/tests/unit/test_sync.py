@@ -828,3 +828,12 @@ async def test_b12_fehler_aus_einlesen_selbst_bleibt_warnung(grund, fehler, prot
 
     await s.Sync._nach_abbruch(_stub(einlesen), grund)
     assert _zeilen(protokoll) == [("WARNING", "fehler")]
+
+
+async def test_luecke_ohne_netz_ziel_regel_oeffnet_den_takt_neu_ohne_wartezeit(rsync_daemon):
+    """Lücke ohne Netz 5: Wird nur die Ziel-Regel erfüllt (Hotspot ohne Lader, Akku 40 %), setzt ``setze_netz`` den Takt zurück: ein offenes Ziel startet sofort."""
+    sy, _ = baue(rsync_daemon, netz="offline", lader=False, akku=40)
+    sy.letzter_start = 12345.0
+    sy.setze_netz("hotspot")
+    assert not sy.erlaubt() and sy.erlaubt(nur_ziel=True)
+    assert sy.letzter_start is None

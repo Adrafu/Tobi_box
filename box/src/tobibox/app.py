@@ -139,6 +139,8 @@ TEILLADEN_ABSTAND_S = 5.0
 TEILLADEN_PRUEFEN_S = 0.25
 #: Start mit Polster 4.3 (CP-1): Mindestabstand zwischen zwei Teilladen, solange die Sitzung auf Medien wartet (statt ``TEILLADEN_ABSTAND_S``)
 TEILLADEN_WARTEN_ABSTAND_S = 1.0
+#: Lücke ohne Netz 5 (GB-10): Im stillen Warten startet der Takt ein offenes Ziel mit Netz spätestens alle 5 min neu (statt ``[sync] intervall_s``)
+LUECKE_WIEDERHOLUNG_S = 300.0
 #: W1-3: ``bei_ziel_ende`` wartet höchstens so lange auf das Teilladen, bevor ``ZielHolen(ende)`` in den Kern geht
 TEILLADEN_WARTEN_MAX_S = 15.0
 ENV_KONFIG = "TOBIBOX_CONFIG"
@@ -1092,6 +1094,9 @@ class App:
                     ziel = self.ziele.ziel_fuer_lauf() if self.ziele is not None else None
                     if ziel is None:
                         await self.sync.takt()
+                    elif self.kern.session.luecke_still:
+                        # Lücke ohne Netz 5 (GB-10): Liegt der Tobie im stillen Warten, versucht es der Takt mit Netz spätestens alle 5 min erneut (statt ``intervall_s``)
+                        await self.sync.takt(intervall_s=min(self.sync.konfig.intervall_s, LUECKE_WIEDERHOLUNG_S), ziel=ziel)
                     else:
                         await self.sync.takt(ziel=ziel)
             except Exception:  # ein Fehler im Kern darf die Box nicht anhalten
@@ -1244,6 +1249,8 @@ class App:
         (``ZielHolen(ende, beschaeftigt)`` für ein Ziel, sonst ``SyncAbgebrochen("regel")`` wie bei einer verneinenden Regel)."""
         eventlog.logge("app", "INFO", "sync", "start_verworfen", daten={"grund": b.grund, "weil": "herunterfahren"})
         if b.ziel is not None:
+            if self.ziele is not None:
+                self.ziele.merke(b.ziel, "beschaeftigt")  # Lücke ohne Netz 5: das Ziel bleibt offen, damit die Wiederholung im stillen Warten greift
             self.ereignisse.put_nowait(ev.ZielHolen(b.ziel.serie_id, b.ziel.folge, "ende", "beschaeftigt"))
         else:
             self.ereignisse.put_nowait(ev.SyncAbgebrochen("regel"))

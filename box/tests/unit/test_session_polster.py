@@ -281,7 +281,7 @@ def test_ziel_holen_ende_in_der_stillen_frist_track_da_spielt_ohne_polster():
 def test_ziel_holen_ende_in_der_stillen_frist_ohne_den_track_beendet_das_warten():
     h = spielend_mit_holen()
     am_ende(h)
-    out = h.sende(ev.ZielHolen("po", None, "ende", "abbruch"), dt=1.0)
+    out = h.sende(ev.ZielHolen("po", None, "ende", "nicht_auf_nas"), dt=1.0)  # „kommt nie“ (Lücke ohne Netz 4.3); ein Grund wie ``netz_weg`` führt ins stille Warten
     assert not starts(out) and h.z.medien_ziel is None and not h.z.leise_luecke and h.z.stille_bis is None
     assert h.takt(STILLE + 1.0) == []
 

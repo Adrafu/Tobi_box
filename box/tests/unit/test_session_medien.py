@@ -345,14 +345,14 @@ def test_antwortfrist_ohne_die_serie_in_der_bibliothek_ist_dasselbe_stillsein():
 
 def test_rueckfall_serie_da_lesezeichen_folge_fehlt_erste_vorhandene_nach_dem_lesezeichen():
     # der Zeiger steht auf f2 (fehlt, Platz 1 in ``soll``): es spielt f3, nicht die Überraschung, und es gibt kein Umschalten (S3)
+    # Lücke ohne Netz 4.4 (Wiedereintritt): kein K3-Überspringen mehr, die Box wartet am Zeiger (f2); erst „kommt nie“ führt zur nächsten vorhandenen Folge
     h = harnisch(serien=(S1, UEB, LK), zeiger_liste=(zeiger("lk", "f2", 1, 0.0, 1),))
-    assert h.auflegen(UID_LUECKE) == []
-    assert bedarf(h)[0].ziel.lesezeichen_folge == "f2"
-    out = h.rueckfall()
-    assert out == [abspielen("lk", "lk", "f3", 0.0, "v1")]
+    assert h.auflegen(UID_LUECKE) == []  # der Zeiger liegt schon dort und bleibt unverändert
+    assert bedarf(h)[0].ziel.lesezeichen_folge == "f2" and h.modus == "beendet" and (h.z.datei, h.z.track) == ("f2", 0)
+    assert h.rueckfall() == [ev.TonSpielen("luecke")]  # die stille Frist läuft ab: stilles Warten mit der Ansage
+    h.sende(ev.ZielHolen("lk", None, "ende", "nicht_auf_nas"))
+    assert h.sende(ev.Hauptknopf("kurz")) == [abspielen("lk", "lk", "f3", 0.0, "v1")]
     assert h.z.serie_id == "lk" and h.z.index == 2
-    (p,) = protokoll(h, "zeiger_folge_fehlt")
-    assert p.ebene == "WARNING"
     lk_voll = ev.Serie("lk", "Lücke", "normal", "lk", ("f1", "f2", "f3"), {"f1": ("f1",), "f2": ("f2",), "f3": ("f3",)}, soll=("f1", "f2", "f3"))
     assert h.sende(ev.BibliothekGeladen((S1, UEB, lk_voll))) == []  # kein S3: das Lesezeichen ist schon gespielt
 
@@ -459,17 +459,19 @@ def test_teilfolge_abspielen_ist_gekuerzt_solange_geholt_wird():
     assert h.z.medien_ziel is None  # der erste Track ist da: kein Warten
 
 
-def test_teilfolge_ohne_holen_ganze_soll_liste_nicht_gekuerzt():
+def test_teilfolge_ohne_holen_liste_ist_gekuerzt():
+    # Lücke ohne Netz E2 (``docs/designs/luecke-ohne-netz.md``): die Liste endet immer vor der ersten Lücke, auch ohne Holen (früher: ganze Soll-Liste, der Player übersprang)
     h = teil_harnisch(holen=False)
     (b,) = abspielen_aus(h.auflegen(UID_TEIL))
-    assert b.tracks == ("f1/01.mp3", "f1/02.mp3", "f1/03.mp3") and b.gekuerzt is False
+    assert b.tracks == ("f1/01.mp3",) and b.gekuerzt is True
 
 
 def test_teilfolge_lesezeichen_track_fehlt_wartet_und_startet_dann_am_lesezeichen():
     h = harnisch(serien=(S1, UEB, TF), zeiger_liste=(zeiger("tf", "f1", 0, 3.0, 1, track=1),))
     h.sende(ev.ZielHolen("tf", None, "laeuft"))
-    assert tonfolge(h.auflegen(UID_TEIL)) == ["holen"]  # Lesezeichen-Track 1 fehlt: warten
-    assert h.z.medien_ziel == ev.Ziel("tf") and h.modus == "pausiert"
+    assert tonfolge(h.auflegen(UID_TEIL)) == []  # Lesezeichen-Track 1 fehlt: warten (Lücke ohne Netz 4.4: erst die stille Frist, dann der Ton ``holen``)
+    assert tonfolge(h.takt(session.STILLE_S + 0.5)) == ["holen"]
+    assert h.z.medien_ziel == ev.Ziel("tf") and h.modus == "beendet"
     out = h.sende(ev.BibliothekGeladen((S1, UEB, TF2)))
     (b,) = abspielen_aus(out)
     assert (b.track, b.tracks, b.gekuerzt) == (1, ("f1/01.mp3", "f1/02.mp3"), True)
@@ -532,7 +534,7 @@ def test_s4_ende_mit_fehlendem_track_beendet_das_warten_wie_folgenende():
     h = teil_harnisch()
     h.auflegen(UID_TEIL)
     h.sende(ev.FolgeZuEnde("tf", "f1", gen=h.z.gen, teil=True))
-    out = h.sende(ev.ZielHolen("tf", None, "ende", "abbruch"))
+    out = h.sende(ev.ZielHolen("tf", None, "ende", "nicht_auf_nas"))
     assert kern(out) == [zeiger_speichern("tf", "f1", 0, 0.0, "folgenende")]  # wie heutiges Folgenende: Zeiger an den Anfang (einzige vorhandene Folge)
     assert h.modus == "beendet" and h.z.medien_ziel is None and h.z.holen is None
     assert not session.wartet_medien(h.z)
@@ -617,16 +619,19 @@ def test_teil_ende_holen_vorbei_und_track_da_spielt_weiter():
     h.sende(ev.BibliothekGeladen((S1, UEB, TF2)))
     out = h.sende(ev.FolgeZuEnde("tf", "f1", gen=h.z.gen, teil=True))
     (b,) = abspielen_aus(out)
-    # das Holen ist vorbei: die ganze Soll-Liste, der Player überspringt die Lücke
-    assert b.track == 1 and b.gekuerzt is False and b.tracks == ("f1/01.mp3", "f1/02.mp3", "f1/03.mp3")
+    # Lücke ohne Netz E2: der nächste Track ist da, die Liste endet aber immer vor der nächsten Lücke (kein stilles Überspringen mehr)
+    assert b.track == 1 and b.gekuerzt is True and b.tracks == ("f1/01.mp3", "f1/02.mp3")
 
 
-def test_teil_ende_holen_vorbei_nichts_mehr_da_normales_folgenende():
+def test_teil_ende_holen_vorbei_nichts_mehr_da_wartet_am_fehlenden_track_dann_vergeblich_folgenende():
+    # Lücke ohne Netz 4.1: auch ohne Holen bleibt die Box am fehlenden Track stehen (früher: normales Folgenende); erst „kommt nie“ oder „vergeblich“ beendet das Warten
     h = teil_harnisch()
     h.auflegen(UID_TEIL)
     h.sende(ev.ZielHolen("tf", None, "ende"))
     out = h.sende(ev.FolgeZuEnde("tf", "f1", gen=h.z.gen, teil=True))
     assert [type(o) for o in out if not isinstance(o, (ev.Protokoll, ev.SitzungGeaendert))] == [ev.ZeigerSpeichern, ev.Pausieren]
+    assert h.modus == "beendet" and h.z.medien_ziel == ev.Ziel("tf") and h.z.track == 1 and h.z.leise_luecke
+    h.sende(ev.ZielHolen("tf", None, "ende"))  # vergeblich: der Lauf ist fertig, der Track fehlt weiter
     assert h.modus == "beendet" and h.z.medien_ziel is None
 
 
@@ -647,12 +652,13 @@ def test_folge_zu_ende_naechste_folge_fehlt_geholt_wird_s4_zeiger_auf_die_fehlen
     assert out == [abspielen("lk", "lk", "f2", 0.0, "v1")]
 
 
-def test_folge_zu_ende_naechste_folge_fehlt_ohne_holen_wie_heute():
+def test_folge_zu_ende_naechste_folge_fehlt_ohne_holen_wartet_an_der_fehlenden_folge():
+    # Lücke ohne Netz L2: keine Folge wird übersprungen, nur weil sie noch fehlt (früher: nächste vorhandene Folge)
     h = harnisch(serien=(S1, UEB, LK))
     h.auflegen(UID_LUECKE)
     out = h.sende(ev.FolgeZuEnde("lk", "f1", gen=h.z.gen))
-    assert out == [zeiger_speichern("lk", "f3", 2, 0.0, "folgenende"), ev.Pausieren("folgenende")]
-    assert h.modus == "beendet" and h.z.medien_ziel is None
+    assert out == [zeiger_speichern("lk", "f2", 1, 0.0, "folgenende"), ev.Pausieren("folgenende")]
+    assert h.modus == "beendet" and h.z.medien_ziel == ev.Ziel("lk") and (h.z.datei, h.z.index) == ("f2", 1)
 
 
 def test_folgen_tobie_ende_ohne_s4_auch_wenn_geholt_wird():
@@ -754,7 +760,7 @@ def test_s4_ende_geht_wie_heutiges_folgenende_auf_die_naechste_vorhandene_folge_
     h.auflegen(UID_LUECKE)
     h.sende(ev.FolgeZuEnde("lk", "f1", gen=h.z.gen))  # f2 fehlt: S4 an f2
     assert (h.z.datei, h.z.index) == ("f2", 1)
-    out = h.sende(ev.ZielHolen("lk", None, "ende", "abbruch"))
+    out = h.sende(ev.ZielHolen("lk", None, "ende", "nicht_auf_nas"))
     assert out == [zeiger_speichern("lk", "f3", 2, 0.0, "folgenende")]
     assert (h.modus, h.z.datei, h.z.medien_ziel) == ("beendet", "f3", None)
     assert h.sende(ev.Hauptknopf("kurz")) == [abspielen("lk", "lk", "f3", 0.0, "v1")]
@@ -765,7 +771,7 @@ def test_s4_ende_bei_teilfolge_geht_auf_die_naechste_vorhandene_folge_oder_im_kr
     h.auflegen(UID_TEIL)
     h.sende(ev.FolgeZuEnde("tf", "f1", gen=h.z.gen, teil=True))
     assert (h.z.datei, h.z.track) == ("f1", 1)
-    h.sende(ev.ZielHolen("tf", None, "ende", "abbruch"))
+    h.sende(ev.ZielHolen("tf", None, "ende", "nicht_auf_nas"))
     # f2 fehlt, f1 ist die einzige vorhandene Folge: Folge 1 von vorn
     assert (h.z.datei, h.z.track, h.modus) == ("f1", 0, "beendet")
 
@@ -776,7 +782,7 @@ def test_s4_ende_beim_folgen_tobie_geht_an_den_anfang_der_folge():
     h.auflegen("04aa0009")
     h.sende(ev.FolgeZuEnde("tf", "f1", gen=h.z.gen, teil=True))
     assert h.z.track == 1 and h.z.ziel == "folge"
-    out = h.sende(ev.ZielHolen("tf", None, "ende", "abbruch"))
+    out = h.sende(ev.ZielHolen("tf", None, "ende", "nicht_auf_nas"))
     assert out == [zeiger_speichern("tf", "f1", None, 0.0, "folgenende", art="folge")]
     assert (h.z.datei, h.z.track) == ("f1", 0)
 
@@ -860,9 +866,9 @@ def test_folgen_ziel_loest_fuer_einen_serien_tobie_kein_s4_aus():
     h.sende(ev.ZielHolen("lk", "f3", "laeuft"))  # geholt wird nur die Folge f3
     h.auflegen(UID_LUECKE)
     assert h.modus == "spielt"
-    out = h.sende(ev.FolgeZuEnde("lk", "f1", gen=h.z.gen))  # f2 fehlt, aber nicht dafür geholt: normales Folgenende
-    assert "holen" not in tonfolge(out) and h.z.medien_ziel is None
-    assert (h.modus, h.z.datei) == ("beendet", "f3")  # wie heutiges Folgenende: Zeiger auf die nächste vorhandene Folge
+    out = h.sende(ev.FolgeZuEnde("lk", "f1", gen=h.z.gen))  # f2 fehlt, aber nicht dafür geholt: Lücke ohne Netz, Warten ohne Holen (früher: nächste vorhandene Folge)
+    assert "holen" not in tonfolge(out) and h.z.medien_ziel == ev.Ziel("lk") and h.z.holen[0] == ev.Ziel("lk", folge="f3")
+    assert (h.modus, h.z.datei) == ("beendet", "f2") and _ohne_holen(h)
 
 
 def test_s4_ende_an_track_luecke_spielt_zuerst_die_uebrigen_tracks_der_folge():
@@ -871,7 +877,7 @@ def test_s4_ende_an_track_luecke_spielt_zuerst_die_uebrigen_tracks_der_folge():
     assert b.tracks == ("f1/01.mp3",) and b.gekuerzt
     h.sende(ev.FolgeZuEnde("tf", "f1", gen=h.z.gen, teil=True))
     assert (h.z.datei, h.z.track, h.modus) == ("f1", 1, "beendet") and h.z.medien_ziel is not None
-    out = h.sende(ev.ZielHolen("tf", None, "ende", "abbruch"))
+    out = h.sende(ev.ZielHolen("tf", None, "ende", "nicht_auf_nas"))
     (b2,) = abspielen_aus(out)
     assert (b2.datei, b2.track, b2.gekuerzt) == ("f1", 2, False)
     assert (h.modus, h.z.track, h.z.medien_ziel) == ("spielt", 2, None)
@@ -884,7 +890,9 @@ def test_rueckfall_folgen_tobie_lesezeichen_track_fehlt_spielt_ab_dem_naechsten_
         zeiger_liste=(zeiger("tf", "f1", None, 0.0, 1, track=1, art="folge"),),
     )
     h.auflegen(UID_TF_FOLGE)
-    out = h.rueckfall()
+    assert h.modus == "beendet" and (h.z.datei, h.z.track) == ("f1", 1)  # Lücke ohne Netz 4.4: wartet am Zeiger
+    h.rueckfall()
+    out = h.sende(ev.ZielHolen("tf", "f1", "ende", "nicht_auf_nas"))  # „kommt nie“: weiter ab dem nächsten Track nach dem Lesezeichen
     (b,) = abspielen_aus(out)
     assert (b.serie_id, b.datei, b.track) == ("tf", "f1", 2)
     assert all(not (isinstance(o, ev.ZeigerSpeichern) and o.track < 1) for o in out)
@@ -896,8 +904,12 @@ def test_antwortfrist_folgen_tobie_kein_track_nach_dem_lesezeichen_ist_folgen_zi
         zeiger_liste=(zeiger("tf", "f1", None, 0.0, 1, track=1, art="folge"),),
     )
     h.auflegen(UID_TF_FOLGE)
-    assert h.rueckfall() == [ev.TonSpielen("fehlt")]
-    assert h.z.still_grund == "fehlt" and dict(protokoll(h, "still")[0].daten)["folge"] == "f1"
+    assert h.rueckfall() == [ev.TonSpielen("luecke")]  # Lücke ohne Netz: still warten statt Stillsein ``fehlt``
+    assert h.z.luecke_still and h.z.still_grund is None and (h.z.datei, h.z.track) == ("f1", 1)
+
+
+def _ohne_holen(h):
+    return session._ohne_holen_warten(h.z)
 
 
 def _s4(h):

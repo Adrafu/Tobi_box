@@ -63,6 +63,7 @@ TOENE: dict[str, str] = {
     "unbekannt": "Diesen Tobie kenne ich noch nicht.",  # Ohne Überraschung (OÜ-A4): danach Stillsein
     "gesperrt": "Diesen Tobie kann ich nicht lesen.",  # OÜ-A5
     "fehlt": "Dieses Hörspiel ist noch nicht auf der Box.",  # OÜ-A8
+    "luecke": "Hier geht es gleich weiter.",  # Lücke ohne Netz (F1): ein Teil der Folge fehlt, die Box wartet still
     "fehler": "Da ist etwas schiefgegangen.",
     "lernen_beginn": "Lernmodus an. Leg den neuen Tobie auf.",
     "lernen_ende": "Lernmodus beendet.",

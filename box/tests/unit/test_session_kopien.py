@@ -252,7 +252,7 @@ def test_luecke_beim_warten_am_ende_setzt_abschnitt_auto():
     h = tk_harnisch()
     h.sende(ev.FolgeZuEnde("tk", B, gen=h.z.gen, teil=True))  # Track 2 fehlt, Track 3 ist da: gewartet wird am Track 2
     assert h.modus == "beendet"
-    h.sende(ev.ZielHolen("tk", None, "ende", "abbruch"))  # das Holen endet ohne den Track: es geht hinter der Lücke weiter
+    h.sende(ev.ZielHolen("tk", None, "ende", "nicht_auf_nas"))  # der Track kommt nie: es geht hinter der Lücke weiter
     assert h.modus == "spielt" and h.z.track == 2 and h.z.abschnitt_auto is True
 
 

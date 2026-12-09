@@ -41,7 +41,7 @@ TEILAUTOMATEN: tuple[tuple[str, ModuleType], ...] = (
 
 MAX_EREIGNISSE = 32
 
-_TOENE_UNTER_STUMM = frozenset({"unbekannt", "gesperrt", "fehlt", "lernen_beginn", "lernen_ende", "fehler", "akku_leer", "akku_warnung", "holen"})
+_TOENE_UNTER_STUMM = frozenset({"unbekannt", "gesperrt", "fehlt", "lernen_beginn", "lernen_ende", "fehler", "akku_leer", "akku_warnung", "holen", "luecke"})
 
 _RANG: dict[type, int] = {
     ev.LautstaerkeSetzen: 1,

@@ -1165,3 +1165,13 @@ def test_laedt_ohne_logik_und_deckel():
     assert r.zustand == led.LAEDT
     assert r.helligkeit == pytest.approx(12)
     assert led.ring_fuer(led.LAEDT, led.LAEDT_ATMEN_S / 2).helligkeit == pytest.approx(25)
+
+
+def test_luecke_ohne_netz_stilles_warten_zeigt_den_ring_still():
+    # Lücke ohne Netz (docs/designs/luecke-ohne-netz.md 4.2): ``still="luecke"`` mit liegendem Tobie: wie jedes Stillsein blau und pulsierend
+    lg = LedLogik()
+    lg.beobachte(melden("beendet", serie_id="lu", figur_liegt=True, still="luecke"), 0.0)
+    assert lg.zustand(1.0) == led.STILL
+    lg = LedLogik()
+    lg.beobachte(melden("beendet", serie_id="lu", figur_liegt=False, still="luecke"), 0.0)
+    assert lg.zustand(1.0) != led.STILL  # ohne liegenden Tobie nicht

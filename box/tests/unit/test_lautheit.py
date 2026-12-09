@@ -40,8 +40,9 @@ def test_zielwert_ist_der_von_rsgain_und_steht_im_design():
 
 def test_alle_erzeugten_ordner_sind_im_manifest():
     namen = {rel(d) for d in DATEIEN}
-    assert len([n for n in namen if n.startswith("sounds/sprache/")]) == 24
-    assert len([n for n in namen if n.startswith("sounds/") and "/sprache/" not in n]) == 15
+    # Lücke ohne Netz: Ton ``luecke`` (sounds/luecke.wav) und seine Sprachfassung (sounds/sprache/luecke.wav) kamen dazu
+    assert len([n for n in namen if n.startswith("sounds/sprache/")]) == 25
+    assert len([n for n in namen if n.startswith("sounds/") and "/sprache/" not in n]) == 16
     assert len([n for n in namen if n.startswith("medien-sprache/") and n.endswith(".mp3")]) == 8
 
 

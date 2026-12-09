@@ -78,6 +78,10 @@
       "sha256": "fb0039db2b2ff0d98177586429dbc4514a4a5d31f89170d7dcb9b7b9ea514d35",
       "lufs": -18.0
     },
+    "sounds/luecke.wav": {
+      "sha256": "0c54e0ce244e3d6de752123949c99ad5ef51d00a5685a294ebb393d869fba1c1",
+      "lufs": -18.0
+    },
     "sounds/pruef_fehler.wav": {
       "sha256": "ae65518e846d71329db39e81e7e36cebfec4a99410c06791400b17e9b448a3f1",
       "lufs": -18.0
@@ -129,6 +133,10 @@
     "sounds/sprache/lernen_ende.wav": {
       "sha256": "d378854857364b85b4cde68b4d8851fb5bbef0900537ccc6759f3d74702be7e1",
       "lufs": -18.08
+    },
+    "sounds/sprache/luecke.wav": {
+      "sha256": "21bde6405b004aacae63c275d44ec8f230a493d8030a42ca86e068934ca10113",
+      "lufs": -18.0
     },
     "sounds/sprache/pruef_fehler.wav": {
       "sha256": "2119b556c11819bea334b4dae0822b6a6f805b0f64ca28172a73e679751f3b79",

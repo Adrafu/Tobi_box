@@ -41,6 +41,7 @@ PEGEL_DB: dict[str, float] = {
     "holen": -7.86,  # gemessen mit tools/lautheit.py (-18,0 LUFS)
     "gesperrt": -7.59,  # gemessen mit tools/lautheit.py (-18,0 LUFS)
     "fehlt": -8.17,  # gemessen mit tools/lautheit.py (-18,0 LUFS)
+    "luecke": -8.24,  # gemessen mit tools/lautheit.py (-18,0 LUFS)
 }
 
 # Name -> Folge aus (Frequenz in Hz, Dauer in s); 0 Hz ist eine Pause
@@ -65,6 +66,8 @@ TOENE: dict[str, list[tuple[float, float]]] = {
     # Ohne Überraschung (04.12., OÜ-A5, OÜ-A8): der Tobie ist gesperrt / das Hörspiel liegt noch nicht auf der Box; ruhig, abwärts, ohne Alarm
     "gesperrt": [(440.0, 0.14), (0.0, 0.06), (349.23, 0.26)],
     "fehlt": [(523.25, 0.12), (440.0, 0.12), (349.23, 0.24)],
+    # Lücke ohne Netz (09.12., F1): ein Teil der Folge fehlt, die Box wartet und spielt gleich weiter; ruhig, aufwärts, offen am Ende
+    "luecke": [(440.0, 0.12), (523.25, 0.12), (587.33, 0.24)],
 }
 
 

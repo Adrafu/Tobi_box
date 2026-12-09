@@ -248,7 +248,13 @@ def test_a8_ziel_fehlt_wartet_am_anfang():
     assert b.ziel == ev.Ziel("neu")
     h = Haus(serien=(S1, LK), zeiger_liste=(zeiger("lk", "f2", 1, 0.0, 1),))
     assert h.auflegen(UID_LK) == []
-    assert h.z.medien_art == "nur_lesezeichen" and h.z.k3_seit is not None  # nur Lesezeichen: ``k3_seit`` setzen
+    # Lücke ohne Netz 4.4: nur Lesezeichen fehlt und es wird nicht geholt: Warten am Ende am Zeiger statt K3 (``k3_seit`` gibt es dort nicht)
+    assert h.modus == "beendet" and h.z.medien_ziel == ev.Ziel("lk") and h.z.k3_seit is None and (h.z.datei, h.z.index) == ("f2", 1)
+    # Lücke ohne Netz 4.4 (CB-1): auch wenn für dieses Ziel schon geholt wird, gilt das Warten am Ende am Zeiger, nicht K3
+    h = Haus(serien=(S1, LK), zeiger_liste=(zeiger("lk", "f2", 1, 0.0, 1),))
+    h.sende(ev.ZielHolen("lk", None, "laeuft"))
+    h.auflegen(UID_LK)
+    assert h.modus == "beendet" and h.z.medien_art is None and h.z.k3_seit is None and h.z.medien_ziel == ev.Ziel("lk")
 
 
 def test_a9_ziel_fehlt_unter_stumm_hinweis_und_bedarf_ohne_ziel():
@@ -278,6 +284,9 @@ def test_a10a_nur_lesezeichen_fehlt_unter_stumm_und_nach_neustart_nie_stillsein(
     h = Haus(serien=(S1, LK), zeiger_liste=zl, neustart_uid=UID_LK)
     h.auflegen(UID_LK)
     assert still(h) is None and (h.modus, h.z.serie_id, h.z.datei) == ("pausiert", "lk", "f3")
+    # Lücke ohne Netz 4.4: der Hauptknopf nach dem Dienst-Neustart geht ins Warten am Zeiger (f2), nicht auf f3; nur „kommt nie“ führt zu f3
+    assert h.sende(ev.Hauptknopf("kurz")) == [] and (h.modus, h.z.datei) == ("beendet", "f2") and h.z.medien_ziel == ev.Ziel("lk")
+    h.sende(ev.ZielHolen("lk", None, "ende", "nicht_auf_nas"))
     assert h.sende(ev.Hauptknopf("kurz")) == [abspielen("lk", "lk", "f3", 0.0, "v1")]
 
 
@@ -397,12 +406,13 @@ def test_w1_holen_laeuft_ton_holen_und_komet_auch_aus_still():
     assert toene(out) == ["holen"] and session.wartet_medien(h.z) and not h.z.aus_still  # Ü3-B10: der Ton kommt beim Beginn des Holens, einmal
 
 
-def test_w2_antwortfrist_nur_lesezeichen_naechste_vorhandene_folge():
+def test_w2_antwortfrist_nur_lesezeichen_ohne_holen_ueberspringt_nicht():
+    # Lücke ohne Netz 4.4: ohne Holen gibt es keine Antwortfrist mit Überspringen mehr; nach der stillen Frist wartet die Box still am Zeiger (f2)
     h = Haus(serien=(S1, LK), zeiger_liste=(zeiger("lk", "f2", 1, 0.0, 1),))
     h.auflegen(UID_LK)
     assert h.takt(N - 0.5) == []
     out = h.takt(1.0)
-    assert [(a.serie_id, a.datei) for a in starts(out)] == [("lk", "f3")] and h.modus == "spielt" and still(h) is None
+    assert toene(out) == ["luecke"] and not starts(out) and h.modus == "beendet" and (h.z.datei, h.z.luecke_still) == ("f2", True)
 
 
 def test_w3_antwortfrist_sonst_stillsein_fehlt_mit_ton():
@@ -437,21 +447,35 @@ def test_w5_art_wechselt_zu_nur_lesezeichen_k3_seit_nur_beim_ersten_wechsel():
     assert h.z.k3_seit == erst  # nur beim ersten Wechsel
 
 
-def test_w6_k3_zwei_minuten_naechste_vorhandene_folge():
+def test_w6_wiedereintritt_mit_holen_ueberspringt_nach_zwei_minuten_nicht():
+    # Lücke ohne Netz 4.4 (CB-1): früher sprang K3 nach 2 min auf die nächste vorhandene Folge; jetzt bleibt die Box am Zeiger, solange geholt wird
     h = Haus(serien=(S1, LK), zeiger_liste=(zeiger("lk", "f2", 1, 0.0, 1),))
-    h.auflegen(UID_LK)
     h.sende(ev.ZielHolen("lk", None, "laeuft"))
-    assert h.takt(W - 1.0) == [] and session.wartet_medien(h.z)
-    out = h.takt(2.0)
-    assert [(a.serie_id, a.datei) for a in starts(out)] == [("lk", "f3")] and h.modus == "spielt" and still(h) is None
+    h.auflegen(UID_LK)
+    assert h.modus == "beendet" and (session.wartet_medien(h.z) or h.z.leise_luecke)
+    h.takt(W + 60.0, schritt=5.0)  # das Holen dauert länger als 2 min
+    assert not starts_aus(h) and h.modus == "beendet" and (h.z.datei, h.z.index) == ("f2", 1) and h.z.medien_ziel == ev.Ziel("lk")
+    assert not [x for x in h.alle if isinstance(x, ev.ZeigerSpeichern)]  # das Lesezeichen bleibt, es wird nichts gespeichert
 
 
-def test_w7_holen_ende_nur_lesezeichen_naechste_vorhandene_folge():
+def starts_aus(h):
+    return [x for x in h.alle if isinstance(x, ev.Abspielen)]
+
+
+def test_w7_holen_ende_nur_lesezeichen_kommt_nie_naechste_vorhandene_folge_sonst_warten():
+    h = Haus(serien=(S1, LK), zeiger_liste=(zeiger("lk", "f2", 1, 0.0, 1),))
+    h.sende(ev.ZielHolen("lk", None, "laeuft"))
+    h.auflegen(UID_LK)
+    out = h.sende(ev.ZielHolen("lk", None, "ende", "offline"))  # später: still weiter (Lücke ohne Netz 4.3)
+    assert not starts(out) and h.modus == "beendet" and h.z.luecke_still
+    h.sende(ev.ZielHolen("lk", None, "laeuft"))  # der nächste Lauf
+    out = h.sende(ev.ZielHolen("lk", None, "ende", "nicht_auf_nas"))  # kommt nie: Ende des Wartens wie heute (Folgenende), der Hauptknopf spielt f3
+    assert not starts(out) and (h.modus, h.z.datei, h.z.medien_ziel) == ("beendet", "f3", None)
+    assert [(a.serie_id, a.datei) for a in starts(h.sende(ev.Hauptknopf("kurz")))] == [("lk", "f3")]
     h = Haus(serien=(S1, LK), zeiger_liste=(zeiger("lk", "f2", 1, 0.0, 1),))
     h.auflegen(UID_LK)
-    h.sende(ev.ZielHolen("lk", None, "laeuft"))
-    out = h.sende(ev.ZielHolen("lk", None, "ende", "offline"))
-    assert [(a.serie_id, a.datei) for a in starts(out)] == [("lk", "f3")] and still(h) is None
+    h.sende(ev.ZielHolen("lk", None, "ende", "nicht_eingerichtet"))  # CB-6: ohne [sync] kommt nie etwas: das Warten endet wie heute
+    assert (h.modus, h.z.datei, h.z.medien_ziel, h.z.luecke_still) == ("beendet", "f3", None, False)
 
 
 def test_w8_holen_ende_nichts_spielbar_stillsein_fehlt():
@@ -484,9 +508,11 @@ def test_w10_stumm_lernen_herunterfahren_dienstende_beenden_das_warten_ohne_ton(
         out = h.sende(e)
         assert toene(out) == [] and h.z.medien_ziel is None and still(h) == "fehlt", e
     h = Haus(serien=(S1, LK), zeiger_liste=(zeiger("lk", "f2", 1, 0.0, 1),))
+    h.sende(ev.ZielHolen("lk", None, "laeuft"))
     h.auflegen(UID_LK)
     h.sende(ev.StummBeginnt())
-    assert still(h) is None and (h.modus, h.z.datei) == ("gehalten", "f3")  # nur_lesezeichen: nächste vorhandene Folge still, nie Stillsein
+    # Lücke ohne Netz 4.1: „stumm“ beendet das Warten am Zeiger (f2) ohne Ton, nie Stillsein; der Zeiger bleibt
+    assert still(h) is None and (h.modus, h.z.datei, h.z.medien_ziel) == ("gehalten", "f2", None)
 
 
 def test_w11_konfig_zuordnung_entfernt_unbekannt():

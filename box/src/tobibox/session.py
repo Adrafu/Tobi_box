@@ -95,6 +95,10 @@ MEDIEN_NETZ_S = 600.0
 STILLE_S = 5.0
 #: Start mit Polster (5): Spielzeit ohne Lücke, die da sein muss, bevor die Box startet (am Anfang) oder nach einer lauten Lücke weiterspielt
 POLSTER_S = 45.0
+#: Lücke ohne Netz (``docs/designs/luecke-ohne-netz.md`` 5): Das Teilladen ohne Drosselung und die Wiederholung gelten im stillen Warten; ``idle`` zählt es höchstens so lange als belegt (T1)
+LUECKE_WACH_S = 1800.0
+#: Lücke ohne Netz 4.3: Gründe von ``ZielHolen(ende)``, nach denen der fehlende Teil nie kommt (das Warten am Ende endet wie ein Folgenende)
+GRUENDE_KOMMT_NIE = frozenset({"nicht_auf_nas", "nicht_in_auswahl", "weggelassen", "keine_auswahl", "nicht_eingerichtet"})
 _EPS = 1e-9
 
 Modus = Literal["leer", "spielt", "pausiert", "beendet", "gehalten", "unbekannt"]
@@ -189,6 +193,10 @@ class Zustand:
     stille_bis: float | None = None  # ``mono``: Ende der stillen Frist im Warten am Ende (``leise_luecke``); ``None``: keine
     polster_log: int | None = None  # zuletzt protokolliertes Polster in ganzen Sekunden (``polster_wartet``, nur bei Änderung)
     leise_luecke: bool = False  # stille Frist läuft: kein Ton, Ring „spielt“, ``wartet_medien`` falsch, für ``idle`` belegt
+    # --- Lücke ohne Netz (``docs/designs/luecke-ohne-netz.md`` 4.2) ---
+    luecke_still: bool = False  # stilles Warten: Warten am Ende (``beendet``, ``medien_ziel``) ohne Holen; Ring ``still``, Status ``still.grund = luecke``
+    luecke_still_seit: float | None = None  # ``mono`` des Beginns des stillen Wartens dieser Lücke (T1: ``idle`` hält die Box höchstens ``LUECKE_WACH_S`` wach); neu je stillem Warten (``laeuft`` löscht es)
+    luecke_angesagt: bool = False  # Ton ``luecke`` schon gespielt (einmal je Lücke, E5); zurück bei Abheben, neuem Track, geschlossener Lücke
 
 
 def neuer_zustand() -> Zustand:
@@ -218,7 +226,7 @@ def wartet_medien(zustand: Zustand) -> bool:
 
 def wartet_auf_ziel(zustand: Zustand) -> bool:
     """Die Sitzung wartet auf Medien, die Ziel-Phase holt sie (Warten am Anfang oder am Ende) oder die stille Frist läuft: ``app`` lädt dann neue Dateien ohne Drosselung (Start mit Polster 4.3)."""
-    return wartet_medien(zustand) or zustand.leise_luecke
+    return wartet_medien(zustand) or zustand.leise_luecke or zustand.luecke_still
 
 
 def selbststart_erlaubt(z: Zustand) -> bool:
@@ -228,7 +236,9 @@ def selbststart_erlaubt(z: Zustand) -> bool:
 
 
 def still_info(z: Zustand) -> tuple[str | None, str | None, str | None]:
-    """``(still, still_serie, still_folge)`` für ``ZustandMelden``: Serie und Folge nur bei ``fehlt`` (R2-13)."""
+    """``(still, still_serie, still_folge)`` für ``ZustandMelden``: Serie und Folge nur bei ``fehlt`` (R2-13); im stillen Warten (Lücke ohne Netz) ``luecke``."""
+    if z.luecke_still:
+        return "luecke", None, None  # GH-3: nur der Grund, der Serienname kommt aus ``serie``
     if z.still_grund is None:
         return None, None, None
     if z.still_grund == "fehlt" and z.still_ziel is not None:
@@ -257,10 +267,12 @@ def _ohne_warten(z: Zustand) -> Zustand:
 #: Felder, die das Warten auf Medien beenden (für ``replace`` und ``_ruhe``); ``holen`` und ``holen_ton_zuletzt`` bleiben
 _MEDIEN_AUS: dict[str, object] = {
     "medien_ziel": None, "medien_seit": None, "medien_wartet_bis": None, "medien_art": None, "k3_seit": None, "holen_seit": None, "aus_still": False,
-    "stille_bis": None, "leise_luecke": False, "polster_log": None,
+    "stille_bis": None, "leise_luecke": False, "polster_log": None, "luecke_still": False, "luecke_still_seit": None,
 }
 #: Felder des Stillseins und des Wartens auf Daten, die bei Übergang in Warten oder Spielen, beim Abheben und beim anderen Tobie fallen (Design 5.1)
-_STILL_AUS: dict[str, object] = {"still_grund": None, "still_ziel": None, "wartet_daten": None, "daten_protokolliert": False}
+#: (``luecke_angesagt`` gehört dazu: ein neuer Track oder ein Tobie schließt die Lücke. ``luecke_still`` selbst steht in ``_MEDIEN_AUS``: die drei Wörterbücher werden zusammen mit ``**`` übergeben und
+#: dürfen sich nicht überschneiden; wo ``_STILL_AUS`` oder ``_TOBIE_AUS`` gilt, gilt auch ``_MEDIEN_AUS`` oder endet das Warten über ``_auflegen``.)
+_STILL_AUS: dict[str, object] = {"still_grund": None, "still_ziel": None, "wartet_daten": None, "daten_protokolliert": False, "luecke_angesagt": False}
 #: Felder, die an dem liegenden Tobie hängen: Abheben und ein anderer Tobie löschen sie, ein „wie Auflegen“ desselben Tobies nicht
 _TOBIE_AUS: dict[str, object] = {"still_angesagt": False, "still_ton_zuletzt": None, "kein_selbststart": False}
 
@@ -339,6 +351,23 @@ def _figur_ziel(z: Zustand, konfig: ev.Konfig) -> tuple[ev.Zuordnung, ev.Serie, 
             return None
         folge = zuo.folge
     return zuo, serie, folge
+
+
+def _zeiger_luecke(z: Zustand, serie: ev.Serie, art: str, folge: str | None, jetzt: Jetzt) -> tuple[str, int, int, float | None] | None:
+    """Lücke ohne Netz 4.4: Liegt der gespeicherte Zeiger (mit Lesezeichen-Ablauf) auf einem fehlenden Teil: ``(Folge, Track, Index in soll, gespeicherte Position)``, sonst ``None``
+    (die Position ist ``None`` bei einem abgelaufenen Lesezeichen oder ohne Zeiger).
+    Ohne Zeiger zählt die erste Folge in ``soll``. Ein Folgen-Tobie hat nur Track-Lücken (fehlt die Folge selbst, gilt ``folge_fehlt``)."""
+    zeiger = z.zeiger.get(pointer.schluessel(art, serie.id, folge or ""))  # type: ignore[arg-type]
+    datei, track = pointer.lesezeichen(serie, art, folge, _fassung(serie, zeiger))  # type: ignore[arg-type]
+    if datei is None:
+        return None
+    position: float | None = zeiger.position_s if (zeiger is not None and zeiger.datei == datei) else None
+    if zeiger is not None and zeiger.datei == datei and _lesezeichen_abgelaufen(z, zeiger, jetzt):
+        track, position = 0, None
+    if datei in serie.folgen and not pointer.track_fehlt(serie, datei, track):
+        return None
+    liste = pointer.folgen_von(serie)
+    return datei, track, liste.index(datei) if datei in liste else 0, position
 
 
 # --------------------------------------------------------------------------
@@ -438,7 +467,7 @@ def _rest_regel(
         neu = pointer.Ort(ort.datei, ort.index, 0, 0.0)
         ergebnis = "von_vorn"
     else:
-        n = pointer.naechste(serie, ort.datei, ort.index, _holt(z, serie.id, "serie"))  # fehlt sie und wird geholt: ``noch_nicht_da`` (R2-5)
+        n = pointer.naechste(serie, ort.datei, ort.index, True)  # fehlt sie (in ``soll``): ``noch_nicht_da``, mit Holen R2-5, ohne Holen Lücke ohne Netz 4.1 (Restregel)
         neu = pointer.Ort(n.datei, n.index, 0, 0.0, noch_nicht_da=n.fehlt)
         ergebnis = "naechste_folge"
     zeile = _prot(
@@ -485,9 +514,9 @@ def _abspielen_ort(
 ) -> tuple[ev.Abspielen, int, float]:
     """``Abspielen`` mit Start-Track und Position, wie sie wirklich gelten: ``(Befehl, Track, Position)``.
 
-    Teilfolge (W1, Design 7.3): Ist der Start-Track noch nicht da, beginnt es beim ersten vorhandenen danach (Position 0). Wird die Serie gerade
-    geholt (``holen``), ist die Liste **vor dem ersten fehlenden Track ab dem Start-Track abgeschnitten** (``gekuerzt``): MPD spielt nie über eine
-    Lücke. Sonst die ganze Soll-Liste, der Player überspringt fehlende Tracks."""
+    Teilfolge (W1, Design 7.3): Ist der Start-Track noch nicht da, beginnt es beim ersten vorhandenen danach (Position 0). Die Liste ist **immer vor dem ersten
+    fehlenden Track ab dem Start-Track abgeschnitten** (``gekuerzt``, Lücke ohne Netz E2, mit oder ohne Holen): MPD spielt nie über eine Lücke, jede Lücke endet als
+    ``FolgeZuEnde(teil=True)`` und die Sitzung entscheidet (warten oder, bei „kommt nie“, weiter)."""
     tracks = pointer.tracks_von(serie, datei)
     fehlt = serie.fehlende_tracks.get(datei, frozenset())
     gekuerzt = False
@@ -499,10 +528,9 @@ def _abspielen_ort(
             t = next((i for i, pfad in enumerate(tracks) if pfad not in fehlt), 0)
         if t != track:
             track, position_s = t, 0.0
-        if _holt(z, serie.id, art, datei):
-            k = next((i for i in range(track + 1, len(tracks)) if tracks[i] in fehlt), None)
-            if k is not None:
-                tracks, gekuerzt = tracks[:k], True
+        k = next((i for i in range(track + 1, len(tracks)) if tracks[i] in fehlt), None)
+        if k is not None:
+            tracks, gekuerzt = tracks[:k], True
     return ev.Abspielen(serie.id, serie.ordner, datei, tracks, track, position_s, vorgang, gen, gekuerzt), track, position_s
 
 
@@ -586,14 +614,27 @@ def _start(
     art: str = "serie",
     folge: str | None = None,
     auto: bool = False,
+    luecke_warten: bool = True,
 ) -> tuple[Zustand, Ausgabe]:
     """Ziel am Zeiger starten (Zeiger laden, Rücksprung, ``Abspielen``).
+
+    Wiedereintritt (Lücke ohne Netz 4.4): Liegt der Zeiger auf einem fehlenden Teil (Track oder Folge), startet nichts, sondern die Sitzung wartet am Ende am Zeiger
+    (``_warten_am_ende``; ohne Holen mit Anfrage, stiller Frist und stillem Warten). ``luecke_warten=False`` nur für „kommt nie“ (K3-Skip: nächste vorhandene Folge).
 
     ``art="serie"``: Serien-Zeiger der Serie; ``art="folge"``: Folgen-Zeiger der Folge ``folge``.
     ``auto``: Der Start ist ein automatischer Wechsel (Wiedereinstieg nach dem Warten am Ende, S4): ``abschnitt_auto`` wird gesetzt, sonst gelöscht (6, P25).
     """
     so = _start_ort(z, serie, vorgang, jetzt, art, folge)
     z, serie, ort, vor_datei = so.z, so.serie, so.ort, so.vor_datei
+    if ort is not None and luecke_warten:
+        luecke = _zeiger_luecke(z, serie, art, folge, jetzt)
+        if luecke is not None:
+            holt = _holt(z, serie.id, art, folge)
+            z, warten = _warten_am_ende(
+                z, serie, vorgang, jetzt, art=art, datei=luecke[0], index=luecke[2], track=luecke[1], ende=None, ton=holt, frist=False,
+                pausieren=z.modus == "spielt", leise=True, ohne_holen=not holt, position_s=luecke[3], speichern=False,
+            )
+            return z, list(so.protokoll) + warten
     if ort is None:
         out: Ausgabe = [
             ev.TonSpielen("fehler"),
@@ -604,9 +645,11 @@ def _start(
     assert vor_datei is not None
     if ort.noch_nicht_da:
         # R2-5: die Restregel führt in eine Folge, die noch nicht da ist, und die Serie wird geholt: neues Warten, neue Frist, kein Ton
+        holt = _holt(z, serie.id, art, folge)
         z, warten = _warten_am_ende(
-            z, serie, vorgang, jetzt, art=art, datei=ort.datei, index=ort.index, track=0, ende=(serie.id, vor_datei), ton=False, frist=True,
+            z, serie, vorgang, jetzt, art=art, datei=ort.datei, index=ort.index, track=0, ende=(serie.id, vor_datei), ton=False, frist=holt,
             pausieren=z.modus == "spielt",  # aus einer laufenden Wiedergabe (Konfig, S3) hält MPD an
+            ohne_holen=not holt,  # Lücke ohne Netz 4.1: die Restregel führt in eine fehlende Folge, ohne Holen ohne Frist
         )
         return z, out + warten
     if ort.folge_fehlte:
@@ -641,29 +684,40 @@ def _start(
 
 def _warten_am_ende(
     z: Zustand, serie: ev.Serie, vorgang: str | None, jetzt: Jetzt, *, art: str, datei: str, index: int, track: int,
-    ende: tuple[str, str] | None, ton: bool, frist: bool, pausieren: bool = False, leise: bool = False,
+    ende: tuple[str, str] | None, ton: bool, frist: bool, pausieren: bool = False, leise: bool = False, ohne_holen: bool = False,
+    position_s: float | None = 0.0, speichern: bool = True,
 ) -> tuple[Zustand, Ausgabe]:
     """Warten am Ende des Vorhandenen (S4, Design 7.2): Der Zeiger steht auf dem Track oder der Folge, die noch nicht da ist (Position 0), der Zustand ist
     ``beendet`` und die Sitzung wartet. ``ton``: Ton ``holen`` (nicht beim neuen Warten nach der Restregel, R2-5). ``frist``: Frist 2 Minuten ab jetzt
     (R2-5); sonst ohne Frist, nur die ``ZielHolen(ende)`` oder 10 Minuten ohne neue Datei beenden es. Das Ziel des Wartens ist das, das geholt wird.
     ``pausieren``: MPD läuft noch (Vor) und bekommt ``Pausieren("folgenende")`` nach dem Speichern des Zeigers.
     ``leise`` (Start mit Polster 4.1): nur für die beiden automatischen Wege (``FolgeZuEnde(teil)``, nächste Folge fehlt), nicht für „Vor“ und nicht für die Restregel (R2-5):
-    die ersten ``STILLE_S`` ohne Ton und mit Ring „spielt“ (``stille_bis``, ``leise_luecke``); der Ton ``holen`` kommt erst mit dem Ablauf der Frist (``_medien_takt``)."""
-    ton = ton and not leise
-    ziel = z.holen[0] if z.holen is not None else ev.Ziel(serie.id)
-    z = replace(z, ziel=art, serie_id=serie.id, datei=datei, index=index, track=track, position_s=0.0)  # type: ignore[arg-type]
-    z, out = _speichern(z, "folgenende", jetzt)
+    die ersten ``STILLE_S`` ohne Ton und mit Ring „spielt“ (``stille_bis``, ``leise_luecke``); der Ton ``holen`` kommt erst mit dem Ablauf der Frist (``_medien_takt``).
+    ``ohne_holen`` (Lücke ohne Netz 4.1, GB-20): es wird nicht geholt; ``medien_ziel`` ist das Ziel des Tobies (bei einem Folgen-Tobie mit ``folge``), die Sitzung fragt mit
+    ``SyncBedarf("ziel_fehlt", ziel)`` an (Lesezeichen am fehlenden Teil), kein Ton ``holen``; nach der stillen Frist ohne ``ZielHolen(laeuft)`` beginnt das stille Warten (``_luecke_still_beginnen``).
+    ``speichern=False`` und ``position_s`` (Wiedereintritt, 4.4): der Zeiger liegt schon auf dem fehlenden Teil und bleibt, wie er ist (auch seine Position im Original, P36); die Position geht ins Ziel."""
+    leise = leise or ohne_holen  # ohne Holen beginnt es immer mit der stillen Frist (4.1 Punkt 3)
+    ton = ton and not leise and not ohne_holen
+    if ohne_holen:
+        ziel = ev.Ziel(serie.id, folge=datei if art == "folge" else None)
+    else:
+        ziel = z.holen[0] if z.holen is not None else ev.Ziel(serie.id)
+    z = replace(z, ziel=art, serie_id=serie.id, datei=datei, index=index, track=track, position_s=position_s or 0.0)  # type: ignore[arg-type]
+    z, out = _speichern(z, "folgenende", jetzt) if speichern else (z, [])
     if pausieren:
         out = out + [ev.Pausieren("folgenende")]
     ton_zuletzt = z.holen_ton_zuletzt
     if ton:
         out = out + [ev.TonSpielen("holen")]
         ton_zuletzt = jetzt.mono
-    out = out + [_prot("INFO", "medien_warten", "am_ende", vorgang, serie=serie.id, folge=datei, track=track, frist=frist, leise=leise)]
+    out = out + [_prot("INFO", "medien_warten", "am_ende", vorgang, serie=serie.id, folge=datei, track=track, frist=frist, leise=leise, ohne_holen=ohne_holen)]
+    if ohne_holen:
+        bedarf = ev.Ziel(serie.id, serie.ordner, ziel.folge, datei, track, position_s)  # das Lesezeichen am fehlenden Teil
+        out = out + [ev.SyncBedarf("ziel_fehlt", ziel=bedarf)]
     z = _ruhe(
         z, modus="beendet", ende=ende, medien_ziel=ziel, medien_seit=jetzt.mono,
         medien_wartet_bis=jetzt.mono + MEDIEN_WARTEN_S if frist else None, letzte_datei=jetzt.mono, holen_ton_zuletzt=ton_zuletzt,
-        stille_bis=jetzt.mono + STILLE_S if leise else None, leise_luecke=leise,
+        stille_bis=jetzt.mono + STILLE_S if leise else None, leise_luecke=leise, luecke_still=False, luecke_still_seit=None,
     )
     return z, out
 
@@ -802,6 +856,17 @@ def _entscheiden(
             return _still_beginnen(z, "fehlt", jetzt, ziel=ziel, nachher=[ev.SyncBedarf("ziel_fehlt", ziel=ziel)])
         return _warten_beginnen(z, uid, vorgang, ziel, jetzt, art=_art_von(fehlt))  # A8
     if fehlt is not None and not (z.stumm or z.kein_selbststart):  # A8 für „nur Lesezeichen fehlt“ (P2)
+        # Lücke ohne Netz 4.4 (CB-1): das Warten am Ende am Zeiger (Anfrage, stille Frist, stilles Warten) gilt mit und ohne laufendes Holen; K3 mit Überspringen nur bei „kommt nie“
+        serie_l = _serie(z, zuo.serie_id)
+        if serie_l is not None and fehlt[0].lesezeichen_folge is not None:
+            datei_l = fehlt[0].lesezeichen_folge
+            liste = pointer.folgen_von(serie_l)
+            holt = _holt(z, zuo.serie_id, zuo.typ, zuo.folge if zuo.typ == "folge" else None)
+            return _warten_am_ende(
+                z, serie_l, vorgang, jetzt, art=zuo.typ, datei=datei_l, index=liste.index(datei_l) if datei_l in liste else 0,
+                track=fehlt[0].lesezeichen_track, ende=None, ton=holt, frist=False, leise=True, ohne_holen=not holt,
+                position_s=fehlt[0].lesezeichen_position_s, speichern=False,  # der Zeiger liegt schon dort und bleibt unverändert
+            )
         return _warten_beginnen(z, uid, vorgang, fehlt[0], jetzt, art="nur_lesezeichen")
     # A7 und A10a: das Ziel ist spielbar; bei nur fehlendem Lesezeichen unter „stumm“ oder ``kein_selbststart`` setzt ``_ort`` die nächste vorhandene Folge still
     serie = _serie(z, zuo.serie_id)
@@ -943,8 +1008,10 @@ def _ende_nach_warten(z: Zustand, jetzt: Jetzt, grund: str, ende_grund: str | No
             art = "folge_fehlt"
     if art == "lesezeichen" and serie is not None:
         ton: Ausgabe = [ev.TonSpielen("holen")] if aus_still else []  # CB8: wie OÜ-W4
-        z, start = _start(z, serie, f.vorgang, jetzt, zuo.typ, zuo.folge if zuo.typ == "folge" else None)
-        return z, out + ton + start
+        # Lücke ohne Netz 4.3: nur „kommt nie“ (und Fristen) überspringen; endet das Holen aus einem Grund, der später noch gehen kann, wartet die Sitzung am Zeiger
+        spaeter = grund == "ende" and ende_grund is not None and ende_grund not in GRUENDE_KOMMT_NIE and ende_grund != "abgehoben" and selbststart_erlaubt(z)
+        z, start = _start(z, serie, f.vorgang, jetzt, zuo.typ, zuo.folge if zuo.typ == "folge" else None, luecke_warten=spaeter)
+        return z, out + ([] if spaeter else ton) + start
     ziel = fehlt[0] if fehlt is not None else (ziel if ziel is not None else ev.Ziel(zuo.serie_id, folge=zuo.folge if zuo.typ == "folge" else None))
     z = _holen_loeschen(z, ziel)
     z, still = _still_beginnen(z, "fehlt", jetzt, ziel=ziel, ton=None if z.still_angesagt else "fehlt", ende_grund=ende_grund or grund)
@@ -998,14 +1065,64 @@ def _polster_fehlt(z: Zustand, serie: ev.Serie, art: str, folge: str | None, vor
     return ev.Ziel(serie.id, serie.ordner, folge, ort.datei, ort.track, None)
 
 
-def _ende_am_ende(z: Zustand, grund: str, jetzt: Jetzt) -> tuple[Zustand, Ausgabe]:
+def _ende_am_ende(z: Zustand, grund: str, jetzt: Jetzt, ende_grund: str | None = None, *, von_ziel_holen: bool = False) -> tuple[Zustand, Ausgabe]:
     """Ausgang des Wartens am Ende (``ZielHolen(ende)``, Netz, Frist; Start mit Polster 5.3, GB-2): Ist der Track inzwischen da, spielt die Sitzung ihn **ohne** Polster und der Zeiger
-    bleibt in der Folge; sonst endet das Warten wie ein Folgenende (``_warten_ende_am_ende``)."""
+    bleibt in der Folge; sonst endet das Warten wie ein Folgenende (``_warten_ende_am_ende``).
+
+    Lücke ohne Netz 4.3 (``von_ziel_holen``, ``ende_grund`` = Grund von ``ZielHolen(ende)``): „kommt nie“ (``GRUENDE_KOMMT_NIE``), „vergeblich“ (``None``: der Lauf ist fertig und der Teil fehlt
+    weiter) und ``abgehoben`` beenden das Warten wie heute; jeder andere Grund (später) führt ins stille Warten (``_luecke_still_beginnen``)."""
     if _warten_am_ende_bereit(z, mit_polster=False) and z.figur is not None and z.ziel is not None:
         serie = _serie(z, z.serie_id)
         if serie is not None:
             return _start(z, serie, z.figur.vorgang, jetzt, z.ziel, z.datei if z.ziel == "folge" else None, auto=True)
+    if von_ziel_holen and ende_grund is not None and ende_grund not in GRUENDE_KOMMT_NIE and ende_grund != "abgehoben" and z.figur is not None:
+        return _luecke_still_beginnen(z, jetzt, ende_grund)
     return _warten_ende_am_ende(z, grund, jetzt)
+
+
+def _luecke_still_beginnen(z: Zustand, jetzt: Jetzt, grund: str | None = None) -> tuple[Zustand, Ausgabe]:
+    """Das stille Warten beginnt (Lücke ohne Netz 4.2): Warten am Ende ohne Holen. Ton ``luecke`` einmal je Lücke (``luecke_angesagt``), Ring und Status ``still``; die stille Frist
+    und die Netzfrist entfallen. ``luecke_still_seit`` bleibt, wenn es für diese Lücke schon gesetzt ist (T1: nicht verlängert durch neue Anfragen oder wackliges Netz)."""
+    if z.luecke_still and z.medien_ziel is not None:
+        return z, []  # schon im stillen Warten (zum Beispiel eine zweite Ablehnung nach dem Hauptknopf)
+    vorgang = z.figur.vorgang if z.figur else None
+    seit = z.luecke_still_seit if z.luecke_still_seit is not None else jetzt.mono
+    z = replace(z, luecke_still=True, luecke_still_seit=seit, stille_bis=None, leise_luecke=False, medien_wartet_bis=None)
+    out: Ausgabe = [_prot("INFO", "luecke_still", "beginn", vorgang, grund=grund, serie=z.serie_id, folge=z.datei, track=z.track)]
+    if not z.luecke_angesagt:
+        out.append(ev.TonSpielen("luecke"))
+        z = replace(z, luecke_angesagt=True, still_ton_zuletzt=jetzt.mono)
+    return z, out
+
+
+def _luecke_ziel(z: Zustand) -> ev.Ziel | None:
+    """Das Ziel mit dem Lesezeichen am fehlenden Teil für ``SyncBedarf`` im stillen Warten (Hauptknopf, Wiederholung)."""
+    serie = _serie(z, z.serie_id)
+    if serie is None or z.medien_ziel is None or z.datei is None:
+        return None
+    return ev.Ziel(serie.id, serie.ordner, z.medien_ziel.folge, z.datei, z.track, z.position_s)
+
+
+def _ohne_holen_warten(z: Zustand) -> bool:
+    """Wartet die Sitzung am Ende, ohne dass für ihr Ziel geholt wird (stille Frist ohne ``laeuft`` oder stilles Warten)?"""
+    return z.modus == "beendet" and z.medien_ziel is not None and (z.holen is None or z.holen[0] != z.medien_ziel)
+
+
+def _luecke_vor(z: Zustand, vorgang: str | None, jetzt: Jetzt) -> tuple[Zustand, Ausgabe]:
+    """„Vor“ im Warten am Ende ohne Holen (4.2, F2, T2): Fehlt ein Track und liegt dahinter in derselben Folge ein vorhandener, geht es dorthin; sonst (nur die nächste Folge fehlt, oder
+    nichts mehr da) bewirkt „Vor“ nichts."""
+    serie = _serie(z, z.serie_id)
+    if serie is None or z.datei is None or z.datei not in serie.folgen or z.ziel is None:
+        return z, []
+    tracks = pointer.tracks_von(serie, z.datei)
+    j = next((i for i in range(z.track + 1, len(tracks)) if not pointer.track_fehlt(serie, z.datei, i)), None)
+    if j is None:
+        return z, []
+    befehl, track, position_s = _abspielen_ort(z, serie, z.datei, j, 0.0, vorgang, z.gen + 1, z.ziel)
+    z = replace(z, track=track, position_s=position_s)
+    z, sp = _speichern(z, "trackwechsel", jetzt)
+    z = _ruhe(z, modus="spielt", letzte_speicherung=jetzt.mono, gen=z.gen + 1, abschnitt_auto=False, **_MEDIEN_AUS, **_STILL_AUS)
+    return z, sp + [befehl]
 
 
 def _warten_ende_am_ende(z: Zustand, grund: str, jetzt: Jetzt) -> tuple[Zustand, Ausgabe]:
@@ -1231,7 +1348,7 @@ def _figur_gemeldet(z: Zustand, uid: str | None, vorgang: str, jetzt: Jetzt) -> 
         # derselbe Tobie nach verlorenem REMOVED: das Warten geht weiter (Entscheidung H, 07.11.)
         return replace(z, figur=replace(f, vorgang=vorgang)), []
 
-    if f is not None and f.uid == uid and (z.still_grund is not None or z.wartet_daten is not None or (z.medien_ziel is not None and z.modus != "beendet")):
+    if f is not None and f.uid == uid and (z.still_grund is not None or z.wartet_daten is not None or (z.medien_ziel is not None and z.modus != "beendet") or z.luecke_still):
         # OÜ-A1 (auch im Warten am Anfang, CB7): dieselbe Kennung mit neuer Vorgangs-ID (verlorenes REMOVED) im Stillsein, im Warten auf Daten oder im Warten auf Medien: keine zweite Ansage, keine zweite Meldung
         return replace(z, figur=replace(f, vorgang=vorgang)), []
 
@@ -1396,7 +1513,7 @@ def _folge_zu_ende(z: Zustand, e: ev.FolgeZuEnde, jetzt: Jetzt) -> tuple[Zustand
         tracks = pointer.tracks_von(serie, e.datei)
         naechst = z.track + 1
         if naechst < len(tracks):
-            if ausblenden:
+            if ausblenden or z.stumm:
                 # „stumm“: nichts startet von selbst; der Zeiger steht auf dem nächsten Track
                 z = _ruhe(replace(z, track=naechst, position_s=0.0), modus="gehalten", ende=None)
                 z, sp = _speichern(z, "folgenende", jetzt)
@@ -1404,24 +1521,31 @@ def _folge_zu_ende(z: Zustand, e: ev.FolgeZuEnde, jetzt: Jetzt) -> tuple[Zustand
             j = naechst
             while j < len(tracks) and pointer.track_fehlt(serie, e.datei, j):
                 j += 1
-            if j < len(tracks) and (j == naechst or not holt):
-                # der nächste Track ist da (oder das Holen ist vorbei und hinter der Lücke liegt ein Track): weiter, ohne Ton und ohne Pause
+            if j < len(tracks) and j == naechst:
+                # der nächste Track ist da: weiter, ohne Ton und ohne Pause
                 befehl, t, p = _abspielen_ort(z, serie, e.datei, j, 0.0, vorgang, z.gen + 1)
                 z, sp = _speichern(replace(z, track=t, position_s=p, abschnitt_auto=True), "trackwechsel", jetzt)
                 # der Zustand bleibt, wie er ist (auch ``unbekannt``: die Frist des Lesers läuft weiter, wie bei ``TrackWechsel``)
                 return replace(z, gen=z.gen + 1, letzte_speicherung=jetzt.mono), out + sp + [befehl]
-            if holt and j != naechst:
-                z, warten = _warten_am_ende(
-                    z, serie, vorgang, jetzt, art=z.ziel or "serie", datei=e.datei, index=z.index, track=naechst, ende=beendete, ton=True, frist=False,
-                    pausieren=True, leise=True,  # Start mit Polster 4.1: ohne Ton, Ring „spielt“; der Ton kommt nach ``STILLE_S`` (``_medien_takt``)
-                )
-                return z, out + warten
-        # sonst (kein weiterer Track da, das Holen ist vorbei): wie ein normales Folgenende
-    elif holt and serie is not None and serie.folgen and z.ziel != "folge":
+            # Lücke bei ``naechst`` (E2: die Liste endet immer vor einer Lücke): mit Holen wie bisher; ohne Holen wartet die Sitzung am fehlenden Track (Lücke ohne Netz 4.1)
+            z, warten = _warten_am_ende(
+                z, serie, vorgang, jetzt, art=z.ziel or "serie", datei=e.datei, index=z.index, track=naechst, ende=beendete, ton=True, frist=False,
+                pausieren=True, leise=True,  # Start mit Polster 4.1: ohne Ton, Ring „spielt“; der Ton kommt nach ``STILLE_S`` (``_medien_takt``)
+                ohne_holen=not holt,
+            )
+            return z, out + warten
+    if serie is not None and serie.folgen and z.ziel != "folge":
+        # L2: fehlt die nächste Folge in ``soll`` (mit oder ohne Holen), bleibt die Box an ihr stehen; nichts überspringt sie, nur weil sie fehlt
         nxt = pointer.naechste(serie, e.datei, z.index, True)
+        if nxt.fehlt and (ausblenden or z.stumm):
+            # „stumm“ (GB-9): nichts startet von selbst; ``gehalten``, der Zeiger steht auf der fehlenden Folge (wie beim fehlenden Track)
+            z = _ruhe(replace(z, datei=nxt.datei, index=nxt.index, track=0, position_s=0.0), modus="gehalten", ende=None)
+            z, sp = _speichern(z, "folgenende", jetzt)
+            return z, out + sp + [ev.Pausieren("folgenende")]
         if nxt.fehlt:
             z, warten = _warten_am_ende(
-                z, serie, vorgang, jetzt, art="serie", datei=nxt.datei, index=nxt.index, track=0, ende=beendete, ton=True, frist=False, pausieren=True, leise=True
+                z, serie, vorgang, jetzt, art="serie", datei=nxt.datei, index=nxt.index, track=0, ende=beendete, ton=True, frist=False, pausieren=True, leise=True,
+                ohne_holen=not holt,
             )
             return z, out + warten
     z = _ruhe(z, modus="gehalten" if ausblenden else "beendet", ende=None if ausblenden else beendete)
@@ -1521,6 +1645,16 @@ def _hauptknopf(z: Zustand, e: ev.Hauptknopf, jetzt: Jetzt) -> tuple[Zustand, Au
     if z.still_grund is not None:
         # OÜ-S12 (OÜ-S13 im Lernmodus: nichts)
         return (z, []) if z.lernt else _still_hauptknopf(z, jetzt)
+    if z.luecke_still:
+        # Lücke ohne Netz 4.2 (GB-7): eigener Zweig vor dem ``medien_ziel``-Zweig: die Ansage wiederholen (höchstens alle 10 s) und neu anfragen
+        out: Ausgabe = []
+        if z.still_ton_zuletzt is None or jetzt.mono - z.still_ton_zuletzt >= STILL_ANSAGE_ABSTAND_S - _EPS:
+            out.append(ev.TonSpielen("luecke"))
+            z = replace(z, still_ton_zuletzt=jetzt.mono, luecke_angesagt=True)
+        ziel = _luecke_ziel(z)
+        if ziel is not None:
+            out.append(ev.SyncBedarf("ziel_fehlt", ziel=ziel))
+        return z, out
     if z.medien_ziel is not None:
         # Warten auf Medien (E6): nur der Ton ``holen`` als Rückmeldung, höchstens alle 10 s; solange still gewartet wird, nichts
         if _antwortfrist(z) or z.leise_luecke or (z.holen_ton_zuletzt is not None and jetzt.mono - z.holen_ton_zuletzt < HOLEN_TON_ABSTAND_S - _EPS):
@@ -1552,6 +1686,8 @@ def _springen(z: Zustand, delta: int, jetzt: Jetzt) -> tuple[Zustand, Ausgabe]:
         # Warten auf Medien (E6): Vor tut nichts; Zurück im Warten am Ende (S4) wie in ``beendet`` (die eben gehörte Folge noch einmal)
         if delta < 0 and z.modus == "beendet":
             return _zurueck_nach_ende(z, vorgang, jetzt)
+        if delta > 0 and _ohne_holen_warten(z):
+            return _luecke_vor(z, vorgang, jetzt)  # Lücke ohne Netz 4.2: F2 (nächster vorhandener Track derselben Folge) und T2 (nur die Folge fehlt: nichts)
         if delta > 0 and z.leise_luecke:
             return _leise_beenden(z, jetzt, ton_immer=True)  # T2 (4.1 Punkt 6): „Vor“ beendet die stille Frist, der Ton ``holen`` kommt sofort
         return z, []
@@ -1575,15 +1711,31 @@ def _springen(z: Zustand, delta: int, jetzt: Jetzt) -> tuple[Zustand, Ausgabe]:
             return _ziel_start(z, vorgang, jetzt) or (z, [])
         return _zurueck_nach_ende(z, vorgang, jetzt)
     if delta > 0:
-        sprung = pointer.weiter(serie, z.ziel, z.datei, z.index, z.track, _holt(z, serie.id))
+        holt = _holt(z, serie.id)
+        sprung = pointer.weiter(serie, z.ziel, z.datei, z.index, z.track, holt)
         if sprung is None:  # Folgen-Tobie am letzten Track: nur Hinweiston
             return z, [ev.TonSpielen("hinweis")]
+        ohne_holen = False
+        if not holt and not sprung.fehlt:
+            # Lücke ohne Netz: F2 „Vor“ über einen fehlenden Track zum nächsten vorhandenen Track (wie heute); T2 „Vor“ am letzten Track, die nächste Folge fehlt: warten.
+            # Liegt hinter einem fehlenden Track kein vorhandener mehr in der Folge (offen: Design nennt den Fall nicht), bleibt es bei der Lücke (L1).
+            tracks_z = pointer.tracks_von(serie, z.datei)
+            nxt_t = z.track + 1
+            if sprung.grund == "folgenende" and nxt_t < len(tracks_z) and pointer.track_fehlt(serie, z.datei, nxt_t):
+                sprung = pointer.Sprung(z.datei, z.index, nxt_t, "trackwechsel", True)
+                ohne_holen = True
+            elif sprung.grund == "folgenende" and z.ziel == "serie":
+                nxt = pointer.naechste(serie, z.datei, z.index, True)
+                if nxt.fehlt:
+                    sprung = pointer.Sprung(nxt.datei, nxt.index, 0, "folgenende", True)
+                    ohne_holen = True
         if sprung.fehlt:
-            # S4: der nächste Track oder die nächste Folge ist noch nicht da und wird geholt: der Zeiger geht dorthin, die Sitzung wartet
+            # S4: der nächste Track oder die nächste Folge ist noch nicht da und wird geholt (oder nicht, dann Lücke ohne Netz): der Zeiger geht dorthin, die Sitzung wartet
             vorne: Ausgabe = _grenze_weg(z)
+            ohne_holen = ohne_holen or not holt
             z, warten = _warten_am_ende(
                 z, serie, vorgang, jetzt, art=z.ziel, datei=sprung.datei, index=sprung.index, track=sprung.track,
-                ende=(serie.id, z.datei), ton=True, frist=False, pausieren=z.modus == "spielt",
+                ende=(serie.id, z.datei), ton=True, frist=False, pausieren=z.modus == "spielt", ohne_holen=ohne_holen,
             )
             return z, vorne + warten
     else:
@@ -1597,14 +1749,15 @@ def _springen(z: Zustand, delta: int, jetzt: Jetzt) -> tuple[Zustand, Ausgabe]:
 
 def _zurueck_nach_ende(z: Zustand, vorgang: str | None, jetzt: Jetzt) -> tuple[Zustand, Ausgabe]:
     """``Zurueck`` in ``beendet``: die eben beendete Folge von vorn (einzige Quelle: ``z.ende``)."""
-    serie = _serie(z, z.ende[0]) if z.ende is not None else None
-    if serie is None or z.ende is None or z.ende[1] not in serie.folgen:
+    # Lücke ohne Netz (CB-2): ohne ``ende`` (Wiedereintritt am Zeiger) gilt die Folge am Zeiger
+    serie = _serie(z, z.ende[0] if z.ende is not None else z.serie_id)
+    name = z.ende[1] if z.ende is not None else z.datei
+    if serie is None or name is None or name not in serie.folgen:
         return z, [ev.TonSpielen("hinweis"), _prot("WARNING", "zurueck_folge_fehlt", "hinweis", vorgang)]
-    name = z.ende[1]
     z = replace(z, serie_id=serie.id, datei=name, index=pointer.folgen_von(serie).index(name), track=0, position_s=0.0)
     z, sp = _speichern(z, "zurueck", jetzt)
     befehl, track, position_s = _abspielen_ort(z, serie, name, 0, 0.0, vorgang, z.gen + 1)
-    z = _ruhe(replace(z, track=track, position_s=position_s), modus="spielt", letzte_speicherung=jetzt.mono, gen=z.gen + 1, abschnitt_auto=False, **_MEDIEN_AUS)
+    z = _ruhe(replace(z, track=track, position_s=position_s, luecke_angesagt=False), modus="spielt", letzte_speicherung=jetzt.mono, gen=z.gen + 1, abschnitt_auto=False, **_MEDIEN_AUS)
     return z, sp + [befehl]
 
 
@@ -1710,6 +1863,21 @@ def _fassung_halten(z: Zustand, alt: tuple[ev.Serie, ...], neu: tuple[ev.Serie, 
     return tuple(aus)
 
 
+def _luecke_fassung(z: Zustand, alt: tuple[ev.Serie, ...], neu: tuple[ev.Serie, ...]) -> Zustand:
+    """Lücke ohne Netz, GB-13: Wechselt die Fassung der Folge, an der die Sitzung wartet (Original gegen Box-Kopie in Stücken), rechnet ``BibliothekGeladen`` Track und Position des
+    Wartens in die neue Fassung um, bevor geprüft wird, ob der Teil da ist. Es wird keine Fassung gehalten (``_fassung_halten``): im Warten läuft MPD nicht, die neue Fassung gilt
+    sofort, und ``_start`` rechnet auch den gespeicherten Zeiger um."""
+    if z.medien_ziel is None or z.serie_id is None or z.datei is None or z.ziel is None:
+        return z
+    vorher = next((s for s in alt if s.id == z.serie_id), None)
+    jetzt_s = next((s for s in neu if s.id == z.serie_id), None)
+    if vorher is None or jetzt_s is None or z.datei not in jetzt_s.folgen or jetzt_s.kopie_art.get(z.datei) == vorher.kopie_art.get(z.datei):
+        return z
+    zg = ev.Zeiger(z.ziel, z.serie_id, z.datei, z.index if z.ziel == "serie" else None, z.track, z.position_s, 0)
+    um = pointer.uebertrage_zeiger(jetzt_s, zg)
+    return replace(z, track=um.track, position_s=um.position_s) if (um.track, um.position_s) != (z.track, z.position_s) else z
+
+
 def _bibliothek(z: Zustand, e: ev.BibliothekGeladen, jetzt: Jetzt) -> tuple[Zustand, Ausgabe]:
     """Neue Bibliothek. Eigene Zweige für das Warten auf Daten (OÜ-D2) und das Stillsein (OÜ-S9 bis OÜ-S11). W1 (Design 7.2): Wartet die Sitzung und ist das Ziel
     (oder der Track am Zeiger) jetzt da, spielt sie ohne Ton ab dem Lesezeichen (bei ``aus_still`` mit Ton ``holen``, OÜ-W4). Wechselt die Art des fehlenden Ziels
@@ -1725,8 +1893,12 @@ def _bibliothek(z: Zustand, e: ev.BibliothekGeladen, jetzt: Jetzt) -> tuple[Zust
         if _tracks_da(e.serien, sid) > _tracks_da(alt, sid):
             z = replace(z, letzte_datei=jetzt.mono)
         if z.modus == "beendet":
-            # stille Frist: nur der Track (kurze Lücke, Q2 gilt nicht); laute Lücke: Track und Polster (5.3)
-            if _warten_am_ende_bereit(z, mit_polster=not z.leise_luecke) and z.figur is not None and z.ziel is not None:
+            z = _luecke_fassung(z, alt, e.serien)
+            # stille Frist: nur der Track (kurze Lücke, Q2 gilt nicht); laute Lücke: Track und Polster (5.3); stilles Warten: ohne Holen spielt die Box, was da ist (nur mit Selbststart)
+            if (
+                _warten_am_ende_bereit(z, mit_polster=not z.leise_luecke) and z.figur is not None and z.ziel is not None
+                and (not z.luecke_still or selbststart_erlaubt(z))
+            ):
                 serie = _serie(z, z.serie_id)
                 if serie is not None:
                     return _start(z, serie, z.figur.vorgang, jetzt, z.ziel, z.datei if z.ziel == "folge" else None, auto=True)
@@ -1779,13 +1951,16 @@ def _ziel_holen(z: Zustand, e: ev.ZielHolen, jetzt: Jetzt) -> tuple[Zustand, Aus
     if e.stand == "laeuft":
         if z.holen is None or z.holen[0] != ziel:
             z = replace(z, holen=(ziel, jetzt.mono))
-            if z.medien_ziel is not None and z.modus == "beendet" and z.medien_ziel.serie_id == ziel.serie_id:
-                z = replace(z, medien_ziel=ziel)  # S4: das Holen für diese Serie wurde neu gestartet
+            if z.medien_ziel is not None and z.modus == "beendet" and z.medien_ziel == ziel:
+                z = replace(z, medien_ziel=ziel)  # S4: das Holen für dieses Ziel wurde neu gestartet (GB-3: Serie und Folge des Tobies)
             if z.medien_ziel is not None and z.modus != "beendet":
                 z = replace(z, holen_seit=None)  # ein neues Holen: das Netz beginnt neu
         if z.still_grund == "fehlt" and z.still_ziel == ziel:
             return _still_zu_warten(z, jetzt) if selbststart_erlaubt(z) else (z, [])  # S5, S6
         if z.medien_ziel is not None and z.medien_ziel == ziel:
+            if z.luecke_still:
+                # Lücke ohne Netz 4.2 (GB-2): das stille Warten geht ins Holen über; das Netz zählt neu ab jetzt (nicht ab dem Beginn des stillen Wartens), ``luecke_angesagt`` bleibt
+                z = replace(z, luecke_still=False, luecke_still_seit=None, letzte_datei=jetzt.mono, medien_seit=jetzt.mono)  # CB-3: die 30 min zählen je stillem Warten
             return _holen_laeuft_warten(z, jetzt)
         return z, []
     if e.stand == "vorgemerkt":
@@ -1801,7 +1976,7 @@ def _ziel_holen(z: Zustand, e: ev.ZielHolen, jetzt: Jetzt) -> tuple[Zustand, Aus
     if z.medien_ziel is None or z.medien_ziel != ziel:
         return z, []  # auch S7: im Stillsein löscht ``ende`` nur ``holen``
     if z.modus == "beendet":
-        return _ende_am_ende(z, "ende", jetzt)  # GB-2: ``ende`` spielt, sobald der Track da ist
+        return _ende_am_ende(z, "ende", jetzt, e.grund, von_ziel_holen=True)  # GB-2: ``ende`` spielt, sobald der Track da ist; 4.3: der Grund zählt
     return _ende_nach_warten(z, jetzt, "ende", e.grund)
 
 
@@ -1851,7 +2026,8 @@ def _konfig_figur(z: Zustand, e: ev.KonfigGeladen, jetzt: Jetzt) -> tuple[Zustan
         return _daten_pruefen(z, jetzt)  # OÜ-D1, OÜ-D2: vor dem Standardweg, der einen ``pausiert``-Tobie mit Zuordnung sofort starten würde
     if z.still_grund is not None and f is not None:
         return _still_konfig(z, jetzt)  # OÜ-S1 bis OÜ-S4
-    if z.medien_ziel is not None and z.modus != "beendet" and f is not None and f.uid is not None:
+    if z.medien_ziel is not None and (z.modus != "beendet" or z.luecke_still) and f is not None and f.uid is not None:
+        # (stilles Warten: CB-5, Zuordnung weg wie OÜ-W11)
         # Warten auf Medien am Anfang (W1, Design 7.2): zeigt die Zuordnung jetzt anders, gilt es wie ein neues Auflegen; sonst nichts
         neu = e.konfig.zuordnungen.get(f.uid)
         neu_ziel = ev.Ziel(neu.serie_id, folge=neu.folge if neu.typ == "folge" else None) if (
@@ -2014,7 +2190,11 @@ def _medien_takt(z: Zustand, jetzt: Jetzt) -> tuple[Zustand, Ausgabe]:
     Datei des Ziels, dann endet das Warten wie ein Folgenende. Am Anfang drei getrennte Uhren: die Antwortfrist (5 s bzw. 30 s, nur bis ``laeuft``; OÜ-W2, OÜ-W3), die
     2 Minuten ab ``k3_seit`` (nur ``nur_lesezeichen``, OÜ-W6) und das Netz (10 min ohne Fortschritt ab ``max(holen_seit, letzte_datei)``, OÜ-W9)."""
     if z.modus == "beendet":
+        if z.luecke_still:
+            return z, []  # stilles Warten: keine Frist, kein Netz (E6); ``idle`` hält die Box 30 min wach (T1)
         if z.stille_bis is not None and jetzt.mono >= z.stille_bis - _EPS:
+            if _ohne_holen_warten(z):
+                return _luecke_still_beginnen(z, jetzt, "frist")  # Lücke ohne Netz 4.1 Punkt 4: kein ``laeuft``, also stilles Warten (ohne Ton ``holen``, GB-15)
             return _leise_beenden(z, jetzt)  # 4.1 Punkt 4: ab hier eine laute Lücke (Ring „lädt“, Ton ``holen``)
         if z.medien_wartet_bis is not None and jetzt.mono >= z.medien_wartet_bis - _EPS:
             return _ende_am_ende(z, "frist", jetzt)
@@ -2124,8 +2304,8 @@ _HANDLER: dict[type, _Handler] = {
 }
 
 
-def _signatur(z: Zustand) -> tuple[str, bool, bool, str | None, bool, bool]:
-    return (z.modus, z.figur is not None, z.modus == "spielt", z.serie_id, wartet_medien(z), z.leise_luecke)
+def _signatur(z: Zustand) -> tuple[str, bool, bool, str | None, bool, bool, bool]:
+    return (z.modus, z.figur is not None, z.modus == "spielt", z.serie_id, wartet_medien(z), z.leise_luecke, z.luecke_still)
 
 
 def step(
@@ -2136,5 +2316,5 @@ def step(
         return zustand, ()
     neu, out = handler(zustand, ereignis, jetzt)  # type: ignore[arg-type]
     if _signatur(neu) != _signatur(zustand):
-        out = list(out) + [ev.SitzungGeaendert(neu.modus, neu.figur is not None, neu.modus == "spielt", neu.serie_id, wartet_medien(neu), neu.leise_luecke)]
+        out = list(out) + [ev.SitzungGeaendert(neu.modus, neu.figur is not None, neu.modus == "spielt", neu.serie_id, wartet_medien(neu), neu.leise_luecke, neu.luecke_still, neu.luecke_still_seit)]
     return neu, tuple(out)
