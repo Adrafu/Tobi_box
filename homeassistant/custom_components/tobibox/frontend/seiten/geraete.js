@@ -278,11 +278,11 @@ export class BoxStatus {
     const s = statusSatz({
       still: st?.still ?? undefined,
       anzeige, online: box.online, zustand: st?.zustand, serie: stillSid ? (stillInfo?.phase === 'bereit' ? stillInfo.name : '') : serieName, folge, folge_nummer: fi?.nummer ?? null,
-      akku_prozent: st?.akku_prozent, lader: st?.lader, laedt: st?.laedt, figur_liegt: st?.figur_liegt, netz: st?.netz, zeit_letzte_meldung: zuletztText(box.status_empfangen_am, jetzt),
+      akku_prozent: st?.akku_prozent, lader: st?.lader, laedt: st?.laedt, figur_liegt: st?.figur_liegt, folge_fertig: st?.folge_fertig, netz: st?.netz, zeit_letzte_meldung: zuletztText(box.status_empfangen_am, jetzt),
       konfig_stand: box.konfig_stand === 'veraltet' ? 'veraltet' : 'aktuell', // „voraus“ und „unbekannt“ sind kein Grund für den Satz
       abweichung_min: seit ? (jetzt.getTime() - seit) / 60000 : 0,
     });
-    const spielt = box.online === true && sid && ['spielt', 'pausiert'].includes(st?.zustand);
+    const spielt = box.online === true && sid && ['spielt', 'pausiert'].includes(st?.zustand) && !(st?.zustand === 'pausiert' && st?.folge_fertig === true); // Folge fertig (Nr 5a): wie `beendet`, kein Cover, keine Folge
     return {
       id: box.box, anzeige, online: box.online, lage: s.lage, satz: s.satz, nebentext: s.nebentext, warnung: s.warnung,
       cover: spielt ? { id: sid, name: serieName, cover_stand: info?.phase === 'bereit' ? info.cover_stand : this.ctx.covers?.stand?.(sid) } : null,

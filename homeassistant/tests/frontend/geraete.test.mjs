@@ -221,6 +221,49 @@ test('Karte (Lücke ohne Netz): figur_liegt und still.grund luecke bis in den Sa
   weg();
 });
 
+test('statusSatz(): Folge fertig (Nr 5a): pausiert + folge_fertig ist „bereit“; ohne Feld oder false wie heute; still geht vor', () => {
+  const { statusSatz } = texteModul;
+  const b = { anzeige: 'Box 1', online: true, zustand: 'pausiert', serie: 'Lange Serie', akku_prozent: 80, lader: false };
+  const fertig = statusSatz({ ...b, folge_fertig: true, figur_liegt: false });
+  assert.equal(fertig.lage, 'bereit');
+  assert.equal(fertig.satz, statusSatz({ ...b, zustand: 'leer', figur_liegt: false }).satz, 'derselbe Satz wie Nr 9');
+  assert.equal(fertig.nebentext, 'Akku 80 %.');
+  assert.equal(statusSatz({ ...b, folge_fertig: true }).satz, fertig.satz, 'ohne Serie im Satz');
+  assert.equal(statusSatz({ ...b, serie: '', folge_fertig: true }).lage, 'bereit');
+  for (const extra of [{}, { folge_fertig: false }, { folge_fertig: null }]) {
+    const r = statusSatz({ ...b, ...extra });
+    assert.equal(r.lage, 'pausiert');
+    assert.equal(r.satz, 'Box 1 ist pausiert bei „Lange Serie“.');
+  }
+  assert.equal(statusSatz({ ...b, zustand: 'spielt', folge: 'F', folge_fertig: true }).lage, 'spielt', 'nur bei pausiert ausgewertet');
+  assert.equal(statusSatz({ ...b, folge_fertig: true, still: { grund: 'gesperrt' } }).lage, 'still', 'still geht vor');
+  const knapp = statusSatz({ ...b, folge_fertig: true, akku_prozent: 15 });
+  assert.equal(knapp.warnung, true);
+  assert.equal(knapp.nebentext, 'Akku fast leer (15 %). Bitte laden.');
+  assert.equal(statusSatz({ ...b, online: false, folge_fertig: true }).lage, 'offline');
+});
+
+test('Karte (Folge fertig): pausiert + folge_fertig zeigt „bereit“ ohne Cover, Serie und Folge; ohne Feld wie heute', MIT_DOM, async () => {
+  const s = await geraete();
+  const send = (st) => sende(s, { ...box(s), anzeige: 'Küche', online: true, status: { zustand: 'pausiert', serie: { id: 's1', name: 'Die drei ???' }, folge: { name: 'folge-01.mp3', track: 0 }, akku_prozent: 80, lader: false, figur_liegt: false, ...st } });
+  await send({});
+  assert.equal(karte(s).getAttribute('data-lage'), 'pausiert');
+  assert.ok(karte(s).querySelector('.cover[data-cover="s1"]'));
+  await warte(20); await s.flush(10);
+  await send({ folge_fertig: false });
+  assert.equal(karte(s).getAttribute('data-lage'), 'pausiert');
+  await send({ folge_fertig: true });
+  assert.equal(karte(s).getAttribute('data-lage'), 'bereit');
+  assert.equal(satz(s), 'Küche ist bereit. Es liegt kein Tobie auf.');
+  assert.equal(neben(s), 'Akku 80 %.');
+  assert.equal(karte(s).querySelectorAll('.cover[data-cover]').length, 0, 'kein Cover');
+  assert.ok(karte(s).querySelector('.cover.ph svg'), 'Lautsprecher');
+  assert.ok(!/Die drei|Rabe|folge/i.test(karte(s).textContent), 'keine Serie, keine Folge');
+  await send({});
+  assert.equal(karte(s).getAttribute('data-lage'), 'pausiert', 'Feld weg: wie heute');
+  weg();
+});
+
 test('Karte: still + spielt/pausiert, zwei Boxen mit verschiedenen fehlenden Serien', MIT_DOM, async () => {
   const s = await geraete();
   const still = (id, st, zustand = 'leer') => sende(s, { ...box(s, id), online: true, status: { ...box(s, id).status, zustand, serie: null, folge: null, akku_prozent: 80, lader: false, still: st } });

@@ -723,7 +723,8 @@ const STILL_SAETZE = { ohne_zuordnung: 'still_ohne_zuordnung', gesperrt: 'still_
 // Satz, Nebentext und Warnung für eine Box-Karte (Design 5.1.1).
 // box: { anzeige, online (true|false|null), zustand, serie, folge, folge_nummer,
 //        akku_prozent, lader, laedt (true|false|null|fehlt), zeit_letzte_meldung, konfig_stand, abweichung_min,
-//        figur_liegt (true|false|fehlt), netz ('home'|'hotspot'|'offline'|fehlt),
+//        figur_liegt (true|false|fehlt), folge_fertig (true|false|fehlt; Folge fertig 10.12., Nr 5a: `pausiert` + `true` zählt als `bereit`, `still` geht vor),
+//        netz ('home'|'hotspot'|'offline'|fehlt),
 //        still ({ grund: 'ohne_zuordnung'|'gesperrt'|'fehlt'|'luecke' } oder fehlt; `serie` = Name aus der eigenen Bibliothek, sonst leer) }
 export function statusSatz(box = {}) {
   const anzeige = box.anzeige || DEFAULT.box;
@@ -770,7 +771,7 @@ export function statusSatz(box = {}) {
       satz = fuellen(STATUS.spielt_ohne_serie, { anzeige });
     }
     nebe.push(akku(akkuSatz));
-  } else if (box.zustand === 'pausiert') {
+  } else if (box.zustand === 'pausiert' && box.folge_fertig !== true) { // folge_fertig: Zweig `bereit` weiter unten (Nr 5a)
     lage = 'pausiert';
     satz = serie ? fuellen(STATUS.pausiert, { anzeige, serie }) : fuellen(STATUS.pausiert_ohne_serie, { anzeige });
     nebe.push(akku(akkuSatz));
