@@ -6,10 +6,10 @@ Ablauf wie immer: ein Schritt im Chat, Tobias meldet, dann der nächste. Reihenf
 
 | Nr | Schritt | Erwartung | Ergebnis |
 |---|---|---|---|
-| 1 | Box 1 aktualisieren (`git pull`, `sudo deploy/pi/install.sh`), `tobibox status` | Dienst bereit, kein ERROR; Status-JSON enthält `folge_fertig` und `box_faehig` mit `boxkopie_tracks` | |
-| 2 | HA einspielen (Handbuch 3, `C=` Stand nach 66e63f5), Neustart nach Ja | Panel lädt, kein Fehler von Tobi Box im Protokoll | |
-| 3 | Technik: Warteschlange der Box-Kopien | HA beginnt den Bestandslauf für Ordner-Folgen („… Folgen warten“); Zeitstempel für F3b notieren | |
-| 4 | FF3: Folge zu Ende laufen lassen (`ende 5`), Tobie abheben | HA: „Box 1 ist bereit. Es liegt kein Tobie auf.“, kein Cover; vorher „Die Folge ist zu Ende. Der Tobie liegt noch auf.“ | |
+| 1 | Box 1 aktualisieren (`git pull`, `sudo deploy/pi/install.sh`), `tobibox status` | Dienst bereit, kein ERROR; Status-JSON enthält `folge_fertig` und `box_faehig` mit `boxkopie_tracks` | 10.12., Stand dc4df3e, `install.sh` ohne Fehler, `bereit` 14:30:45; `tobibox status`: läuft, HA verbunden, Leser ok, keine Fehler; Status-Felder prüfen Schritt 3 und 4 in HA. **Bestanden** |
+| 2 | HA einspielen (Handbuch 3, `C=` Stand nach 66e63f5), Neustart nach Ja | Panel lädt, kein Fehler von Tobi Box im Protokoll | 10.12., HA-Terminal mit `C=dc4df3e`, `FERTIG`; Neustart 14:33 nach Ja; im Protokoll nur die übliche Zeile „custom integration“. **Bestanden** |
+| 3 | Technik: Warteschlange der Box-Kopien | HA beginnt den Bestandslauf für Ordner-Folgen („… Folgen warten“); Zeitstempel für F3b notieren | 10.12., erst „nichts in Arbeit“ (Bestandslauf startet 2 min nach dem Start), dann „408 Folgen warten (57,6 GB)“ (etwa 14:38). Zweiter Stand folgt |
+| 4 | FF3: Folge zu Ende laufen lassen (`ende 5`), Tobie abheben | HA: „Box 1 ist bereit. Es liegt kein Tobie auf.“, kein Cover; vorher „Die Folge ist zu Ende. Der Tobie liegt noch auf.“ | 10.12., Test-Karte (Gigantosaurus, Ordner-Folge), Helfer `ende_folge` (letzter Track der MPD-Warteschlange, 5 s vor Ende; `ende 5` springt nur ans Ende des laufenden Tracks): erst „Box 1: Die Folge ist zu Ende. Der Tobie liegt noch auf.“, nach Abheben „Box 1 ist bereit. Es liegt kein Tobie auf.“ mit Lautsprecher-Symbol (Bilder). **Bestanden**, N3-B2 behoben |
 | 5 | Ordner-Folge mit großen Tracks und fertiger Kopie, nicht auf der Box, über den Hotspot auflegen | Hörspiel unter 30 s | |
 | 6 | Ordner-Folge mit sehr kurzen Tracks und Kopie, über den Hotspot | Hörspiel unter 30 s | |
 | 7 | Ordner-Folge, deren Tracks alle unter 10 MB sind | keine Kopie in HA, Box spielt das Original | |
