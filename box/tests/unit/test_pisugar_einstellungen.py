@@ -1,6 +1,6 @@
 """HW5: Der Dienst prüft die PiSugar-Einstellungen beim Start und setzt sie, wenn sie abweichen (``power.py``).
 
-Soll: Anti-Mistouch aus (ein kurzer Druck schaltet ein), Einschalten bei Strom an (Plan 3.18 R8), Taste (kurz und lang) eingeschaltet.
+Soll: Anti-Mistouch aus (ein kurzer Druck schaltet ein), Einschalten bei Strom an (Plan 3.18 R8). ``button_enable`` gehört nicht dazu (CR-R2).
 """
 
 from __future__ import annotations
@@ -19,6 +19,7 @@ from tobibox.power import (
     PiSugarStrom,
     Power,
     SimStrom,
+    parse_wert,
 )
 
 BASIS = {"pfade": {"zustand": "/tmp/z", "medien": "/tmp/m"}}
@@ -33,7 +34,7 @@ def mk(sim: SimStrom | None = None, soll=PISUGAR_SOLL):
 
 
 def test_das_soll_stimmt_mit_dem_plan_ueberein():
-    assert PISUGAR_SOLL == {"anti_mistouch": False, "auto_power_on": True, "taste_kurz": True, "taste_lang": True}
+    assert PISUGAR_SOLL == {"anti_mistouch": False, "auto_power_on": True}
 
 
 # --- Power gegen den Sim-Treiber ---------------------------------------------------------------------------------------------
@@ -152,8 +153,6 @@ def test_aus_konfig_sim_fasst_nichts_an():
 LESEN = {
     "get anti_mistouch": "anti_mistouch: true",
     "get auto_power_on": "auto_power_on: false",
-    "get button_enable single": "button_enable: false",
-    "get button_enable long": "button_enable: false",
 }
 
 
@@ -162,24 +161,16 @@ async def test_pisugar_liest_und_setzt_mit_den_richtigen_befehlen():
         **LESEN,
         "set_anti_mistouch false": "set_anti_mistouch: done",
         "set_auto_power_on true": "set_auto_power_on: done",
-        "set_button_enable single 1": "set_button_enable: done",
-        "set_button_enable long 1": "set_button_enable: done",
     }
     async with AttrappePiSugar(antworten) as srv:
         t = PiSugarStrom("127.0.0.1", srv.port, ("true",))
         assert await t.einstellung_lesen("anti_mistouch") is True
         assert await t.einstellung_lesen("auto_power_on") is False
-        assert await t.einstellung_lesen("taste_kurz") is False
-        assert await t.einstellung_lesen("taste_lang") is False
         await t.einstellung_setzen("anti_mistouch", False)
         await t.einstellung_setzen("auto_power_on", True)
-        await t.einstellung_setzen("taste_kurz", True)
-        await t.einstellung_setzen("taste_lang", True)
-    assert srv.fragen[4:] == [
+    assert srv.fragen[2:] == [
         "set_anti_mistouch false",
         "set_auto_power_on true",
-        "set_button_enable single 1",
-        "set_button_enable long 1",
     ]
 
 
@@ -197,21 +188,58 @@ async def test_pisugar_unbekannter_name_ist_ein_fehler():
         await t.einstellung_lesen("gibt_es_nicht")
 
 
-async def test_start_gegen_den_attrappe_server_setzt_alle_vier():
+async def test_start_gegen_den_attrappe_server_setzt_beide():
     stand = dict(LESEN)
     antworten = {
         **stand,
         "set_anti_mistouch false": "set_anti_mistouch: done",
         "set_auto_power_on true": "set_auto_power_on: done",
-        "set_button_enable single 1": "set_button_enable: done",
-        "set_button_enable long 1": "set_button_enable: done",
     }
     async with AttrappePiSugar(antworten) as srv:
         t = PiSugarStrom("127.0.0.1", srv.port, ("true",))
         p = Power(t, Sammler(), Zeitquelle(), einstellungen=PISUGAR_SOLL)
         await p.start()
     sets = [f for f in srv.fragen if f.startswith("set_")]
-    assert sorted(sets) == sorted(
-        ["set_anti_mistouch false", "set_auto_power_on true", "set_button_enable single 1", "set_button_enable long 1"]
-    )
+    assert sorted(sets) == sorted(["set_anti_mistouch false", "set_auto_power_on true"])
     assert asyncio  # (Modul bleibt importiert)
+
+
+# --- Befunde des Code-Reviews (CR-R1, CR-R2, CR-R3) --------------------------------------------------------------------------
+
+
+def test_cr_r1_antwortwert_ist_das_letzte_wort():
+    """Echte Antwort auf ``get button_enable single`` ist ``button_enable: single true`` (``cmds.rs``): der Wert steht hinten."""
+    assert parse_wert("single true") is True
+    assert parse_wert("long false") is False
+    assert parse_wert("true") is True and parse_wert("0") is False
+    assert parse_wert("vielleicht") is None and parse_wert("") is None
+
+
+def test_cr_r2_keine_tasteneinstellung_im_soll():
+    assert not any(n.startswith("taste") for n in PISUGAR_SOLL)
+    assert not any(n.startswith("taste") for n in PiSugarStrom._EINSTELLUNGEN)
+
+
+async def test_cr_r3_i2c_nicht_verbunden_beim_setzen_ist_ein_fehler():
+    """Der Server speichert zuerst die Konfiguration und antwortet dann ``I2C not connected``: nicht erledigt."""
+    antworten = {**LESEN, "set_anti_mistouch false": "I2C not connected"}
+    async with AttrappePiSugar(antworten) as srv:
+        t = PiSugarStrom("127.0.0.1", srv.port, ("true",))
+        with pytest.raises(PiSugarFehler):
+            await t.einstellung_setzen("anti_mistouch", False)
+
+
+async def test_cr_r3_nach_fehler_beim_setzen_wird_erneut_gesetzt_auch_wenn_das_gegenlesen_passt(protokoll):
+    """Das Lesen zeigt nur die Konfiguration des Servers. Ist das Setzen gescheitert, gilt der Wert erst nach einem erfolgreichen Setzen."""
+    sim = SimStrom(akku=50, lader=False)
+    sim.einstellungen = {**PISUGAR_SOLL, "auto_power_on": False}
+    sim.setzen_speichert_dann_fehler = True  # Konfiguration gespeichert, Chip nicht erreicht
+    p, _ = mk(sim)
+    await p.start()
+    assert sim.einstellungen["auto_power_on"] is True  # Gegenlesen würde jetzt passen
+    sim.setzen_speichert_dann_fehler = False
+    await p.pruefe()
+    assert sim.einstellungen_gesetzt == [("auto_power_on", True), ("auto_power_on", True)]
+    gesetzt = len(sim.einstellungen_gesetzt)
+    await p.pruefe()
+    assert len(sim.einstellungen_gesetzt) == gesetzt  # jetzt erledigt

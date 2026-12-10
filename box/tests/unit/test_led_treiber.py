@@ -14,6 +14,7 @@ from tobibox.led_treiber import (
     RingAusgabe,
     SimRahmen,
     SpiRahmen,
+    _spidev_oeffnen,
     schreiber_aus_konfig,
 )
 
@@ -176,6 +177,60 @@ def test_spi_ohne_geraet_warnt_einmal_und_laeuft_ohne_ring(protokoll):
     s.schreibe(b"b")
     zeilen = protokoll.finde("spi", baustein="led")
     assert len(zeilen) == 1 and zeilen[0]["ebene"] == "WARNING"
+
+
+def test_cr_r7_oeffnen_scheitert_spaeter_erneut_versuchen_ohne_neue_warnung(protokoll):
+    spi = FakeSpi()
+    uhr = Uhr()
+    fehler: list[Exception] = [FileNotFoundError("/dev/spidev0.0")]
+    gut = fake_oeffner(spi)
+
+    def oeffne(bus, geraet, takt):
+        if fehler:
+            raise fehler[0]
+        return gut(bus, geraet, takt)
+
+    s = SpiRahmen("/dev/spidev0.0", 1_000_000, oeffne=oeffne, mono=uhr)
+    s.schreibe(b"a")
+    uhr.t += 5
+    s.schreibe(b"b")  # zu früh: kein neuer Versuch
+    assert spi.geoeffnet is None
+    uhr.t += 60
+    s.schreibe(b"c")  # noch kaputt: neuer Versuch, aber keine zweite Zeile
+    uhr.t += 60
+    fehler.clear()
+    s.schreibe(b"d")  # Gerät ist da
+    assert spi.gesendet == [b"d"]
+    zeilen = protokoll.finde("spi", baustein="led")
+    assert [z["ergebnis"] for z in zeilen] == ["nicht_verfuegbar", "geoeffnet"]
+
+
+def test_cr_r7_fehlendes_modul_wird_nicht_wiederholt(monkeypatch):
+    monkeypatch.setitem(sys.modules, "spidev", None)
+    versuche = []
+    uhr = Uhr()
+    s = SpiRahmen("/dev/spidev0.0", 1_000_000, mono=uhr)
+    s.schreibe(b"a")
+    s._oeffne = lambda *a: versuche.append(a)  # ein zweiter Versuch würde hier landen
+    uhr.t += 1000
+    s.schreibe(b"b")
+    assert versuche == []
+
+
+def test_cr_r7_halb_geoeffnetes_geraet_wird_geschlossen(monkeypatch):
+    import types
+
+    class Kaputt(FakeSpi):
+        def __setattr__(self, k, v):
+            if k == "max_speed_hz" and v:
+                raise OSError("EINVAL")
+            super().__setattr__(k, v)
+
+    spi = Kaputt()
+    monkeypatch.setitem(sys.modules, "spidev", types.SimpleNamespace(SpiDev=lambda: spi))
+    with pytest.raises(OSError):
+        _spidev_oeffnen(0, 0, 1_000_000)
+    assert spi.zu is True
 
 
 def test_spi_schreibfehler_wird_gemeldet_und_beim_naechsten_mal_erneut_versucht(protokoll):

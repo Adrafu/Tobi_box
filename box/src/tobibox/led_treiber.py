@@ -24,6 +24,7 @@ from .config import LedKonfig
 from .eventlog import logge
 from .led import AUS, Ring, ring_fuer
 
+WIEDERHOLEN_S = 30.0  # Öffnen des SPI-Geräts gescheitert (OSError): so lange warten, dann still noch einmal versuchen (CR-R7)
 AUFFRISCHEN_S = 2.0  # unverändertes Bild nach so vielen Sekunden noch einmal senden
 
 _GERAET = re.compile(r"^/dev/spidev(\d+)\.(\d+)$")
@@ -71,8 +72,12 @@ def _spidev_oeffnen(bus: int, geraet: int, takt_hz: int) -> Any:
 
     spi = spidev.SpiDev()
     spi.open(bus, geraet)
-    spi.max_speed_hz = takt_hz
-    spi.mode = 0  # APA102: Takt in Ruhe niedrig, Daten bei steigender Flanke
+    try:
+        spi.max_speed_hz = takt_hz
+        spi.mode = 0  # APA102: Takt in Ruhe niedrig, Daten bei steigender Flanke
+    except Exception:
+        spi.close()  # kein offenes Gerät zurücklassen (CR-R7)
+        raise
     return spi
 
 
@@ -84,19 +89,27 @@ class SpiRahmen:
     braucht_rahmen = True
 
     def __init__(
-        self, geraet: str = "/dev/spidev0.0", takt_hz: int = 1_000_000, oeffne: Callable[[int, int, int], Any] | None = None
+        self,
+        geraet: str = "/dev/spidev0.0",
+        takt_hz: int = 1_000_000,
+        oeffne: Callable[[int, int, int], Any] | None = None,
+        mono: Callable[[], float] = time.monotonic,
     ) -> None:
         self.geraet, self.takt_hz = geraet, takt_hz
         self._oeffne = oeffne or _spidev_oeffnen
         self._spi: Any = None
-        self._ohne_ring = False  # Modul oder Gerät fehlt: nicht noch einmal versuchen
+        self._ohne_ring = False  # Modul fehlt: nicht noch einmal versuchen
+        self._mono = mono
+        self._wieder_ab = 0.0  # Gerät ließ sich nicht öffnen: frühestens dann wieder versuchen (CR-R7)
+        self._gewarnt = False
 
     def schreibe(self, rahmen: bytes) -> None:
         """Wirft ``OSError``, wenn das Schreiben scheitert (``RingAusgabe`` fängt das)."""
         if self._ohne_ring:
             return
-        if self._spi is None and not self._starte():
-            return
+        if self._spi is None:
+            if self._mono() < self._wieder_ab or not self._starte():
+                return
         schreib = getattr(self._spi, "writebytes2", None)
         if schreib is not None:
             schreib(rahmen)
@@ -110,7 +123,13 @@ class SpiRahmen:
                 raise OSError(f"kein SPI-Gerät: {self.geraet!r}")
             self._spi = self._oeffne(int(m.group(1)), int(m.group(2)), self.takt_hz)
         except (ImportError, OSError) as e:  # Modul fehlt, Gerät fehlt, SPI nicht eingeschaltet, keine Rechte
-            self._ohne_ring = True
+            if isinstance(e, ImportError):
+                self._ohne_ring = True
+            else:
+                self._wieder_ab = self._mono() + WIEDERHOLEN_S
+            if self._gewarnt:
+                return False
+            self._gewarnt = True
             logge("led", "WARNING", "spi", "nicht_verfuegbar",
                   meldung="LED-Ring: SPI nicht verfügbar, die Box läuft ohne Ring weiter "
                           "(Paket spidev, SPI einschalten, Gruppe spi; docs/betrieb/pi-installation.md).",

@@ -19,7 +19,7 @@ nur `pisugar-server`. Meldet keine Quelle einen Wert, gilt der Strom nach 60 s a
 `Hauptknopf` lang wieder startet (Messung M9 im Entwurf `docs/egm/ein-aus/design_draft.md`, 10.3). Das Hauptknopf-Verhalten und die Frist haben **keinen** neuen Befehl an den PiSugar zur Folge
 (`set_anti_mistouch` ist nicht nötig).
 
-**Nachtrag HW5 (10.12.):** Überholt durch die Hardware-Prüfung (`docs/egm/hardware-pruefung/resolve.md`, HW5): Der Dienst prüft bei jedem Start Anti-Mistouch (soll: aus), „Einschalten bei Strom“ (`auto_power_on`, soll: an, `[strom] auto_power_on`) und die Taste (`button_enable single` und `long`, soll: an) und setzt sie bei Abweichung (`get anti_mistouch`, `set_anti_mistouch false`, `set_auto_power_on true`, `set_button_enable single 1`, `set_button_enable long 1`). Fehler stehen nur im Journal (`einstellung`). Schalter `[strom] pisugar_einstellungen = false` rührt nichts an. **Am Pi zu prüfen:** Befehlsnamen und Antwortformate, z. B. `echo "get button_enable single" | nc -q 0 127.0.0.1 8423`; danach `journalctl -u tobiboxd | grep einstellung`.
+**Nachtrag HW5 (10.12.):** Überholt durch die Hardware-Prüfung (`docs/egm/hardware-pruefung/resolve.md`, HW5): Der Dienst prüft bei jedem Start Anti-Mistouch (soll: aus) und „Einschalten bei Strom“ (`auto_power_on`, soll: an, `[strom] auto_power_on`) und setzt sie bei Abweichung (`get anti_mistouch`, `set_anti_mistouch false`, `get auto_power_on`, `set_auto_power_on true`). `button_enable` gehört **nicht** dazu (CR-R2): Es schaltet nur die benutzerdefinierte Shell-Zeile der Taste (leer); die Tastenereignisse `single`/`double`/`long` kommen immer. **Grenze des Gegenlesens (CR-R3):** `get` liest die Konfigurationsdatei des `pisugar-server`, nicht den Chip, und `set` speichert dort zuerst. Antwortet der Server beim Setzen mit `I2C not connected`, ist der Wert gespeichert, der Chip aber nicht erreicht: Das zählt als nicht erledigt und wird beim nächsten Versuch erneut gesetzt, auch wenn das Gegenlesen passt. HW5 sichert damit vor allem die Konfigurationsdatei des Servers ab (fehlt sie, etwa nach neuer SD-Karte, gelten wieder die Werkswerte). Fehler stehen nur im Journal (`einstellung`). Schalter `[strom] pisugar_einstellungen = false` rührt nichts an. **Am Pi zu prüfen:** Befehlsnamen und Antwortformate, z. B. `echo "get auto_power_on" | nc -q 0 127.0.0.1 8423`; danach `journalctl -u tobiboxd | grep einstellung`.
 
 ## 1. Wie die Box mit dem PiSugar spricht
 
@@ -57,7 +57,7 @@ Weitere Befehle, die für den Wecker wichtig wären:
 | `rtc_alarm_disable` | Wecker ausschalten. |
 | `get rtc_alarm_enabled` | `rtc_alarm_enabled: true\|false` |
 | `get rtc_alarm_time` | `rtc_alarm_time: <ISO-Zeit>` |
-| `set_button_enable <single\|double\|long> <0\|1>` | Tastenaktion ein- oder ausschalten. |
+| `set_button_enable <single\|double\|long> <0\|1>` | Schaltet nur die Shell-Zeile der Taste (leer). Die Box braucht es nicht (CR-R2). |
 | `get safe_shutdown_level` / `get safe_shutdown_delay` | Akkustand und Wartezeit für das sichere Herunterfahren des PiSugar. |
 
 ## 3. Befunde zu `power.py`
@@ -142,6 +142,8 @@ Fehlen `taste_pisugar` (aus) **und** `pin_haupt` bei `[tasten] quelle = "gpio"`,
 `hauptknopf`/`ohne_quelle` ins Protokoll: Dann gehen Pause, Weiter und Abschalten per Hauptknopf nicht.
 
 ## 4. Der Wecker: Idee und Ablauf
+
+**Wecker und „Einschalten bei Strom“ schließen sich aus (CR-R4):** Mit `auto_power_on = true` (Vorgabe seit HW5) lehnt der `pisugar-server` jedes `rtc_alarm_set` ab („auto_power_on is in conflict with alarm function“). Wer den Wecker baut, muss `[strom] auto_power_on = false` setzen.
 
 Ziel (CUJ 16, „Später kann der PiSugar-Wecker die Box am Lader nachts zum Sync
 wecken“): Die Box ist nachts ausgeschaltet, am Lader. Der PiSugar schaltet sie

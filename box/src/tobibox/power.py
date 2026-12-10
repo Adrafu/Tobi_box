@@ -50,8 +50,10 @@ LADESCHUTZ_PASST_MESSUNGEN = 3  # so viele Messungen in Folge muss das Ist zum S
 
 #: HW5 (Entscheidung 11.11., ``docs/egm/hardware-pruefung/resolve.md``): Diese PiSugar-Einstellungen fallen nach einem Reset auf den Werkswert zurück,
 #: deshalb prüft ``Power`` sie bei jedem Start und setzt sie bei Abweichung. Anti-Mistouch aus (ein kurzer Druck schaltet ein), Einschalten bei Strom
-#: an (Plan 3.18 R8; ``[strom] auto_power_on`` ändert das), Taste kurz und lang eingeschaltet (Hauptknopf, ``taste_lauf``).
-PISUGAR_SOLL: dict[str, bool] = {"anti_mistouch": False, "auto_power_on": True, "taste_kurz": True, "taste_lang": True}
+#: an (Plan 3.18 R8; ``[strom] auto_power_on`` ändert das). ``button_enable`` gehört nicht dazu (CR-R2): es schaltet nur die leere Shell-Zeile der Taste,
+#: die Tastenereignisse kommen immer. Achtung (CR-R3): ``get`` liest die Konfigurationsdatei des Servers, nicht den Chip; ``set`` speichert zuerst dort.
+#: Mit ``auto_power_on`` lehnt der Server ``rtc_alarm_set`` ab (CR-R4).
+PISUGAR_SOLL: dict[str, bool] = {"anti_mistouch": False, "auto_power_on": True}
 EINSTELLUNG_VERSUCHE_MAX = 10  # je Messung (10 s) einmal, Start eingeschlossen; ``pisugar-server`` lauscht beim Dienststart vielleicht noch nicht
 
 
@@ -88,10 +90,11 @@ class SimStrom:
         self.ladeschutz_gesetzt: list[bool] = []  # die Werte, die ``power`` gesetzt hat (Tests)
         self.ladeschutz_fehler = False  # Test: der „Server“ antwortet nicht
         # HW5: Werkszustand des PiSugar; ``None`` = Antwort nicht lesbar
-        self.einstellungen: dict[str, bool | None] = {"anti_mistouch": True, "auto_power_on": False, "taste_kurz": False, "taste_lang": False}
+        self.einstellungen: dict[str, bool | None] = {"anti_mistouch": True, "auto_power_on": False}
         self.einstellungen_gesetzt: list[tuple[str, bool]] = []
         self.einstellung_fehler = False  # Test: der „Server“ antwortet nicht
         self.einstellung_ohne_wirkung = False  # Test: „done“, aber der Wert bleibt
+        self.setzen_speichert_dann_fehler = False  # Test: wie „I2C not connected“: Wert gespeichert, Antwort ein Fehler
         self.einstellung_versuche = 0  # gezählte Lesezugriffe
 
     def setze(  # type: ignore[assignment]
@@ -139,6 +142,8 @@ class SimStrom:
         self.einstellungen_gesetzt.append((name, wert))
         if not self.einstellung_ohne_wirkung:
             self.einstellungen[name] = wert
+        if self.setzen_speichert_dann_fehler:
+            raise PiSugarFehler("I2C not connected (Simulation)")
 
     async def herunterfahren(self, grund: str) -> None:
         self.heruntergefahren.append(grund)
@@ -158,6 +163,12 @@ def parse_antwort(zeile: str, name: str) -> str:
     if m is None or m.group(1) != name:
         raise PiSugarFehler(f"unerwartete Antwort auf 'get {name}': {zeile.strip()[:80]!r}")
     return m.group(2).strip()
+
+
+def parse_wert(text: str) -> bool | None:
+    """Wert einer Einstellungsantwort: das letzte Wort (``true`` oder ``single true``, CR-R1); ``None``, wenn nicht lesbar."""
+    worte = text.split()
+    return {"true": True, "1": True, "false": False, "0": False}.get(worte[-1].lower()) if worte else None
 
 
 def parse_rtc(text: str) -> datetime | None:
@@ -238,8 +249,6 @@ class PiSugarStrom:
     _EINSTELLUNGEN: dict[str, tuple[str, str, str, str, tuple[str, str]]] = {
         "anti_mistouch": ("get anti_mistouch", "anti_mistouch", "set_anti_mistouch", "", ("false", "true")),
         "auto_power_on": ("get auto_power_on", "auto_power_on", "set_auto_power_on", "", ("false", "true")),
-        "taste_kurz": ("get button_enable single", "button_enable", "set_button_enable", "single", ("0", "1")),
-        "taste_lang": ("get button_enable long", "button_enable", "set_button_enable", "long", ("0", "1")),
     }
 
     async def einstellung_lesen(self, name: str) -> bool | None:
@@ -250,10 +259,10 @@ class PiSugarStrom:
             wert = parse_antwort(zeile, antwort_name)
         except PiSugarFehler:
             return None
-        return {"true": True, "1": True, "false": False, "0": False}.get(wert.lower())
+        return parse_wert(wert)
 
     async def einstellung_setzen(self, name: str, wert: bool) -> None:
-        """``set_anti_mistouch false`` -> ``set_anti_mistouch: done``. Alles andere ist ein Fehler."""
+        """``set_anti_mistouch false`` -> ``set_anti_mistouch: done``. Alles andere ist ein Fehler, auch ``I2C not connected`` (CR-R3)."""
         _, _, setze, arg, (aus, an) = self._EINSTELLUNGEN[name]
         antwort = parse_antwort(await self._frage(" ".join(p for p in (setze, arg, an if wert else aus) if p)), setze)
         if antwort.lower() != "done":
@@ -316,6 +325,7 @@ class Power:
         self.einstellungen: dict[str, bool] | None = dict(einstellungen) if einstellungen else None
         self._einst_offen = self.einstellungen is not None  # noch nicht erledigt
         self._einst_versuche = 0
+        self._einst_unbestaetigt: set[str] = set()  # Setzen scheiterte: das Gegenlesen (Konfiguration des Servers) beweist nichts (CR-R3)
         self._ausgabe = ausgabe
         self.zeit = zeit
         self.tiefstand_prozent = tiefstand_prozent
@@ -438,9 +448,11 @@ class Power:
         try:
             for name, soll in self.einstellungen.items():
                 ist = await self.treiber.einstellung_lesen(name)  # type: ignore[attr-defined]
-                if ist == soll:
+                if ist == soll and name not in self._einst_unbestaetigt:
                     continue
+                self._einst_unbestaetigt.add(name)
                 await self.treiber.einstellung_setzen(name, soll)  # type: ignore[attr-defined]
+                self._einst_unbestaetigt.discard(name)
                 danach = await self.treiber.einstellung_lesen(name)  # type: ignore[attr-defined]
                 daten = {"name": name, "vorher": ist, "soll": soll}
                 if danach is not None and danach != soll:
