@@ -23,6 +23,22 @@ Der Fix tut, was er soll, und die Kern-Sperren halten: Ob die Box ohne Knopf sta
 | CR-9 | `test_app_ziel.py:1241-1264` | Prüfungen fehlen für: `kein_selbststart` (nur `stumm` und `lernt`), Folgen-Tobie (nur ein Serien-Tobie über `_zuordnung_auf_neu1`; der Zweig `ziel.folge` in `_liegendes_ziel` bleibt ungeprüft), Netz weg und wieder da (Sync endet, `laeuft=False`, dann wieder `True`), Sync endet zwischen zwei Takten (`SyncFertig` löst das volle Laden aus und der Kern startet), Herunterfahren (CR-2). `test_luecke_still_nachlesen_hoechstens_im_abstand_und_nie_doppelt` zählt Zeiten in 2,2 s mit Grenze `<= 5`; unter Last auf dem Entwicklungsrechner kann das wackeln. | Wegfall eines der Wächter (zum Beispiel `selbststart_erlaubt`) fiele nur für zwei von drei Gründen auf. | niedrig | Drei kleine Tests ergänzen (`kein_selbststart`, Folgen-Tobie, `SyncFertig` nach Nachlesen); Zählgrenze mit `monkeypatch` auf die Uhr statt Wanduhr. |
 | CR-10 | Würden die Tests ohne den Fix rot? | Geprüft nach Lesen, ohne Code zu ändern: `..._liest_die_zielserie_und_spielt_von_selbst_weiter` und `..._nachlesen_hoechstens_im_abstand...` wären **rot** (ohne `_luecke_nachlesen` ruft niemand `lade_teil`, der Start bleibt aus, `zeiten` bleibt leer). Die Tests `ohne_laufenden_sync`, `nicht_im_stillen_warten`, `gestummt_oder_im_lernmodus`, `abheben` sind **grün ohne Fix** (nur Schutz gegen zu viel Lesen, belegen keine Wirkung). `test_teil_geladen_traegt_den_stueck_stand...` und die beiden `pointer.stueck_stand`-Tests prüfen nur die neuen Felder (rot ohne Fix). | Kein Fehler, nur Einordnung: Der Fehler (Box bleibt in `luecke_still`) wird von genau zwei Tests belegt. | Info | Nichts nötig. |
 
+## Behoben (10.12.)
+
+| Nr | Behoben |
+|---|---|
+| CR-1 | Behoben: 363b340 (Abstand ab Ende des Durchgangs, auch bei Ausnahme; `dauer_ms` im Journal) |
+| CR-2 | Behoben: 363b340 (`_herunterfahren_laeuft()` in `_luecke_nachlesen`) |
+| CR-3 | Behoben: 363b340, Entscheidung Tobias 10.12. „Erst 45 s Polster“: im stillen Warten gilt das Polster, solange ein Sync läuft (`BibliothekGeladen.sync_laeuft`, von `app` gesetzt); nach dem Ende des Syncs liest `app` neu und die Box spielt, was da ist. `ZielHolen(ende)` und stille Frist bleiben ohne Polster. Ergänzung in `core-interface.md`, `luecke-ohne-netz.md` 4.2, `spielen-waehrend-sync.md`, `start-polster.md`, je „(Tobias 10.12., CR-3)“ |
+| CR-4 | Behoben: 363b340 (Merker `_nachlesen_voll`, je Lücke einmal volles Laden) |
+| CR-5 | Behoben: 363b340 (INFO nur bei Änderung, sonst DEBUG; nächste INFO-Zeile trägt `ohne_aenderung` und `dauer_ms_max`) |
+| CR-6 | Behoben: 363b340 (`library.kopie_stand` von der Platte: `original_lokal`, `kopie_stuecke_gueltig/fehlend`; in `polster_wartet` (Kern, rein) ist `original_lokal` für Einzeldatei-Kopien `None`) |
+| CR-7 | Behoben: 363b340 (Folge aus Ziel, `datei`, gespeichertem Serien-Zeiger, sonst `ziel_folge: null`) |
+| CR-8 | Behoben: 363b340 (`test_echter_weg_in_die_stille_luecke_und_ohne_knopf_weiter_mit_polster`; rot ohne `_luecke_nachlesen()` und rot ohne die CR-3-Bedingung, geprüft) |
+| CR-9 | Behoben: 363b340 (Tests `kein_selbststart`, Ende des Syncs; Folgen-Tobie-Zweig bleibt ungeprüft) |
+| CR-10 | Info, nichts nötig |
+| „Nicht verfolgt“ | Kommt real vor (`idle` lehnt mit `beschaeftigt` ab, etwa bei Update, ohne `merke`): Behoben: 363b340, Takt fällt im stillen Warten auf das liegende Ziel zurück (nicht bei `ruht`) |
+
 ## Beantwortung der gezielten Fragen
 
 - **Tut die Box etwas Unerlaubtes?** Nein, soweit der Kern entscheidet. Der Kern prüft `selbststart_erlaubt` (`session.py:1954`). Abheben und Tobie-Wechsel beenden `luecke_still`, ein verspätetes `BibliothekGeladen` ändert dann nur `serien`. Das Nachlesen liest nur die Serie des liegenden Tobies (`_liegendes_ziel`), Zielwechsel durch eine neue Auswahl führt zu `ziele.gueltig → None` und zu keinem Lesen. Einzige Lücke: Herunterfahren (CR-2). Zu „Stillsein/Ruhezeit“: Eine Ruhezeit-Sperre kennt `session.py` nicht (Suche ohne Treffer); „leiser“ und Gute Nacht sperren laut Design nicht (`:242`).
