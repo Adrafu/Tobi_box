@@ -123,7 +123,7 @@ Auslöser, in dieser Reihenfolge des Vorrangs:
 - ffmpeg kann es (E7, 9),
 - **mindestens eine Box** meldet `boxkopie` in `box_faehig` (`mqtt` 3.3; Sperre **je Box**, nicht für alle, R6, ersetzt P12; es gibt nur eine Box, 11); für Ordner-Folgen `boxkopie_tracks` (geändert durch Start mit Polster, `start-polster.md` 6.6, GH-4),
 - freier Platz auf dem NAS für die Kopie plus Reserve (`dateien.freier_platz`),
-- Kontingent `.box` nicht überschritten (Summe `boxkopie.bytes` im Store gegen `BOXKOPIE_KONTINGENT_BYTES`, 4.5, HA9.2; Wert heute 30 GB, nach Messung F3 festzulegen, `start-polster.md` 7),
+- Kontingent `.box` nicht überschritten (Summe `boxkopie.bytes` im Store gegen `BOXKOPIE_KONTINGENT_BYTES`, 4.5, HA9.2; Wert 500 GB, Tobias 10.12. nach Messung F3a, `start-polster.md` 7),
 - Original hat **ReplayGain-Tags** (4.3).
 
 ### 4.2 Schritte
@@ -203,7 +203,7 @@ Ein Test stellt sicher, dass `.box` nie ein Cover-Pfad wird (`cover.py:321`).
 Store `tobibox.medieninfo` je Folge: `boxkopie: {"zustand": "fertig"|"fehler"|"wartet_auf_lautheit", "quelle": {…}, "kopie_art", "stuecke", "bytes", "zeit", "grund"?}`.
 `wartet` (in der Schlange) nur im Arbeitsspeicher. Nach einem Fehler: neuer Versuch nach 6 h und beim nächsten Start; Befehl 45 (`hoerkopie/neu_erzeugen`) bekommt
 eine Variante für Box-Kopien (HA9.5).
-Das Kontingent für `.box` ist die Konstante `BOXKOPIE_KONTINGENT_BYTES` (30 GB, Muster `Final` wie `HOERKOPIE_SCHLANGE_BYTES` in `ha/const.py`, P33).
+Das Kontingent für `.box` ist die Konstante `BOXKOPIE_KONTINGENT_BYTES` (500 GB seit 10.12., Muster `Final` wie `HOERKOPIE_SCHLANGE_BYTES` in `ha/const.py`, P33; eine Sicherung gegen Fehler, keine Platzplanung).
 
 ## 5. Was die Box tut
 

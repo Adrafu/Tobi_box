@@ -256,7 +256,7 @@ Unverändert: `status.folge.track` ist bei einer Kopie die Nummer des Stücks; H
 
 - **F3a Platz:** Summe der Dauern aller Kandidaten (403 Ordner-Folgen und Einzeldateien ab 10 MB) aus der Medieninfo in HA; mal 16 KB/s ergibt den Platz bei 128 kbit/s. Dazu dieselbe Summe nur über die großen Tracks (Vergleich für E3).
 - **F3b Bauzeit:** Probebau einer Ordner-Folge mit etwa 20 Tracks auf dem HA-Rechner.
-- Danach legt die PL `BOXKOPIE_KONTINGENT_BYTES` fest (heute 30 GB; Schätzung 40 bis 60 GB) und schätzt die Bauzeit des Bestands (Schätzung 10 bis 30 h).
+- Danach legt die PL `BOXKOPIE_KONTINGENT_BYTES` fest (**10.12.: F3a gemessen, höchstens etwa 71 GB; Tobias: 500 GB**, nur Sicherung gegen Fehler; Umsetzung der Konstante mit P2) und schätzt die Bauzeit des Bestands (Schätzung 10 bis 30 h).
   Kopien im Papierkorb zählen nicht ins Kontingent, liegen aber 30 Tage auf dem NAS.
 
 ## 8. Änderungen an Verträgen (nur mit Zustimmung von Tobias)

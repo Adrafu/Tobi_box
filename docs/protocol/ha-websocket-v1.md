@@ -3261,7 +3261,7 @@ Namen sind die der Konstanten im Code (`const.py`). **„vorläufig“** heißt:
 | `WARTESCHLANGE_AENDERUNGEN_JE_MINUTE` | 30 je Benutzer, für `warteschlange/set` und `warteschlange/abbrechen` zusammen (2.4) | Vorschlag A0-Q, gleicher Wert wie `AENDERUNGEN_JE_MINUTE`; ein Höchstalter gibt es bewusst nicht (3.13, Regel 5) |
 | Wartezeit-Schätzung in `audio/bereit.warte_s` | 15 bis 30 mal Echtzeit | **vorläufig, nach Messung A0b** |
 | `BOXKOPIE_AB_BYTES` | 10 MB: eine Folge bekommt eine Box-Kopie, wenn alle Audio-Tracks die Endung mp3 haben und mindestens ein Track ab dieser Größe groß ist; Einzeldatei oder Ordner-Folge | Festlegung der PL, 09.12. (`start-polster.md` E1, E2); vorher 20 MB, nur Einzeldatei (Design 2, 07.12.) |
-| `BOXKOPIE_KONTINGENT_BYTES` | 30 GB: Summe der Box-Kopien auf dem NAS (Muster `Final` wie `HOERKOPIE_SCHLANGE_BYTES`); wird nach Messung F3 neu festgelegt (`start-polster.md` 7) | beschlossen (Design 4.5, P33); vorläufig |
+| `BOXKOPIE_KONTINGENT_BYTES` | 500 GB: Summe der Box-Kopien auf dem NAS (Muster `Final` wie `HOERKOPIE_SCHLANGE_BYTES`); Sicherung gegen einen Fehler, der den NAS vollschreibt, keine Platzplanung (Bestand nach F3a höchstens etwa 71 GB) | beschlossen (Design 4.5, P33; Wert Tobias 10.12. nach F3a) |
 
 `hello.grenzen` bekommt die Felder `audio_verbindungen_je_benutzer`, `hoerkopie_kbit`, `hoerkopie_dauer_max_s`, (16.11.) `hoerkopie_schlange` (13.11.) `warteschlange_max` und (07.12.) `boxkopie_schlange` (nur wenn die jeweilige Fähigkeit zugesagt ist) und `upload_max_bytes` mit dem neuen Wert.
 
