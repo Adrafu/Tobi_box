@@ -38,10 +38,10 @@ CB1-1 vor der Bestätigung über den Hotspot beheben (klein: ein Event, das nach
 
 Stand: `_wecken` ist jetzt ein Merker "Netzwechsel" (`_wartet` entfällt), `PahoKlient._lauf` löscht ihn vor jedem Versuch und prüft ihn nach dem Versuch und im Verbindungs-Wartetakt. `netz_geaendert` setzt ihn bei jedem Netz (nicht `offline`), wenn keine Verbindung steht oder die Verbindung aus einem anderen Netz stammt (`_verb_netz` beim `on_connect`). Dann wird die Verbindung sauber getrennt (`disconnect`, Haltezeit 1 s auf `on_disconnect`), die Pausenfolge beginnt von vorn und der Versuch folgt sofort; einmal je Wechsel. Abos, retained `online`, Hallo und LWT laufen über den normalen `on_connect`-Pfad; die Session sieht wie bei jeder Trennung `HaVerbindung(False)` und danach `True`.
 
-- CB1-1: Behoben: SHA siehe Commit "CB1-1 bis CB1-3, CB1-6, CB1-7" (Test `test_wechsel_waehrend_des_versuchs_geht_nicht_verloren`, in der Rotprobe rot).
-- CB1-2: Behoben: gleicher Commit (Test `test_wechsel_zwischen_zwei_netzen_trennt_und_verbindet_neu`, Rotprobe rot). Offen bleibt die Messung am Hotspot (Wechsel home -> hotspot mit bestehender Verbindung beobachten).
-- CB1-3: Behoben: gleicher Commit (Test `test_wechsel_ohne_connack_trennt_und_verbindet_neu`, Rotprobe rot).
+- CB1-1: Behoben: 9681b12 (Test `test_wechsel_waehrend_des_versuchs_geht_nicht_verloren`, in der Rotprobe rot).
+- CB1-2: Behoben: 9681b12 (Test `test_wechsel_zwischen_zwei_netzen_trennt_und_verbindet_neu`, Rotprobe rot). Offen bleibt die Messung am Hotspot (Wechsel home -> hotspot mit bestehender Verbindung beobachten).
+- CB1-3: Behoben: 9681b12 (Test `test_wechsel_ohne_connack_trennt_und_verbindet_neu`, Rotprobe rot).
 - CB1-4: offen (bewusst nichts gebaut, laut Review nur bei Bedarf Mindestabstand 1 s; die 1-s-Pause nach einem Fehlversuch bleibt).
 - CB1-5: offen (Vertrag `mqtt-v1.md` und `box-software.md`: Entscheidung von Tobias, Agents ändern keine Verträge).
-- CB1-6: Behoben: gleicher Commit (`test_nicht_doppelt_verbinden` mit laufendem Klienten und Zähler, Pausenfolge `(20, 30)` für den Neubeginn, Warte-Hilfe über das Journal, neue Tests zu CB1-1/2/3). Rotprobe: `ha.py` vor dem Fix zurückgesetzt: die drei neuen Tests rot.
-- CB1-7: Behoben: gleicher Commit (Kommentar am `getattr`; Testdoppel ohne Methode bleiben bewusst erlaubt).
+- CB1-6: Behoben: 9681b12 (`test_nicht_doppelt_verbinden` mit laufendem Klienten und Zähler, Pausenfolge `(20, 30)` für den Neubeginn, Warte-Hilfe über das Journal, neue Tests zu CB1-1/2/3). Rotprobe: `ha.py` vor dem Fix zurückgesetzt: die drei neuen Tests rot.
+- CB1-7: Behoben: 9681b12 (Kommentar am `getattr`; Testdoppel ohne Methode bleiben bewusst erlaubt).
