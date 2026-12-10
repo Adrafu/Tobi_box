@@ -2,6 +2,7 @@
 
 *   **Autor:** Tobias (Projektleitung: Claude)
 *   **Status:** Approved (05.11.2026, nach EGM-Review Stufen 5–9)
+*   **Änderung 10.12. (Box-Update aus HA, Paket U0; Tobias freigegeben am 10.12.):** Die Update-Abschnitte dieses Dokuments (Grundsatz 7, Entscheidung D, CUJ 10, „Update“, „Update per `git pull`“, AP 3.8, die Risiken zu `guard.py` und `releases/`) gelten nicht mehr: Ein Update baut einen Stand aus einer Git-Marke `box-vX.Y.Z` (öffentliches Repo) in `releases/<version>/` auf der Box, legt den Verweis `current` um und geht bei durchgefallener Prüfung **ohne Netz** zurück; **keine Paket-Signatur, kein `minisign`, kein `guard.py`, kein Zurückspielen von Zustandsdateien**. Maßgeblich ist `docs/designs/box-update.md` (Entstehung und Reviews: `docs/egm/update/`). Die Stellen unten tragen nur einen kurzen Vermerk, der alte Text bleibt zur Nachvollziehbarkeit stehen.
 *   **Änderung 07.12. (Schneller Start, Paket S0, Tobias freigegeben am 07.12.):** Lange Einzeldateien bekommen auf dem NAS eine Box-Kopie (`.box/<folge>/`, Stücke und `stuecke.json`); die Box spielt sie als Folge aus Stücken (`docs/designs/schneller-start.md`, Rev. 3). Berührt: F6 (Tasten bei Kapiteln und Abschnitten), D6 (Lautheit der Stücke) und Baustein Sync (Filter, Ziel-Phase, Löschen). Verträge: `data-model.md` (Abschnitt 5), `mqtt-v1.md` (3.3, 3.9), `core-interface.md` (3.8, 6.3, 9).
 
 *   **Datum:** 2026-11-05
@@ -220,7 +221,7 @@ als Referenz.
     per SSH, einheitliches Ereignisprotokoll, das einen Stromausfall übersteht.
 7.  **Updates sind geprüft:** nur manuell aus HA, nur daheim am Lader, Paket
     signiert, mit Selbsttest. Schlägt er fehl, läuft beim nächsten Start
-    wieder die alte Version.
+    wieder die alte Version. *(Ersetzt am 10.12.: Das Update läuft jetzt nach `docs/designs/box-update.md`, Rev. 3.)* (Marke statt signiertem Paket, Rückfall ohne Netz.)
 8.  **Beide Boxen** laufen aus demselben Paket und erhalten dieselben
     Zuordnungen.
 9.  **Keine Funktion wartet auf die Box-Hardware.** Was an Hardware fehlt
@@ -329,7 +330,7 @@ Alternativen“.
 *   **Entscheidung D — NAS-Rechte:** HA hat vollen Schreibzugriff auf die
     NAS-Freigabe (`medien/`, `export/`, `releases/`); Tobias ist der einzige
     Benutzer. Die Paket-Signatur (`minisign`) bleibt und schützt davor, dass
-    ein manipuliertes HA oder NAS Code auf die Boxen bringt.
+    ein manipuliertes HA oder NAS Code auf die Boxen bringt. *(Seit 10.12. gibt es kein Paket auf `releases/` mehr und keine Signatur; die Freigabe ist die Git-Marke `box-vX.Y.Z`, Vertrauen: Tobias' GitHub-Konto mit Zwei-Faktor-Anmeldung, `box-update.md` 2.)*
 *   **Entscheidung E — Hauptknopf nach Folgenende (05.11.):** Ist eine Folge zu
     Ende und der Tobie liegt noch auf der Box, spielt ein **kurzer Druck auf den
     Hauptknopf die nächste Folge** (der Zeiger zeigt schon darauf; bei einem
@@ -698,9 +699,9 @@ R18 des Reviews Stufe 9.
 | HA-Upload-Endpunkt | Angriffsfläche in HA | Nur mit HA-Anmeldung; nur Audioformate nach D5 annehmen | Stufe 3a |
 | Große Uploads über Nabu Casa | Upload vom Handy bricht ab oder wird abgelehnt | Upload als Strom in Blöcken; Test am Handy über Nabu Casa; Ausweg: Dateien per PC auf das NAS legen (D4) | Stufe 3a, Abnahme am Handy |
 | Zeitbudget knapp (Abheben nur etwa 90 ms Reserve; RF-Befehle bis 500 ms im Fehlerfall) | Ziel 2 verfehlt | Rückfallregel im Zeitbudget (Arbeit pro Zyklus senken); Messung am Ausgang | Stufe 1 |
-| Fehler im Wächter-Skript `guard.py` | Rückfall greift nicht | Skript klein, nur Standardbibliothek, liegt außerhalb von `releases/` und kommt mit dem SD-Image; eigener Test | Stufe 3b |
+| *(Ersetzt am 10.12.: Wächter-Dienst `update-waechter`, `box-update.md` 5.4)* Fehler im Wächter-Skript `guard.py` | Rückfall greift nicht | Skript klein, nur Standardbibliothek, liegt außerhalb von `releases/` und kommt mit dem SD-Image; eigener Test | Stufe 3b |
 | Tailscale-ACL falsch gesetzt | Box erreicht mehr als HA und die NAS-Freigabe | ACL mit Tags; Abnahmetest, dass andere Ziele gesperrt sind | Stufe 3a |
-| HA hat vollen Schreibzugriff auf die NAS-Freigabe (`medien/`, `export/`, `releases/`) | Ein manipuliertes HA oder NAS könnte Code in Update-Pakete schieben, der auf den Boxen läuft | Pakete sind mit `minisign` signiert; der Signierschlüssel liegt nur bei Tobias auf seinem Mac, der Prüfschlüssel auf der Box; die Box installiert nur Pakete mit gültiger Signatur | Stufe 3b |
+| HA hat vollen Schreibzugriff auf die NAS-Freigabe (`medien/`, `export/`, `releases/`) | Ein manipuliertes HA oder NAS könnte Code in Update-Pakete schieben, der auf den Boxen läuft | Pakete sind mit `minisign` signiert; der Signierschlüssel liegt nur bei Tobias auf seinem Mac, der Prüfschlüssel auf der Box; die Box installiert nur Pakete mit gültiger Signatur *(Ersetzt am 10.12.: kein Paket auf `releases/`, keine Signatur; Freigabe nur per Git-Marke `box-vX.Y.Z`, `box-update.md` 2.)* | Stufe 3b |
 | Entsperren geborgter Tonies | Der Privacy-Modus fremder Tobies wird aufgehoben | Die Box liest nur die Kennung, mit Tobias' eigenem Passwort, und schreibt keine Nutzdaten; der Privacy-Modus bleibt aber aufgehoben, bis eine Toniebox ihn wieder setzt | Stufe 1 |
 | Firmware-Datei veröffentlicht | Das Passwort könnte aus dem Flash ausgelesen werden | Firmware-Binary nicht veröffentlichen; CI baut nur mit Platzhalter-Passwort | laufend |
 | Tailscale-Schlüssel der Box läuft ab | Box fällt unbemerkt aus dem Netz | Schlüsselablauf für die Box-Knoten abschalten (AP 3.5); HA zeigt den Netzstand | Stufe 3a, Einrichtung |
@@ -857,6 +858,7 @@ Zustände, Übergänge und Konflikte: siehe „Kern-Zustände“.
     umgeschaltet, der Selbsttest läuft. Bestanden → bleibt. Nicht bestanden
     oder kein Start → beim nächsten Start automatisch die alte Version samt
     gesicherten Zustandsdateien. HA zeigt Ergebnis und Grund.
+    *(Ersetzt am 10.12.: Das Update läuft jetzt nach `docs/designs/box-update.md`, Rev. 3.)* Statt eines signierten Pakets baut die Box einen Stand aus der Git-Marke; der Rückfall legt nur den Verweis `current` zurück und spielt keine Zustandsdateien zurück.
 
 ### CUJ 11: „Spielt nicht“ — Fehlersuche ohne Laptop
 
@@ -1689,6 +1691,7 @@ fsync → umbenennen), beim Start geprüft; bei Fehler Rückfall auf `.bak`.
 Beim Update-Rückfall werden die gesicherten Zustandsdateien zurückgespielt;
 das ist die Regel für Schema-Änderungen. Hinweis: Schema-Änderungen sollen
 möglichst abwärtskompatibel sein.
+*(Ersetzt am 10.12.: Der Rückfall spielt nichts zurück; es gilt „rückwärts lesbar für einen Stand“, `data-model.md` 1.5 und `box-update.md` 2.)*
 
 | Datei | Inhalt | Wer schreibt | Sync |
 |---|---|---|---|
@@ -2067,6 +2070,8 @@ Skripte, Automationen) liegt als Dateien im Repo unter `homeassistant/`.
 
 ### Update
 
+> **Ersetzt am 10.12. durch `docs/designs/box-update.md` (Rev. 3):** Paket, Signatur (`minisign`), `releases/` auf dem NAS, `manifest.json`, `guard.py` und das Zurückspielen der Zustandsdateien entfallen. Neu: Git-Marke `box-vX.Y.Z`, Stand in `releases/<version>/` auf der Box, Verweis `current`, Wächter-Dienst, Rückfall ohne Netz. Der folgende Text ist der alte Stand.
+
 - **Auslöser:** HA-Knopf.
 - **Bedingungen:** Box daheim (`home`), am Lader (Strom am Eingang, aus jeder Quelle; Ein/Aus, 10.11.), spielt nicht, kein Sync.
 - **Paket:** Tarball `tobibox-<version>.tar.gz` mit Code, den **fertig
@@ -2270,6 +2275,8 @@ auf dem NAS messen und Tags in die Dateien schreiben.
 die Box mit seinem Handy-Hotspot wie mit einem bekannten Netz.
 
 ### Update per `git pull`
+
+> **Aufgehoben am 08.12. (Tobias, Entscheidung 1 im Update-Design), angenommen 10.12.:** `box-update.md` holt einen Stand per Git aus einer Marke `box-vX.Y.Z` und legt ihn **neben** den alten (eigener Ordner, Verweis `current`, Rückfall ohne Netz, Prüfung). Der Einwand unten (kein Selbsttest, kein Rückfall) trifft das neue Verfahren nicht mehr.
 
 **Abgelehnt von Tobias:** Kein Selbsttest, kein automatischer Rückfall.
 Gewählt: Paket in eigenem Verzeichnis, Verweis `current`, Rückfall über
@@ -3014,6 +3021,8 @@ Voraussetzung: Abnahme Stufe 3a bestanden, Schlüsselpaar von Tobias erzeugt
 **Reihenfolge:** AP 3.8, 3.9 und 3.10 laufen parallel; danach AP 3.11, zuletzt AP 3.12.
 
 #### AP 3.8 Update mit Rückfall und Signatur (Sonnet)
+
+> **Ersetzt am 10.12.:** AP 3.8 entfällt in dieser Form. Die Pakete U0 bis U3 und die Abnahme U4 stehen in `docs/designs/box-update.md`, Abschnitte 9 und 10. Weder `minisign` noch `guard.py` noch `deploy/sign_release.sh` werden gebaut.
 
 Ergebnis: Ein signiertes Paket lässt sich installieren, prüfen und bei Fehlern
 zurückrollen, auch wenn die neue Version nicht startet. Die Abhängigkeiten

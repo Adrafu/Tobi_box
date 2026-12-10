@@ -7,6 +7,8 @@
     `guard.py`, seit 16.11. der Beobachter `gehoert`) und die HA-Integration (`media.py`, `store.py`, `mqtt.py`, seit 16.11. der Speicher für „Gehört“, seit 18.11. der Speicher der Online-Suche).
 *   Ein AP, das ein Schema einführt oder ändert, ergänzt dieses Dokument
     (siehe Umsetzungsplan).
+*   **Änderung 10.12. (Box-Update aus HA, Paket U0; Grundlage `docs/designs/box-update.md` Rev. 3, Abschnitte 2, 4, 5, 8; von Tobias freigegeben am 10.12.: „Ja, Verträge und Bau“):**
+    **Ersetzt** sind Abschnitt 6 (`manifest.json` des signierten Pakets, entfällt) und Abschnitt 7 (`update.json` neu: Zustände `laeuft`, `testing`, `zurueck`, `failed`, `ok`; Ort `/var/lib/tobibox-update/`, root-eigen) sowie die Regeln in 1.5 und 1.6 zum Rückfall (**kein Zurückspielen von Zustandsdateien mehr**; es gilt „rückwärts lesbar für einen Stand“). **Neu:** `anfrage.json` und `pruefung.json` (Abschnitt 7), `VERSION` und `SYSTEM_REV` (Abschnitt 6). Alle Verweise in diesem Dokument auf „die Rückfall-Sicherung des Updates (Abschnitt 7)“ sind damit gegenstandslos: Es gibt keine Sicherung, der Rückfall legt nur den Verweis `current` zurück. Dateien im Zustandsverzeichnis `/var/lib/tobibox` ändern sich nicht.
 *   **Änderung 09.12. (Start mit Polster, Rev. 2, Abschnitt 8; von Tobias freigegeben am 09.12.; alles additiv, `schema_version` bleibt):** Grundlage `docs/designs/start-polster.md` (Rev. 2, Abschnitte 6.2 bis 6.4 und 8).
     **Box-Kopie:** `stuecke.json` (Abschnitt 5) bleibt `v` 1 und bekommt für Ordner-Folgen `kopie_art` `tracks`, `quelle.tracks` und je Stück `quell_track` und `quell_start_s`. Der Zeiger in `resume.json` steht immer im Original (Abschnitt 3). `var/teilfolgen.json` gilt nur für die Original-Fassung (Abschnitt „Teilfolgen“). Papierkorb (9) und Store (5a) zählen Ordner-Kopien mit.
 *   **Änderung 07.12. (Schneller Start bei langen Einzeldateien, Paket S0; von Tobias freigegeben am 07.12.: „Ja, freigeben“; alles additiv, `schema_version` bleibt):** Grundlage `docs/designs/schneller-start.md` (Rev. 3.1, Abschnitte 3, 4.4, 4.5, 5.1 bis 5.6, 7).
@@ -160,7 +162,7 @@ Beim Start (und bei jedem Lesen) in dieser Reihenfolge:
     gelesen hat, **nur bei `serie.json`** (dort schreibt die HA-Integration, die
     neue Felder kennen kann). Die Box schreibt ihre eigenen Dateien aus ihrem
     Wissen neu; unbekannte Felder gehen dort verloren. Das ist gewollt: Ein
-    Update-Rückfall spielt ohnehin die gesicherten Dateien zurück. Beispiel (09.11.): Das
+    Update-Rückfall (bis 10.12.) spielte ohnehin die gesicherten Dateien zurück; **seit 10.12. nicht mehr**, dafür gilt die Regel „rückwärts lesbar“ in 1.5. Beispiel (09.11.): Das
     Feld `name` einer Zuordnung liest die Box nicht (Prüfung und Wirkung hängen nur an `ziel`).
     **Ausnahme `config.json` (09.11., Befund AP 3.7):** Beim Umschreiben der Konfiguration
     **erhält** die Box `name`, unbekannte Zusatzfelder je Zuordnung und `lesezeichen_tage`
@@ -180,11 +182,9 @@ Beim Start (und bei jedem Lesen) in dieser Reihenfolge:
 *   Eine **neuere** Version als bekannt wird nicht gelesen: Die Datei gilt als
     ungültig (1.3), `Protokoll(ERROR, "schema_zu_neu")`. Es gibt keine
     automatische Abwärtsmigration.
-*   Das Update-Paket nennt in `manifest.json` die Versionen, die es schreibt
-    (`schema_versionen`). Bei einem Rückfall spielt `guard.py` die gesicherten
-    Zustandsdateien der alten Version zurück (`update.json`, Feld `sicherung`).
-*   Schema-Änderungen sollen abwärtskompatibel sein (optionale Felder), damit
-    ein Rückfall selten nötig ist.
+*   ~~Das Update-Paket nennt in `manifest.json` die Versionen … `guard.py` spielt gesicherte Zustandsdateien zurück.~~ *(Ersetzt am 10.12.: kein Paket, kein `manifest.json`, kein `guard.py`, keine Sicherung.)*
+*   **Rückwärts lesbar für einen Stand (10.12., Update, V-11):** Die Zustandsdateien in `/var/lib/tobibox` bleiben für **einen** Stand zurück lesbar: Der alte Stand liest, was der neue schreibt (unbekannte Felder ignorieren, 1.4; eine **neuere** `schema_version`, die der alte Stand nicht kennt, darf der neue Stand deshalb nicht schreiben). Ein Formatwechsel, der das bricht, braucht **zwei** Freigaben: erst lesen können, in der nächsten schreiben. Der Rückfall spielt nichts zurück; die Dateien bleiben, wie der neue Stand sie hinterlassen hat. CI-Test: Daten, die der neue Stand schreibt, mit dem vorigen Stand laden.
+*   Schema-Änderungen sind abwärtskompatibel (optionale Felder), damit sie dieser Regel genügen.
 
 ### 1.6 Wer schreibt welche Datei
 
@@ -196,8 +196,11 @@ Beim Start (und bei jedem Lesen) in dieser Reihenfolge:
 | `fruehton` | Box, **flüchtig**: `/run/tobibox/fruehton` (tmpfs, bei jedem Einschalten leer) (Ein/Aus, 10.11.) | Frühdienst `tobibox-fruehton.service` (`fruehton.py`) und `app` (Gegenmarke `uebernommen`); `app` löscht die Marke des Frühdienstes | `app` (bei `Bereit`) | nie |
 | `unknown.json` | Box, Zustandsverzeichnis | Box: `outbox` | `outbox`, `ha` | wird an HA gemeldet, nach Bestätigung gelöscht |
 | `serie.json` | NAS, `medien/<ordner>/` | HA-Integration (`media.py`) | Box: `library` (nur lesen), HA | `rsync` NAS → Box |
-| `manifest.json` | im Paket `tobibox-<version>.tar.gz` | `deploy/build_release.sh` | `update.py`, `guard.py` | liegt auf dem NAS (`releases/`) |
-| `update.json` | Box, Zustandsverzeichnis | Box: `update.py` und `guard.py` | `update.py`, `guard.py`, `selftest`, `cli` | nie |
+| ~~`manifest.json`~~ | *(entfällt am 10.12., Update)* | – | – | – |
+| `VERSION`, `UNFERTIG` (10.12., Update) | Box, `/opt/tobibox/releases/<version>/` | `update.sh` (root, beim Bau eines Standes) | `tobibox` (`__version__`), `update-waechter`, `cli` | nie; Abschnitt 6 |
+| `SYSTEM_REV` (10.12., Update) | Repo: `deploy/pi/SYSTEM_REV`; Box: `/opt/tobibox/SYSTEM_REV` | Repo: Entwickler (Regel in Abschnitt 6); Box: voller `install.sh` | `update.sh`, CI | nie; Abschnitt 6 |
+| `update.json` (neu 10.12.) | Box, `/var/lib/tobibox-update/` (root:root 0755) | Box: **nur root** (`update.sh`, `update-waechter`) | alle (`update` im Dienst, `selftest`, `cli`) | nie; Abschnitt 7 |
+| `anfrage.json`, `pruefung.json` (10.12., Update) | Box, `/var/lib/tobibox/update/` (root:tobibox 0730) | Box: `update` (Dienst, `anfrage.json`) und `selftest` (Dienst, `pruefung.json`) | `update.sh` (`anfrage.json`), `update-waechter` (`pruefung.json`) | nie; Abschnitt 7 |
 | Ereignisprotokoll | Pi: journald (stdout); Mac: rotierende Datei | `eventlog` | Tobias | nie |
 | `export/config.json` | NAS, `tobibox/export/` | HA-Integration, nach jeder Änderung (nach dem Veröffentlichen, im Hintergrund) | Tobias, HA (`konfig/export_lesen`, `konfig/aus_export`) | – |
 | `_papierkorb/<id>/meta.json` | NAS, `medien/_papierkorb/` | HA-Integration (`media.py`) | HA-Integration | **nie** (vom Sync ausgenommen) |
@@ -221,9 +224,7 @@ Beim Start (und bei jedem Lesen) in dieser Reihenfolge:
 | `auswahl.json` (01.12.) | HA, `<config>/tobibox/` (wie `gehoert.sqlite`) | HA-Integration | HA-Integration | **nie**; nicht im Export (`export/config.json`) und nicht in früheren Ständen; Beschreibung unten |
 | `tonies.json` (18.11.) | HA, `<config>/tobibox/` (nicht `.storage/`, nicht auf dem NAS) | HA-Integration (Online-Suche, Abruf der Tonie-Liste) | HA-Integration | **nie**; darf fehlen (Abschnitt 13) |
 
-*   `update.json` schreiben zwei Programme, aber nie gleichzeitig: `guard.py`
-    läuft als `ExecStartPre` vor dem Dienst, `update.py` im Dienst. Beide
-    benutzen das Verfahren aus 1.2 (`guard.py` mit der Standardbibliothek).
+*   `update.json` schreiben `update.sh` und der Wächter, nie gleichzeitig (`flock` auf `/var/lib/tobibox-update/sperre`, Abschnitt 7); sie benutzen das Verfahren aus 1.2 mit der Standardbibliothek (neue Datei, `fsync`, umbenennen, `fsync` des Ordners). *(Ersetzt am 10.12.: bisher `guard.py` und `update.py`.)*
 *   `export/config.json` hat dasselbe Schema wie `config.json` plus das Feld
     `exportiert_am` (Zeitstempel). Die Box liest diese Datei nicht.
 
@@ -454,7 +455,7 @@ Datei bedeutet Einschalten (CUJ 20). Kein `schema_version`, nicht im Sync, nicht
 *   `var/dauern.json`: unverändert, wie oben.
 *   `unknown.json`: eine Schreibung je neuer Meldung und je Bestätigung.
 *   `config.json`: eine Schreibung je angenommener Liste.
-*   `update.json`: je Start im Zustand `testing` eine Schreibung (Zähler).
+*   `update.json`: *(bis 10.12.: je Start im Zustand `testing` eine Schreibung, Zähler)* seit 10.12. liegt sie root-eigen in `/var/lib/tobibox-update/` und zählt nicht zum Schreibbudget des Dienstes; die Schreibungen des Update-Ablaufs sind wenige (Übergänge, Abschnitt 7).
 
 ## 2. `config.json`
 
@@ -979,75 +980,140 @@ Schlüssel `serien.<serie_id>.…`, dazu `laeufe`. Für den **Namen** der Serie 
 *   **Pflegestellen** (über **eine** Klasse mit `folge_umbenannt(sid, alt, ziel_sid, neu)`, `loesche_folge`, `loesche_serie`, `bereinige`; Design 7.3): (1) Folge löschen, Serie löschen; (2) `folge/verschieben` und `serien/zusammenfuehren`: `folgen.<f>`, `schnapp`, `hand`, `zurueckgenommen` und offene Vorschläge ziehen mit, bei neuem Namen im Ziel werden alle Schlüssel und `<feld>@<folge>` umbenannt, Änderungen bleiben bei der Quelle und verfallen mit ihr; (3) Zurückholen in den Eingang („Anders einsortieren“, `neu_einsortieren.py`): aufräumen; (4) beim Start `bereinige` (verwaiste Serien und Folgen); (5) **Papierkorb-Restore stellt den Store nicht wieder her**, der nächste Lauf sucht neu. Umbenennen ändert nichts (ID und Folgenname bleiben).
 *   **Box-Kopie in den Pflegestellen (Schneller Start, 07.12.; `schneller-start.md` 4.4, E8, P29):** Eine Kopie wird **nie mitbewegt.** `uebertrage_folge` (Verschieben, Zusammenführen) nimmt `boxkopie` **nicht** mit; beim Zusammenführen wird die Quell-Serie vor dem Papierkorb von `.box/` bereinigt. `loesche_folge` und `loesche_serie` entfernen `boxkopie`; `bereinige` (Start) räumt verwaiste Einträge und Waisen auf der Platte (nur nach gelungener Freigabeprüfung, nie bei fehlendem NAS). Zuerst nimmt HA die Folge aus `kopien` (neue Auswahl sofort), erst 10 s nach dem Veröffentlichen wird `.box/<folge>/` gelöscht. Der Papierkorb-Restore stellt den Store nicht wieder her; die Kopie gilt, wenn `stuecke.json` noch passt (wiedergefunden).
 
-## 6. `manifest.json` (Update-Paket)
+## 6. Stand, `VERSION` und `SYSTEM_REV` (Update, 10.12.)
 
-Liegt im Wurzelverzeichnis des Pakets `tobibox-<version>.tar.gz`. Neben dem
-Paket liegt die Signatur `tobibox-<version>.tar.gz.minisig` (`minisign`).
+*(Ersetzt den früheren Abschnitt „`manifest.json` (Update-Paket)“ mit Paket `tobibox-<version>.tar.gz` und Signatur `.minisig` auf dem NAS (`releases/`); beides entfällt. Ein Stand wird auf der Box aus einer Git-Marke gebaut.)*
+
+Aufbau auf der Box (`docs/designs/box-update.md`, 4):
+
+```
+/opt/tobibox/
+  releases/<version>/{venv,sounds,VERSION}   # ein Stand; Quelle nach dem Bau gelöscht
+  releases/<version>/UNFERTIG                # Marke: im Bau, kein gültiger Stand
+  current -> releases/<version>              # Verweis; tobiboxd, Frühdienst und Starter laufen daraus
+  bin/update.sh, bin/update-waechter         # Systemteil, nur per vollem install.sh
+  SYSTEM_REV
+  config/                                    # tobibox.toml, nie angefasst
+```
+
+Es bleiben höchstens zwei Stände: `current` und `vorher`. `vorher` ist kein eigener Verweis, sondern der Name des Ordners unter `releases/`, den `update.json` im Feld `vorher` nennt. Konfiguration (`tobibox.toml`) und Zustand (`/var/lib/tobibox`) gehören keinem Stand und werden nie zurückgespielt. `[toene] ordner` zeigt auf `/opt/tobibox/current/sounds/sprache`.
+
+**`VERSION`** (JSON, entsteht beim Bau eines Standes, Datei im Ordner des Standes; `tobibox.__version__` liest sie, sonst `0.0.0`):
 
 | Feld | Typ | Pflicht | Bedeutung |
 |---|---|---|---|
-| `schema_version` | int | ja | `1` |
-| `version` | string `MAJOR.MINOR.PATCH` | ja | Version dieses Pakets (der Dienst `tobibox`) |
-| `protokoll_version` | int ≥ 1 | ja | Hauptversion des Leser-Protokolls, die dieser Dienst erwartet (`reader-v1.md`, Abschnitt 13) |
-| `schema_versionen` | object | ja | Version je Zustandsdatei, die dieses Paket schreibt: Schlüssel `config`, `resume`, `unknown`, `serie`, `update`; Wert int (ab Entscheidung F, 05.11.: `config` und `resume` = 2) |
-| `firmware_min` | string `MAJOR.MINOR.PATCH` | ja | kleinste Firmware-Version des Lesers (`fw` im `HELLO`), mit der der Selbsttest besteht |
-| `python` | string `MAJOR.MINOR` | ja | Python-Version, mit der die Abhängigkeiten gebaut wurden (`3.11`) |
-| `erstellt_am` | string (Zeitstempel) | ja | Bauzeit |
+| `version` | string `X.Y.Z` | ja | Version der Marke `box-vX.Y.Z` (Schema `0.MINOR.PATCH`) |
+| `commit` | string, 40 Zeichen `0-9a-f` | ja | Commit der Marke |
+| `abstand` | int ≥ 0 | ja | Zahl der Commits seit der Marke (`0` bei einem Stand genau aus der Marke) |
+| `geaendert` | bool | ja | `true`, wenn der Arbeitsbaum beim Bau nicht dem Commit entsprach (bei einem Bau aus dem Update immer `false`) |
 
-Die Box prüft vor dem Entpacken: Signatur gültig; `schema_version` bekannt;
-`python` gleich der Version auf der Box. Danach prüft der Selbsttest
-`protokoll_version` gegen das `HELLO` und `firmware_min` gegen `fw`.
+```json
+{ "version": "0.2.1", "commit": "b7827b2c1d4e5f60718293a4b5c6d7e8f9012345", "abstand": 0, "geaendert": false }
+```
 
-Beispiel:
+**`SYSTEM_REV`** (Textdatei, eine ganze Zahl ≥ 1 und `\n`): im Repo `deploy/pi/SYSTEM_REV`, auf der Box `/opt/tobibox/SYSTEM_REV` (schreibt der volle `install.sh`). Hat eine Marke eine andere Zahl als die installierte, lehnt `update.sh` ab (`update.json` `failed`, `grund` „Dieser Stand braucht einmal Handarbeit am Pi.“). Wer etwas außer `box/` ändert, das die Box braucht (Einheiten, sudoers, Werkzeuge in `bin/`, Pakete, `tobibox.toml`), erhöht die Zahl; die CI prüft das (Änderung unter `deploy/pi/` ohne neue `SYSTEM_REV` ist rot).
+
+## 7. Update: `update.json`, `anfrage.json`, `pruefung.json` (10.12.)
+
+*(Ersetzt den früheren Abschnitt „`update.json` (Zustand des Updates)“ mit den Feldern `vorige_version`, `zaehler`, `sicherung`, `gemeldet` und dem Zurückspielen von `config.json`, `resume.json`, `unknown.json`. Das alles entfällt.)*
+
+Grundlage: `docs/designs/box-update.md`, 5. Alle Dateien sind JSON, UTF-8, `\n` am Ende, `schema_version` als erstes Feld. Wer sie liest, ignoriert unbekannte Felder und liest **ohne Symlinks** (`O_NOFOLLOW`), mit Obergrenze (unten), streng; eine kaputte Datei gilt als nicht vorhanden. Jedes Schreiben: neue Datei im selben Ordner, `fsync`, umbenennen, `fsync` des Ordners (1.2).
+
+### 7.1 `update.json`
+
+Ort `/var/lib/tobibox-update/update.json` (Ordner `root:root 0755`: nur root schreibt, alle lesen). Daneben `sperre` (Datei für `flock`; alle Übergänge unter dieser Sperre) und `protokoll` (Textprotokoll von `update.sh`, Anhängen). Fehlt `update.json`, gilt Zustand `ok` ohne Ziel. Höchstens 4 KB.
+
+**Zustände:**
+
+| Zustand | Wer setzt ihn | Was gilt | Wie es weitergeht |
+|---|---|---|---|
+| `ok` | Wächter | alles normal | Knopf löst aus |
+| `laeuft` | `update.sh` | alter Stand läuft; kein neuer Sync | `update.sh` legt um → `testing`; Vorwärts-Frist (9 min) um oder Fehler → `failed` (nichts umgelegt) |
+| `testing` | `update.sh` | neuer Stand läuft; kein Sync, keine Wiedergabe | Wächter: bestanden und nachgeprüft → `ok`; Prüf-Frist (6 min ab Umlegen) um, Prüfung durchgefallen oder dritter Start ohne `READY` → `zurueck` |
+| `zurueck` | Wächter oder Frühschritt | Verweis auf `vorher`, Dienst neu | → `failed` |
+| `failed` | `update.sh` oder Wächter | alter Stand läuft, Grund steht fest | Knopf (andere Version) |
+
+| Feld | Typ | Pflicht | Bedeutung |
+|---|---|---|---|
+| `schema_version` | int | ja | `2` (die frühere Fassung war `1`; eine alte Datei im Zustandsverzeichnis der Box wird nicht mehr gelesen) |
+| `zustand` | `"ok"`, `"laeuft"`, `"testing"`, `"zurueck"`, `"failed"` | ja | siehe Tabelle |
+| `version` | string `X.Y.Z` | ja | laufende Version (die aus `VERSION` von `current`) |
+| `commit` | string (40 Zeichen) oder `null` | ja | laufender Commit |
+| `ziel` | string `X.Y.Z` oder `null` | ja | Zielversion in `laeuft`, `testing`, `zurueck`; in `failed` die gescheiterte Version; in `ok` `null` |
+| `ziel_commit` | string (40 Zeichen) oder `null` | ja | Commit der Zielversion |
+| `vorher` | string oder `null` | ja | Ordnername des Standes unter `releases/`, auf den der Rückfall zurückgeht (ab `testing`); sonst `null` |
+| `pruef_id` | string (UUID) oder `null` | ja | gesetzt mit dem Umlegen (`testing`); `pruefung.json` muss sie nennen |
+| `nrestarts_start` | int ≥ 0 oder `null` | ja | `NRestarts` von `tobiboxd` beim Umlegen (für die Nachprüfung des Wächters) |
+| `starts_ohne_ready` | int ≥ 0 | ja | Starts im Zustand `testing`, die nie `READY` gemeldet haben (Frühschritt zählt; beim dritten greift der Rückfall) |
+| `boot_id` | string | ja | `boot_id` des Boots, in dem `gestartet_uptime_s` gilt |
+| `gestartet_uptime_s` | number oder `null` | ja | Uptime beim Beginn der Frist (`laeuft`: Beginn; `testing`: Umlegen). Fristen rechnen nach Uptime, **nie** nach der Uhr. Hat sich `boot_id` geändert (Neustart in `testing`), beginnt der Wächter die Prüf-Frist mit seinem Start neu und trägt `boot_id` und `gestartet_uptime_s` nach |
+| `gestartet_am` | string (Zeitstempel) oder `null` | ja | Wanduhr des Beginns, nur zur Anzeige und fürs Protokoll |
+| `rueckfall` | bool | ja | `true`, wenn `failed` aus einem Rückfall (`zurueck`) kommt; `false` bei `failed` vor dem Umlegen; sonst `false` |
+| `grund` | string oder `null` | ja | bei `failed` kurzer deutscher Klartext für HA (Beispiele: „Kein Netz zu PyPI.“, „Zu wenig Platz.“, „Dieser Stand braucht einmal Handarbeit am Pi.“, „Die Prüfung ist durchgefallen: <Punkt>.“, „Die Prüfung kam nicht rechtzeitig.“, „Der neue Stand startete nicht.“); sonst `null` |
+| `grund_code` | string oder `null` | ja | maschinenlesbar zum Grund: `kein_netz_pypi`, `kein_platz`, `system_rev`, `commit_abweichend`, `bau_fehlgeschlagen`, `frist_vorwaerts`, `pruefung_durchgefallen`, `frist_pruefung`, `start_ohne_ready`, `nachpruefung`; sonst `null` |
+| `ergebnis_id` | string (UUID) oder `null` | ja | neu bei jedem Eintritt in `failed`; der Dienst meldet damit jedes Ergebnis einmal an HA (`core-interface.md`, Abschnitt 9, Punkt 17); sonst `null` |
+| `fehlgeschlagen` | Liste von string `X.Y.Z` | ja | Versionen, die schon einmal `failed` endeten (höchstens 20, älteste zuerst verworfen); die Box lehnt sie ab (`mqtt-v1.md`, 3.4) |
+
+Beispiel (Stand 0.2.1 ist umgelegt, die Prüfung steht aus):
 
 ```json
 {
-  "schema_version": 1,
-  "version": "1.2.0",
-  "protokoll_version": 1,
-  "schema_versionen": {
-    "config": 2,
-    "resume": 2,
-    "unknown": 1,
-    "serie": 1,
-    "update": 1
-  },
-  "firmware_min": "1.0.0",
-  "python": "3.11",
-  "erstellt_am": "2026-11-05T12:00:00Z"
+  "schema_version": 2,
+  "zustand": "testing",
+  "version": "0.2.1",
+  "commit": "b7827b2c1d4e5f60718293a4b5c6d7e8f9012345",
+  "ziel": "0.2.1",
+  "ziel_commit": "b7827b2c1d4e5f60718293a4b5c6d7e8f9012345",
+  "vorher": "0.2.0",
+  "pruef_id": "7d6f1b52-8a0e-4c2e-9f4d-3a1c5e7b9d02",
+  "nrestarts_start": 0,
+  "starts_ohne_ready": 1,
+  "boot_id": "c0f2a8e41b7d4e39a5d6f1823b4c9e07",
+  "gestartet_uptime_s": 8123.4,
+  "gestartet_am": "2026-12-12T10:10:00Z",
+  "rueckfall": false,
+  "grund": null,
+  "grund_code": null,
+  "ergebnis_id": null,
+  "fehlgeschlagen": []
 }
 ```
 
-## 7. `update.json` (Zustand des Updates)
+### 7.2 `anfrage.json`
 
-Im Zustandsverzeichnis. Fehlt die Datei, gilt Zustand `ok` ohne Zähler.
+Ort `/var/lib/tobibox/update/anfrage.json` (Ordner `root:tobibox 0730`: der Dienst legt nur Dateien an). Schreiber: der Dienst beim Auslösen (`core-interface.md`, 9, Punkt 17). Leser: `update.sh` (löscht sie nach dem Lesen). Höchstens 1 KB.
 
 | Feld | Typ | Pflicht | Bedeutung |
 |---|---|---|---|
 | `schema_version` | int | ja | `1` |
-| `zustand` | `"ok"`, `"testing"` oder `"failed"` | ja | `testing`: neue Version ist umgeschaltet, Selbsttest steht aus. `ok`: Selbsttest bestanden (oder kein Update im Gang). `failed`: Rückfall wurde ausgeführt. |
-| `version` | string | ja | laufende (bzw. zu testende) Version |
-| `vorige_version` | string oder `null` | ja | die Version, auf die ein Rückfall zurückgeht |
-| `zaehler` | int ≥ 0 | ja | Starts im Zustand `testing`. `update.py` setzt ihn auf 0, `guard.py` zählt ihn bei jedem Start im Zustand `testing` um 1 hoch. Bei Zähler ≥ 3 greift der Rückfall. In den Zuständen `ok` und `failed` wird nicht gezählt. |
-| `gestartet_am` | string (Zeitstempel) oder `null` | ja | wann das Update umgeschaltet wurde |
-| `grund` | string oder `null` | ja | bei `failed` der Grund (z. B. `selftest_durchgefallen`, `start_fehler`, `signatur_ungueltig`); sonst `null` |
-| `sicherung` | string oder `null` | ja | Name des Unterordners `sicherung/` im Zustandsverzeichnis mit den gesicherten Zustandsdateien (`config.json`, `resume.json`, `unknown.json`, jeweils samt `.bak`; **nicht** `gehoert.json`, 1.6); `null`, wenn keine Sicherung besteht |
-| `gemeldet` | bool | ja | hat der Dienst das Ergebnis schon an HA gemeldet? `guard.py` setzt bei `failed` `false`; der Dienst meldet beim nächsten Start und setzt `true`. |
-
-Beispiel (Update läuft, Selbsttest steht aus):
+| `version` | string | ja | Zielversion, streng `^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}$` (nur ASCII, ohne Zeilenumbruch) |
+| `commit` | string | ja | 40 Zeichen `0-9a-f` (aus der Marke, HA liefert ihn mit; `update.sh` vergleicht ihn nach dem Klon) |
+| `befehl_id` | string | ja | `id` des Befehls `update` |
+| `boot_id` | string | ja | `boot_id` des Boots, in dem der Dienst die Anfrage anlegte (`/proc/sys/kernel/random/boot_id`) |
+| `uptime_s` | number | ja | Uptime des Dienstes beim Anlegen; `update.sh` verwirft die Anfrage, wenn `boot_id` anders ist oder die Uptime mehr als 300 s weiter ist (nie nach der Uhr) |
 
 ```json
-{
-  "schema_version": 1,
-  "zustand": "testing",
-  "version": "1.2.0",
-  "vorige_version": "1.1.0",
-  "zaehler": 1,
-  "gestartet_am": "2026-11-05T12:10:00Z",
-  "grund": null,
-  "sicherung": "1.1.0",
-  "gemeldet": false
-}
+{ "schema_version": 1, "version": "0.2.1", "commit": "b7827b2c1d4e5f60718293a4b5c6d7e8f9012345", "befehl_id": "f3a8d2c1-0b64-4e8a-a5d7-2c9e1b4f6a08", "boot_id": "c0f2a8e41b7d4e39a5d6f1823b4c9e07", "uptime_s": 8040.2 }
+```
+
+### 7.3 `pruefung.json`
+
+Ort `/var/lib/tobibox/update/pruefung.json`. Schreiber: der Dienst nach der Update-Prüfung (`core-interface.md`, 9, Punkt 17). Leser: der Wächter (ohne Symlinks, höchstens 4 KB, streng). Er beachtet die Datei nur, wenn `pruef_id` zu `update.json` passt.
+
+| Feld | Typ | Pflicht | Bedeutung |
+|---|---|---|---|
+| `schema_version` | int | ja | `1` |
+| `pruef_id` | string | ja | die `pruef_id` aus `update.json` |
+| `bestanden` | bool | ja | alle harten Punkte bestanden |
+| `grund` | string oder `null` | ja | bei `bestanden=false` der erste harte Punkt, der durchfiel (`mpd`, `leser`, `zustandsdateien`, `toene`); sonst `null` |
+| `hart` | object | ja | je harter Punkt `true`, `false` oder `null` (nicht geprüft, z. B. kein Leser angesteckt) |
+| `weich` | object | ja | je weicher Punkt (`mqtt`, `netz`, `werkzeuge`) `true` oder `false`; nur Meldung, kein Einfluss auf `bestanden` |
+| `version` | string | ja | laufende Version des Dienstes (aus `VERSION`) |
+
+```json
+{ "schema_version": 1, "pruef_id": "7d6f1b52-8a0e-4c2e-9f4d-3a1c5e7b9d02", "bestanden": true, "grund": null,
+  "hart": { "mpd": true, "leser": true, "zustandsdateien": true, "toene": true },
+  "weich": { "mqtt": true, "netz": true, "werkzeuge": true }, "version": "0.2.1" }
 ```
 
 ## 8. Zeile des Ereignisprotokolls
@@ -1343,10 +1409,7 @@ Projektleitung (P) entschieden oder aus dem Goldfisch-Review übernommen
     der betroffene Eintrag.
 10. **`unknown.json`** enthält neben `unbekannt` auch `gelernt` (das Design führt
     beide Meldungen über den Ereignis-Ausgang); höchstens 200 Einträge.
-11. **`update.json`:** Felder `vorige_version`, `gestartet_am`, `grund`,
-    `sicherung`, `gemeldet` sind Zutat dieses Vertrags (das Design nennt nur
-    Zustand und Zähler). Sicherung der Zustandsdateien im Unterordner
-    `sicherung/<version>` des Zustandsverzeichnisses.
+11. **`update.json`:** ~~Felder `vorige_version`, `gestartet_am`, `grund`, `sicherung`, `gemeldet`; Sicherung der Zustandsdateien im Unterordner `sicherung/<version>`~~ *(ersetzt am 10.12., Abschnitt 7: neue Felder, keine Sicherung)*.
 12. **Ereignisprotokoll:** Felder `mono` und `daten`, `ebene`, `meldung` sind
     Zutat; Namen der Felder deutsch wie im Design („Zeit, Zeitquelle,
     Baustein, Ereignis, Ergebnis“, „Vorgangs-ID“).
