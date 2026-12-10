@@ -508,16 +508,16 @@ async def test_wachsende_ordner_folge_waehrend_des_baus_wird_nochmal_gebaut(hass
     q = ordner_quellen
     pfad = lege_ordner(nas, "Waechst", "x1", "F", {"01.mp3": q["kurz"], "02.mp3": q["kurz"]})
     await richte_ein(integration, "x1", {})
-    echt = boxkopie.lege_ab
+    echt = boxkopie.veroeffentliche
     aufrufe: list[int] = []
 
-    def mit_neuem_track(serie_pfad, folge, arbeit, doc):
+    def mit_neuem_track(serie_pfad, folge, arbeit, doc):  # ``arbeit``: der Zwischenordner
         aufrufe.append(len(doc["quelle"]["tracks"]))
         if len(aufrufe) == 1:
             shutil.copyfile(q["kurz"], serie_pfad / folge / "03.mp3")  # der Upload bringt während des Baus einen Track mehr
         return echt(serie_pfad, folge, arbeit, doc)
 
-    monkeypatch.setattr(boxkopie, "lege_ab", mit_neuem_track)
+    monkeypatch.setattr(boxkopie, "veroeffentliche", mit_neuem_track)
     await baue_alles(hass, integration)
     assert aufrufe == [2, 3], "erst veraltet (``VERALTET``), dann mit der frisch gelesenen Track-Liste"
     doc = doc_von(pfad, "F")

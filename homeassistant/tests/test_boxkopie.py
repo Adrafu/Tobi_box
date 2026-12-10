@@ -1003,7 +1003,7 @@ async def test_ch10_original_aendert_sich_laufend_gibt_nach_drei_versuchen_auf(h
         aufrufe.append(1)
         return boxkopie.VERALTET
 
-    monkeypatch.setattr(boxkopie, "lege_ab", immer_veraltet)
+    monkeypatch.setattr(boxkopie, "veroeffentliche", immer_veraltet)
     await baue_alles(hass, integration)
     assert len(aufrufe) == boxkopie.VERALTET_MAX
     k = integration.medieninfo.boxkopie("s39", "d.mp3")
@@ -1057,3 +1057,57 @@ async def test_s3b2_kein_mp3_ist_endgueltig_keine_wiederholung_nach_6h(hass, int
     await integration.boxkopie.warte_auf_ende()
     await hass.async_block_till_done()
     assert len(aufrufe) > n
+
+
+# --- CP2-10: die Serien-Sperre hält nur das Veröffentlichen, nicht das Kopieren ----------------------------------------
+
+
+async def test_cp2_10_serie_ist_waehrend_des_kopierens_der_kopie_nicht_gesperrt(hass, integration, nas, lege_mp3, tmp_path, monkeypatch):
+    import threading
+
+    pfad = nas.serie("Sperre", "s90", "Sperre", ["a.mp3"])
+    lege_mp3(pfad / "a.mp3")
+    await integration.medien.pruefen()
+    doc = doc_fuer(pfad, "a.mp3", 3)
+    lege_arbeit(tmp_path / "arbeit", doc)
+    dienst = integration.boxkopie
+    auftrag = boxkopie.BoxAuftrag("s90", "a.mp3", pfad / "a.mp3", (pfad / "a.mp3").stat().st_size)
+    kopiert, weiter = threading.Event(), threading.Event()
+    echt = shutil.copyfile
+
+    def langsam(quelle, ziel, *a, **kw):
+        kopiert.set()
+        assert weiter.wait(10)
+        return echt(quelle, ziel, *a, **kw)
+
+    monkeypatch.setattr(boxkopie.shutil, "copyfile", langsam)
+    erg = boxkopie.BauErgebnis("fertig", None, doc["quelle"], tmp_path / "arbeit", doc)
+    aufgabe = hass.async_create_task(dienst._lege_ab(auftrag, erg))
+    assert await hass.async_add_executor_job(kopiert.wait, 10)
+    try:
+        async with asyncio.timeout(2):
+            async with integration.medien.sperren("s90"):
+                pass  # die Serie lässt sich bearbeiten, obwohl die Kopie noch läuft
+        assert not (pfad / ".box" / "a.mp3").exists(), "veröffentlicht wird erst nach dem Kopieren"
+        # das Aufräumen (nimmt die Sperre) löscht den Zwischenordner im Entstehen nicht
+        await dienst._raeume_auf()
+        assert [p.name for p in (pfad / ".box").iterdir() if "@" in p.name], "Zwischenordner im Entstehen bleibt"
+    finally:
+        weiter.set()
+    erg = await aufgabe
+    assert erg.zustand == "fertig"
+    assert boxkopie.lese_kopie(pfad, "a.mp3") == doc
+    assert not [p for p in (pfad / ".box").iterdir() if "@" in p.name]
+
+
+async def test_cp2_10_veraltet_nach_dem_kopieren_verwirft_und_raeumt(hass, integration, nas, lege_mp3, tmp_path):
+    pfad = nas.serie("Sperre2", "s91", "Sperre2", ["a.mp3"])
+    lege_mp3(pfad / "a.mp3")
+    await integration.medien.pruefen()
+    doc = doc_fuer(pfad, "a.mp3", 2)
+    lege_arbeit(tmp_path / "arbeit", doc)
+    (pfad / "a.mp3").write_bytes(b"o" * 51)  # das Original hat sich geändert
+    auftrag = boxkopie.BoxAuftrag("s91", "a.mp3", pfad / "a.mp3", 51)
+    erg = await integration.boxkopie._lege_ab(auftrag, boxkopie.BauErgebnis("fertig", None, doc["quelle"], tmp_path / "arbeit", doc))
+    assert erg.zustand == boxkopie.VERALTET
+    assert not (pfad / ".box" / "a.mp3").exists() and not [p for p in (pfad / ".box").glob("*@*")]

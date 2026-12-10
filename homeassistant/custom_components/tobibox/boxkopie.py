@@ -687,11 +687,12 @@ def baue_kopie(
         return erg
 
 
-def lege_ab(serie_pfad: Path, folge: str, arbeit: Path, doc: dict[str, Any]) -> str | None:
-    """Synchron (Executor, **unter der Serien-Sperre**; 4.2 Schritt 6): prüft, dass Serien-Ordner und Original noch da sind und ``quelle`` stimmt, legt ``.box/`` an (ohne
-    ``parents``: ein fehlender Serien-Ordner wird kein Geister-Ordner), kopiert die Stücke nach ``.box/<folge>@<kennung>/``, schreibt ``stuecke.json`` als **letzte** Datei
-    und benennt um. Lag dort schon eine Kopie, wird sie vorher zur Seite gelegt und danach gelöscht. ``None`` = abgelegt, sonst ``VERWORFEN`` (Serie oder Original weg)
-    oder ``VERALTET`` (das Original hat sich geändert; bei einer Ordner-Folge zählt jeder geänderte, neue oder fehlende Track). Wirft ``OSError``."""
+def kopiere_vor(serie_pfad: Path, folge: str, arbeit: Path, doc: dict[str, Any]) -> Path | str:
+    """Synchron (Executor, **ohne Serien-Sperre**; CP2-10, 4.2 Schritt 6 Teil 1): prüft Serien-Ordner und Original, legt ``.box/`` an (ohne ``parents``: ein fehlender
+    Serien-Ordner wird kein Geister-Ordner), kopiert die Stücke nach ``.box/<folge>@<kennung>/`` und schreibt ``stuecke.json`` als **letzte** Datei. Der Ordner ist der
+    Zwischenordner (``<folge>@…``: die Box liest ihn nie, das Aufräumen lässt ihn nur während des Ablegens in Ruhe). Rückgabe: dieser Pfad, sonst ``VERWORFEN`` (Serie oder
+    Original weg) oder ``VERALTET`` (das Original hat sich geändert; bei einer Ordner-Folge zählt jeder geänderte, neue oder fehlende Track). Wirft ``OSError``; ein
+    halber Zwischenordner wird vorher gelöscht."""
     if not serie_pfad.is_dir():
         return VERWORFEN
     fassung = lese_fassung(serie_pfad / folge)
@@ -701,8 +702,7 @@ def lege_ab(serie_pfad: Path, folge: str, arbeit: Path, doc: dict[str, Any]) -> 
         return VERALTET
     box = serie_pfad / BOXKOPIE_ORDNER
     box.mkdir(exist_ok=True)  # nur ``.box`` selbst, nie ``parents=True``
-    kenn = secrets.token_hex(4)
-    neu = box / f"{folge}@{kenn}"
+    neu = box / f"{folge}@{secrets.token_hex(4)}"
     neu.mkdir()
     try:
         for s in doc["stuecke"]:
@@ -711,18 +711,45 @@ def lege_ab(serie_pfad: Path, folge: str, arbeit: Path, doc: dict[str, Any]) -> 
             if ziel.stat().st_size != s["bytes"]:
                 raise OSError(errno.EIO, "Stück nicht vollständig kopiert", str(ziel))
         dateien.schreibe_json_atomar(neu / BOXKOPIE_BESCHREIBUNG, doc)  # als letzte Datei
-        ziel_ordner = box / folge
-        alt: Path | None = None
-        if os.path.lexists(ziel_ordner):
-            alt = box / f"{folge}@alt{kenn}"
-            os.rename(ziel_ordner, alt)
-        os.rename(neu, ziel_ordner)
     except BaseException:
         shutil.rmtree(neu, ignore_errors=True)
         raise
+    return neu
+
+
+def veroeffentliche(serie_pfad: Path, folge: str, neu: Path, doc: dict[str, Any]) -> str | None:
+    """Synchron (Executor, **unter der Serien-Sperre**; CP2-10, 4.2 Schritt 6 Teil 2): prüft Serien-Ordner und Original noch einmal und benennt den Zwischenordner um. Lag
+    dort schon eine Kopie, wird sie vorher zur Seite gelegt und danach gelöscht. ``None`` = abgelegt, sonst ``VERWORFEN`` oder ``VERALTET`` (wie ``kopiere_vor``; der
+    Zwischenordner bleibt dann liegen, der Aufrufer löscht ihn). Wirft ``OSError``."""
+    if not serie_pfad.is_dir():
+        return VERWORFEN
+    fassung = lese_fassung(serie_pfad / folge)
+    if fassung is None:
+        return VERWORFEN
+    if not fassung_passt(fassung, doc["quelle"]):
+        return VERALTET
+    box = serie_pfad / BOXKOPIE_ORDNER
+    ziel_ordner = box / folge
+    alt: Path | None = None
+    if os.path.lexists(ziel_ordner):
+        alt = box / f"{folge}@alt{secrets.token_hex(4)}"
+        os.rename(ziel_ordner, alt)
+    os.rename(neu, ziel_ordner)
     if alt is not None:
         shutil.rmtree(alt, ignore_errors=True)
     return None
+
+
+def lege_ab(serie_pfad: Path, folge: str, arbeit: Path, doc: dict[str, Any]) -> str | None:
+    """Beide Teile hintereinander (ohne Sperre-Aufteilung; für die Tests): ``kopiere_vor``, dann ``veroeffentliche``. ``None`` = abgelegt, sonst ``VERWORFEN``
+    oder ``VERALTET``. Wirft ``OSError``."""
+    neu = kopiere_vor(serie_pfad, folge, arbeit, doc)
+    if isinstance(neu, str):
+        return neu
+    try:
+        return veroeffentliche(serie_pfad, folge, neu, doc)
+    finally:
+        shutil.rmtree(neu, ignore_errors=True)  # nach dem Umbenennen gibt es ihn nicht mehr
 
 
 def lese_kopie(serie_pfad: Path, folge: str) -> dict[str, Any] | None:
@@ -845,6 +872,7 @@ class BoxkopieDienst:
         self._hintergrund: set[asyncio.Task] = set()
         #: wann ``lege_ab`` zuletzt eine Kopie abgelegt hat (``time.monotonic``): ein älterer Löschauftrag trifft dann nicht mehr die alte Kopie und tut nichts (CH-5)
         self._abgelegt: dict[tuple[str, str], float] = {}
+        self._ablegend: dict[str, int] = {}  # Serien, in die gerade ein Zwischenordner kopiert wird (CP2-10): das Aufräumen lässt sie aus
         #: wie oft hintereinander das Original während des Baus ersetzt wurde (CH-10)
         self._veraltet: dict[tuple[str, str], int] = {}
         #: das Aufräumen der Waisen ist in diesem Start gelaufen oder geplant (CH-8)
@@ -1342,7 +1370,9 @@ class BoxkopieDienst:
         if self._laeuft is None:
             await hub.hass.async_add_executor_job(lambda: shutil.rmtree(self.tmp_wurzel, ignore_errors=True))
         for sid, info in list(hub.medien.serien.items()):
-            async with hub.medien.sperren(sid):  # ``lege_ab`` hält dieselbe Sperre: ein ``@``-Ordner im Entstehen wird nie gelöscht
+            async with hub.medien.sperren(sid):  # ``_lege_ab`` hält dieselbe Sperre beim Umbenennen und trägt das Kopieren in ``_ablegend`` ein: ein ``@``-Ordner im Entstehen wird nie gelöscht
+                if sid in self._ablegend:
+                    continue
                 n = await hub.hass.async_add_executor_job(raeume_serie_auf, hub.medien.pfad_serie(info.ordner), set(info.serie.folgen))
             if n:
                 _LOGGER.info("Box-Kopien aufgeräumt (%s): %s Reste", info.ordner, n)
@@ -1444,30 +1474,47 @@ class BoxkopieDienst:
             self._merke_ergebnis(auftrag, erg)
 
     async def _lege_ab(self, auftrag: BoxAuftrag, erg: BauErgebnis) -> BauErgebnis:
-        """Ablegen unter der Serien-Sperre (4.2 Schritt 6, HA4); danach das Temp-Verzeichnis löschen. Ist die Folge inzwischen weg, wird verworfen."""
+        """Ablegen (4.2 Schritt 6, HA4): das Kopieren aufs NAS **ohne** Serien-Sperre in einen Zwischenordner, unter der Sperre nur das Prüfen und Umbenennen (CP2-10);
+        danach das Temp-Verzeichnis löschen. Ist die Folge inzwischen weg, wird verworfen; hat sich das Original geändert, ist es ``VERALTET``."""
         hub = self.hub
         assert erg.arbeit is not None and erg.doc is not None
+        sid = auftrag.serie_id
+        neu: Path | None = None
+        self._ablegend[sid] = self._ablegend.get(sid, 0) + 1  # ``_raeume_auf`` lässt den Zwischenordner dieser Serie in Ruhe
         try:
-            async with hub.medien.sperren(auftrag.serie_id):
-                info = hub.medien.serien.get(auftrag.serie_id)
+            info = hub.medien.serien.get(sid)
+            if info is None or auftrag.folge not in info.serie.folgen:
+                return BauErgebnis(VERWORFEN)
+            try:
+                vor = await hub.hass.async_add_executor_job(kopiere_vor, hub.medien.pfad_serie(info.ordner), auftrag.folge, erg.arbeit, erg.doc)
+            except OSError as err:
+                return await self._ablege_fehler(err, erg)
+            if isinstance(vor, str):
+                return BauErgebnis(vor)
+            neu = vor
+            async with hub.medien.sperren(sid):
+                info = hub.medien.serien.get(sid)
                 if info is None or auftrag.folge not in info.serie.folgen:
                     return BauErgebnis(VERWORFEN)
                 try:
-                    ausgang = await hub.hass.async_add_executor_job(lege_ab, hub.medien.pfad_serie(info.ordner), auftrag.folge, erg.arbeit, erg.doc)
+                    ausgang = await hub.hass.async_add_executor_job(veroeffentliche, hub.medien.pfad_serie(info.ordner), auftrag.folge, neu, erg.doc)
                     if ausgang is None:
                         self._abgelegt[auftrag.schluessel] = time.monotonic()  # noch unter der Sperre: ein älterer Löschauftrag sieht es (``_loesche``, CH-5)
                 except OSError as err:
-                    if err.errno in (errno.ENOSPC, errno.EDQUOT):
-                        return BauErgebnis("fehler", KEIN_SPEICHER, erg.quelle)
-                    ok = await hub.hass.async_add_executor_job(hub.pfade.medien.is_dir)
-                    return BauErgebnis("fehler", KODIEREN_FEHLGESCHLAGEN, erg.quelle) if ok else BauErgebnis(WEG)
-            if ausgang == VERALTET:
-                return BauErgebnis(VERALTET)
-            if ausgang is not None:
-                return BauErgebnis(VERWORFEN)
-            return erg
+                    return await self._ablege_fehler(err, erg)
+            return erg if ausgang is None else BauErgebnis(ausgang)  # ``VERALTET`` oder ``VERWORFEN``
         finally:
-            await hub.hass.async_add_executor_job(lambda: shutil.rmtree(erg.arbeit, ignore_errors=True))
+            self._ablegend[sid] -= 1
+            if not self._ablegend[sid]:
+                del self._ablegend[sid]
+            weg = [erg.arbeit] + ([neu] if neu is not None else [])
+            await hub.hass.async_add_executor_job(lambda: [shutil.rmtree(p, ignore_errors=True) for p in weg])
+
+    async def _ablege_fehler(self, err: OSError, erg: BauErgebnis) -> BauErgebnis:
+        if err.errno in (errno.ENOSPC, errno.EDQUOT):
+            return BauErgebnis("fehler", KEIN_SPEICHER, erg.quelle)
+        ok = await self.hub.hass.async_add_executor_job(self.hub.pfade.medien.is_dir)
+        return BauErgebnis("fehler", KODIEREN_FEHLGESCHLAGEN, erg.quelle) if ok else BauErgebnis(WEG)
 
     def _merke_ergebnis(self, auftrag: BoxAuftrag, erg: BauErgebnis) -> None:
         hub = self.hub
