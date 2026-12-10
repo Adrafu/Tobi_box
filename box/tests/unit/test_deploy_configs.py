@@ -18,7 +18,7 @@ REPO = Path(__file__).resolve().parents[3]
 PI = REPO / "deploy" / "pi"
 BEISPIEL = REPO / "box" / "config" / "tobibox.pi.example.toml"
 
-BOX_UNITS = ["tobiboxd.service", "tobibox-fruehton.service", "tobibox-audio.service", "mpd.service.d/startvolume.conf"]
+BOX_UNITS = ["tobiboxd.service", "tobibox-fruehton.service", "tobibox-audio.service", "tobibox-update.service", "tobibox-update-waechter.service", "mpd.service.d/startvolume.conf"]
 
 
 def lies_unit(name: str) -> dict[str, dict[str, list[str]]]:
@@ -234,8 +234,8 @@ def test_tobiboxd_pfade_wie_fruehdienst():
     f = lies_unit("tobibox-fruehton.service")
     assert u["Service"]["User"] == f["Service"]["User"] == ["tobibox"]
     assert u["Service"]["Environment"][0] == f["Service"]["Environment"][0]  # TOBIBOX_CONFIG
-    assert u["Service"]["ExecStart"][0].startswith("/opt/tobibox/venv/bin/tobiboxd --config /opt/tobibox/config/tobibox.toml")
-    assert f["Service"]["ExecStart"][0].startswith("/opt/tobibox/venv/bin/python -m tobibox.fruehton")
+    assert u["Service"]["ExecStart"][0].startswith("/opt/tobibox/current/venv/bin/tobiboxd --config /opt/tobibox/config/tobibox.toml")
+    assert f["Service"]["ExecStart"][0].startswith("/opt/tobibox/current/venv/bin/python -m tobibox.fruehton")
     assert u["Unit"]["ConditionPathExists"] == f["Unit"]["ConditionPathExists"] == ["/opt/tobibox/config/tobibox.toml"]
 
 
@@ -477,7 +477,7 @@ def test_hook_still_ohne_datei_oder_programm(tmp_path):
 
 
 def test_alle_skripte_ausfuehrbar():
-    for name in ["install.sh", "tobibox-audio-init.sh"]:
+    for name in ["install.sh", "tobibox-audio-init.sh", "bin/update.sh", "bin/update-waechter"]:
         assert (PI / name).stat().st_mode & 0o111, name
 
 
@@ -496,7 +496,7 @@ def test_install_sh_schreibt_den_starter_nach_usr_local_bin_tobibox():
     assert s.startswith("#!/usr/bin/env bash\n")
     assert "TOBIBOX_CONFIG" in s and "/opt/tobibox/config/tobibox.toml" in s
     assert "sudo -u tobibox env TOBIBOX_CONFIG=" in s
-    assert "/opt/tobibox/venv/bin/tobibox" in s and "$OPT" not in s
+    assert "/opt/tobibox/current/venv/bin/tobibox" in s and "$OPT" not in s
 
 
 def test_starter_ist_gueltiges_shell(tmp_path):

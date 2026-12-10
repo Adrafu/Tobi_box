@@ -1,0 +1,32 @@
+# Tobi Box: Update (Stand aus einer Git-Marke bauen und umlegen; docs/designs/box-update.md, 5.3). Installiert von deploy/pi/install.sh.
+#
+# Wird nur vom Box-Dienst ausgelöst: sudo /usr/bin/systemctl start --no-block tobibox-update.service (sudoers-Zeile ohne Platzhalter).
+# Kein [Install]: Die Einheit startet nie von selbst. Kein Netz-Warten (After=network-online.target fehlt absichtlich, wie bei allen Box-Einheiten):
+# Die Box löst das Update nur im Heimnetz aus, git und pip melden sonst selbst einen Fehler.
+#
+# Vorwärts-Frist 9 min überwacht der Wächter (tobibox-update-waechter.service); TimeoutStartSec=10min ist das Sicherheitsnetz darüber.
+# StartLimit: höchstens 3 Starts je Stunde (ein Update ist selten; ein Fehler soll sich nicht in einer Schleife wiederholen).
+# Die Box spielt während des Ladens weiter: kleine CPU- und Platten-Priorität, damit pip und git das Hören nicht stören.
+
+[Unit]
+Description=Tobi Box: Update (Stand bauen und umlegen)
+After=local-fs.target
+ConditionPathExists=/opt/tobibox/bin/update.sh
+StartLimitIntervalSec=3600
+StartLimitBurst=3
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+UMask=0022
+Environment=HOME=/root
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/opt/tobibox/bin/update.sh
+TimeoutStartSec=10min
+TimeoutStopSec=30
+Nice=10
+CPUWeight=20
+IOSchedulingClass=idle
+StandardOutput=journal
+StandardError=journal

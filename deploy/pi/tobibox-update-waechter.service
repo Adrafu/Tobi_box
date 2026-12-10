@@ -1,0 +1,24 @@
+# Tobi Box: Update-Wächter (docs/designs/box-update.md, 5.4). Installiert von deploy/pi/install.sh, fest, nie von update.sh ersetzt.
+#
+# Eine kleine Schleife (nur Standardbibliothek, System-Python, alle 5 s). Sie endet von selbst, sobald update.json auf ok oder failed steht.
+# Gestartet wird sie von update.sh und vom Frühschritt von tobiboxd.service (ExecStartPre), so läuft sie auch nach einem Neustart weiter.
+# Kein [Install] und kein Warten auf Netz. Der Wächter braucht kein Netz, kein pip und kein install.sh.
+
+[Unit]
+Description=Tobi Box: Update-Wächter
+After=local-fs.target
+ConditionPathExists=/opt/tobibox/bin/update-waechter
+
+[Service]
+Type=simple
+User=root
+Group=root
+UMask=0022
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/opt/tobibox/bin/update-waechter
+# Stürzt die Schleife ab, läuft sie nach 5 s weiter (Exit 0 heißt: fertig, kein Neustart).
+Restart=on-failure
+RestartSec=5
+StartLimitIntervalSec=0
+StandardOutput=journal
+StandardError=journal

@@ -1,0 +1,812 @@
+#!/usr/bin/env python3
+"""Tobi Box: Update-Wächter und Werkzeugkasten für ``update.sh`` (Design ``docs/designs/box-update.md`` 5.1, 5.3 bis 5.5).
+
+Nur Standardbibliothek, läuft mit dem System-Python (nie mit der Umgebung eines Standes). Von root gestartet.
+
+Betriebsarten (die ersten drei sind für systemd, der Rest für ``update.sh``, ``install.sh`` und die Tests):
+
+* ohne Schalter       Dienst-Schleife (``tobibox-update-waechter.service``): alle 5 s ein Schritt, endet bei ``ok`` oder ``failed``.
+* ``--start``         Frühschritt von ``tobiboxd.service`` (``ExecStartPre=-+``): endet **immer** mit 0, höchstens 10 s, kein ``systemctl stop``.
+* ``--trocken``       Prüft die Werkzeuge und sagt, was der Wächter jetzt täte, ohne etwas zu ändern (Update-Prüfung, V-19; Exit 0 = heil).
+* ``--einmal``        ein einziger Schritt der Schleife (Tests).
+* ``--mit-sperre``    nimmt die Sperre (``flock``) und führt danach den Befehl aus (die Sperre bleibt bis zu dessen Ende).
+* ``--anfrage-lesen``, ``--lies``, ``--zustand-laeuft``, ``--zustand-testing``, ``--zustand-failed``, ``--zustand-installiert``,
+  ``--aufraeumen-staende``, ``--link-lesen``, ``--link-setzen``, ``--version-vergleich``, ``--stand-version``, ``--lader-pruefen``:
+  kleine Bausteine; sie nehmen **keine** Sperre (der Aufrufer hält sie).
+
+Ordner und Zeitquellen lassen sich für Tests umlenken: ``TOBIBOX_OPT``, ``TOBIBOX_UPD``, ``TOBIBOX_ANF``,
+``TOBIBOX_UPTIME_DATEI``, ``TOBIBOX_BOOT_ID_DATEI``. Fristen rechnen nach Uptime, nie nach der Uhr.
+"""
+
+from __future__ import annotations
+
+import fcntl
+import json
+import os
+import re
+import shutil
+import signal
+import socket
+import stat
+import subprocess
+import sys
+import time
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+
+OPT = Path(os.environ.get("TOBIBOX_OPT", "/opt/tobibox"))
+UPD = Path(os.environ.get("TOBIBOX_UPD", "/var/lib/tobibox-update"))
+ANF = Path(os.environ.get("TOBIBOX_ANF", "/var/lib/tobibox/update"))
+UPTIME_DATEI = os.environ.get("TOBIBOX_UPTIME_DATEI", "/proc/uptime")
+BOOT_ID_DATEI = os.environ.get("TOBIBOX_BOOT_ID_DATEI", "/proc/sys/kernel/random/boot_id")
+
+DIENST = "tobiboxd.service"
+UPDATE_DIENST = "tobibox-update.service"
+WAECHTER_DIENST = "tobibox-update-waechter.service"
+
+VORWAERTS_FRIST_S = 540.0        # 9 min (Design 5.3)
+PRUEF_FRIST_S = 360.0            # 6 min ab Umlegen (Design 5.4, V-9)
+MIN_AKTIV_S = 60.0               # Nachprüfung: Dienst mindestens so lange aktiv (V-6)
+TAKT_S = float(os.environ.get("TOBIBOX_WAECHTER_TAKT", "5"))
+ANFRAGE_ALTER_S = 300.0
+ANFRAGE_MAX = 1024
+PRUEFUNG_MAX = 4096
+UPDATE_MAX = 4096
+START_OHNE_READY_MAX = 3
+FRUEHSCHRITT_FRIST_S = 10
+FEHLGESCHLAGEN_MAX = 20
+
+# Streng, nur ASCII (re.fullmatch, kein "$": ein Zeilenumbruch am Ende wäre sonst erlaubt).
+VERSION_RE = re.compile(r"[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}")
+COMMIT_RE = re.compile(r"[0-9a-f]{40}")
+NAME_RE = re.compile(r"[0-9A-Za-z][0-9A-Za-z._+-]{0,63}")
+UUID_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+
+ZUSTAENDE = ("ok", "laeuft", "testing", "zurueck", "failed")
+CODES = ("kein_netz_pypi", "kein_platz", "system_rev", "commit_abweichend", "bau_fehlgeschlagen", "frist_vorwaerts",
+         "pruefung_durchgefallen", "frist_pruefung", "start_ohne_ready", "nachpruefung")
+HARTE_PUNKTE = ("mpd", "leser", "zustandsdateien", "toene")
+
+TROCKEN = False
+
+
+def log(text: str) -> None:
+    print(f"update-waechter: {text}", flush=True)
+
+
+# --- Zeit und Kennungen --------------------------------------------------------------------------------------------
+
+def uptime_s() -> float:
+    with open(UPTIME_DATEI, "r", encoding="ascii") as f:
+        return float(f.read().split()[0])
+
+
+def boot_id() -> str:
+    with open(BOOT_ID_DATEI, "r", encoding="ascii") as f:
+        return f.read().strip()
+
+
+def jetzt_text() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+# --- Strenges Lesen und atomares Schreiben -------------------------------------------------------------------------
+
+def _keine_konstanten(name: str):
+    raise ValueError(name)
+
+
+def lese_streng(pfad, max_bytes: int):
+    """JSON-Objekt aus einer Datei: ohne Symlink (``O_NOFOLLOW``), nur reguläre Datei, höchstens ``max_bytes``; sonst ``None``."""
+    try:
+        fd = os.open(str(pfad), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+    except OSError:
+        return None
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_size > max_bytes:
+            return None
+        teile = []
+        gelesen = 0
+        while True:
+            block = os.read(fd, max_bytes + 1 - gelesen)
+            if not block:
+                break
+            teile.append(block)
+            gelesen += len(block)
+            if gelesen > max_bytes:
+                return None
+        obj = json.loads(b"".join(teile).decode("utf-8"), parse_constant=_keine_konstanten)
+    except (OSError, ValueError, RecursionError):
+        return None
+    finally:
+        os.close(fd)
+    return obj if isinstance(obj, dict) else None
+
+
+def fsync_ordner(ordner) -> None:
+    fd = os.open(str(ordner), os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def schreibe_atomar(pfad, obj, modus: int = 0o644) -> None:
+    """Neue Datei im selben Ordner, ``fsync``, umbenennen, ``fsync`` des Ordners (data-model 1.2 und 7)."""
+    pfad = Path(pfad)
+    tmp = pfad.with_name("." + pfad.name + ".neu")
+    try:
+        tmp.unlink()
+    except FileNotFoundError:
+        pass
+    fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, modus)
+    try:
+        os.fchmod(fd, modus)
+        os.write(fd, (json.dumps(obj, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    os.replace(str(tmp), str(pfad))
+    fsync_ordner(pfad.parent)
+
+
+# --- update.json ---------------------------------------------------------------------------------------------------
+
+def leerer_zustand() -> dict:
+    return {
+        "schema_version": 2, "zustand": "ok", "version": "0.0.0", "commit": None, "ziel": None, "ziel_commit": None,
+        "vorher": None, "pruef_id": None, "nrestarts_start": None, "starts_ohne_ready": 0, "boot_id": "",
+        "gestartet_uptime_s": None, "gestartet_am": None, "rueckfall": False, "grund": None, "grund_code": None,
+        "ergebnis_id": None, "fehlgeschlagen": [],
+    }
+
+
+def _oder_none(wert, muster):
+    return wert if wert is None or (isinstance(wert, str) and muster.fullmatch(wert)) else False
+
+
+def normalisiere(d):
+    """Prüft ein gelesenes ``update.json``; ``None`` bei Fehlern (die Datei gilt dann als nicht vorhanden)."""
+    if not isinstance(d, dict) or d.get("schema_version") != 2 or d.get("zustand") not in ZUSTAENDE:
+        return None
+    z = leerer_zustand()
+    for schluessel in z:
+        if schluessel in d:
+            z[schluessel] = d[schluessel]
+    if not (isinstance(z["version"], str) and VERSION_RE.fullmatch(z["version"])):
+        return None
+    for schluessel, muster in (("commit", COMMIT_RE), ("ziel", VERSION_RE), ("ziel_commit", COMMIT_RE), ("vorher", NAME_RE),
+                               ("ergebnis_id", UUID_RE), ("pruef_id", UUID_RE)):
+        if _oder_none(z[schluessel], muster) is False:
+            return None
+    for schluessel in ("grund", "grund_code", "gestartet_am"):
+        if z[schluessel] is not None and not isinstance(z[schluessel], str):
+            return None
+    if not isinstance(z["boot_id"], str) or not isinstance(z["rueckfall"], bool):
+        return None
+    for schluessel in ("nrestarts_start",):
+        if z[schluessel] is not None and (not isinstance(z[schluessel], int) or isinstance(z[schluessel], bool)):
+            return None
+    if not isinstance(z["starts_ohne_ready"], int) or isinstance(z["starts_ohne_ready"], bool):
+        return None
+    if z["gestartet_uptime_s"] is not None and (isinstance(z["gestartet_uptime_s"], bool)
+                                                 or not isinstance(z["gestartet_uptime_s"], (int, float))):
+        return None
+    if not isinstance(z["fehlgeschlagen"], list):
+        return None
+    z["fehlgeschlagen"] = [v for v in z["fehlgeschlagen"] if isinstance(v, str) and VERSION_RE.fullmatch(v)][-FEHLGESCHLAGEN_MAX:]
+    return z
+
+
+def lese_update():
+    """``update.json`` ohne Sperre lesen; ``None``, wenn es fehlt oder kaputt ist (dann gilt ``ok``)."""
+    return normalisiere(lese_streng(UPD / "update.json", UPDATE_MAX))
+
+
+def lese_update_oder_leer() -> dict:
+    return lese_update() or leerer_zustand()
+
+
+def schreibe_update(z: dict) -> None:
+    if TROCKEN:
+        log(f"würde update.json schreiben: zustand={z['zustand']}")
+        return
+    UPD.mkdir(parents=True, exist_ok=True)
+    schreibe_atomar(UPD / "update.json", z)
+
+
+# --- Sperre --------------------------------------------------------------------------------------------------------
+
+class Sperre:
+    """``flock`` auf ``<UPD>/sperre``; wartet höchstens ``frist_s`` (``TimeoutError`` danach)."""
+
+    def __init__(self, frist_s: float = 30.0):
+        self.frist_s = frist_s
+        self.fd = -1
+
+    def __enter__(self):
+        if TROCKEN:
+            return self
+        UPD.mkdir(parents=True, exist_ok=True)
+        self.fd = os.open(str(UPD / "sperre"), os.O_RDWR | os.O_CREAT | os.O_CLOEXEC, 0o644)
+        ende = time.monotonic() + self.frist_s
+        while True:
+            try:
+                fcntl.flock(self.fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                return self
+            except OSError:
+                if time.monotonic() >= ende:
+                    os.close(self.fd)
+                    self.fd = -1
+                    raise TimeoutError("Sperre belegt")
+                time.sleep(0.1)
+
+    def __exit__(self, *_):
+        if self.fd >= 0:
+            os.close(self.fd)
+
+
+# --- systemctl und Stände ------------------------------------------------------------------------------------------
+
+def systemctl(*args: str, frist_s: float = 60.0):
+    if TROCKEN and args and args[0] not in ("is-active", "show"):
+        log("würde ausführen: systemctl " + " ".join(args))
+        return subprocess.CompletedProcess(args, 0, "", "")
+    try:
+        return subprocess.run(["systemctl", *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True,
+                              timeout=frist_s)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return subprocess.CompletedProcess(args, 124, "", str(e))
+
+
+def dienst_zustand(unit: str) -> str:
+    return systemctl("is-active", unit, frist_s=10).stdout.strip() or "unbekannt"
+
+
+def dienst_lebt(unit: str) -> bool:
+    return dienst_zustand(unit) in ("active", "activating", "deactivating", "reloading")
+
+
+def dienst_wert(unit: str, eigenschaft: str) -> str:
+    return systemctl("show", "-p", eigenschaft, "--value", unit, frist_s=10).stdout.strip()
+
+
+def dienst_aktiv_seit_s(unit: str):
+    """Sekunden seit dem Eintritt in ``active`` (aus ``ActiveEnterTimestampMonotonic``, µs seit dem Boot); ``None`` wenn unbekannt."""
+    try:
+        mikro = int(dienst_wert(unit, "ActiveEnterTimestampMonotonic"))
+    except ValueError:
+        return None
+    return None if mikro <= 0 else uptime_s() - mikro / 1e6
+
+
+def n_restarts(unit: str):
+    try:
+        return int(dienst_wert(unit, "NRestarts"))
+    except ValueError:
+        return None
+
+
+def link_lesen(link=None):
+    """Ordnername unter ``releases/``, auf den ``current`` zeigt; ``None`` wenn kein gültiger Verweis."""
+    try:
+        ziel = os.readlink(str(link or OPT / "current"))
+    except OSError:
+        return None
+    teile = ziel.rstrip("/").split("/")
+    if len(teile) >= 2 and teile[-2] == "releases" and NAME_RE.fullmatch(teile[-1]):
+        return teile[-1]
+    return None
+
+
+def link_setzen(link, ziel_relativ: str) -> None:
+    """Atomar: neuer Verweis daneben, dann umbenennen (``rename`` ersetzt den alten), ``fsync`` des Ordners."""
+    if TROCKEN:
+        log(f"würde {link} auf {ziel_relativ} legen")
+        return
+    link = Path(link)
+    tmp = link.with_name(link.name + ".neu")
+    try:
+        tmp.unlink()
+    except FileNotFoundError:
+        pass
+    os.symlink(ziel_relativ, str(tmp))
+    os.replace(str(tmp), str(link))
+    fsync_ordner(link.parent)
+
+
+def stand_version(name_oder_pfad):
+    """``(version, commit)`` aus ``VERSION`` eines Standes (Name unter ``releases/`` oder Pfad); ``None`` wenn nicht lesbar."""
+    p = Path(name_oder_pfad)
+    if not p.is_absolute():
+        p = OPT / "releases" / name_oder_pfad
+    d = lese_streng(p / "VERSION", UPDATE_MAX)
+    if not d or not isinstance(d.get("version"), str) or not VERSION_RE.fullmatch(d["version"]):
+        return None
+    commit = d.get("commit")
+    if not (isinstance(commit, str) and COMMIT_RE.fullmatch(commit)):
+        commit = None
+    return d["version"], commit
+
+
+def laufender_stand():
+    return stand_version(OPT / "current") or ("0.0.0", None)
+
+
+def version_tupel(v: str):
+    return tuple(int(t) for t in v.split("."))
+
+
+def loesche_stand(name: str) -> None:
+    """Ordner eines Standes löschen (nie den, auf den ``current`` zeigt)."""
+    if not NAME_RE.fullmatch(name) or name == link_lesen():
+        return
+    ziel = OPT / "releases" / name
+    if TROCKEN:
+        log(f"würde {ziel} löschen")
+        return
+    if ziel.is_symlink():
+        ziel.unlink()
+    else:
+        shutil.rmtree(str(ziel), ignore_errors=True)
+
+
+def aufraeumen_staende(behalte=()) -> None:
+    """In ``releases/`` alles löschen außer ``current`` und den genannten; dazu der Bauordner."""
+    rel = OPT / "releases"
+    aktuell = link_lesen()
+    try:
+        eintraege = sorted(os.listdir(str(rel)))
+    except OSError:
+        eintraege = []
+    for name in eintraege:
+        if name == aktuell or name in behalte:
+            continue
+        pfad = rel / name
+        if pfad.is_symlink() or not pfad.is_dir():
+            try:
+                pfad.unlink()
+            except OSError:
+                pass
+        else:
+            shutil.rmtree(str(pfad), ignore_errors=True)
+    shutil.rmtree(str(OPT / "bau"), ignore_errors=True)
+
+
+# --- Zustände schreiben (Aufrufer hält die Sperre) -------------------------------------------------------------------
+
+def zustand_laeuft(ziel: str, commit: str) -> dict:
+    alt = lese_update_oder_leer()
+    version, lcommit = laufender_stand()
+    z = leerer_zustand()
+    z.update(zustand="laeuft", version=version, commit=lcommit, ziel=ziel, ziel_commit=commit, boot_id=boot_id(),
+             gestartet_uptime_s=uptime_s(), gestartet_am=jetzt_text(), fehlgeschlagen=alt["fehlgeschlagen"])
+    schreibe_update(z)
+    return z
+
+
+def zustand_testing(ziel: str, commit: str, vorher: str) -> dict:
+    alt = lese_update_oder_leer()
+    nr = n_restarts(DIENST)
+    z = leerer_zustand()
+    z.update(zustand="testing", version=ziel, commit=commit, ziel=ziel, ziel_commit=commit, vorher=vorher, pruef_id=str(uuid.uuid4()),
+             nrestarts_start=nr if nr is not None else 0, starts_ohne_ready=0, boot_id=boot_id(), gestartet_uptime_s=uptime_s(),
+             gestartet_am=jetzt_text(), fehlgeschlagen=alt["fehlgeschlagen"])
+    schreibe_update(z)
+    return z
+
+
+def zustand_failed(code, text: str, ziel=None, commit=None, merken: bool = False, nur_wenn=None, rueckfall: bool = False,
+                   aus=None) -> bool:
+    """Schreibt ``failed``. ``nur_wenn``: nur, wenn der Zustand gerade so heißt. Gibt zurück, ob geschrieben wurde."""
+    alt = aus if aus is not None else lese_update_oder_leer()
+    if nur_wenn is not None and alt["zustand"] != nur_wenn:
+        return False
+    if rueckfall:
+        vorher_stand = stand_version(alt["vorher"]) if alt["vorher"] else None
+        version, lcommit = vorher_stand if vorher_stand else laufender_stand()
+    else:
+        version, lcommit = laufender_stand()
+    z = leerer_zustand()
+    ziel = ziel or alt["ziel"]
+    ziel_commit = commit or alt["ziel_commit"]
+    fehl = list(alt["fehlgeschlagen"])
+    if merken and ziel and ziel not in fehl:
+        fehl.append(ziel)
+    z.update(zustand="failed", version=version, commit=lcommit, ziel=ziel, ziel_commit=ziel_commit,
+             vorher=alt["vorher"] if rueckfall else None, boot_id=alt["boot_id"], rueckfall=rueckfall, grund=text,
+             grund_code=code if code in CODES else None, ergebnis_id=str(uuid.uuid4()), fehlgeschlagen=fehl[-FEHLGESCHLAGEN_MAX:])
+    schreibe_update(z)
+    return True
+
+
+def zustand_installiert(vorher) -> None:
+    """Nach einem vollen ``install.sh``: ``version``, ``commit`` und ``vorher`` nachziehen (Zustand ``ok`` oder ``failed``)."""
+    z = lese_update_oder_leer()
+    version, commit = laufender_stand()
+    z["version"], z["commit"] = version, commit
+    z["vorher"] = vorher
+    if z["zustand"] == "ok":
+        z["ziel"] = z["ziel_commit"] = None
+    schreibe_update(z)
+
+
+# --- Anfrage (Dienst -> update.sh) ---------------------------------------------------------------------------------
+
+def anfrage_pruefen(pfad):
+    """``(version, commit, befehl_id)`` oder ``Fehlertext`` (str). Streng nach data-model 7.2."""
+    d = lese_streng(pfad, ANFRAGE_MAX)
+    if d is None:
+        return "Anfrage fehlt oder ist unlesbar (Symlink, zu groß, kein JSON)"
+    if d.get("schema_version") != 1:
+        return "Anfrage: schema_version"
+    v, c, b, bid, up = d.get("version"), d.get("commit"), d.get("befehl_id"), d.get("boot_id"), d.get("uptime_s")
+    if not (isinstance(v, str) and VERSION_RE.fullmatch(v)):
+        return "Anfrage: version ungültig"
+    if not (isinstance(c, str) and COMMIT_RE.fullmatch(c)):
+        return "Anfrage: commit ungültig"
+    if not (isinstance(b, str) and 0 < len(b) <= 100 and b.isascii() and b.isprintable()):
+        return "Anfrage: befehl_id ungültig"
+    if not (isinstance(bid, str) and bid.strip() and bid.isascii() and bid.isprintable()):
+        return "Anfrage: boot_id ungültig"
+    if isinstance(up, bool) or not isinstance(up, (int, float)):
+        return "Anfrage: uptime_s ungültig"
+    if bid != boot_id():
+        return "Anfrage stammt aus einem anderen Boot"
+    abstand = uptime_s() - float(up)
+    if abstand > ANFRAGE_ALTER_S or abstand < -5:
+        return f"Anfrage zu alt ({abstand:.0f} s)"
+    return v, c, b
+
+
+# --- Rückfall ------------------------------------------------------------------------------------------------------
+
+def rueckfall_ausfuehren(z: dict, code: str, text: str) -> None:
+    """``zurueck``: Dienst stoppen (nur wenn nötig), ``current`` auf ``vorher``, neu starten, ``failed`` mit Grund (idempotent)."""
+    vorher = z["vorher"]
+    with Sperre():
+        aktuell = lese_update()
+        if aktuell is None or aktuell["zustand"] not in ("testing", "zurueck"):
+            return
+        z = aktuell
+        z.update(zustand="zurueck", grund=text, grund_code=code)
+        schreibe_update(z)
+    if not vorher or not stand_version(vorher):
+        with Sperre():
+            zustand_failed("bau_fehlgeschlagen", "Rückfall nicht möglich: der vorige Stand fehlt.", merken=True, rueckfall=False)
+        return
+    muss_starten = False
+    if link_lesen() != vorher:
+        systemctl("stop", DIENST, frist_s=90)
+        link_setzen(OPT / "current", f"releases/{vorher}")
+        muss_starten = True
+    systemctl("reset-failed", DIENST)
+    if muss_starten or not dienst_lebt(DIENST):
+        systemctl("start", "--no-block", DIENST)
+    with Sperre():
+        zustand_failed(code, text, merken=True, nur_wenn="zurueck", rueckfall=True, aus=lese_update_oder_leer())
+    log(f"Rückfall auf {vorher}: {text}")
+
+
+def fruehschritt_rueckfall(z: dict) -> None:
+    """Dritter Start ohne READY: ``current`` auf ``vorher`` und ``zurueck`` setzen (Aufrufer hält die Sperre, kein ``stop``)."""
+    vorher = z["vorher"]
+    text, code = "Der neue Stand startete nicht.", "start_ohne_ready"
+    if vorher and stand_version(vorher):
+        link_setzen(OPT / "current", f"releases/{vorher}")
+        z.update(zustand="zurueck", grund=text, grund_code=code)
+        schreibe_update(z)
+    else:
+        zustand_failed("start_ohne_ready", "Der neue Stand startete nicht, ein voriger Stand fehlt.", merken=True, aus=z)
+
+
+def waechter_starten() -> None:
+    systemctl("start", "--no-block", WAECHTER_DIENST, frist_s=5)
+
+
+def fruehschritt() -> int:
+    """``--start``: immer Exit 0, nie blockieren, nie ``stop``."""
+    try:
+        signal.signal(signal.SIGALRM, lambda *_: os._exit(0))
+        signal.alarm(FRUEHSCHRITT_FRIST_S)
+        if not (UPD / "update.json").exists():
+            return 0
+        z = lese_update()
+        if z is None or z["zustand"] not in ("laeuft", "testing", "zurueck"):
+            return 0
+        waechter_starten()
+        if z["zustand"] != "testing":
+            return 0
+        try:
+            with Sperre(5):
+                z = lese_update()
+                if z is None or z["zustand"] != "testing":
+                    return 0
+                z["starts_ohne_ready"] += 1
+                if z["starts_ohne_ready"] >= START_OHNE_READY_MAX:
+                    fruehschritt_rueckfall(z)
+                else:
+                    schreibe_update(z)
+        except TimeoutError:
+            pass
+    except BaseException as e:  # noqa: BLE001 - der Frühschritt darf den Start nie aufhalten
+        try:
+            log(f"Frühschritt: {e!r}")
+        except BaseException:  # noqa: BLE001
+            pass
+    return 0
+
+
+# --- Schleife ------------------------------------------------------------------------------------------------------
+
+def sauber(text) -> str:
+    """Kurzer, druckbarer ASCII-Text für den Grund (kommt aus einer Datei, die der Dienst schreibt)."""
+    s = "".join(ch for ch in str(text) if ch.isascii() and ch.isprintable())
+    return s[:40] or "unbekannt"
+
+
+def schritt_laeuft(z: dict) -> bool:
+    jetzt = uptime_s()
+    grund = None
+    if z["boot_id"] != boot_id():
+        grund = ("bau_fehlgeschlagen", "Die Box wurde während des Updates neu gestartet.")
+    elif z["gestartet_uptime_s"] is None or jetzt - z["gestartet_uptime_s"] > VORWAERTS_FRIST_S:
+        grund = ("frist_vorwaerts", "Das Laden des neuen Standes dauerte zu lange.")
+    elif not dienst_lebt(UPDATE_DIENST) and jetzt - z["gestartet_uptime_s"] > 20:
+        grund = ("bau_fehlgeschlagen", "Das Update brach ab.")
+    if grund is None:
+        return True
+    code, text = grund
+    log(f"laeuft: {text}")
+    systemctl("stop", UPDATE_DIENST, frist_s=60)
+    try:
+        with Sperre():
+            aktuell = lese_update()
+            if aktuell is None or aktuell["zustand"] != "laeuft":
+                return True
+            if aktuell["ziel"]:
+                loesche_stand(aktuell["ziel"])
+            if not TROCKEN:
+                shutil.rmtree(str(OPT / "bau"), ignore_errors=True)
+            zustand_failed(code, text, merken=True, aus=aktuell)
+    except TimeoutError:
+        return True
+    if not dienst_lebt(DIENST):
+        systemctl("reset-failed", DIENST)
+        systemctl("start", "--no-block", DIENST)
+    return False
+
+
+def schritt_testing(z: dict) -> bool:
+    jetzt = uptime_s()
+    if z["boot_id"] != boot_id():
+        # Neustart in testing: die Frist beginnt mit dem Start des Wächters neu (data-model 7.1).
+        try:
+            with Sperre():
+                aktuell = lese_update()
+                if aktuell and aktuell["zustand"] == "testing":
+                    aktuell.update(boot_id=boot_id(), gestartet_uptime_s=jetzt)
+                    schreibe_update(aktuell)
+        except TimeoutError:
+            pass
+        return True
+    if jetzt - (z["gestartet_uptime_s"] or 0) > PRUEF_FRIST_S:
+        rueckfall_ausfuehren(z, "frist_pruefung", "Die Prüfung kam nicht rechtzeitig.")
+        return False
+    if z["ziel"] and link_lesen() != z["ziel"] and not dienst_lebt(UPDATE_DIENST):
+        rueckfall_ausfuehren(z, "bau_fehlgeschlagen", "Das Umlegen brach ab.")
+        return False
+    if dienst_zustand(DIENST) == "active" and z["starts_ohne_ready"] != 0:
+        try:
+            with Sperre(5):
+                aktuell = lese_update()
+                if aktuell and aktuell["zustand"] == "testing" and aktuell["pruef_id"] == z["pruef_id"]:
+                    aktuell["starts_ohne_ready"] = 0
+                    schreibe_update(aktuell)
+        except TimeoutError:
+            pass
+    p = lese_streng(ANF / "pruefung.json", PRUEFUNG_MAX)
+    if not p or p.get("pruef_id") != z["pruef_id"] or not isinstance(p.get("bestanden"), bool):
+        return True
+    if not p["bestanden"]:
+        punkt = p.get("grund") if p.get("grund") in HARTE_PUNKTE else sauber(p.get("grund"))
+        rueckfall_ausfuehren(z, "pruefung_durchgefallen", f"Die Prüfung ist durchgefallen: {punkt}.")
+        return False
+    # Bestanden gemeldet: der Wächter prüft selbst nach (V-6).
+    zustand = dienst_zustand(DIENST)
+    if zustand in ("inactive", "failed"):
+        rueckfall_ausfuehren(z, "nachpruefung", "Der neue Stand lief nach der Prüfung nicht weiter.")
+        return False
+    if zustand != "active":
+        return True
+    nr = n_restarts(DIENST)
+    if nr is not None and nr != (z["nrestarts_start"] or 0):
+        rueckfall_ausfuehren(z, "nachpruefung", "Der neue Stand wurde nach der Prüfung neu gestartet.")
+        return False
+    seit = dienst_aktiv_seit_s(DIENST)
+    if seit is None or seit < MIN_AKTIV_S:
+        return True
+    try:
+        with Sperre():
+            aktuell = lese_update()
+            if aktuell is None or aktuell["zustand"] != "testing" or aktuell["pruef_id"] != z["pruef_id"]:
+                return True
+            neu = leerer_zustand()
+            neu.update(zustand="ok", version=aktuell["ziel"], commit=aktuell["ziel_commit"], vorher=aktuell["vorher"],
+                       boot_id=aktuell["boot_id"], fehlgeschlagen=aktuell["fehlgeschlagen"])
+            schreibe_update(neu)
+    except TimeoutError:
+        return True
+    log(f"Update auf {z['ziel']} bestanden")
+    return False
+
+
+def schritt() -> bool:
+    """Ein Schritt. ``True``: weiterlaufen, ``False``: fertig."""
+    z = lese_update()
+    if z is None or z["zustand"] in ("ok", "failed"):
+        return False
+    if z["zustand"] == "laeuft":
+        return schritt_laeuft(z)
+    if z["zustand"] == "testing":
+        return schritt_testing(z)
+    rueckfall_ausfuehren(z, z["grund_code"] or "nachpruefung", z["grund"] or "Der neue Stand wurde zurückgelegt.")
+    return False
+
+
+def schleife() -> int:
+    while True:
+        try:
+            if not schritt():
+                return 0
+        except Exception as e:  # noqa: BLE001 - weiter versuchen; die Fristen beenden jeden Zustand
+            log(f"Fehler im Schritt: {e!r}")
+        time.sleep(TAKT_S)
+
+
+def trocken() -> int:
+    """Werkzeuge prüfen und anzeigen, was der Wächter täte (ohne etwas zu ändern). Exit 0 = heil."""
+    global TROCKEN
+    TROCKEN = True
+    try:
+        for d in (leerer_zustand(),):
+            if normalisiere(json.loads(json.dumps(d))) is None:
+                raise RuntimeError("leerer Zustand ist nicht gültig")
+        for v in ("0.2.1", "1.10.0"):
+            if not VERSION_RE.fullmatch(v):
+                raise RuntimeError("VERSION_RE")
+        for v in ("0.2.1\n", "0.2.１", "01234.0.0"):
+            if VERSION_RE.fullmatch(v):
+                raise RuntimeError("VERSION_RE zu weit")
+        z = lese_update()
+        print("update.json: " + ("fehlt oder kaputt (gilt als ok)" if z is None else f"zustand={z['zustand']}"))
+        if z is not None and z["zustand"] not in ("ok", "failed"):
+            schritt()
+        print("trocken: ok")
+        return 0
+    except Exception as e:  # noqa: BLE001
+        print(f"trocken: FEHLER {e!r}", file=sys.stderr)
+        return 1
+
+
+# --- Bausteine für update.sh und install.sh -------------------------------------------------------------------------
+
+def lader_pruefen() -> int:
+    """Exit 0, wenn ``pisugar-server`` meldet, dass das Netzteil steckt; unbekannt zählt als nein (core-interface 9, Punkt 9)."""
+    test = os.environ.get("TOBIBOX_LADER_TEST")
+    if test:
+        return 0 if test == "ja" else 1
+    try:
+        with socket.create_connection(("127.0.0.1", 8423), timeout=3) as s:
+            s.sendall(b"get battery_power_plugged\n")
+            antwort = s.recv(200).decode("utf-8", "replace").strip().lower()
+    except OSError:
+        return 1
+    return 0 if antwort.endswith("true") else 1
+
+
+def _arg(args, name, standard=None):
+    if name in args:
+        i = args.index(name)
+        if i + 1 < len(args):
+            return args[i + 1]
+    return standard
+
+
+def mit_sperre(args) -> int:
+    warte = float(_arg(args, "--warte", "5"))
+    if "--" not in args:
+        print("--mit-sperre braucht -- und einen Befehl", file=sys.stderr)
+        return 2
+    befehl = args[args.index("--") + 1:]
+    sperre = Sperre(warte)
+    try:
+        sperre.__enter__()
+    except TimeoutError:
+        print("update-waechter: Sperre belegt", file=sys.stderr)
+        return 75
+    os.set_inheritable(sperre.fd, True)
+    os.environ["TOBIBOX_SPERRE_GEHALTEN"] = "1"
+    os.execvp(befehl[0], befehl)
+    return 127  # unerreichbar
+
+
+def baustein(argv) -> int:
+    """Alle kleinen Schalter. Rückgabe: Exit-Code."""
+    a = argv[0]
+    rest = argv[1:]
+    if a == "--anfrage-lesen":
+        r = anfrage_pruefen(rest[0])
+        if isinstance(r, str):
+            print(r)
+            return 2
+        print(f"version={r[0]}\ncommit={r[1]}\nbefehl_id={r[2]}")
+        return 0
+    if a == "--lies":
+        z = lese_update_oder_leer()
+        wert = z.get(rest[0])
+        print(" ".join(wert) if isinstance(wert, list) else ("" if wert is None else wert))
+        return 0
+    if a == "--zustand-laeuft":
+        zustand_laeuft(_arg(rest, "--ziel"), _arg(rest, "--commit"))
+        return 0
+    if a == "--zustand-testing":
+        zustand_testing(_arg(rest, "--ziel"), _arg(rest, "--commit"), _arg(rest, "--vorher"))
+        return 0
+    if a == "--zustand-failed":
+        code = _arg(rest, "--code", "-")
+        zustand_failed(None if code == "-" else code, _arg(rest, "--text", "Das Update ist fehlgeschlagen."),
+                       ziel=_arg(rest, "--ziel"), commit=_arg(rest, "--commit"), merken="--merken" in rest,
+                       nur_wenn=_arg(rest, "--nur-wenn"))
+        return 0
+    if a == "--zustand-installiert":
+        zustand_installiert(_arg(rest, "--vorher") or None)
+        return 0
+    if a == "--aufraeumen-staende":
+        aufraeumen_staende([n for n in rest if NAME_RE.fullmatch(n)])
+        return 0
+    if a == "--link-lesen":
+        name = link_lesen(rest[0])
+        if name is None:
+            return 1
+        print(name)
+        return 0
+    if a == "--link-setzen":
+        link_setzen(rest[0], rest[1])
+        return 0
+    if a == "--version-vergleich":
+        if not (VERSION_RE.fullmatch(rest[0]) and VERSION_RE.fullmatch(rest[1])):
+            return 2
+        return 0 if version_tupel(rest[0]) > version_tupel(rest[1]) else 1
+    if a == "--stand-version":
+        r = stand_version(rest[0])
+        if not r:
+            return 1
+        print(f"version={r[0]}\ncommit={r[1] or ''}")
+        return 0
+    if a == "--lader-pruefen":
+        return lader_pruefen()
+    print(f"unbekannter Schalter: {a}", file=sys.stderr)
+    return 2
+
+
+def main(argv) -> int:
+    if not argv:
+        return schleife()
+    a = argv[0]
+    if a == "--start":
+        return fruehschritt()
+    if a == "--trocken":
+        return trocken()
+    if a == "--einmal":
+        schritt()
+        return 0
+    if a == "--mit-sperre":
+        return mit_sperre(argv[1:])
+    return baustein(argv)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

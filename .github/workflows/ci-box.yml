@@ -7,12 +7,14 @@ on:
       - "box/**"
       - "docs/protocol/reader-v1-examples.txt"
       - "docs/designs/box-software.md"
+      - "deploy/pi/**"
       - ".github/workflows/ci-box.yml"
   pull_request:
     paths:
       - "box/**"
       - "docs/protocol/reader-v1-examples.txt"
       - "docs/designs/box-software.md"
+      - "deploy/pi/**"
       - ".github/workflows/ci-box.yml"
   workflow_dispatch:
 
@@ -27,6 +29,32 @@ jobs:
     steps:
       - name: Repository auschecken
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: SYSTEM_REV erhöht, wenn deploy/pi/ sich ändert (Box-Update, Design 2)
+        run: |
+          base="${{ github.event.pull_request.base.sha || github.event.before }}"
+          if [ -z "$base" ] || [ "$base" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+            echo "Kein Basis-Commit: Prüfung übersprungen"; exit 0
+          fi
+          geaendert="$(git diff --name-only "$base" HEAD -- deploy/pi ':!deploy/pi/SYSTEM_REV')"
+          if [ -z "$geaendert" ]; then echo "deploy/pi/ unverändert"; exit 0; fi
+          neu="$(tr -d '[:space:]' < deploy/pi/SYSTEM_REV)"
+          alt="$(git show "$base:deploy/pi/SYSTEM_REV" 2>/dev/null | tr -d '[:space:]' || true)"
+          alt="${alt:-0}"
+          echo "Geändert unter deploy/pi/:"; echo "$geaendert"; echo "SYSTEM_REV: $alt -> $neu"
+          if ! [ "$neu" -gt "$alt" ] 2>/dev/null; then
+            echo "::error::deploy/pi/ wurde geändert, aber deploy/pi/SYSTEM_REV nicht erhöht"; exit 1
+          fi
+
+      - name: Update-Werkzeuge prüfen (bash -n, shellcheck, py_compile)
+        run: |
+          bash -n deploy/pi/bin/update.sh deploy/pi/install.sh
+          if command -v shellcheck >/dev/null; then shellcheck -S warning deploy/pi/bin/update.sh; fi
+          python3 -m py_compile deploy/pi/bin/update-waechter
+          deploy_tmp="$(mktemp -d)"
+          TOBIBOX_UPD="$deploy_tmp" TOBIBOX_ANF="$deploy_tmp" python3 deploy/pi/bin/update-waechter --trocken
 
       - name: Python 3.11 einrichten
         uses: actions/setup-python@v5

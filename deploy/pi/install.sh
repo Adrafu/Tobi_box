@@ -15,7 +15,10 @@
 #   + asound.ausgang-i2s.conf      I2S (MAX98357A): MIT dmix (feste 48000 Hz), beides gleichzeitig.
 # MPD läuft als Benutzer mpd (Zeile "user" in mpd.conf). Alte dmix-Reste im Speicher (ipcs) räumt das Skript beim Dienst-Neustart auf.
 #
-# Das Skript ist idempotent: Es darf nach jedem "git pull" erneut laufen und aktualisiert den Code.
+# Das Skript ist idempotent: Es darf nach jedem "git pull" erneut laufen und baut einen neuen Stand (Box-Update, docs/designs/box-update.md):
+# Code, Python-Umgebung und Töne liegen unter /opt/tobibox/releases/<Name>/, der Verweis /opt/tobibox/current zeigt auf den laufenden Stand.
+# Der Umstieg einer älteren Box (Design 7) geschieht hier: Die alten Ordner /opt/tobibox/venv und /opt/tobibox/app bleiben liegen
+# (nach bestandener Abnahme U4 von Hand löschen). Änderungen unter deploy/pi/ erhöhen deploy/pi/SYSTEM_REV (die CI prüft das).
 # Es stellt nie Fragen. Eine vorhandene /opt/tobibox/config/tobibox.toml wird nie überschrieben.
 # Startzeit (docs/timing.md, Abschnitt 3): MPD ohne Warten auf network.target (Schritt 9), schlankere mpd.conf, abgeschaltete Dienste (Schritt 10).
 # Nur auf Wunsch (Schalter --schneller-start an): config.txt ohne initramfs. Ohne den Schalter fasst das Skript das nie an, auch nicht beim Aktualisieren.
@@ -26,6 +29,7 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 DEPLOY="$REPO/deploy/pi"
 OPT=/opt/tobibox
 STATE=/var/lib/tobibox
+UPDATE_ZUSTAND=/var/lib/tobibox-update
 TODO=()          # Was der Mensch noch tun muss (Zusammenfassung am Ende)
 NEUSTART=0       # Neustart nötig (config.txt geändert)
 SCHNELLER=""      # leer = config.txt-Startoptionen nicht anfassen; an | aus
@@ -86,8 +90,8 @@ python3 -c 'import sys; sys.exit(0 if sys.version_info[:2] == (3, 11) else 1)' \
 info "Debian 12, armhf, $(python3 -V), Ausgabe: $AUSGABE"
 
 # ---------------------------------------------------------------------------------------------------------
-schritt "2/13 Pakete (MPD, ALSA-Werkzeuge, Python-venv, rsync, minisign)"
-PAKETE=(mpd alsa-utils python3-venv rsync minisign sudo)
+schritt "2/13 Pakete (MPD, ALSA-Werkzeuge, Python-venv, rsync, minisign, git)"
+PAKETE=(mpd alsa-utils python3-venv rsync minisign sudo git ca-certificates)
 FEHLEN=()
 for p in "${PAKETE[@]}"; do
     dpkg -s "$p" >/dev/null 2>&1 || FEHLEN+=("$p")
@@ -109,9 +113,18 @@ if ! id tobibox >/dev/null 2>&1; then
     info "Benutzer tobibox angelegt"
 fi
 usermod -aG audio,dialout tobibox
-install -d -o root -g root -m 0755 "$OPT" "$OPT/bin" "$OPT/app"
+# SPI0 für den LED-Ring: der Dienst braucht Zugriff auf /dev/spidev0.0 (Gruppe spi; nur, wenn es sie gibt).
+if getent group spi >/dev/null; then
+    usermod -aG spi tobibox
+else
+    warnung "Gruppe spi fehlt: der LED-Ring braucht sie (Raspberry Pi OS legt sie an)"
+fi
+install -d -o root -g root -m 0755 "$OPT" "$OPT/bin" "$OPT/releases"
+# Zustand des Updates (Design 4): root-eigen, alle lesen; darin legt nur der Dienst Dateien an (Anfrage, Prüfung).
+install -d -o root -g root -m 0755 "$UPDATE_ZUSTAND"
 install -d -o root -g tobibox -m 0750 "$OPT/config"
 install -d -o tobibox -g tobibox -m 0755 "$STATE" "$STATE/medien" "$STATE/.rsync-partial"
+install -d -o root -g tobibox -m 0730 "$STATE/update"
 # MPD läuft als Benutzer mpd (Gruppe audio): eigene Ordner anlegen und die Medien für alle lesbar machen (Dateien o+r, Ordner o+rx).
 id mpd >/dev/null 2>&1 || fehler "Benutzer mpd fehlt (Paket mpd nicht installiert?)"
 usermod -aG audio mpd
@@ -138,23 +151,75 @@ else
 fi
 
 # ---------------------------------------------------------------------------------------------------------
-schritt "4/13 Code nach $OPT/app kopieren und Python-Umgebung bauen"
-# Eigener Unterordner app/: --delete kann config/, venv/ und den Zustand nie berühren.
-# Nicht kopiert: Tests, lokale Testmedien, Laufzeitdaten und die Konfigurationen (config/ enthält lokale Dateien mit Passwörtern).
-mkdir -p "$OPT/app/box"
-rsync -a --delete \
-    --exclude '__pycache__/' --exclude '*.pyc' --exclude '*.egg-info/' --exclude 'build/' \
-    --exclude 'tests/' --exclude 'var/' --exclude 'config/' --exclude 'medien-beispiel/' --exclude 'medien-sprache/' \
-    "$REPO/box/" "$OPT/app/box/"
-if [ ! -x "$OPT/venv/bin/python" ]; then
-    python3 -m venv "$OPT/venv"
-    info "venv angelegt"
+schritt "4/13 Stand bauen ($OPT/releases/<Name>) und current umlegen"
+# Die Werkzeuge des Updates zuerst (der Wächter nimmt unten die Sperre); sie gehören zum Systemteil.
+install -m 0755 -o root -g root "$DEPLOY/bin/update.sh" "$OPT/bin/update.sh"
+install -m 0755 -o root -g root "$DEPLOY/bin/update-waechter" "$OPT/bin/update-waechter"
+W="$OPT/bin/update-waechter"
+export TOBIBOX_OPT="$OPT"
+ZUSTAND_UPDATE="$("$W" --lies zustand)"
+case "$ZUSTAND_UPDATE" in
+    ok|failed) ;;
+    *) fehler "Ein Update läuft gerade (update.json: $ZUSTAND_UPDATE). Bitte warten und install.sh danach noch einmal starten." ;;
+esac
+git_repo() { git -c safe.directory="$REPO" -C "$REPO" "$@"; }
+STAND_VERSION=0.0.0
+STAND_ABSTAND=0
+STAND_COMMIT=0000000000000000000000000000000000000000
+STAND_GEAENDERT=true
+if git_repo rev-parse --git-dir >/dev/null 2>&1; then
+    STAND_COMMIT="$(git_repo rev-parse 'HEAD^{commit}')"
+    STAND_GEAENDERT=false
+    [ -z "$(git_repo status --porcelain --untracked-files=no)" ] || STAND_GEAENDERT=true
+    # Version aus der nächsten Marke box-vX.Y.Z (Schema 0.MINOR.PATCH); ohne Marke 0.0.0.
+    if beschreibung="$(git_repo describe --tags --long --match 'box-v[0-9]*' --abbrev=40 2>/dev/null)" \
+        && [[ "$beschreibung" =~ ^box-v([0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4})-([0-9]+)-g[0-9a-f]{40}$ ]]; then
+        STAND_VERSION="${BASH_REMATCH[1]}"
+        STAND_ABSTAND="${BASH_REMATCH[2]}"
+    else
+        STAND_ABSTAND="$(git_repo rev-list --count HEAD)"
+        info "keine Marke box-vX.Y.Z gefunden: Version 0.0.0"
+    fi
+else
+    warnung "$REPO ist kein Git-Klon: Version 0.0.0, Commit unbekannt"
 fi
-# Erst die festen Abhängigkeiten (pyproject.toml), dann das Paket selbst neu (gleiche Versionsnummer: --force-reinstall).
-"$OPT/venv/bin/pip" install --quiet --disable-pip-version-check "$OPT/app/box"
-"$OPT/venv/bin/pip" install --quiet --disable-pip-version-check --force-reinstall --no-deps "$OPT/app/box"
-rm -rf "$OPT/app/box/build" "$OPT/app/box/src/tobibox.egg-info"
-info "Paket tobibox installiert: $("$OPT/venv/bin/python" -c 'import tobibox; print(tobibox.__version__)')"
+# Name des Standes: die Version, wenn der Stand genau der Marke entspricht, sonst mit Abstand und Commit (nie ein Ordner, der schon ein anderer Stand ist).
+if [ "$STAND_ABSTAND" = 0 ] && [ "$STAND_GEAENDERT" = false ]; then
+    STAND_NAME="$STAND_VERSION"
+else
+    STAND_NAME="$STAND_VERSION-$STAND_ABSTAND-g${STAND_COMMIT:0:7}"
+    [ "$STAND_GEAENDERT" = false ] || STAND_NAME="$STAND_NAME-d$(date +%s)"
+fi
+AKTUELL_VORHER="$("$W" --link-lesen "$OPT/current" || true)"
+STAND_NEU=1
+if [ -d "$OPT/releases/$STAND_NAME" ]; then
+    if [ "$STAND_GEAENDERT" = false ] && [ ! -e "$OPT/releases/$STAND_NAME/UNFERTIG" ] \
+        && "$W" --stand-version "$OPT/releases/$STAND_NAME" | grep -qx "commit=$STAND_COMMIT" \
+        && "$OPT/releases/$STAND_NAME/venv/bin/python" -I -c "import tobibox" >/dev/null 2>&1; then
+        STAND_NEU=0
+        info "Stand $STAND_NAME ist schon gebaut: bleibt"
+    elif [ "$AKTUELL_VORHER" = "$STAND_NAME" ]; then
+        # Der laufende Stand wird nie überbaut.
+        STAND_NAME="$STAND_NAME-r$(date +%s)"
+    fi
+fi
+if [ "$STAND_NEU" -eq 1 ]; then
+    "$DEPLOY/bin/update.sh" --stand-bauen "$REPO" "$STAND_NAME" "$STAND_VERSION" "$STAND_COMMIT" "$STAND_ABSTAND" "$STAND_GEAENDERT" \
+        || fehler "Der Stand $STAND_NAME ließ sich nicht bauen (Meldungen oben; Netz zu PyPI?)"
+fi
+if [ "$AKTUELL_VORHER" != "$STAND_NAME" ]; then
+    "$W" --mit-sperre --warte 30 -- "$W" --link-setzen "$OPT/current" "releases/$STAND_NAME"
+    VORHER_NAME="$AKTUELL_VORHER"
+else
+    VORHER_NAME="$("$W" --lies vorher)"
+fi
+# Höchstens zwei Stände: der neue und der bisherige. Alles andere in releases/ geht (die alten Ordner venv/ und app/ liegen außerhalb).
+"$W" --mit-sperre --warte 30 -- "$W" --zustand-installiert --vorher "${VORHER_NAME:-}"
+"$W" --mit-sperre --warte 30 -- "$W" --aufraeumen-staende ${VORHER_NAME:+"$VORHER_NAME"}
+info "Stand $STAND_NAME ($STAND_VERSION, $(printf '%.7s' "$STAND_COMMIT")) ist current; vorher: ${VORHER_NAME:-keiner}"
+if [ -d "$OPT/venv" ] || [ -d "$OPT/app" ]; then
+    info "alte Ordner $OPT/venv und $OPT/app bleiben liegen (nach bestandener Abnahme U4 von Hand löschen)"
+fi
 
 # ---------------------------------------------------------------------------------------------------------
 schritt "5/13 ALSA-Karte und Ausgabe ($AUSGABE)"
@@ -189,6 +254,21 @@ else
     info "$CONFIG_TXT passt schon"
 fi
 rm -f "$NEU"
+
+# SPI0 für den LED-Ring (APA102, box/src/tobibox/led_treiber.py): raspi-config schreibt dtparam=spi=on in config.txt. Gilt nach einem Neustart.
+if [ -e /dev/spidev0.0 ]; then
+    info "SPI0 ist an (/dev/spidev0.0)"
+elif command -v raspi-config >/dev/null && raspi-config nonint get_spi 2>/dev/null | grep -qx 0; then
+    info "SPI0 ist in config.txt schon eingeschaltet (/dev/spidev0.0 erscheint nach dem Neustart)"
+    TODO+=("Pi neu starten (sudo reboot): SPI0 für den LED-Ring wird erst dann sichtbar")
+elif command -v raspi-config >/dev/null && raspi-config nonint do_spi 0; then
+    info "SPI0 eingeschaltet (raspi-config)"
+    NEUSTART=1
+    TODO+=("Pi neu starten (sudo reboot): SPI0 für den LED-Ring wurde eingeschaltet")
+else
+    warnung "SPI0 ließ sich nicht einschalten"
+    TODO+=("SPI0 einschalten: sudo raspi-config nonint do_spi 0, dann neu starten (LED-Ring)")
+fi
 
 if [ -z "$KARTE" ]; then
     if [ "$AUSGABE" = "klinke" ]; then
@@ -251,9 +331,27 @@ else
     info "Beispiel kopiert nach $OPT/config/tobibox.toml"
     TODO+=("$OPT/config/tobibox.toml prüfen (Lautstärke, später [netz], [mqtt], [sync]); Passwörter nur dort eintragen")
 fi
-# Der Dienst darf genau einen Befehl als root: herunterfahren (Akku-Tiefstand, Hauptknopf lang).
+# Umstieg (Design 7): Die Töne gehören zum Stand. Nur die Zeile [toene] ordner, nur wenn sie noch den alten Wert hat; Sicherung tobibox.toml.vor-update.
+# Alles andere in tobibox.toml bleibt unberührt.
+TOENE_ALT="$OPT/app/box/sounds/sprache"
+TOENE_NEU="$OPT/current/sounds/sprache"
+TOML_TMP="$(mktemp)"
+awk -v alt="$TOENE_ALT" -v neu="$TOENE_NEU" '
+    /^[[:space:]]*\[/ { abschnitt = $0; sub(/[[:space:]]*#.*$/, "", abschnitt); gsub(/[[:space:]]/, "", abschnitt) }
+    abschnitt == "[toene]" && $0 ~ /^[[:space:]]*ordner[[:space:]]*=/ && index($0, "\"" alt "\"") > 0 { sub(alt, neu) }
+    { print }' "$OPT/config/tobibox.toml" >"$TOML_TMP"
+if ! cmp -s "$TOML_TMP" "$OPT/config/tobibox.toml"; then
+    [ -e "$OPT/config/tobibox.toml.vor-update" ] || cp -a "$OPT/config/tobibox.toml" "$OPT/config/tobibox.toml.vor-update"
+    cat "$TOML_TMP" >"$OPT/config/tobibox.toml"
+    info "[toene] ordner zeigt jetzt auf $TOENE_NEU (Sicherung: tobibox.toml.vor-update)"
+elif ! grep -qF "$TOENE_NEU" "$OPT/config/tobibox.toml"; then
+    warnung "[toene] ordner in tobibox.toml steht nicht auf $TOENE_NEU (und nicht auf dem alten Wert): von Hand prüfen"
+    TODO+=("tobibox.toml: [toene] ordner = \"$TOENE_NEU\" setzen (die Töne gehören zum Stand)")
+fi
+rm -f "$TOML_TMP"
+# Der Dienst darf genau zwei Befehle als root, beide ohne Platzhalter: herunterfahren und das Update starten (Akku-Tiefstand, Hauptknopf lang).
 SUDOERS_TMP="$(mktemp)"
-printf '# Tobi Box: der Box-Dienst darf herunterfahren (abschalt_kommando in tobibox.toml)\ntobibox ALL=(root) NOPASSWD: /usr/bin/systemctl poweroff\n' >"$SUDOERS_TMP"
+printf '# Tobi Box: der Box-Dienst darf herunterfahren (abschalt_kommando in tobibox.toml) und das Update starten\ntobibox ALL=(root) NOPASSWD: /usr/bin/systemctl poweroff\ntobibox ALL=(root) NOPASSWD: /usr/bin/systemctl start --no-block tobibox-update.service\n' >"$SUDOERS_TMP"
 if visudo -cqf "$SUDOERS_TMP"; then
     if ! cmp -s "$SUDOERS_TMP" /etc/sudoers.d/tobibox 2>/dev/null; then
         install -m 0440 -o root -g root "$SUDOERS_TMP" /etc/sudoers.d/tobibox
@@ -264,7 +362,7 @@ else
 fi
 rm -f "$SUDOERS_TMP"
 KONFIG_FEHLER="$(mktemp)"
-if runuser -u tobibox -- "$OPT/venv/bin/python" -c \
+if runuser -u tobibox -- "$OPT/current/venv/bin/python" -c \
     'from tobibox import config; config.lade("/opt/tobibox/config/tobibox.toml")' 2>"$KONFIG_FEHLER"; then
     info "Konfiguration lässt sich laden"
 else
@@ -284,9 +382,9 @@ set -euo pipefail
 TOBIBOX_CONFIG="\${TOBIBOX_CONFIG:-$OPT/config/tobibox.toml}"
 if [ "\$(id -un)" = "tobibox" ]; then
     export TOBIBOX_CONFIG
-    exec $OPT/venv/bin/tobibox "\$@"
+    exec $OPT/current/venv/bin/tobibox "\$@"
 fi
-exec sudo -u tobibox env TOBIBOX_CONFIG="\$TOBIBOX_CONFIG" $OPT/venv/bin/tobibox "\$@"
+exec sudo -u tobibox env TOBIBOX_CONFIG="\$TOBIBOX_CONFIG" $OPT/current/venv/bin/tobibox "\$@"
 STARTER
 install -m 0755 -o root -g root "$STARTER_TMP" /usr/local/bin/tobibox
 rm -f "$STARTER_TMP"
@@ -319,6 +417,8 @@ schritt "9/13 systemd-Einheiten"
 install -m 0644 "$DEPLOY/tobiboxd.service" /etc/systemd/system/tobiboxd.service
 install -m 0644 "$DEPLOY/tobibox-fruehton.service" /etc/systemd/system/tobibox-fruehton.service
 install -m 0644 "$DEPLOY/tobibox-audio.service" /etc/systemd/system/tobibox-audio.service
+install -m 0644 "$DEPLOY/tobibox-update.service" /etc/systemd/system/tobibox-update.service
+install -m 0644 "$DEPLOY/tobibox-update-waechter.service" /etc/systemd/system/tobibox-update-waechter.service
 install -d /etc/systemd/system/mpd.service.d
 install -m 0644 "$DEPLOY/mpd.service.d/startvolume.conf" /etc/systemd/system/mpd.service.d/startvolume.conf
 install -m 0644 "$DEPLOY/mpd.service.d/stopfrist.conf" /etc/systemd/system/mpd.service.d/stopfrist.conf
@@ -526,7 +626,7 @@ mpd_aktualisieren() {
     # auto_update ist aus (mpd.conf): neue Dateien kennt MPD erst nach "update". Antwort kommt sofort, das Einlesen läuft im Hintergrund.
     local i
     for i in 1 2 3 4 5 6 7 8 9 10; do
-        if "$OPT/venv/bin/python" -c 'from mpd import MPDClient
+        if "$OPT/current/venv/bin/python" -c 'from mpd import MPDClient
 c = MPDClient(); c.timeout = 5; c.connect("localhost", 6600); c.update(); c.disconnect()' 2>/dev/null; then
             info "MPD liest die Medien neu ein (update)"
             return 0
@@ -534,7 +634,7 @@ c = MPDClient(); c.timeout = 5; c.connect("localhost", 6600); c.update(); c.disc
         sleep 1
     done
     warnung "MPD-Aktualisierung (update) ging nicht durch"
-    TODO+=("MPD die Medien einlesen lassen: sudo -u tobibox $OPT/venv/bin/python -c 'from mpd import MPDClient; c = MPDClient(); c.connect(\"localhost\", 6600); c.update()'")
+    TODO+=("MPD die Medien einlesen lassen: sudo -u tobibox $OPT/current/venv/bin/python -c 'from mpd import MPDClient; c = MPDClient(); c.connect(\"localhost\", 6600); c.update()'")
 }
 if [ "$GEAENDERT_MPD" -eq 1 ]; then
     systemctl stop mpd.service || true
@@ -549,7 +649,7 @@ mpd_formate_pruefen() {
     # Die schlankere mpd.conf schaltet Decoder ab: Alle Endungen der Box (docs/data-model.md) müssen weiter bedient werden. MPD-Befehl "decoders".
     local i endungen="" e fehlt=""
     for i in 1 2 3 4 5 6 7 8 9 10; do
-        endungen="$("$OPT/venv/bin/python" -c 'from mpd import MPDClient
+        endungen="$("$OPT/current/venv/bin/python" -c 'from mpd import MPDClient
 c = MPDClient(); c.timeout = 5; c.connect("localhost", 6600)
 s = set()
 for d in c.decoders():
@@ -580,17 +680,19 @@ else
 fi
 
 # ---------------------------------------------------------------------------------------------------------
+# Die installierte System-Revision erst am Ende (ein abgebrochener Lauf behauptet sie nicht).
+install -m 0644 -o root -g root "$DEPLOY/SYSTEM_REV" "$OPT/SYSTEM_REV"
 printf '\n=========================================================\n'
 printf 'Zusammenfassung\n'
 printf '=========================================================\n'
-printf '  Code:           %s/app/box  (Umgebung: %s/venv)\n' "$OPT" "$OPT"
+printf '  Stand:          %s/releases/%s (Version %s), current zeigt darauf\n' "$OPT" "$STAND_NAME" "$STAND_VERSION"
 printf '  Konfiguration:  %s/config/tobibox.toml\n' "$OPT"
 printf '  Zustand/Medien: %s, %s/medien\n' "$STATE" "$STATE"
 printf '  Ton:            %s, Karte %s\n' "$AUSGABE" "$KARTE"
 printf '  WLAN:           NetworkManager gibt nie auf (autoconnect-retries 0)\n'
 printf '  Startzeit:      messen: docs/betrieb/pi-installation.md, Abschnitt "Startzeit messen"\n'
 printf '  Prüfen:         systemctl status tobiboxd mpd ; journalctl -u tobiboxd -f\n'
-printf '  Aktualisieren:  cd <Repo> && git pull && sudo deploy/pi/install.sh\n'
+printf '  Aktualisieren:  Knopf in HA; Systemänderungen: cd <Repo> && git pull && sudo deploy/pi/install.sh\n'
 if [ "${#TODO[@]}" -gt 0 ]; then
     printf '\nNoch zu tun:\n'
     n=1

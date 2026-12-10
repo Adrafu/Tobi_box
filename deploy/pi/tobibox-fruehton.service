@@ -32,7 +32,7 @@ RuntimeDirectory=tobibox
 RuntimeDirectoryMode=0755
 RuntimeDirectoryPreserve=yes
 # python -m tobibox.fruehton endet immer mit 0; Fehler stehen im Journal.
-ExecStart=/opt/tobibox/venv/bin/python -m tobibox.fruehton --config /opt/tobibox/config/tobibox.toml --marken /run/tobibox
+ExecStart=/opt/tobibox/current/venv/bin/python -m tobibox.fruehton --config /opt/tobibox/config/tobibox.toml --marken /run/tobibox
 # Hängt etwas (Ausgang), nach dieser Zeit weg: tobiboxd wartet ohnehin höchstens FRUEHTON_WARTEN_S = 3 s.
 TimeoutStartSec=20
 Nice=-5

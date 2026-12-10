@@ -5,7 +5,12 @@
 # Kein After=/Wants=network-online.target hier und in den anderen Box-Einheiten (der Test test_deploy_configs.py prüft das).
 #
 # Type=notify: tobiboxd meldet READY=1 (box/src/tobibox/notify.py), sobald MPD verbunden ist und "Bereit" gilt.
-# Der Dienst läuft aus der Python-Umgebung /opt/tobibox/venv (dort ist das Paket "tobibox" installiert), deshalb kein PYTHONPATH.
+# Der Dienst läuft aus der Python-Umgebung des laufenden Standes, /opt/tobibox/current/venv (dort ist das Paket "tobibox" installiert),
+# deshalb kein PYTHONPATH. "current" ist ein Verweis auf releases/<version> (Box-Update, docs/designs/box-update.md, 4); umgelegt wird er nur vom Update.
+#
+# Frühschritt (Design 5.5): ExecStartPre=-+ startet den Update-Wächter, wenn update.json "laeuft", "testing" oder "zurueck" zeigt, und zählt in "testing"
+# die Starts ohne READY (beim dritten legt er current auf den vorigen Stand zurück). Das "-" macht jeden Fehler unschädlich, das "+" läuft mit
+# vollen Rechten (trotz User=tobibox). Er ruft kein systemctl stop auf, endet immer mit 0 und bricht sich selbst nach 10 s ab.
 
 [Unit]
 Description=Tobi Box: Box-Dienst
@@ -26,7 +31,8 @@ Environment=PYTHONUNBUFFERED=1
 RuntimeDirectory=tobibox
 RuntimeDirectoryMode=0755
 RuntimeDirectoryPreserve=yes
-ExecStart=/opt/tobibox/venv/bin/tobiboxd --config /opt/tobibox/config/tobibox.toml
+ExecStartPre=-+/opt/tobibox/bin/update-waechter --start
+ExecStart=/opt/tobibox/current/venv/bin/tobiboxd --config /opt/tobibox/config/tobibox.toml
 Restart=on-failure
 RestartSec=3
 TimeoutStartSec=300
