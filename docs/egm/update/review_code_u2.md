@@ -49,3 +49,30 @@ Der Kern hält: Umlegen erst am Ende, `current` atomar, Rückfall ohne Netz, Fri
 - `lese_streng`: `O_NOFOLLOW|O_NONBLOCK`, nur reguläre Dateien, harte Größengrenze, `NaN`/`Infinity` abgelehnt, `fullmatch` statt `$` (ASCII, kein Zeilenumbruch).
 - Fristen nach Uptime und `boot_id`; Neustart in `testing` beginnt die Frist neu; Neustart in `laeuft` führt zu `failed`.
 - Aufräumen in Schritt 3 löscht nie `current` (löscht aber alles andere, auch das alte `vorher`; neuer Rückfallstand ist der bisherige `current`, das passt zum Design).
+
+## Stand der Behebung (Commit 50efd12, SYSTEM_REV auf 2 erhöht)
+
+Tests: `cd box && ../.venv/bin/python -m pytest -q tests/deploy` → 81 bestanden. `shellcheck` war am Mac nicht da (CI führt es aus).
+
+| Nr | Stand |
+|---|---|
+| CU2-1 | Behoben: 50efd12. `update.sh` startet den Wächter und wartet bis zu 5 s, dass er läuft; vor dem Umlegen prüft es noch einmal. Sonst `failed` („Update-Wächter läuft nicht“), nichts umgelegt. Die U1-Hälfte (Sperren in `testing` nach etwa 15 min lösen) liegt in `box/src/`: Offen für U1. |
+| CU2-2 | Behoben: 50efd12 (`best-effort`, Stufe 7, `IOWeight=20`). F-U1 ist mit laufender Wiedergabe zu messen (Messung bleibt offen). |
+| CU2-3 | Offen: Vertragsfrage, wartet auf Tobias (auftragsgemäß nicht angefasst). |
+| CU2-4 | Behoben: 50efd12. `update.sh --stand-bauen` prüft den Platz wie das Update (Exit 4). |
+| CU2-5 | Behoben: 50efd12 (Test prüft ganze Zahl ≥ 1). |
+| CU2-6 | Behoben: 50efd12. `bash -n` je Datei in CI und Test, `shellcheck` auch für `install.sh` (dort nur `-S error`, weil Warnungen am Mac nicht prüfbar waren; später auf `warning` anheben). `py_compile` ersetzt durch `compile()` (kein `__pycache__`, auch CU2-20 dritter Teil). |
+| CU2-7 | Offen: bewusst zurückgestellt (nach U1). |
+| CU2-8 | Behoben: 50efd12. Neu: `kill -9` vor Schritt 3, in Schritt 5 (nach `stop`, zwischen `testing` und Umlegen, nach Umlegen vor Start), `TERM` im Bau, Strom weg in `laeuft` und zwischen `testing` und Verweis (Neustart mit neuer Boot-ID, ohne Prozesse), `zurueck` aus der Schleife (mit und ohne gesetzten Verweis), Rückfall ohne `vorher` (Wächter und Frühschritt), Verweis nicht setzbar, Wächter fällt aus, Platz, Sperre und Zustand im Umstieg, Port aus der Konfiguration. `install.sh`: die echten Stücke (Schritt 4 und `[toene]`-Umstellung) laufen gegen eine Wurzel-Attrappe ohne root (Umstieg ohne `current`, zweiter Lauf, Update läuft). Hinweis: „Schritt 3“ ist als Tod an der Grenze 2/3 getestet (Aufräumen ist Python ohne Einschubstelle). Ausnahme in der Schleife und „anfrage.json bleibt bei unschreibbarem Ordner“: nicht ergänzt. |
+| CU2-9 | Behoben: 50efd12. Umgelegt, Dienst `inactive`/`failed`, keine gültige Prüfung, Update-Dienst tot: nach 60 s Rückfall (`start_ohne_ready`). |
+| CU2-10 | Behoben: 50efd12. Bei `TERM` (143) schreibt der Trap von `update.sh` kein `failed`; den Grund `frist_vorwaerts` setzt der Wächter. |
+| CU2-11 | Behoben: 50efd12. (a) `update.sh` lehnt ab, wenn `current` keine lesbare `VERSION` hat (sonst kein Rückfall möglich). (b) `start` des Dienstes steht in `finally`; bei Ausnahme bleibt `zurueck` stehen und der nächste Takt versucht es erneut (der Dienst wird dann im 5-s-Takt kurz gestoppt und gestartet, solange der Verweis nicht setzbar ist). |
+| CU2-12 | Behoben: 50efd12 (`git --no-optional-locks`). |
+| CU2-13 | Behoben: 50efd12. `--stand-bauen` nimmt die Sperre (Exit 75 bei Wartezeit, `TOBIBOX_SPERRE_WARTE`), bricht bei laufendem Update ab (Exit 3); `install.sh` prüft den Zustand vor dem Kopieren der Werkzeuge (mit dem Wächter aus dem Repo) und ersetzt sie atomar (Datei daneben, `mv`). |
+| CU2-14 | Offen: braucht eine Vertragsänderung (Ordner und Elternordner root-eigen, `data-model.md` 7). Nicht geändert. |
+| CU2-15 | Behoben: 50efd12 (Warnung im Protokoll, wenn `/dev/spidev0.0` da ist und `spidev` im neuen Stand fehlt). Eine Meldung als weicher Punkt an HA wäre U1 und Vertrag: Offen. |
+| CU2-16 | Behoben: 50efd12 (Zwischendatei im selben Ordner mit Besitzer und Rechten, `sync`, `mv`; Kopfzeilen-Erkennung strenger; Ersetzen ohne Regex). Das Beispiel `box/config/tobibox.pi.example.toml` (liegt außerhalb des Auftrags) nennt weiter `/opt/tobibox/app/...`: Offen. |
+| CU2-17 | Behoben: 50efd12. Port aus `[strom] pisugar_port`, `recv` in Schleife. Die Abnahme am Pi (U4) bleibt. |
+| CU2-18 | Behoben: 50efd12. Ohne `update.json` endet `--start` vor den Importen. Messen am Pi bleibt. |
+| CU2-19 | Behoben: 50efd12 (`StartLimitBurst=10`). |
+| CU2-20 | Teilweise: `__pycache__` behoben. Offen: `docs/betrieb/handbuch.md` und `pi-probelauf.md` nachziehen, `box/tools/measure_boot.py` in den Stand (liegt außerhalb des Auftrags). |
