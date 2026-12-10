@@ -154,3 +154,8 @@ Vorschlag: Nur der Hinweis; falls P4 lange Sperrzeiten zeigt: in `.box/<folge>@<
 - **Fehler-Eintrag mit `tracks` und `_ist_endgueltig`** als Ablauf („kein_mp3“, Track später durch ein echtes mp3 ersetzt), nur die Fassungsfunktion ist getestet.
 - **NaN und unendlich** in `pruefe_stuecke` (CP2-6).
 - **Ordner-Folge mit genau einem Track** (≥ 10 MB) und **Track-Namen mit Umlauten (NFC und NFD)** im Bau und im Veraltet-Vergleich.
+
+
+## Resolve (PL, 10.12.)
+
+Behoben in 66e63f5: CP2-1 (feste Fehler nur bei geänderter Fassung; Nebenwirkung: alte Einträge `kodieren_fehlgeschlagen` mit echter Fassung gelten jetzt als fest, Neuversuch über „neu erzeugen“), CP2-2 und CP2-9 (Abbruch), CP2-3 (Entprellen 60 s, Pause 15 min), CP2-4, CP2-5, CP2-6, Testlücken. CP2-8: Doku und Design nachgezogen (514fbe8). Bleiben: CP2-7 (Toleranz, beobachten in P4), CP2-10 (Sperre beim Ablegen, niedrig).
