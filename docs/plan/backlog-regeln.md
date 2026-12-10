@@ -12,6 +12,8 @@
 
 ## Wie Tobias es bedient
 
+- **Board-Seite am Handy:** eine private Seite in der Claude-App zeigt das Board mit Spalten, Suche und Filter. Sie wird aus `backlog.md` gebaut (`python3 docs/plan/backlog_seite.py <datei.html>`) und von Claude nach jeder Änderung neu veröffentlicht. Sie ist nur Ansicht.
+
 - Lesen in der GitHub-App oder im Chat („was ist offen?“, „zeig mir Spalte Tobias“).
 - Neue Wünsche einfach im Chat sagen; Claude legt die Karte an.
 - Wer selbst etwas ändert (Obsidian, GitHub), schiebt Karten zwischen Spalten oder hakt sie ab; Claude liest das Board vor jeder Antwort neu.
