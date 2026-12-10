@@ -25,6 +25,8 @@ kanban-plugin: basic
 
 - [ ] **B-207** Update in HA: „Aktualisiert auf X“ dauerhaft zeigen? Braucht ein neues Feld `aktualisiert_auf` im Vertrag (heute nur, solange die Seite offen war) #ha #update · S · Bericht U3
 
+- [ ] **B-208** Update: Netzfehler (kein GitHub, kein PyPI) sollen eine Version **nicht** dauerhaft als „fehlgeschlagen“ sperren (heute sperrt der Vertrag sie bis zur nächsten Marke). Vorschlag ja; braucht kleine Vertragsänderung `data-model.md` 7 (CU2-3) #update · S · `docs/egm/update/review_code_u2.md`
+
 ## Tobias: bestellen
 
 - [ ] **B-020** Conrad-Bestellung 2× Pi 3 A+ (Lieferung April 2027) stornieren; die Pi 3 A+ sind von einem anderen Händler da #bestellung · S · `bestellliste-charge1.md`
@@ -72,7 +74,7 @@ kanban-plugin: basic
 ## In Arbeit (Claude)
 
 - [ ] **B-060** U1 Box-Update, Box-Teil (VERSION, Auslösen, Sperren, Update-Prüfung, Tobie startet nach ok) #box #update · L · `box-update.md` 9
-- [ ] **B-061** U2 gebaut (a28281b, 51 Tests), Code-Review läuft; dann Umstieg an Box 1 mit Tobias. U2 Box-Update, System (update.sh, Wächter, Einheiten, sudoers, install.sh mit Ständen und Umstieg, SYSTEM_REV, CI; dazu SPI0 für den Ring) #box #update · L · `box-update.md` 9
+- [ ] **B-061** U2 gebaut (a28281b), Review: 20 Befunde, keiner hoch; Fix läuft (ohne CU2-3, CU2-7); dann Umstieg an Box 1 mit Tobias. U2 Box-Update, System (update.sh, Wächter, Einheiten, sudoers, install.sh mit Ständen und Umstieg, SYSTEM_REV, CI; dazu SPI0 für den Ring) #box #update · L · `box-update.md` 9
 - [ ] **B-062** U3 gebaut (ee593c5, 39+10 Tests), Code-Review läuft. U3 Box-Update in HA (GitHub-Abfrage, Anzeige, Knopf, fehlgeschlagene Version merken) #ha #update · L · `box-update.md` 9
 - [ ] **B-063** Ring/HW5: Review fertig (CR-R1 bis R8, Ring ohne Befund); Fix CR-R1 bis R4, R7 läuft; CR-R6 (dunkles Bild früher beim Beenden, `app.py`) erst nach U1 #box · S · `docs/egm/hardware-pruefung/review_code_ring_hw5.md`
 - [ ] **B-064** Code-Reviews U1, U2, U3 und Befunde beheben #update · M · –
