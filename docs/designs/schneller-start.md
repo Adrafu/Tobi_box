@@ -157,7 +157,7 @@ Gebaut wird **im HA-Temp-Verzeichnis**, nicht auf dem NAS (HA1); erst die fertig
    `quelle.dauer_s` ab; Größe je Stück passt zur Bitrate (±20 %). Sonst Fehler `unplausibel`.
 5. **Lautheit:** In jedes Stück die ReplayGain-Tags des Originals (`REPLAYGAIN_TRACK_GAIN`, `REPLAYGAIN_TRACK_PEAK`) **ausdrücklich** schreiben (aus dem `ffprobe` des Originals; bei `tracks` aus dem jeweiligen Track, geändert durch Start mit Polster, `start-polster.md` 6.2) (HA1).
    Alle Stücke haben damit denselben Gain; `rsgain -S` überspringt sie, falls es sie je liest.
-6. **Ablegen unter der Serien-Sperre** (HA4), im Executor:
+6. **Ablegen** (HA4), im Executor. **Seit CP2-10 (10.12., 4d1ab07):** Das Kopieren der Stücke nach `.box/<folge>@<kennung>/` läuft **ohne** Serien-Sperre (die Serie bleibt in HA bearbeitbar; das Aufräumen überspringt eine Serie, in die gerade kopiert wird); nur die zweite Prüfung (`VERALTET`/`VERWORFEN`), das Umbenennen und der Store laufen unter der Sperre:
    - prüfen: Serien-Ordner und Original noch da, `quelle` unverändert; sonst verwerfen.
    - `.box/` anlegen **ohne** `parents=True`.
    - Stücke nach `.box/<folge>@<kennung>/` kopieren (neuer Name, kein Fenster ohne Kopie, HA6.4), `stuecke.json` als letzte Datei,
