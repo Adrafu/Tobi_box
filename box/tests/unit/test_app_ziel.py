@@ -1209,7 +1209,7 @@ def _zaehle_lade_teil(monkeypatch):
 
 
 async def test_luecke_still_mit_laufendem_hauptteil_liest_die_zielserie_und_spielt_von_selbst_weiter(d, monkeypatch):
-    """P4-B5c: Der Hauptteil meldet keine Dateien; die Box merkt trotzdem, dass das Stück da ist, und spielt ohne Knopf weiter."""
+    """P4-B5c: Der Hauptteil meldet keine Dateien; die Box merkt trotzdem, dass das Stück da ist, und spielt ohne Knopf weiter (Tobias 10.12., CR-3: erst mit Polster)."""
     from fixtures.audio import schreibe_wav
 
     zeiten = _zaehle_lade_teil(monkeypatch)
@@ -1217,7 +1217,10 @@ async def test_luecke_still_mit_laufendem_hauptteil_liest_die_zielserie_und_spie
     n = len(d.abgespielt())
     await asyncio.sleep(1.0)  # Stück fehlt noch: gelesen wird, gespielt nichts
     assert len(d.abgespielt()) == n and d.app.kern.session.luecke_still
-    schreibe_wav(ordner / "f1" / "02.wav", 1.0, 560.0)  # der Hauptteil legt das Stück hin, ohne ``bei_datei_da``
+    schreibe_wav(ordner / "f1" / "02.wav", 1.0, 560.0)  # der Hauptteil legt Stück 2 hin, ohne ``bei_datei_da``: 1 s Polster von 45 s, Stück 3 fehlt
+    await asyncio.sleep(1.0)
+    assert len(d.abgespielt()) == n and d.app.kern.session.luecke_still  # wartet auf das Polster
+    schreibe_wav(ordner / "f1" / "03.wav", 1.0, 660.0)  # die Folge ist vollständig: der (kurze) Rest zählt
     await d.warte(lambda: len(d.abgespielt()) > n, 20.0, "Wiedergabe startet von selbst")
     s = d.app.kern.session
     assert s.modus == "spielt" and s.track == 1 and not s.luecke_still
@@ -1278,6 +1281,7 @@ async def test_teil_geladen_traegt_den_stueck_stand_der_zielfolge(d, monkeypatch
         zeilen.append((ereignis, ergebnis, k.get("daten") or {}))
         return echt(baustein, ebene, ereignis, ergebnis, *a, **k)
 
+    monkeypatch.setattr(app_modul.App, "_luecke_nachlesen", lambda self: None)  # kein Nachlesen von selbst
     await _still_an_der_luecke(d, monkeypatch, abstand=1000.0)  # das Nachlesen soll hier nicht stören
     monkeypatch.setattr(app_modul.eventlog, "logge", logge)
     await d.app._teil_laden("neu1")
@@ -1287,7 +1291,215 @@ async def test_teil_geladen_traegt_den_stueck_stand_der_zielfolge(d, monkeypatch
     zeilen.clear()
     await d.app._teil_laden("x")  # nicht der Ordner des liegenden Tobies: nur die bisherigen Felder
     (daten,) = [z[2] for z in zeilen if z[:2] == ("bibliothek", "teil_geladen") and z[2].get("ordner") == "'x'"]
-    assert set(daten) == {"ordner", "serien"}
+    assert set(daten) == {"ordner", "serien", "dauer_ms"}
+
+
+# --- Code-Review P4-B5c (CR-1 bis CR-8) ---------------------------------------------------------------------------------------------------------------------
+
+
+async def test_nachlesen_abstand_zaehlt_ab_dem_ende_des_durchgangs(d, monkeypatch):
+    """CR-1: Ein langer Durchgang (hier 0,8 s) darf nicht ohne Pause vom nächsten gefolgt werden: der Abstand rechnet ab dem Ende."""
+    spans = []
+    echt = library.lade_teil
+
+    def lade(*a, **k):
+        t0 = time.monotonic()
+        time.sleep(0.8)
+        r = echt(*a, **k)
+        spans.append((t0, time.monotonic()))
+        return r
+
+    monkeypatch.setattr(library, "lade_teil", lade)
+    await _still_an_der_luecke(d, monkeypatch, abstand=1.2)
+    await asyncio.sleep(5.0)
+    assert len(spans) >= 2
+    assert all(b0 - a1 >= 1.15 for (_, a1), (b0, _) in zip(spans, spans[1:])), spans
+
+
+async def test_nachlesen_nicht_beim_herunterfahren(d, monkeypatch):
+    """CR-2: Nach dem Entschluss zum Herunterfahren liest und startet nichts mehr."""
+    zeiten = _zaehle_lade_teil(monkeypatch)
+    await _still_an_der_luecke(d, monkeypatch)
+    monkeypatch.setattr(d.app, "_herunterfahren_laeuft", lambda: True)
+    await asyncio.sleep(1.0)
+    assert zeiten == []
+
+
+async def test_nachlesen_nicht_bei_kein_selbststart(d, monkeypatch):
+    """CR-9: auch ``kein_selbststart`` sperrt das Lesen."""
+    zeiten = _zaehle_lade_teil(monkeypatch)
+    await _still_an_der_luecke(d, monkeypatch)
+    sz = dataclasses.replace(d.app.kern.session, kein_selbststart=True)
+    d.app.kern = dataclasses.replace(d.app.kern, teil={**d.app.kern.teil, "session": sz})
+    await asyncio.sleep(0.8)
+    assert zeiten == []
+
+
+def _fange_journal(monkeypatch):
+    zeilen = []
+    echt = app_modul.eventlog.logge
+
+    def logge(baustein, ebene, ereignis, ergebnis="ok", *a, **k):
+        zeilen.append((ebene, ereignis, ergebnis, k.get("daten") or {}))
+        return echt(baustein, ebene, ereignis, ergebnis, *a, **k)
+
+    monkeypatch.setattr(app_modul.eventlog, "logge", logge)
+    return zeilen
+
+
+async def test_teil_geladen_ohne_aenderung_nur_debug_und_der_naechste_info_traegt_die_zaehlung(d, monkeypatch):
+    """CR-5 und CR-1: Eine unveränderte Nachlese-Runde ist DEBUG; die nächste INFO-Zeile nennt Zahl und längste Dauer der übersprungenen Runden."""
+    from fixtures.audio import schreibe_wav
+
+    monkeypatch.setattr(app_modul.App, "_luecke_nachlesen", lambda self: None)  # kein Nachlesen von selbst
+    ordner = await _still_an_der_luecke(d, monkeypatch, abstand=1000.0)  # das Nachlesen soll hier nicht stören
+    zeilen = _fange_journal(monkeypatch)
+    for _ in range(3):
+        await d.app._teil_laden("neu1")
+    tg = [z for z in zeilen if z[2] == "teil_geladen" and z[3].get("ordner") == "'neu1'"]  # das Journal ist global: nur dieser Ordner
+    assert [z[0] for z in tg] == ["INFO", "DEBUG", "DEBUG"]
+    assert all("dauer_ms" in z[3] for z in tg)
+    schreibe_wav(ordner / "f1" / "02.wav", 1.0, 560.0)
+    await d.app._teil_laden("neu1")
+    letzte = [z for z in zeilen if z[2] == "teil_geladen" and z[3].get("ordner") == "'neu1'"][-1]
+    assert letzte[0] == "INFO" and letzte[3]["stuecke_gueltig"] == 2
+    assert letzte[3]["ohne_aenderung"] == 2 and letzte[3]["dauer_ms_max"] >= 0
+
+
+async def test_teil_geladen_ohne_folge_im_stand_schreibt_die_folge_ausdruecklich_null(d, monkeypatch):
+    """CR-7: Ein Serien-Tobie, dessen Folge noch nicht bekannt ist (keine ``datei``, kein gespeicherter Zeiger): ``ziel_folge`` steht als ``None`` im Journal."""
+    monkeypatch.setattr(app_modul.App, "_luecke_nachlesen", lambda self: None)  # kein Nachlesen von selbst
+    await _still_an_der_luecke(d, monkeypatch, abstand=1000.0)
+    sz = dataclasses.replace(d.app.kern.session, datei=None, zeiger={})
+    d.app.kern = dataclasses.replace(d.app.kern, teil={**d.app.kern.teil, "session": sz})
+    zeilen = _fange_journal(monkeypatch)
+    await d.app._teil_laden("neu1")
+    (daten,) = [z[3] for z in zeilen if z[2] == "teil_geladen"]
+    assert daten["ziel_serie"] == "dddddddddddd" and "ziel_folge" in daten and daten["ziel_folge"] is None
+
+
+async def test_teil_geladen_nimmt_die_folge_aus_dem_gespeicherten_zeiger(d, monkeypatch):
+    """CR-7: Ist ``datei`` leer, aber ein Serien-Zeiger gespeichert, kommt der Stand dieser Folge."""
+    from tobibox import pointer
+
+    monkeypatch.setattr(app_modul.App, "_luecke_nachlesen", lambda self: None)  # kein Nachlesen von selbst
+    await _still_an_der_luecke(d, monkeypatch, abstand=1000.0)
+    k = d.app.kern.session
+    zg = ev.Zeiger("serie", "dddddddddddd", "f1", 0, 0, 0.0, 1)
+    sz = dataclasses.replace(k, datei=None, zeiger={pointer.schluessel_von(zg): zg})
+    d.app.kern = dataclasses.replace(d.app.kern, teil={**d.app.kern.teil, "session": sz})
+    zeilen = _fange_journal(monkeypatch)
+    await d.app._teil_laden("neu1")
+    (daten,) = [z[3] for z in zeilen if z[2] == "teil_geladen"]
+    assert daten["ziel_folge"] == "f1" and daten["stuecke_gueltig"] == 1 and daten["original_lokal"] is True
+
+
+async def test_teil_geladen_nennt_die_kopie_auch_wenn_das_original_gilt(d, monkeypatch):
+    """CR-6: ``original_lokal`` kommt von der Platte; die Stück-Zahl der Kopie steht im Journal, auch wenn das Original gewinnt."""
+    import json
+
+    monkeypatch.setattr(app_modul.App, "_luecke_nachlesen", lambda self: None)  # kein Nachlesen von selbst
+    await _still_an_der_luecke(d, monkeypatch, abstand=1000.0)
+    k = d.medien / "neu1" / ".box" / "f1"
+    k.mkdir(parents=True)
+    stuecke = [{"datei": f"{i:03d}.mp3", "start_s": float(i), "dauer_s": 1.0, "bytes": 10, "titel": None} for i in range(3)]
+    (k / "stuecke.json").write_text(json.dumps({
+        "schema_version": 1, "kopie_art": "tracks", "folge": "f1", "quell_dauer_s": 3.0, "stuecke": stuecke,
+        "quell_tracks": ["01.wav", "02.wav", "03.wav"], "quell_dauern_s": [1.0, 1.0, 1.0],
+    }))
+    (k / "000.mp3").write_bytes(b"x" * 10)
+    zeilen = _fange_journal(monkeypatch)
+    await d.app._teil_laden("neu1")
+    (daten,) = [z[3] for z in zeilen if z[2] == "teil_geladen"]
+    assert daten["original_lokal"] is True and daten["fassung"] == "original"
+    assert "kopie_stuecke_gueltig" in daten and "kopie_stuecke_fehlend" in daten
+
+
+async def test_doppelte_serien_id_laedt_nicht_alle_10_s_die_ganze_bibliothek(d, monkeypatch):
+    """CR-4: ``lade_teil`` gibt ``None`` zurück (doppelte Serien-ID): das volle Laden gilt einmal; das Nachlesen dieser Lücke hört auf."""
+    voll = []
+    echt_voll = d.app._lade_voll
+
+    async def lade_voll():
+        voll.append(time.monotonic())
+        await echt_voll()
+
+    await _still_an_der_luecke(d, monkeypatch, abstand=0.2)
+    monkeypatch.setattr(library, "lade_teil", lambda *a, **k: None)
+    monkeypatch.setattr(d.app, "_lade_voll", lade_voll)
+    await asyncio.sleep(1.5)
+    assert len(voll) == 1
+
+
+async def test_echter_weg_in_die_stille_luecke_und_ohne_knopf_weiter_mit_polster(d, monkeypatch):
+    """CR-8 (mit CR-3): Der Weg dorthin ist der echte: Auflegen, Ziel-Phase bringt Stück 1 und endet (``ZielHolen(ende)``), der Hauptteil läuft, Stück 1 ist zu Ende, ``idle`` lehnt die
+    neue Anfrage mit ``zu_frueh`` ab, ``luecke_still`` entsteht von selbst. Der Hauptteil legt die Stücke ohne Meldung hin; die Box spielt ohne Knopf weiter, aber erst mit Polster."""
+    import json
+
+    from fixtures.audio import erzeuge_folge_ordner, schreibe_serie_json, schreibe_wav
+
+    from tobibox import session as session_modul
+
+    monkeypatch.setattr(app_modul, "LUECKE_NACHLESEN_S", 0.3)
+    monkeypatch.setattr(session_modul, "POLSTER_S", 1.5)
+    await _zuordnung_auf_neu1(d)
+    await d.sim(befehl="netz", klasse="home")
+    d.fs.ende()
+    d.fs.starts.clear()
+    d.uhr.vor(60.0)
+    await d.auflegen(UID_NEU1)
+    ziel = d.fs.starts[-1][1]  # die Sitzung wartet und fragt mit Ziel
+    d.app.ziele.bei_phase("ziel", ziel)
+    await d.ruhe()
+    ordner = d.medien / "neu1"
+    ordner.mkdir(parents=True, exist_ok=True)
+    schreibe_serie_json(ordner, "dddddddddddd", "neu1", ["f1"])
+    erzeuge_folge_ordner(ordner, "f1", ["01.wav"], dauer_s=2.0)
+    (d.zustand / "teilfolgen.json").write_text(json.dumps({"schema_version": 1, "folgen": {"neu1/f1": ["01.wav", "02.wav", "03.wav", "04.wav"]}}), encoding="utf-8")
+    d.app._datei_da(ziel, ("neu1/f1/01.wav",))  # die Ziel-Phase meldet Stück 1: Teilladen, Start mit Polster
+    await d.warte(lambda: d.abgespielt() == ["dddddddddddd"], 10.0, "Start nach Stück 1")
+    await d.app.ziele.bei_ziel_ende(ziel, None)  # Ende der Ziel-Phase
+    d.app.ziele.bei_phase("haupt", None)
+    d.fs.phase = "haupt"
+    await d.ruhe()
+    await d.sende(ev.FolgeZuEnde("dddddddddddd", "f1", teil=True))  # Stück 1 ist zu Ende, Stück 2 fehlt
+    await d.warte(lambda: d.app.kern.session.luecke_still, 5.0, "stilles Warten von selbst")
+    n = len(d.abgespielt())
+    schreibe_wav(ordner / "f1" / "02.wav", 1.0, 560.0)  # der Hauptteil legt Stück 2 hin, ohne Meldung: 1 s von 1,5 s Polster
+    await asyncio.sleep(1.2)
+    assert len(d.abgespielt()) == n and d.app.kern.session.luecke_still
+    schreibe_wav(ordner / "f1" / "03.wav", 1.0, 660.0)  # 2 s ab der Lücke: Polster erfüllt
+    await d.warte(lambda: len(d.abgespielt()) > n, 20.0, "Wiedergabe startet ohne Knopf")
+    s = d.app.kern.session
+    assert s.modus == "spielt" and s.track == 1 and not s.luecke_still
+
+
+@pytest.mark.parametrize("ende", [ev.SyncFertig(0, 0), ev.SyncAbgebrochen("netz_weg")])
+async def test_luecke_still_nach_dem_ende_des_syncs_spielt_die_box_was_da_ist(d, monkeypatch, ende):
+    """CR-3, kein Weg ins ewige Schweigen: Der Rest unter dem Polster, dahinter fehlt weiter etwas, und es kommt nichts mehr: mit dem Ende des Syncs liest die Box neu und spielt."""
+    from fixtures.audio import schreibe_wav
+
+    ordner = await _still_an_der_luecke(d, monkeypatch)
+    n = len(d.abgespielt())
+    schreibe_wav(ordner / "f1" / "02.wav", 1.0, 560.0)  # 1 s von 45 s Polster, Stück 3 fehlt
+    await asyncio.sleep(1.0)
+    assert len(d.abgespielt()) == n and d.app.kern.session.luecke_still  # solange der Sync läuft, wartet sie auf das Polster
+    await lauf_ende(d, ende)  # ``SyncFertig(0, 0)``: nichts neu, trotzdem liest die Box im stillen Warten neu
+    await d.warte(lambda: len(d.abgespielt()) > n, 10.0, "Start nach dem Ende des Syncs")
+    assert d.app.kern.session.modus == "spielt" and not d.app.kern.session.luecke_still
+
+
+async def test_luecke_still_ohne_offenes_ziel_versucht_der_takt_es_mit_dem_liegenden_ziel(d, monkeypatch):
+    """„Nicht verfolgt“ aus dem Review: Ein Ablehnungsgrund ohne ``merke`` (zum Beispiel ``beschaeftigt`` von ``idle``) lässt kein offenes Ziel zurück; im stillen Warten fällt der Takt auf das liegende Ziel zurück."""
+    monkeypatch.setattr(app_modul.App, "_luecke_nachlesen", lambda self: None)  # kein Nachlesen von selbst
+    await _still_an_der_luecke(d, monkeypatch, abstand=1000.0)
+    d.fs.ende()
+    d.app.ziele.offen = None
+    d.fs.takts.clear()
+    d.fs.takt_intervalle.clear()
+    await d.sende(ev.Takt())
+    assert d.fs.takts and d.fs.takts[-1] is not None and d.fs.takts[-1].ordner == "neu1"
+    assert d.fs.takt_intervalle[-1] == app_modul.LUECKE_WIEDERHOLUNG_S
 
 
 # --- Befund S3-B9: Ziel-Anfrage vor der ersten Netz-Einstufung wird vorgemerkt, nicht verworfen --------------------------------------------------------------

@@ -132,7 +132,7 @@ Ist es noch nicht erfüllt, bleibt sie im Warten; Ton und Ring wie heute seit `Z
 - `BibliothekGeladen` nach einer lauten Lücke: Track da **und** Polster ab dem Zeiger (fehlender Track, Position 0) erfüllt.
 - `BibliothekGeladen` in der stillen Frist: nur Track da (4.1 Punkt 3).
 - `ZielHolen(ende)`, Netz und die Frist der Restregel R2-5: nur Track da (GB-2, Code-Review P1). Ist der Track da, spielt die Box; der Zeiger springt nicht in die nächste Folge.
-- **Hinweis Lücke ohne Netz (09.12., `luecke-ohne-netz.md` 4.2):** Nach dem stillen Warten am Ende ohne Holen spielt die Box, was da ist, sobald der Teil kommt. Dort gilt kein Polster; mit Holen gilt der Polster wie oben.
+- **Hinweis Lücke ohne Netz (09.12., `luecke-ohne-netz.md` 4.2):** Nach dem stillen Warten am Ende ohne Holen spielt die Box, was da ist, sobald der Teil kommt. Dort gilt kein Polster; mit Holen gilt der Polster wie oben. **(Tobias 10.12., CR-3)** Ausnahme: im stillen Warten, solange ein Sync läuft, gilt es auch ohne Holen (`luecke-ohne-netz.md` 4.2).
 
 ### 5.4 Ziel-Phase bleibt
 

@@ -240,8 +240,9 @@ def stueck_stand(serie: Serie, folge: str) -> dict[str, str | int | bool | None]
     """P4-B5a/b (nur Protokoll, ändert nichts): Stück-Stand der Folge für die Journal-Zeilen ``polster_wartet`` und ``teil_geladen``.
 
     ``fassung``: ``kopie`` (Eintrag in ``kopie_art``) oder ``original``; ``stuecke_gueltig`` und ``stuecke_fehlend`` zählen die Tracks bzw. Stücke der geltenden Fassung,
-    ``erstes_fehlend`` ist das erste fehlende (nur der Dateiname, ``None`` ohne). ``original_lokal``: bei der Kopie, ob ein lokales Original gezählt wurde (halbes Original neben der Kopie);
-    beim Original immer wahr. ``kopie_da``: es gibt eine lokale gültige ``stuecke.json`` (auch wenn das Original gewann, Kandidat K-1)."""
+    ``erstes_fehlend`` ist das erste fehlende (nur der Dateiname, ``None`` ohne). ``original_lokal``: beim Original wahr; bei einer Kopie der Art ``tracks`` ob ein lokales Original
+    gezählt wurde; bei einer Kopie einer Einzeldatei (``kapitel``, ``abschnitte``) zeigt die Serie das nicht: ``None`` (unbekannt, CR-6; ``app`` ergänzt es im Journal von der Platte,
+    ebenso die Stück-Zahl der Kopie, wenn das Original gilt). ``kopie_da``: es gibt eine lokale gültige ``stuecke.json`` (auch wenn das Original gewann, Kandidat K-1)."""
     tracks = tracks_von(serie, folge)
     fehlt = serie.fehlende_tracks.get(folge, frozenset())
     erstes = next((t for t in tracks if t in fehlt), None)
@@ -251,7 +252,7 @@ def stueck_stand(serie: Serie, folge: str) -> dict[str, str | int | bool | None]
         "stuecke_gueltig": sum(1 for t in tracks if t not in fehlt),
         "stuecke_fehlend": sum(1 for t in tracks if t in fehlt),
         "erstes_fehlend": erstes.rsplit("/", 1)[-1] if erstes is not None else None,
-        "original_lokal": bool(serie.original_tracks.get(folge)) if kopie else True,
+        "original_lokal": (bool(serie.original_tracks.get(folge)) if serie.kopie_art.get(folge) == "tracks" else None) if kopie else True,
         "kopie_da": folge in serie.start_s,
     }
 

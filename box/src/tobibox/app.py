@@ -300,7 +300,10 @@ class App:
         self._teil_offen: set[str] = set()  # Ordner, die das nächste Teilladen liest
         self._teil_aufgabe: asyncio.Task | None = None
         self._teil_zuletzt = float("-inf")
-        self._nachlesen_zuletzt = float("-inf")  # P4-B5c: Zeit (``time.monotonic``) des letzten Nachlesens im stillen Warten
+        self._teil_ende = float("-inf")  # CR-1: ``time.monotonic`` am Ende des letzten Durchgangs von ``_teil_lauf``; der Abstand des Nachlesens zählt ab hier
+        self._nachlesen_voll = False  # CR-4: ``lade_teil`` ging nicht (doppelte Serien-ID, volles Laden): in dieser Lücke nicht noch einmal nachlesen
+        self._sync_aus = False  # CR-3: ``SyncFertig`` oder Abbruch gesehen, noch kein neues ``SyncGestartet`` (``BibliothekGeladen.sync_laeuft``)
+        self._teil_journal: dict[str, tuple[object, int, int]] = {}  # CR-5: je Ordner der letzte Stand der ``teil_geladen``-Zeile, Zahl und längste Dauer der übersprungenen Runden
         self._haupt_begonnen = False  # der Lauf hat den Hauptteil begonnen (das Holen kann Dateien gebracht haben)
         self._mpd_offen: set[str] = set()  # Ordner mit geholten Dateien, die MPD noch nicht (ganz) eingelesen hat: erst einlesen, dann ``_lade_voll``
         self._geholt = False  # der Lauf hat Dateien geholt (``bei_datei_da``): nach seinem Ende lädt ``app`` die Bibliothek neu
@@ -580,6 +583,10 @@ class App:
         if isinstance(e, ev.ZeitquelleGeaendert):
             self._uebernimm_zeitquelle(e.quelle, e.vertrauenswuerdig)  # vor ``jetzt``: schon dieses Ereignis sieht die neue Uhr
         jetzt = self.uhr.jetzt()
+        if isinstance(e, ev.BibliothekGeladen):
+            laeuft = self.sync is not None and self.sync.laeuft and not self._sync_aus
+            if e.sync_laeuft != laeuft:
+                e = replace(e, sync_laeuft=laeuft)  # CR-3: im Augenblick des Verarbeitens, nach einem schon gesehenen ``SyncFertig``; der Kern kennt den Sync sonst nicht
         sim = self.ausgang.war_sim(e)
         self._sicher(lambda: _protokolliere_leser(e), "protokoll_leser")
         self._sicher(lambda: self.status.beobachte(e, jetzt), "status")
@@ -692,14 +699,20 @@ class App:
                 sy.setze_lader(self.status.lader)  # der zusammengeführte Wert beider Quellen (Ein/Aus, 10.11.); ``status`` hat ``e`` schon gesehen
         elif isinstance(e, ev.AkkuStand):
             sy.setze_akku(e.prozent)
-        elif isinstance(e, ev.SyncFertig) and (e.neu or e.geloescht or self._geholt):
+        elif isinstance(e, ev.SyncGestartet):
+            self._sync_aus = False
+        elif isinstance(e, ev.SyncFertig) and (e.neu or e.geloescht or self._geholt or self.kern.session.luecke_still):
+            # CR-3: im stillen Warten liest die Box nach dem Ende des Syncs immer neu: kommt nichts mehr, spielt sie dann, was da ist
             self._geholt = False
             self._spawn(self._bibliothek_neu_laden(), "tobibox-bibliothek")  # neue Folgen sind auf der Platte
-        elif isinstance(e, ev.SyncAbgebrochen) and (e.geloescht > 0 or ((self._geholt or self._haupt_begonnen) and e.grund not in _KEIN_LAUF)):
+        elif isinstance(e, ev.SyncAbgebrochen) and (
+            e.geloescht > 0 or ((self._geholt or self._haupt_begonnen or self.kern.session.luecke_still) and e.grund not in _KEIN_LAUF)
+        ):
             self._geholt = False
             self._spawn(self._bibliothek_neu_laden(), "tobibox-bibliothek")  # gelöscht oder (Ziel-Phase) geholt, dann abgebrochen (G2-7, W1-3)
         if isinstance(e, ev.SyncFertig) or (isinstance(e, ev.SyncAbgebrochen) and e.grund not in _KEIN_LAUF):
             self._haupt_begonnen = False
+            self._sync_aus = True
             if isinstance(e, ev.SyncAbgebrochen) and e.grund == "auswahl_neu" and self._nachlauf == "auswahl_neu":
                 self._nachlauf = None  # B9: ``_holen_abbrechen`` startet den neuen Lauf selbst, sofort
             # W1-3: Ende der Ziel-Phase oder des Laufs mit Ziel; nach ``ziel`` (oder mit vorgemerktem Ziel) startet ``ZielVermittlung`` neu und ruft ``_nach_lauf`` selbst
@@ -960,20 +973,22 @@ class App:
 
         Der Hauptteil meldet keine Dateien (``bei_datei_da`` kommt nur aus der Ziel-Phase); ohne das Nachlesen sähe der Kern ein später gebrachtes Stück erst mit ``SyncFertig``.
         Dieselben Wege wie das Teilladen der Ziel-Phase (``_teil_offen``, ``_teil_lauf``, ``BibliothekGeladen``). Kein Lesen ohne laufenden Sync, ohne stilles Warten, ohne erlaubten
-        Selbststart (stumm, Lernmodus, ``kein_selbststart``: der Kern würde ohnehin nicht starten) und nicht, solange ein Teilladen läuft, ansteht oder jünger als der Abstand ist."""
+        Selbststart (stumm, Lernmodus, ``kein_selbststart``: der Kern würde ohnehin nicht starten), nicht beim Herunterfahren (CR-2) und nicht, solange ein Teilladen läuft, ansteht
+        oder jünger als der Abstand ist. Der Abstand zählt ab dem **Ende** des letzten Durchgangs (CR-1): ein langer Durchgang auf dem Pi folgt nie ohne Pause auf den vorigen."""
         z = self.kern.session
-        if not z.luecke_still or self.sync is None or not self.sync.laeuft or not session_modul.selbststart_erlaubt(z):
+        if not z.luecke_still:
+            self._nachlesen_voll = False  # eine neue Lücke darf wieder nachlesen (CR-4)
+            return
+        if self.sync is None or not self.sync.laeuft or self._nachlesen_voll or self._herunterfahren_laeuft() or not session_modul.selbststart_erlaubt(z):
             return
         t = self._teil_aufgabe
         if self._teil_offen or (t is not None and not t.done()):
             return
-        jetzt = time.monotonic()
-        if jetzt < max(self._teil_zuletzt, self._nachlesen_zuletzt) + LUECKE_NACHLESEN_S:
+        if time.monotonic() < self._teil_ende + LUECKE_NACHLESEN_S:
             return
         ziel = self._liegendes_ziel()
         if ziel is None or not ziel.ordner:
             return
-        self._nachlesen_zuletzt = jetzt
         self._teil_offen.add(ziel.ordner)
         self._teil_aufgabe = self._spawn(self._teil_lauf(), "tobibox-teilladen")
 
@@ -1006,9 +1021,12 @@ class App:
         except Exception as e:  # noqa: BLE001 - das Teilladen darf nichts anhalten
             self._ausnahme("teilladen")
             eventlog.logge("app", "ERROR", "bibliothek", "teilladen_fehler", daten={"detail": repr(e)})
+        finally:
+            self._teil_ende = time.monotonic()  # CR-1: auch nach Ausnahme oder Abbruch, sonst folgt der nächste Durchgang sofort
 
     async def _teil_laden(self, ordner: str) -> None:
         """MPD ``update`` für den Ordner (mit Warten), dann nur diesen Ordner neu lesen; ``BibliothekGeladen`` trägt die ganze Bibliothek."""
+        t0 = time.monotonic()
         try:
             async with self._lade_sperre:
                 bib = await asyncio.to_thread(
@@ -1016,17 +1034,39 @@ class App:
                     dauern=self.dauern, abbruch=self._abbruch_laden, teilfolgen=self.teilfolgen_pfad,
                 )
                 if bib is None:
+                    self._nachlesen_voll = True  # CR-4: das Nachlesen dieser Lücke hört auf (sonst alle 10 s die ganze Bibliothek); ``SyncFertig`` liest ohnehin neu
                     await self._lade_voll()  # nicht sicher teilbar (doppelte Serien-ID): das volle Laden
                     return
                 await self._mpd_ordner_einlesen(ordner)  # nach dem Lesen, vor dem Veröffentlichen, und warten: nie Dateien zeigen, die MPD nicht kennt
                 self.bibliothek = bib
                 self.ereignisse.put_nowait(bib.ereignis())
-                eventlog.logge("app", "INFO", "bibliothek", "teil_geladen", daten={"ordner": ascii(ordner), "serien": len(bib.serien), **self._stueck_stand_log(ordner, bib)})
+                dauer_ms = round((time.monotonic() - t0) * 1000)
+                stand = await self._stueck_stand_log(ordner, bib)
+                self._teil_geladen_zeile(ordner, len(bib.serien), stand, dauer_ms)
         except library.LadenAbgebrochen:
             eventlog.logge("app", "INFO", "bibliothek", "abgebrochen")
 
-    def _stueck_stand_log(self, ordner: str, bib: library.Bibliothek) -> dict:
-        """P4-B5a/b (nur Protokoll): Stück-Stand der Zielfolge des liegenden Tobies, wenn ``ordner`` sein Ziel-Ordner ist (sonst nichts). Ein Fehler hier darf das Teilladen nie stören."""
+    def _teil_geladen_zeile(self, ordner: str, serien: int, stand: dict, dauer_ms: int) -> None:
+        """Journal ``teil_geladen`` (CR-5): INFO nur, wenn sich ``serien`` oder der Stück-Stand der Zielfolge gegenüber der letzten Zeile dieses Ordners geändert haben, sonst DEBUG.
+        Die nächste INFO-Zeile nennt Zahl (``ohne_aenderung``) und längste Dauer (``dauer_ms_max``) der übersprungenen Runden, so geht die Messung (CR-1) nicht verloren."""
+        schluessel = (serien, tuple(sorted(stand.items(), key=lambda kv: kv[0])))
+        letzt = self._teil_journal.get(ordner)
+        if letzt is not None and letzt[0] == schluessel:
+            self._teil_journal[ordner] = (schluessel, letzt[1] + 1, max(letzt[2], dauer_ms))
+            eventlog.logge("app", "DEBUG", "bibliothek", "teil_geladen", daten={"ordner": ascii(ordner), "serien": serien, "dauer_ms": dauer_ms, **stand})
+            return
+        daten: dict = {"ordner": ascii(ordner), "serien": serien, "dauer_ms": dauer_ms, **stand}
+        if letzt is not None and letzt[1]:
+            daten["ohne_aenderung"] = letzt[1]
+            daten["dauer_ms_max"] = letzt[2]
+        self._teil_journal[ordner] = (schluessel, 0, 0)
+        eventlog.logge("app", "INFO", "bibliothek", "teil_geladen", daten=daten)
+
+    async def _stueck_stand_log(self, ordner: str, bib: library.Bibliothek) -> dict:
+        """P4-B5a/b (nur Protokoll): Stück-Stand der Zielfolge des liegenden Tobies, wenn ``ordner`` sein Ziel-Ordner ist (sonst nichts). Ein Fehler hier darf das Teilladen nie stören.
+
+        CR-7: Die Folge kommt aus dem Ziel, sonst aus ``datei`` der Sitzung, sonst aus dem gespeicherten Serien-Zeiger; ist keine bekannt, steht ``ziel_folge`` ausdrücklich als ``None`` da.
+        CR-6: ``original_lokal`` und die Stück-Zahl der Kopie kommen von der Platte (``library.kopie_stand``), auch wenn das Original gilt."""
         try:
             ziel = self._liegendes_ziel()
             if ziel is None or ziel.ordner != ordner:
@@ -1036,9 +1076,13 @@ class App:
                 return {}
             z = self.kern.session
             folge = ziel.folge or (z.datei if z.serie_id == serie.id else None)
+            if folge is None:
+                zg = z.zeiger.get(pointer.schluessel("serie", serie.id, ""))
+                folge = zg.datei if zg is not None else None
             if folge is None or folge not in serie.folgen:
                 return {"ziel_serie": serie.id, "ziel_folge": folge}
-            return {"ziel_serie": serie.id, "ziel_folge": folge, **pointer.stueck_stand(serie, folge)}
+            platte = await asyncio.to_thread(library.kopie_stand, self.konfig.pfade.medien, serie, folge)
+            return {"ziel_serie": serie.id, "ziel_folge": folge, **pointer.stueck_stand(serie, folge), **platte}
         except Exception:  # noqa: BLE001 - nur Diagnose
             return {}
 
@@ -1136,6 +1180,10 @@ class App:
                 ):
                     # zeitgesteuerter Sync: startet nur, wenn Intervall und Regel es erlauben; mit offenem Ziel beginnt er mit der Ziel-Phase (6.3)
                     ziel = self.ziele.ziel_fuer_lauf() if self.ziele is not None else None
+                    if ziel is None and self.ziele is not None and self.ziele.offen is None and self.kern.session.luecke_still:
+                        # Ein Ablehnungsgrund ohne ``merke`` (zum Beispiel ``beschaeftigt``) lässt kein offenes Ziel zurück: im stillen Warten gilt das Ziel des liegenden Tobies.
+                        # Nicht bei ``ruht`` (``offen`` ist dann gesetzt): kein Platz bleibt kein Platz.
+                        ziel = self._liegendes_ziel()
                     if ziel is None:
                         await self.sync.takt()
                     elif self.kern.session.luecke_still:

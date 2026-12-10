@@ -570,6 +570,27 @@ def lade_teil(
     return Bibliothek(tuple(serien))
 
 
+def kopie_stand(medien: str | Path, serie: ev.Serie, folge: str) -> dict[str, bool | int | None]:
+    """CR-6 (nur Protokoll): Stand der Folge auf der Platte, **unabhängig davon, welche Fassung gilt**: ob das Original lokal da ist (Datei, oder Ordner mit mindestens einem Track),
+    wie viele Stücke der Kopie gültig bzw. fehlend sind (``None``: keine gültige ``stuecke.json``). Blockierend (``to_thread``); wirft nie."""
+    try:
+        ordner = Path(medien) / serie.ordner
+        pfad = ordner / folge
+        if pfad.is_file():
+            original_lokal = True
+        elif pfad.is_dir():
+            original_lokal = bool(audio_tracks(q.name for q in pfad.iterdir() if q.is_file()))
+        else:
+            original_lokal = False
+        st = kp.lies_stuecke(ordner / kp.KOPIE_ORDNER / folge / kp.STUECKE_NAME)
+        if st is None:
+            return {"original_lokal": original_lokal, "kopie_stuecke_gueltig": None, "kopie_stuecke_fehlend": None}
+        fehl = len(kp.fehlende_stuecke(folge, st, _kopie_dateien(ordner, folge)))
+        return {"original_lokal": original_lokal, "kopie_stuecke_gueltig": len(st.stuecke) - fehl, "kopie_stuecke_fehlend": fehl}
+    except Exception:  # noqa: BLE001 - nur Diagnose
+        return {"original_lokal": False, "kopie_stuecke_gueltig": None, "kopie_stuecke_fehlend": None}
+
+
 def abspielpfad(medien: str | Path, serie: ev.Serie, datei: str) -> Path | None:
     """Pfad der Folge (Datei oder Folgen-Ordner), nur wenn sie in ``serie.folgen`` steht (sonst ``None``)."""
     if datei not in serie.folgen or not dateiname_gueltig(datei):

@@ -569,3 +569,36 @@ def test_cp5_neu_gebaute_kopie_derselben_art_rechnet_den_zeiger_im_warten_um():
     # der Zeiger (Track 1 bei 300 s) liegt jetzt in Stück 4 (0 bis 450 s im Track); es ist da, die Sitzung spielt dort weiter (minus 3 s Rücksprung)
     b = [x for x in h.alle if isinstance(x, ev.Abspielen)][-1]
     assert h.modus == "spielt" and (b.track, b.position_s) == (3, pytest.approx(297.0))
+
+
+# --- CR-6: Stand der Kopie fürs Journal, auch wenn das Original gilt -----------------------------------------------------
+
+
+def test_kopie_stand_zaehlt_die_kopie_auch_wenn_das_original_gilt(tmp_path):
+    m = baue(tmp_path, orig_tracks=1, stuecke_da=4, teilfolgen=QUELL)
+    s = serie(tmp_path, m, teilfolgen=True)
+    assert FOLGE not in s.kopie_art  # halbes Original gewinnt (K-1)
+    assert library.kopie_stand(m, s, FOLGE) == {"original_lokal": True, "kopie_stuecke_gueltig": 4, "kopie_stuecke_fehlend": 2}
+
+
+def test_kopie_stand_ohne_lokales_original(tmp_path):
+    m = baue(tmp_path, original=False, stuecke_da=4)
+    s = serie(tmp_path, m)
+    assert library.kopie_stand(m, s, FOLGE) == {"original_lokal": False, "kopie_stuecke_gueltig": 4, "kopie_stuecke_fehlend": 2}
+
+
+def test_kopie_stand_einzeldatei_original_lokal_und_ohne_kopie(tmp_path):
+    o = tmp_path / "medien" / "reihe"
+    o.mkdir(parents=True)
+    (o / "serie.json").write_text(json.dumps({**SJ, "folgen": ["Buch.mp3"]}))
+    (o / "Buch.mp3").write_bytes(b"x")
+    s = serie(tmp_path, tmp_path / "medien")
+    assert library.kopie_stand(tmp_path / "medien", s, "Buch.mp3") == {"original_lokal": True, "kopie_stuecke_gueltig": None, "kopie_stuecke_fehlend": None}
+    assert library.kopie_stand(tmp_path / "medien", s, "gibtsnicht.mp3")["original_lokal"] is False
+
+
+def test_stueck_stand_original_lokal_ist_nur_bei_tracks_kopie_bekannt():
+    """Eine Kopie der Art ``kapitel`` oder ``abschnitte`` (Einzeldatei) zeigt in der Serie nicht, ob das Original da ist: ``None`` (unbekannt), nicht ``False``."""
+    t = (".box/b.mp3/001.mp3", ".box/b.mp3/002.mp3")
+    s = ev.Serie("x", "x", "normal", "x", ("b.mp3",), {"b.mp3": t}, dauern={"b.mp3": (10.0, 10.0)}, soll=("b.mp3",), kopie_art={"b.mp3": "abschnitte"}, start_s={"b.mp3": (0.0, 10.0)})
+    assert pointer.stueck_stand(s, "b.mp3")["original_lokal"] is None

@@ -334,6 +334,8 @@ class KonfigGeladen(Ereignis):
 @dataclass(frozen=True, slots=True)
 class BibliothekGeladen(Ereignis):
     serien: tuple[Serie, ...]
+    #: (Tobias 10.12., CR-3) ``app`` setzt es beim Verarbeiten: ein Sync läuft noch, es können weitere Stücke kommen. Im stillen Warten startet die Sitzung dann erst mit Polster.
+    sync_laeuft: bool = False
 
 
 @dataclass(frozen=True, slots=True)

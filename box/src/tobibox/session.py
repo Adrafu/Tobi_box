@@ -1062,15 +1062,17 @@ def _ende_nach_warten(z: Zustand, jetzt: Jetzt, grund: str, ende_grund: str | No
     return z, out + still
 
 
-def _warten_am_ende_bereit(z: Zustand, mit_polster: bool) -> bool:
+def _warten_am_ende_bereit(z: Zustand, mit_polster: bool, auch_ohne_holen: bool = False) -> bool:
     """Warten am Ende (S4): Ist der Track oder die Folge, auf die der Zeiger zeigt, jetzt da?
 
     ``mit_polster`` (Start mit Polster 5.3): zusätzlich muss das Polster ab dem Zeiger (Position 0) erfüllt sein, wenn diese Folge geholt wird. Nur ``BibliothekGeladen`` nach einer
-    **lauten** Lücke ruft mit ``True``; die stille Frist, ``ZielHolen(ende)`` und das Netz (GB-2) spielen, sobald der Track da ist."""
+    **lauten** Lücke ruft mit ``True``; die stille Frist, ``ZielHolen(ende)`` und das Netz (GB-2) spielen, sobald der Track da ist.
+    ``auch_ohne_holen`` (Tobias 10.12., CR-3): Im stillen Warten, solange ein Sync läuft (``BibliothekGeladen.sync_laeuft``), gilt das Polster auch ohne Holen: erst ab ``POLSTER_S``
+    ab der Lücken-Stelle oder wenn der Rest der Folge vollständig da ist (``polster_erfuellt``); sonst stottert die Box, wenn der Hauptteil die Stücke einzeln bringt."""
     serie = _serie(z, z.serie_id)
     if serie is None or z.datei is None or z.datei not in serie.folgen or pointer.track_fehlt(serie, z.datei, z.track):
         return False
-    if mit_polster and _holt(z, serie.id, z.ziel, z.datei):
+    if mit_polster and (auch_ohne_holen or _holt(z, serie.id, z.ziel, z.datei)):
         return pointer.polster_erfuellt(serie, z.datei, z.track, 0.0, POLSTER_S)
     return True
 
@@ -1948,9 +1950,10 @@ def _bibliothek(z: Zustand, e: ev.BibliothekGeladen, jetzt: Jetzt) -> tuple[Zust
             z = replace(z, letzte_datei=jetzt.mono)
         if z.modus == "beendet":
             z = _luecke_fassung(z, alt, e.serien)
-            # stille Frist: nur der Track (kurze Lücke, Q2 gilt nicht); laute Lücke: Track und Polster (5.3); stilles Warten: ohne Holen spielt die Box, was da ist (nur mit Selbststart)
+            # stille Frist: nur der Track (kurze Lücke, Q2 gilt nicht); laute Lücke: Track und Polster (5.3); stilles Warten: Polster, solange ein Sync läuft (CR-3), sonst spielt die Box, was da ist (nur mit Selbststart)
             if (
-                _warten_am_ende_bereit(z, mit_polster=not z.leise_luecke) and z.figur is not None and z.ziel is not None
+                _warten_am_ende_bereit(z, mit_polster=not z.leise_luecke, auch_ohne_holen=z.luecke_still and e.sync_laeuft)
+                and z.figur is not None and z.ziel is not None
                 and (not z.luecke_still or selbststart_erlaubt(z))
             ):
                 serie = _serie(z, z.serie_id)

@@ -741,6 +741,14 @@ def test_stueck_stand_kopie_neben_halbem_original_und_vollstaendige_folge():
     assert pointer.stueck_stand(voll, "f1")["stuecke_fehlend"] == 0 and pointer.stueck_stand(voll, "f1")["erstes_fehlend"] is None
 
 
+def test_stueck_stand_original_lokal_kopie_ohne_original_ist_falsch_und_mit_original_wahr():
+    t = ("f1/k1.mp3", "f1/k2.mp3")
+    kopie = ev.Serie(
+        "po", "Polster", "normal", "po", ("f1",), {"f1": t}, dauern={"f1": (10.0, 10.0)}, soll=("f1",), kopie_art={"f1": "tracks"}, start_s={"f1": (0.0, 10.0)},
+    )
+    assert pointer.stueck_stand(kopie, "f1")["original_lokal"] is False  # Art ``tracks`` und kein lokales Original in der Serie
+
+
 def test_polster_wartet_zeile_auch_in_der_lauten_luecke():
     h = laute_luecke()
     bib(h, po(da=(0, 1)))

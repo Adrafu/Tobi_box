@@ -569,3 +569,67 @@ def test_cb6_nicht_eingerichtet_im_stillen_warten_ist_kommt_nie():
     h.sende(ev.ZielHolen("lu", None, "laeuft"))
     h.sende(ev.ZielHolen("lu", None, "ende", "nicht_eingerichtet"))
     assert (h.z.luecke_still, h.z.medien_ziel) == (False, None)
+
+
+# ==========================================================================
+# F: Erst Polster, solange noch geholt wird (Tobias 10.12., CR-3)
+# ==========================================================================
+
+
+def lu30(da) -> ev.Serie:
+    """Serie ``lu`` mit Folge f1 aus vier Tracks zu je 30 s (Polster 45 s: ein Track reicht nicht, zwei schon); ``da``: die vorhandenen Tracks."""
+    fehlt = frozenset(t for i, t in enumerate(T) if i not in da)
+    return ev.Serie(
+        "lu", "Lücke", "normal", "lu", ("f1", "f3"), {"f1": T, "f3": ("f3",)}, dauern={"f1": tuple(30.0 if i in da else None for i in range(4)), "f3": (60.0,)},
+        soll=("f1", "f2", "f3"), fehlende_tracks={"f1": fehlt} if fehlt else {},
+    )
+
+
+def bib(da, laeuft=True):
+    return ev.BibliothekGeladen((lu30(da), OS, AND, TK), sync_laeuft=laeuft)
+
+
+def polster_zeilen(h):
+    return [p for p in h.alle if isinstance(p, ev.Protokoll) and p.ereignis == "polster_wartet"]
+
+
+def test_f_still_mit_laufendem_sync_startet_erst_mit_polster():
+    """Ein einzelnes neues Stück (30 s) startet nicht; ab 45 s ab der Lücken-Stelle spielt die Box (Tobias 10.12.)."""
+    h = still_warten()
+    assert h.sende(bib((0, 1, 3))) == [] and h.z.luecke_still  # ab Track 2: 30 s, Track 3 fehlt: Polster fehlt
+    assert polster_zeilen(h) and polster_zeilen(h)[-1].daten["polster_s"] == 30
+    out = h.sende(bib((0, 1, 2)))  # 60 s ab der Lücke, Track 4 fehlt noch: Polster erfüllt
+    (b,) = starts(out)
+    assert (b.datei, b.track) == ("f1", 1) and h.modus == "spielt" and not h.z.luecke_still
+
+
+def test_f_still_mit_laufendem_sync_startet_auch_mit_kurzem_rest_wenn_die_folge_vollstaendig_ist():
+    h = still_warten()
+    # Track 4 allein hinter der Lücke wäre kurz: Track 2 und 3 fehlen, es bleibt still
+    assert h.sende(bib((0, 3))) == []
+    # alles da: der Rest (30 s + 30 s + 30 s) ist bis zum Ende der Folge vollständig (auch ein kürzerer Rest als 45 s startet)
+    kurz = ev.Serie("lu", "Lücke", "normal", "lu", ("f1", "f3"), {"f1": T, "f3": ("f3",)}, dauern={"f1": (30.0, 5.0, 5.0, 5.0), "f3": (60.0,)}, soll=("f1", "f2", "f3"))
+    assert starts(h.sende(ev.BibliothekGeladen((kurz, OS, AND, TK), sync_laeuft=True))) and h.modus == "spielt"
+
+
+def test_f_still_ohne_laufenden_sync_spielt_was_da_ist():
+    """Kommt nichts mehr (der Sync ist zu Ende), spielt die Box ein einzelnes Stück ohne Polster: sie bleibt nie für immer still."""
+    h = still_warten()
+    assert starts(h.sende(bib((0, 1, 3), laeuft=False))) and h.modus == "spielt"
+
+
+def test_f_ende_von_ziel_holen_spielt_ohne_polster():
+    """``ZielHolen(ende)`` bleibt der Ausgang ohne Polster (GB-2): ein neues Stück ist da, später kommt nichts mehr."""
+    h = still_warten()
+    h.sende(bib((0, 1, 3)))
+    assert h.z.luecke_still
+    assert starts(h.sende(ev.ZielHolen("lu", None, "ende", None))) and h.modus == "spielt"
+
+
+def test_f_stille_frist_bleibt_ohne_polster():
+    """Die stille Frist (5 s) ist kurz: ein Track, der darin kommt, startet ohne Polster."""
+    h = harnisch()
+    h.auflegen(UID)
+    am_track_ende(h)
+    assert h.z.leise_luecke and not h.z.luecke_still
+    assert starts(h.sende(bib((0, 1, 3)))) and h.modus == "spielt"  # nur ein Stück (30 s), Track 3 fehlt: ohne Polster"
