@@ -23,6 +23,8 @@ kanban-plugin: basic
 - [ ] **B-017** Akku-Dauerlauf: was läuft „in Schleife“ (eine lange Folge oder Neustart je Folge)? #box · S · `docs/betrieb/pi-probelauf.md` 4.2
 - [ ] **B-018** Bedienkonzept Kind und Identität je Kind (Aufwachton, Farbe, Startton) – noch gewünscht? #idee · S · PSP 2.2.4, 2.4
 
+- [ ] **B-207** Update in HA: „Aktualisiert auf X“ dauerhaft zeigen? Braucht ein neues Feld `aktualisiert_auf` im Vertrag (heute nur, solange die Seite offen war) #ha #update · S · Bericht U3
+
 ## Tobias: bestellen
 
 - [ ] **B-020** Conrad-Bestellung 2× Pi 3 A+ (Lieferung April 2027) stornieren; die Pi 3 A+ sind von einem anderen Händler da #bestellung · S · `bestellliste-charge1.md`
@@ -71,7 +73,7 @@ kanban-plugin: basic
 
 - [ ] **B-060** U1 Box-Update, Box-Teil (VERSION, Auslösen, Sperren, Update-Prüfung, Tobie startet nach ok) #box #update · L · `box-update.md` 9
 - [ ] **B-061** U2 gebaut (a28281b, 51 Tests), Code-Review läuft; dann Umstieg an Box 1 mit Tobias. U2 Box-Update, System (update.sh, Wächter, Einheiten, sudoers, install.sh mit Ständen und Umstieg, SYSTEM_REV, CI; dazu SPI0 für den Ring) #box #update · L · `box-update.md` 9
-- [ ] **B-062** U3 Box-Update in HA (GitHub-Abfrage, Anzeige, Knopf, fehlgeschlagene Version merken) #ha #update · L · `box-update.md` 9
+- [ ] **B-062** U3 gebaut (ee593c5, 39+10 Tests), Code-Review läuft. U3 Box-Update in HA (GitHub-Abfrage, Anzeige, Knopf, fehlgeschlagene Version merken) #ha #update · L · `box-update.md` 9
 - [ ] **B-063** Ring/HW5: Review fertig (CR-R1 bis R8, Ring ohne Befund); Fix CR-R1 bis R4, R7 läuft; CR-R6 (dunkles Bild früher beim Beenden, `app.py`) erst nach U1 #box · S · `docs/egm/hardware-pruefung/review_code_ring_hw5.md`
 - [ ] **B-064** Code-Reviews U1, U2, U3 und Befunde beheben #update · M · –
 - [ ] **B-065** Anleitung für morgen: LED-Ring und Hauptknopf am Pi anschließen und prüfen #hardware · S · –
