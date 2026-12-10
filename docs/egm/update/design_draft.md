@@ -146,11 +146,11 @@ Ein späterer voller `install.sh` (neue `SYSTEM_REV`) baut ebenso einen neuen St
 
 Umstieg; Update auf `box-v0.2.1`, während die Box spielt; Marke mit Importfehler → zurück; `kill -9` auf `update.sh` in Schritt 3, 4 und 5; Strom weg in `laeuft` und in `testing`; Netz weg nach dem Umlegen (Rückfall ohne Netz); Hauptknopf lang in `testing`; Ablehnungen: Hotspot, Downgrade, gleiche fehlgeschlagene Version, andere `SYSTEM_REV`, zu wenig Platz; nach `ok`: alter Stand liest die neuen Zustandsdateien (Handprobe des Rückwärtstests).
 
-## 11. Offen für Tobias
+## 11. Entscheidungen von Tobias (10.12. abends: alle drei „ja“)
 
-1. **Nur Stände per Knopf**, Systemänderungen (auch Einheiten und `tobibox.toml`) weiter per Hand? Vorschlag ja; beide Goldfische stimmen zu.
-2. **Während der Prüfung (etwa 1 bis 2 min) spielt die Box nicht**; beim Laden davor spielt sie weiter. Ein aufgelegter Tobie bekommt einmal `hinweis` und startet danach von selbst. In Ordnung?
-3. **Kein Zurückstufen per Knopf** (zurück nur automatisch oder per Hand nach Anleitung). In Ordnung?
+1. **Nur Stände per Knopf**, Systemänderungen (auch Einheiten und `tobibox.toml`) weiter per Hand? **Ja.**
+2. **Während der Prüfung (etwa 1 bis 2 min) spielt die Box nicht**; beim Laden davor spielt sie weiter. Ein aufgelegter Tobie bekommt einmal `hinweis` und startet danach von selbst. **Ja.**
+3. **Kein Zurückstufen per Knopf** (zurück nur automatisch oder per Hand nach Anleitung). **Ja.**
 
 ## 12. Zuordnung der Review-Befunde
 
