@@ -72,7 +72,7 @@ kanban-plugin: basic
 - [ ] **B-060** U1 Box-Update, Box-Teil (VERSION, Auslösen, Sperren, Update-Prüfung, Tobie startet nach ok) #box #update · L · `box-update.md` 9
 - [ ] **B-061** U2 Box-Update, System (update.sh, Wächter, Einheiten, sudoers, install.sh mit Ständen und Umstieg, SYSTEM_REV, CI; dazu SPI0 für den Ring) #box #update · L · `box-update.md` 9
 - [ ] **B-062** U3 Box-Update in HA (GitHub-Abfrage, Anzeige, Knopf, fehlgeschlagene Version merken) #ha #update · L · `box-update.md` 9
-- [ ] **B-063** Code-Review Ring-Treiber und HW5 (0131df6), danach Befunde beheben #box · S · `docs/egm/hardware-pruefung/review_code_ring_hw5.md`
+- [ ] **B-063** Ring/HW5: Review fertig (CR-R1 bis R8, Ring ohne Befund); Fix CR-R1 bis R4, R7 läuft; CR-R6 (dunkles Bild früher beim Beenden, `app.py`) erst nach U1 #box · S · `docs/egm/hardware-pruefung/review_code_ring_hw5.md`
 - [ ] **B-064** Code-Reviews U1, U2, U3 und Befunde beheben #update · M · –
 - [ ] **B-065** Anleitung für morgen: LED-Ring und Hauptknopf am Pi anschließen und prüfen #hardware · S · –
 
