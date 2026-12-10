@@ -10,7 +10,7 @@
           "upload_max_mib": "Größte Datei beim Upload (MiB)"
         },
         "data_description": {
-          "medien_pfad": "Der Ordner „medien“ der NAS-Freigabe, wie er in Home Assistant eingebunden ist. „eingang“, „export“ und „releases“ liegen daneben.",
+          "medien_pfad": "Der Ordner „medien“ der NAS-Freigabe, wie er in Home Assistant eingebunden ist. „eingang“ und „export“ liegen daneben.",
           "boxen": "Die Box-Namen wie in tobibox.toml, z. B. box1, box2.",
           "upload_max_mib": "Größere Dateien lehnt der Upload ab (Vorgabe 2048)."
         }
@@ -38,7 +38,7 @@
           "online_ki_entitaet": "KI-Entität für die Online-Suche (Claude)"
         },
         "data_description": {
-          "medien_pfad": "Der Ordner „medien“ der NAS-Freigabe, wie er in Home Assistant eingebunden ist. „eingang“, „export“ und „releases“ liegen daneben.",
+          "medien_pfad": "Der Ordner „medien“ der NAS-Freigabe, wie er in Home Assistant eingebunden ist. „eingang“ und „export“ liegen daneben.",
           "boxen": "Die Box-Namen wie in tobibox.toml, z. B. box1, box2.",
           "upload_max_mib": "Größere Dateien lehnt der Upload ab (Vorgabe 2048).",
           "box_anzeigen": "So heißen die Boxen auf der Seite, zum Beispiel: box1=Box 1, box2=Box 2. Vor dem Gleichheitszeichen steht der Box-Name von oben, danach der ganze Name (bis 40 Zeichen). Leer lassen: dann gilt der Name, den die Box selbst meldet, sonst der Box-Name.",
@@ -181,8 +181,11 @@
     "format_nicht_erlaubt": {
       "message": "Dieses Dateiformat spielt die Box nicht."
     },
-    "keine_version": {
-      "message": "Auf dem NAS liegt keine Version zum Aktualisieren."
+    "github_nicht_erreichbar": {
+      "message": "GitHub antwortet gerade nicht. Es gibt keine Version zum Aktualisieren. Versuche es später noch einmal."
+    },
+    "keine_neuere_version": {
+      "message": "Es gibt keine neuere Version, die diese Box bekommen kann."
     },
     "hinweis_datei_fehlt": {
       "message": "Die Datei „{folge}“ fehlt und wurde aus der Reihenfolge genommen."

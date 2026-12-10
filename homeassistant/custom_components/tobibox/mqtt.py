@@ -12,7 +12,6 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -27,7 +26,6 @@ from .const import (
     THEMA_AUSWAHL,
     THEMA_CONFIG,
     THEMA_HA_STATUS,
-    UPDATE_TTL_S,
     VERTRAG_V,
 )
 from .fehler import TobiboxFehler
@@ -39,7 +37,6 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 
-_RE_RELEASE = re.compile(r"^tobibox-(\d+)\.(\d+)\.(\d+)\.tar\.gz$")
 MAX_NACHRICHT = 64 * 1024
 
 
@@ -261,6 +258,7 @@ class MqttSchicht:
         if isinstance(stand, dict) and isinstance(stand.get("revision"), int) and not isinstance(stand["revision"], bool):
             self.hub.auswahl.vorgeschichte_melden(stand["revision"])  # CH-1: eine Box hat schon eine Auswahl umgesetzt
         self._status_gesehen.set()
+        self.hub.update.status_gesehen(z.box, daten)  # Box-Update: gescheiterte Version merken (vor ``box_geaendert``: das Ereignis trägt den Merker)
         self.hub.box_geaendert(z.box)
         self.pruefe_abweichung(z)
         self.hub.lernmodus.on_status(z.box, daten)
@@ -458,26 +456,3 @@ class MqttSchicht:
             if neu != z.anzeigename:
                 z.anzeigename = neu
                 self.hub.box_geaendert(box)
-
-    # --- Releases (ui/update) ----------------------------------------------------------------------------
-
-    def neueste_version(self) -> str | None:
-        """Die neueste Version aus ``releases/`` (synchron, im Executor aufrufen)."""
-        try:
-            namen = [e.name for e in self.hub.pfade.releases.iterdir()]
-        except OSError:
-            return None
-        versionen = []
-        for n in namen:
-            m = _RE_RELEASE.match(n)
-            if m:
-                versionen.append(tuple(int(x) for x in m.groups()))
-        if not versionen:
-            return None
-        return ".".join(str(x) for x in max(versionen))
-
-    async def sende_update(self, box: str) -> str:
-        version = await self.hass.async_add_executor_job(self.neueste_version)
-        if version is None:
-            raise TobiboxFehler("keine_version")
-        return await self.sende_befehl(box, "update", UPDATE_TTL_S, {"version": version})

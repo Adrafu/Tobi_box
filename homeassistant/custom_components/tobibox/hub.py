@@ -52,7 +52,6 @@ from .const import (
     ORDNER_EXPORT,
     ORDNER_HOERKOPIEN,
     ORDNER_PAPIERKORB,
-    ORDNER_RELEASES,
     ORDNER_UPLOAD,
     PAPIERKORB_START_S,
     PRUEF_INTERVALL_S,
@@ -105,6 +104,7 @@ from .store import (
     schreibe_export,
     Ungueltig,
 )
+from .update import BoxUpdate
 from .util import jetzt_iso
 
 _LOGGER = logging.getLogger(__name__)
@@ -121,7 +121,7 @@ FEHLT: Any = object()
 
 @dataclass(frozen=True)
 class Pfade:
-    """Die Ordner der Freigabe. ``eingang``, ``export`` und ``releases`` liegen **neben** ``medien`` (Vertrag W, 11.1)."""
+    """Die Ordner der Freigabe. ``eingang`` und ``export`` liegen **neben** ``medien`` (Vertrag W, 11.1)."""
 
     medien: Path
 
@@ -136,10 +136,6 @@ class Pfade:
     @property
     def export(self) -> Path:
         return self.basis / ORDNER_EXPORT
-
-    @property
-    def releases(self) -> Path:
-        return self.basis / ORDNER_RELEASES
 
     @property
     def hoerkopien(self) -> Path:
@@ -206,6 +202,7 @@ class Hub:
         self.reinhoeren = Reinhoeren(self)
         self.favoriten = Favoriten(self)
         self.vorgaben = Vorgaben(self)  # Ladeschutz je Box (Design ``akku-ladeschutz.md`` 5)
+        self.update = BoxUpdate(self)  # Box-Update (Design ``box-update.md`` 3 und 6): Marken von GitHub, Befehl 70
         self.online = OnlineDienst(self)  # Online-Suche (Design online-suche.md); vor ``Medien``: ``media.py`` ruft ihn
         self.medien = Medien(self)
         self.eingang = Eingang(self)
@@ -245,6 +242,7 @@ class Hub:
         await self.hoerstellen.async_laden()
         await self.favoriten.async_laden()
         await self.vorgaben.async_laden()
+        await self.update.async_laden()
         await self.online.async_laden()
         await self.gehoert.async_start()  # öffnet ``gehoert.sqlite``; ohne Datei startet „Gehört“ ohne die Fähigkeit (vor MQTT: der Handshake braucht sie)
         self.reinhoeren.start()
@@ -257,6 +255,7 @@ class Hub:
         # Start: Soll und Discovery des Ladeschutzes immer senden (ohne MQTT beim nächsten Verbinden); im Hintergrund, damit ein Broker ohne PUBACK den Start nicht aufhält
         self._vorgaben_task = self.hass.async_create_background_task(self.vorgaben.nachholen(), "tobibox_vorgaben_start")
         self._start_task = self.hass.async_create_background_task(self._start_pruefung(), "tobibox_start")
+        self._abmelden.extend(self.update.start())  # erste Abfrage der Marken im Hintergrund, dann alle 6 Stunden
         self._abmelden.append(
             async_track_time_interval(self.hass, self._timer_pruefung, timedelta(seconds=PRUEF_INTERVALL_S))
         )
@@ -294,6 +293,7 @@ class Hub:
             self.lernmodus._timer_loeschen(v)
         self.mqtt.async_stop()
         await self.vorgaben.async_stop()
+        await self.update.async_stop()
         await self.auswahl.async_stop()
         self.eingang.abbrechen()
         self.cover.abbrechen()
@@ -494,6 +494,7 @@ class Hub:
             "akku_entitaet": self.akku_entitaet(box),
             "auswahl": box_stand(z.status),  # Auswahl je Box (Vertrag W, 3.7): aus ``status.auswahl``, ``None`` ohne Meldung
             "ladeschutz_soll": self.vorgaben.soll(box),  # Ladeschutz (Vertrag W, 3.7): das Soll aus dem Store, ohne Eintrag ``an``
+            "update_stand": self.update.stand(box, z.status),  # Box-Update (Vertrag W, 3.7): laufende und verfügbare Version, gemerkte fehlgeschlagene
         }
         if mit_ereignisse:
             aus["ereignisse"] = list(self.store.box_ereignisse.get(box, []))
@@ -547,7 +548,7 @@ class Hub:
         try:
             if self.mqtt.boxen[box].online is not True:
                 raise TobiboxFehler("box_offline")
-            await self.mqtt.sende_update(box)
+            await self.update.senden(box)
         except TobiboxFehler as err:
             self.benachrichtige(f"tobibox_ui_{box}", "benachrichtigung_ui_titel", None, text=f"{box}: {self.fehler_text(err)}")
 

@@ -31,6 +31,15 @@ const KORB_ZUERST = 5; // BB2: die Karte „Papierkorb“ zeigt zuerst nur die n
 const anfrageId = () => (globalThis.crypto?.randomUUID ? globalThis.crypto.randomUUID() : `a${Math.random().toString(16).slice(2)}${Date.now().toString(16)}`);
 const boxName = (b) => b.anzeige || b.anzeigename || b.box;
 
+/* Box-Update: `X.Y.Z` als Zahlen vergleichen (0.10.0 ist höher als 0.9.9), nie als Text. `null` bei einer ungültigen Form. */
+const versionZahlen = (v) => { const m = /^([0-9]{1,4})\.([0-9]{1,4})\.([0-9]{1,4})$/.exec(typeof v === 'string' ? v : ''); return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null; };
+export function versionVergleich(a, b) {
+  const x = versionZahlen(a); const y = versionZahlen(b);
+  if (!x || !y) return null;
+  for (let i = 0; i < 3; i += 1) if (x[i] !== y[i]) return x[i] < y[i] ? -1 : 1;
+  return 0;
+}
+
 /* Welche Unterseite zeigt die Adresse? `route` ist das Ergebnis von parseRoute: { sub, id }. Gibt null für die Liste. */
 export function unterseite(route) {
   const sub = route?.sub;
@@ -55,6 +64,8 @@ class TechnikSeite {
     this.korbVon = null; // Papierkorb (AC3): Stand „gesehen“ beim Betreten von „Speicher“ (ms); was danach von anderen kam, steht im Hinweis oben
     this._vorSub = null;
     this._korbAbmelden = null;
+    this._updMerk = new Map(); // Box-Update: je Box { ziel, fertig }; „Aktualisiert auf X“ weiß nur, wer den Weg `laeuft` → `testing` → `ok` gesehen hat (der Status trägt es nicht)
+    this._boxAbmelden = null;
     this.verlauf = new VerlaufKarte(ctx); // Stufe B: Karte „Verlauf“ auf der Box-Seite (nur mit `gehoert`)
     this.hoerdaten = new HoerdatenKarte(ctx, this); // Stufe B: Karte „Hördaten“ in „Speicher und Netz“ (nur mit `gehoert`)
     this.online = new OnlineSeite(ctx, this); // OS4: Unterseite „Online-Suche“ (nur mit `online_suche`)
@@ -80,10 +91,11 @@ class TechnikSeite {
       this.ladeKopien(); // auch ohne beide Fähigkeiten: `hello.grenzen.boxkopie_grund` sagt, warum ffmpeg fehlt (Design 9, P51)
     } else this._korbBeobachtenEnde();
     this._vorSub = sub;
+    if (sub === 'box' && this.ctx.faehig('update')) this._boxenBeobachten(); else this._boxenBeobachtenEnde();
     if (sub === 'liste' && this.ctx.faehig('konfig_staende')) this.ladeStaende();
   }
   neuLaden() { if (this.route) this.betreten(this.route); }
-  verlassen() { this._lauf += 1; this._vorSub = null; this._korbBeobachtenEnde(); this.verlauf.verlassen(); this.hoerdaten.verlassen(); this.online.verlassen(); }
+  verlassen() { this._lauf += 1; this._vorSub = null; this._korbBeobachtenEnde(); this._boxenBeobachtenEnde(); this.verlauf.verlassen(); this.hoerdaten.verlassen(); this.online.verlassen(); }
 
   /* Karte „Verlauf“ laden, sobald die Box bekannt ist (die Liste der Boxen kommt mit `ladeBasis`). */
   _ladeVerlauf(route) {
@@ -102,6 +114,29 @@ class TechnikSeite {
   }
   _korbBeobachtenEnde() { try { this._korbAbmelden?.(); } catch { /* egal */ } this._korbAbmelden = null; }
 
+  /* Box-Update: der Status der Box ändert sich während des Updates (`laeuft`, `testing`, `ok`, `failed`); das Ereignis `boxen` trägt das ganze Box-Objekt samt `update_stand`. */
+  _boxenBeobachten() {
+    this._boxAbmelden ??= this.ctx.ereignis?.((ev) => {
+      if (ev?.thema !== 'boxen' || ev.art !== 'geaendert' || !ev.daten?.box) return;
+      const i = this.b.boxen.findIndex((x) => x.box === ev.daten.box);
+      if (i < 0) return;
+      this.b = { ...this.b, boxen: this.b.boxen.map((x, j) => (j === i ? { ...x, ...ev.daten } : x)) };
+      this._merkeUpdate(this.b.boxen[i]);
+      this.ctx.neuZeichnen();
+    }) ?? null;
+  }
+  _boxenBeobachtenEnde() { try { this._boxAbmelden?.(); } catch { /* egal */ } this._boxAbmelden = null; }
+
+  _merkeUpdate(x) {
+    const u = x?.status?.update;
+    if (!u) return;
+    const m = this._updMerk.get(x.box) ?? { ziel: null, fertig: null };
+    if (['laeuft', 'testing', 'zurueck'].includes(u.zustand)) { m.ziel = u.ziel ?? m.ziel; m.fertig = null; }
+    else if (u.zustand === 'ok' && m.ziel && m.ziel === u.version) { m.fertig = u.version; m.ziel = null; }
+    else if (u.zustand === 'failed') { m.ziel = null; m.fertig = null; }
+    this._updMerk.set(x.box, m);
+  }
+
   /* ---- Daten */
   async ladeBasis() {
     const { ctx } = this;
@@ -113,6 +148,7 @@ class TechnikSeite {
     if (lauf !== this._lauf) return;
     if (k.status === 'rejected' && bx.status === 'rejected') this.b = { ...this.b, phase: 'fehler', fehlerCode: bx.reason?.code || 'unknown_error' };
     else this.b = { phase: 'bereit', fehlerCode: null, konfig: k.status === 'fulfilled' ? k.value : this.b.konfig, boxen: bx.status === 'fulfilled' ? bx.value : this.b.boxen };
+    for (const x of this.b.boxen) this._merkeUpdate(x);
     ctx.neuZeichnen();
   }
 
@@ -380,6 +416,47 @@ class TechnikSeite {
     return this._zeile(`#technik-box-${encodeURIComponent(x.box)}`, boxName(x), `${wo} · ${T.stand[x.konfig_stand] || T.stand.unbekannt}`);
   }
 
+  /* Box-Update (Design box-update.md 6): Version, Verfügbares, Zustand in Worten und der Knopf „Aktualisieren“. Ohne die Fähigkeit `update` gibt es die Karte nicht. */
+  _updateText(x) {
+    const T = TECHNIK.box.update.zustand;
+    const u = x.status?.update;
+    if (!u) return null;
+    if (u.zustand === 'laeuft' || u.zustand === 'testing' || u.zustand === 'zurueck') return T[u.zustand];
+    if (u.zustand === 'failed') {
+      const grund = typeof u.grund === 'string' && u.grund.trim() ? u.grund.trim() : null;
+      if (u.rueckfall === true) return grund ? fuellen(T.failed_zurueck, { version: u.version, grund }) : fuellen(T.failed_zurueck_ohne_grund, { version: u.version });
+      return grund ? fuellen(T.failed_vorher, { grund }) : T.failed_vorher_ohne_grund;
+    }
+    const m = this._updMerk.get(x.box);
+    return u.zustand === 'ok' && m?.fertig && m.fertig === (x.update_stand?.version ?? u.version) ? fuellen(T.ok, { version: m.fertig }) : null;
+  }
+
+  _updateKarte(x) {
+    const T = TECHNIK.box.update;
+    const st = x.update_stand || {};
+    const u = x.status?.update;
+    const version = st.version ? (st.commit ? fuellen(T.version, { version: st.version, commit: st.commit.slice(0, 7) }) : fuellen(T.version_ohne_commit, { version: st.version })) : T.version_unbekannt;
+    const verfuegbar = st.verfuegbar ? fuellen(T.verfuegbar, { version: st.verfuegbar }) : T.verfuegbar_unbekannt;
+    const hoeher = (a, b) => b == null || versionVergleich(a, b) === 1; // ohne Vergleichswert entscheidet die Box
+    const neuer = !!st.verfuegbar && hoeher(st.verfuegbar, st.version) && (st.fehlgeschlagen == null || versionVergleich(st.verfuegbar, st.fehlgeschlagen) === 1);
+    const imGang = ['laeuft', 'testing', 'zurueck'].includes(u?.zustand);
+    const gesperrt = !!this.beschaeftigt || x.online !== true || !neuer || imGang;
+    const text = this._updateText(x);
+    const fehl = u?.zustand === 'failed';
+    return html`<section class="tkarte" data-karte="update" data-box=${x.box} aria-labelledby="t-update"><h3 id="t-update">${T.titel}</h3>
+      <p data-update="version">${version}</p>
+      <p class="muted" data-update="verfuegbar">${verfuegbar}</p>
+      ${text ? html`<p class=${fehl ? 'note warn' : 'muted'} role="status" data-update="zustand" data-zustand-update=${u?.zustand}>${text}</p>` : nothing}
+      <div class="taktion"><button type="button" class="btn" data-aktion="update" ?disabled=${gesperrt} @click=${() => this.updateAnstossen(x)}>${T.knopf}</button></div></section>`;
+  }
+
+  async updateAnstossen(x) {
+    const { ctx } = this;
+    const ok = await this.tu('update', async () => { await ctx.api('tobibox/box/update', { box: x.box, anfrage_id: anfrageId() }); });
+    if (ok) ctx.melde(TECHNIK.box.update.gesendet);
+    else await this.ladeBasis(); // die Anzeige war wohl veraltet (GitHub, neuere Version): neu lesen
+  }
+
   _schlangeSatz(z) {
     const gb = (b) => (b / 1e9).toLocaleString('de-DE', { maximumFractionDigits: 1 });
     return fuellen(TECHNIK.aufraeumen.hoerkopien_schlange, { dateien: z.dateien, dateien_max: z.dateien_max, gb: gb(z.bytes), gb_max: gb(z.bytes_max) });
@@ -492,7 +569,7 @@ class TechnikSeite {
           ${b.boxen.length ? html`<h3 class="th">${TECHNIK.box.alle}</h3>${this._panel('boxen')}` : nothing}`;
       case 'box':
         if (!box) return html`${kopf}${baender}<div class="note warn" role="status" data-zustand="unbekannte-box">${TECHNIK.box.unbekannte_box}</div>`;
-        return html`${kopf}${baender}${this._panel('boxen', box.box)}
+        return html`${kopf}${baender}${ctx.faehig('update') ? this._updateKarte(box) : nothing}${this._panel('boxen', box.box)}
           ${ctx.faehig('gehoert') ? this.verlauf.render() : nothing}
           <div class="tstapel">${this._zeile('#technik-tobies', TECHNIK.box.lernmodus.titel, TECHNIK.box.lernmodus.zeile)}</div>`;
       case 'speicher':

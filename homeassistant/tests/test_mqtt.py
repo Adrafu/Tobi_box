@@ -216,27 +216,6 @@ async def test_ui_sync_setzt_befehl_mit_frischer_ablaufzeit_um(hass, integration
     assert len(b.befehle()) == 1
 
 
-async def test_ui_update_nimmt_die_neueste_version_aus_releases(hass, integration, box_fabrik, nas):
-    b = box_fabrik("box1")
-    await b.online()
-    for n in ("tobibox-1.2.0.tar.gz", "tobibox-1.10.0.tar.gz", "tobibox-1.9.9.tar.gz", "tobibox-1.10.0.tar.gz.minisig", "x.txt"):
-        (nas.releases / n).write_bytes(b"x")
-    await b.ui("update")
-    cmd = b.befehle("update")[0]
-    assert cmd["daten"] == {"version": "1.10.0"}  # numerisch, nicht als Text sortiert
-    assert cmd["ttl_s"] == 300
-
-
-async def test_ui_update_ohne_version_zeigt_hinweis(hass, integration, box_fabrik):
-    b = box_fabrik("box1")
-    await b.online()
-    await b.ui("update")
-    assert b.befehle("update") == []
-    meldungen = persistent_notification._async_get_or_create_notifications(hass)
-    assert "tobibox_ui_box1" in meldungen
-    assert "Version" in meldungen["tobibox_ui_box1"]["message"]
-
-
 async def test_ui_lernen_abbrechen_und_lern_serie(hass, integration, box_fabrik):
     b = box_fabrik("box1")
     await b.online()

@@ -630,13 +630,26 @@ async def ws_warteschlange_abbrechen(hub: Hub, connection: Any, msg: dict[str, A
 
 @befehl("boxen/list", recht="lesen")
 async def ws_boxen_list(hub: Hub, connection: Any, msg: dict[str, Any]) -> Any:
-    return {"boxen": hub.boxen_liste(mit_ereignisse=_nutzer(connection).ist_admin)}  # ``ereignisse`` nur für Administratoren (2.1)
+    ist_admin = _nutzer(connection).ist_admin
+    if ist_admin:
+        hub.update.beim_oeffnen()  # Seite Technik geöffnet: Marken von GitHub höchstens alle 5 Minuten neu abfragen (Design ``box-update.md`` 3); wartet nicht darauf
+    return {"boxen": hub.boxen_liste(mit_ereignisse=ist_admin)}  # ``ereignisse`` nur für Administratoren (2.1)
 
 
 @befehl("box/ladeschutz_setzen", {vol.Required("box"): _text, vol.Required("modus"): _text}, recht="alltag")
 async def ws_box_ladeschutz_setzen(hub: Hub, connection: Any, msg: dict[str, Any]) -> Any:
     """Nr. 69 (Fähigkeit ``ladeschutz``): stellt das Soll des Ladeschutzes ein (``an``, ``aus``, ``aus_24h``). Ein unbekannter ``modus`` ist ``invalid_format``."""
     return await hub.vorgaben.setze(msg["box"], msg["modus"], _nutzer(connection).id)
+
+
+@befehl("box/update", {vol.Required("box"): _text, **ANFRAGE_ID}, recht="admin")
+async def ws_box_update(hub: Hub, connection: Any, msg: dict[str, Any]) -> Any:
+    """Nr. 70 (Fähigkeit ``update``, Box-Update, 10.12.): ``cmd`` ``update`` mit Version und Commit der höchsten Marke ``box-vX.Y.Z`` von GitHub."""
+
+    async def tu() -> Any:
+        return await hub.update.senden(msg["box"])
+
+    return await hub.mit_anfrage_id(msg.get("anfrage_id"), "box/update", _felder(msg), tu)
 
 
 @befehl("box/sync", {vol.Required("box"): _text, **ANFRAGE_ID}, recht="admin")

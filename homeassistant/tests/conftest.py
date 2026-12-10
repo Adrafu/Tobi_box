@@ -363,6 +363,14 @@ def online_ohne_netz(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def update_ohne_netz(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Die Abfrage der Box-Marken bei GitHub (U3) hat in den Tests nie Netz: jeder Abruf scheitert sofort. Tests des Updates setzen ``FakeGitHub`` ein (``test_box_update.py``)."""
+    from custom_components.tobibox import update as update_modul
+
+    monkeypatch.setattr(update_modul, "async_get_clientsession", lambda _hass: _KeinNetz())
+
+
+@pytest.fixture(autouse=True)
 def viel_freier_platz(monkeypatch: pytest.MonkeyPatch) -> None:
     """Die Upload-Tests hängen nicht vom freien Platz der CI-Platte ab: standardmäßig 100 GiB frei.
 

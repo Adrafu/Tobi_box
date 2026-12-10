@@ -154,12 +154,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
         await hub.box_sync(call.data["box"])
 
     async def update_anstossen(hub: Hub, call: ServiceCall) -> None:
-        box = call.data["box"]
-        if box not in hub.mqtt.boxen:
-            raise TobiboxFehler("box_unbekannt")
-        if hub.mqtt.boxen[box].online is not True:
-            raise TobiboxFehler("box_offline")
-        await hub.mqtt.sende_update(box)
+        await hub.update.senden(call.data["box"])
 
     async def liste_neu_ausrollen(hub: Hub, call: ServiceCall) -> None:
         if call.data.get("bestaetigt") is not True:

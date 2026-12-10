@@ -162,7 +162,7 @@ Voraussetzungen:
     richtet `docs/betrieb/mqtt-konten.md` ein (Vorlagen: `mosquitto/acl.conf.example`,
     `mosquitto/accesscontrollist.example`, `mosquitto/mosquitto-addon.example.yaml`).
 2.  Die NAS-Freigabe ist in HA eingebunden (z. B. `/media/tobibox`) und HA darf schreiben. Auf dem NAS liegen
-    nebeneinander `medien/`, `eingang/`, `export/` und `releases/` (der Ordner `eingang/` ist neu: Tobias legt
+    nebeneinander `medien/`, `eingang/` und `export/` (der Ordner `eingang/` ist neu: Tobias legt
     ihn an, AP 3.5). **`eingang/` muss auf demselben Dateisystem wie `medien/` liegen**, denn das Einsortieren ist
     ein Umbenennen.
 3.  `ffprobe` und `ffmpeg` im HA (HA OS hat sie). Fehlt `ffprobe`, bleibt der Eingang liegen

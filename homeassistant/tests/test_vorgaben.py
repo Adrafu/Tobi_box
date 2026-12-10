@@ -63,7 +63,7 @@ async def weiter(hass, bis: datetime) -> None:
 
 def test_recht_und_faehigkeit():
     assert BEFEHL_RECHTE["box/ladeschutz_setzen"] == "alltag"  # nicht ``lesen``, nicht ``admin``
-    assert const.FAEHIGKEITEN[-1] == "ladeschutz"
+    assert const.FAEHIGKEITEN[-2:] == ("ladeschutz", "update")
 
 
 async def test_hello_nennt_ladeschutz_am_ende_der_festen_liste(admin, normal):

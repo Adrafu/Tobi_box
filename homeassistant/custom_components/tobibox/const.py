@@ -28,7 +28,6 @@ UPLOAD_MAX_MIB_ALT: Final = 500
 # --- Ordner neben ``medien/`` (Vertrag W, 11.1) -------------------------------
 ORDNER_EINGANG: Final = "eingang"
 ORDNER_EXPORT: Final = "export"
-ORDNER_RELEASES: Final = "releases"
 #: Ordner der Hörkopien auf der Freigabe, **neben** ``medien/`` (Vertrag W, 14.8)
 ORDNER_HOERKOPIEN: Final = "hoerkopien"
 ORDNER_PAPIERKORB: Final = "_papierkorb"
@@ -179,6 +178,11 @@ LERN_BEFEHL_TTL_S: Final = 60
 LERN_ABBRUCH_TTL_S: Final = 30
 SYNC_TTL_S: Final = 300
 UPDATE_TTL_S: Final = 300
+#: Box-Update (Design ``box-update.md`` 3): das öffentliche Repo, dessen Marken ``box-vX.Y.Z`` HA bei GitHub abfragt (ohne Anmeldung)
+GITHUB_REPO: Final = "Adrafu/Tobi_box"
+#: Abfrage der Marken: alle 6 Stunden, beim Öffnen der Seite Technik und vor dem Befehl höchstens alle 5 Minuten
+UPDATE_ABFRAGE_PERIODE_S: Final = 6 * 3600
+UPDATE_ABFRAGE_MIN_S: Final = 300
 LERN_FRIST_S: Final = 180
 LERN_KEIN_STATUS_S: Final = 30
 LERN_RUECKFRAGE_MIN_S: Final = 60
@@ -244,6 +248,8 @@ FAEHIGKEITEN: Final = (
     "auswahl",
     # 02.12., Ladeschutz (LS2, Vertrag W, 14.1): Befehl 69 ``box/ladeschutz_setzen``; Feld ``ladeschutz_soll`` und die Statusfelder brauchen keine Fähigkeit
     "ladeschutz",
+    # 10.12., Box-Update (U3, Vertrag W, 14.1): Befehl 70 ``box/update``, Feld ``update_stand`` im Box-Objekt
+    "update",
 )
 
 # --- MQTT-Themen (``mqtt-v1.md`` Abschnitt 2) ----------------------------------

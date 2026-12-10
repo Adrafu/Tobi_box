@@ -40,7 +40,6 @@ HTTP_STATUS: Final = {
     "zu_viele_uploads": 429,
     "datei_zu_gross": 413,
     "format_nicht_erlaubt": 415,
-    "keine_version": 404,
     "einstellung_ungueltig": 400,
     "sortierung_laeuft": 409,
     "zu_viele_aenderungen": 429,
@@ -62,6 +61,8 @@ HTTP_STATUS: Final = {
     "lauf_laeuft_schon": 409,
     "online_nicht_erreichbar": 503,
     "nichts_wartet": 409,
+    "github_nicht_erreichbar": 503,
+    "keine_neuere_version": 409,
 }
 
 

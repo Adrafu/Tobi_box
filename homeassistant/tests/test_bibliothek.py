@@ -672,9 +672,9 @@ def test_pruefe_konfig_behaelt_angelegt_am_und_verwirft_ungueltiges():
 async def test_hello_sagt_bibliothek_zu(api, normal):
     for client in (api, normal):
         f = (await ok(client, "hello", v=1))["faehigkeiten"]
-        assert f[-16:-14] == ["konfig_staende", "bibliothek"]  # A1, A3; danach A3d (``einsortier_wunsch``) A4 (``cover``), A9c (``warteschlange``, ``zuordnung_rueckgaengig``), A4c (``reinhoeren``), B3 (``favoriten``, ``gehoert``), AW2 (``auswahl``), LS2 (``ladeschutz``) und A3c (``hoerkopie``)
+        assert f[-17:-15] == ["konfig_staende", "bibliothek"]  # A1, A3; danach A3d (``einsortier_wunsch``) A4 (``cover``), A9c (``warteschlange``, ``zuordnung_rueckgaengig``), A4c (``reinhoeren``), B3 (``favoriten``, ``gehoert``), AW2 (``auswahl``), LS2 (``ladeschutz``), U3 (``update``) und A3c (``hoerkopie``)
         assert f[-2:] == ["hoerkopie", "boxkopie"]  # A-3: nur mit ``ffmpeg`` (die Tests brauchen es); ``boxkopie`` (S2) nur mit ``ffprobe`` und der Selbstprüfung
-    assert const.FAEHIGKEITEN[-13:-11] == ("konfig_staende", "bibliothek")
+    assert const.FAEHIGKEITEN[-14:-12] == ("konfig_staende", "bibliothek")
 
 
 # --------------------------------------------------------------------------

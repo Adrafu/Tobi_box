@@ -36,6 +36,8 @@ export const FEHLERTEXTE = {
   export_ungueltig: 'Die Exportdatei ist nicht lesbar oder ungültig. Es wurde nichts übernommen.',
   box_unbekannt: 'Diese Box ist nicht eingerichtet.',
   box_offline: 'Die Box ist nicht erreichbar.',
+  github_nicht_erreichbar: 'GitHub antwortet gerade nicht, darum weiß HA nicht, welche Version es gibt. Versuche es in ein paar Minuten noch einmal.',
+  keine_neuere_version: 'Es gibt keine neuere Version für diese Box.',
   kennung_ungueltig: 'Diese Kennung ist ungültig.',
   ziel_ungueltig: 'Dieses Ziel ist nicht erlaubt (zum Beispiel dieselbe Serie).',
   zuordnung_existiert: 'Dieser Tobie hat schon ein anderes Ziel.',

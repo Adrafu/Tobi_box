@@ -129,16 +129,10 @@ async def test_loeschen_mit_tobies_ohne_bestaetigung_wird_abgelehnt(hass, dienst
     assert UID in integration.store.konfig["zuordnungen"]  # die Zuordnung bleibt
 
 
-async def test_sync_update_ausrollen_eingang(hass, dienste, integration, box_fabrik, nas):
+async def test_sync_ausrollen_eingang(hass, dienste, integration, box_fabrik, nas):
     box = box_fabrik("box1")
     await dienste("sync_anstossen", box="box1")
     assert [c["befehl"] for c in box.befehle()] == ["sync"]
-    with pytest.raises(ServiceValidationError) as err:
-        await dienste("update_anstossen", box="box1")
-    assert err.value.translation_key == "keine_version"
-    (nas.releases / "tobibox-1.3.0.tar.gz").write_bytes(b"x")
-    await dienste("update_anstossen", box="box1")
-    assert box.befehle("update")[0]["daten"] == {"version": "1.3.0"}
     with pytest.raises(ServiceValidationError) as err:
         await dienste("sync_anstossen", box="box2")
     assert err.value.translation_key == "box_offline"

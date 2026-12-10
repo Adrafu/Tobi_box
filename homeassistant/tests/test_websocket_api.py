@@ -101,6 +101,7 @@ async def test_hello(api, api_lesend, integration):
         "alter",  # 23.11., Paket AF1: Eingabe ``alter`` bei ``serien/list``, Befehl 66
         "auswahl",  # 01.12., Paket AW2: Befehle 67 und 68, ``auswahl_alter``/``nur_pruefen``, Filter ``auf_boxen``/``weggelassen``, Thema ``auswahl``
         "ladeschutz",  # 02.12., Paket LS2: Befehl 69 ``box/ladeschutz_setzen``
+        "update",  # 10.12., Paket U3: Befehl 70 ``box/update``, Feld ``update_stand``
         "gehoert",  # 17.11., Paket B3: nur, wenn ``gehoert.sqlite`` offen ist
         "hoerkopie",  # 16.11., Paket A3c: nur, wenn ``ffmpeg`` da ist (die Tests brauchen es)
         "boxkopie",  # 07.12., Schneller Start (S2): nur, wenn ``ffmpeg`` die Selbstprüfung besteht (``ffprobe``, Muxer ``segment``, ``silencedetect``)
@@ -582,7 +583,7 @@ async def test_boxen_list(hass, api, box_fabrik, integration):
     r = await ok(api, "boxen/list")
     assert [x["box"] for x in r["boxen"]] == ["box1", "box2"]  # Reihenfolge der Einrichtung
     x = r["boxen"][0]
-    assert x.keys() == {"box", "anzeigename", "anzeige", "online", "status", "status_empfangen_am", "konfig_stand", "lernmodus", "akku_entitaet", "auswahl", "ladeschutz_soll", "ereignisse"}  # seit 01.12. ``auswahl`` (Auswahl je Box), seit 02.12. ``ladeschutz_soll`` (LS2)
+    assert x.keys() == {"box", "anzeigename", "anzeige", "online", "status", "status_empfangen_am", "konfig_stand", "lernmodus", "akku_entitaet", "auswahl", "ladeschutz_soll", "update_stand", "ereignisse"}  # seit 10.12. ``update_stand`` (U3), seit 01.12. ``auswahl`` (Auswahl je Box), seit 02.12. ``ladeschutz_soll`` (LS2)
     assert x["akku_entitaet"] is None  # kein Akku-Sensor angelegt
     assert x["anzeigename"] == "Kinderzimmer" and x["anzeige"] == "Kinderzimmer" and x["online"] is True and x["status"]["version"] == "1.0.0"
     assert x["ereignisse"][0].keys() == {"id", "ts", "art", "daten", "text"}

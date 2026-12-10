@@ -133,6 +133,10 @@ export const SCHEMA_AW = {
 export const SCHEMA_LS = {
   'tobibox/box/ladeschutz_setzen': { req: ['box', 'modus'], braucht: 'ladeschutz' },
 };
+/* Box-Update (Vertrag W Nr. 70, 3.7, 14.1; Fähigkeit `update`, 10.12.). Eigener Satz, damit die Abdeckungsprüfung der alten Seiten unverändert bleibt. */
+export const SCHEMA_UP = {
+  'tobibox/box/update': { req: ['box'], opt: ['anfrage_id'], braucht: 'update' },
+};
 const ALTER_OK = (x) => Number.isInteger(x) && x >= 0 && x <= 18; // Zahl 0 bis 18, kein bool
 
 /* A12/A13 (Technik): Befehle der Stufe A, die nur Administratoren brauchen (Vertrag 3.12). */
@@ -272,7 +276,7 @@ export function beispielBibliothek(n = 130) {
 
 /* `faehigkeiten`: was das (simulierte) Backend zusagt. Ohne Angabe wird nur die Form geprüft (alles ist erlaubt). */
 export function pruefeEingabe(msg, faehigkeiten = null) {
-  const sch = SCHEMA[msg.type] || SCHEMA_V11[msg.type] || SCHEMA_BIB[msg.type] || SCHEMA_TECHNIK[msg.type] || SCHEMA_WS[msg.type] || SCHEMA_REIN[msg.type] || SCHEMA_NEU[msg.type] || SCHEMA_B[msg.type] || SCHEMA_OS[msg.type] || SCHEMA_AF[msg.type] || SCHEMA_AW[msg.type] || SCHEMA_LS[msg.type];
+  const sch = SCHEMA[msg.type] || SCHEMA_V11[msg.type] || SCHEMA_BIB[msg.type] || SCHEMA_TECHNIK[msg.type] || SCHEMA_WS[msg.type] || SCHEMA_REIN[msg.type] || SCHEMA_NEU[msg.type] || SCHEMA_B[msg.type] || SCHEMA_OS[msg.type] || SCHEMA_AF[msg.type] || SCHEMA_AW[msg.type] || SCHEMA_LS[msg.type] || SCHEMA_UP[msg.type];
   if (!sch) throw fehler('unknown_command', `Unbekannter Befehl ${msg.type}`);
   if (faehigkeiten && sch.braucht && !faehigkeiten.includes(sch.braucht)) throw fehler('unknown_command', `Unbekannter Befehl ${msg.type}`);
   const { type, id, ...felder } = msg; // eslint-disable-line no-unused-vars
@@ -1098,6 +1102,17 @@ export function createMockHass(opts = {}) {
       if (m.auf_boxen) { if (!s.auswahl_grund || ['alter', 'neu'].includes(s.auswahl_grund)) { s.auswahl_grund = 'haekchen'; s.auswahl_umfang = 'ganz'; } } else if (s.auswahl_grund === 'haekchen') { delete s.auswahl_grund; delete s.auswahl_umfang; }
       emit('medien', 'serien_geaendert', { serie_id: s.id });
       return { serie: kurzform(s) };
+    },
+    'tobibox/box/update': (m) => { // Nr. 70: nur Administratoren; die Version kommt vom Backend (`update_stand`), nie von der Seite
+      const bx = b.boxen.find((x) => x.box === m.box);
+      if (!bx) throw fehler('box_unbekannt');
+      if (bx.online !== true) throw fehler('box_offline');
+      const st = bx.update_stand || {};
+      if (!st.verfuegbar) throw fehler('github_nicht_erreichbar');
+      const zahlen = (v) => String(v).split('.').map(Number);
+      const hoeher = (x, y) => { const p = zahlen(x); const q = zahlen(y); for (let i = 0; i < 3; i += 1) if (p[i] !== q[i]) return p[i] > q[i]; return false; };
+      if ((st.version && !hoeher(st.verfuegbar, st.version)) || (st.fehlgeschlagen && !hoeher(st.verfuegbar, st.fehlgeschlagen))) throw fehler('keine_neuere_version');
+      return { befehl_id: 'update-1', ttl_s: 300, version: st.verfuegbar, commit: st.verfuegbar_commit };
     },
     'tobibox/box/ladeschutz_setzen': (m) => { // Nr. 69: Recht alltag; `aus_24h` heißt im Soll `aus_bis` (jetzt + 24 Stunden)
       const bx = b.boxen.find((x) => x.box === m.box);

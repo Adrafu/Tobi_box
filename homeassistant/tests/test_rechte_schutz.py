@@ -162,6 +162,7 @@ TABELLE = [
     (67, "serie/auf_boxen_setzen", "alltag", {"serie_id": "rabe", "auf_boxen": True}, None, True),
     (68, "auswahl/loeschen_bestaetigen", "admin", {"box": "box1", "revision": 1764547200, "bytes": 1000, "anzahl": 3}, "nichts_wartet", True),
     (69, "box/ladeschutz_setzen", "alltag", {"box": "box1", "modus": "an"}, None, True),
+    (70, "box/update", "admin", {"box": "box1"}, "github_nicht_erreichbar", True),  # 10.12., Box-Update (U3): in den Tests hat GitHub nie geantwortet
 ]
 IDS = [f"{z[0]:02d}-{z[1]}" for z in TABELLE]
 
@@ -175,7 +176,7 @@ def vertrags_uebersicht() -> dict[str, tuple[int, str]]:
 
 def test_tabelle_enthaelt_jeden_befehl_der_vertragsuebersicht_genau_einmal():
     uebersicht = vertrags_uebersicht()
-    assert len(uebersicht) == 69  # seit 02.12. (Ladeschutz, LS2) mit 69, seit 01.12. (Auswahl je Box, AW1) mit 67 und 68, seit 23.11. (Altersfilter) mit 66, seit 13.11. (A0-Q) mit den Befehlen 47 bis 49, seit 16.11. (Stufe B) mit 50 bis 56, seit 18.11. (Online-Suche, OS0) mit 57 bis 64, seit 19.11. (T11) mit 65
+    assert len(uebersicht) == 70  # seit 10.12. (Box-Update, U3) mit 70, seit 02.12. (Ladeschutz, LS2) mit 69, seit 01.12. (Auswahl je Box, AW1) mit 67 und 68, seit 23.11. (Altersfilter) mit 66, seit 13.11. (A0-Q) mit den Befehlen 47 bis 49, seit 16.11. (Stufe B) mit 50 bis 56, seit 18.11. (Online-Suche, OS0) mit 57 bis 64, seit 19.11. (T11) mit 65
     assert [z[1] for z in TABELLE] == [b for b, _ in sorted(uebersicht.items(), key=lambda kv: kv[1][0])]
     for nr, befehl, recht, *_ in TABELLE:
         assert uebersicht[befehl] == (nr, recht), befehl
@@ -212,7 +213,7 @@ async def test_tabelle_2_1_normal_benutzer(normal, nr, befehl, recht, felder, ad
 async def test_hello_sagt_nur_zu_was_gebaut_ist(admin, normal):
     for client in (admin, normal):
         f = (await ok(client, "hello", v=1))["faehigkeiten"]
-        assert f[-16:] == ["konfig_staende", "bibliothek", "einsortier_wunsch", "cover", "warteschlange", "zuordnung_rueckgaengig", "reinhoeren", "favoriten", "online_suche", "online_lauf_liste", "alter", "auswahl", "ladeschutz", "gehoert", "hoerkopie", "boxkopie"]  # LS2 (``ladeschutz``, immer), A1, A3, A3d, A4, A9c, A4c, B3 (``gehoert`` nur mit offener Datenbank), AW2 (``auswahl``, immer), A3c (``hoerkopie`` nur mit ``ffmpeg``)
+        assert f[-17:] == ["konfig_staende", "bibliothek", "einsortier_wunsch", "cover", "warteschlange", "zuordnung_rueckgaengig", "reinhoeren", "favoriten", "online_suche", "online_lauf_liste", "alter", "auswahl", "ladeschutz", "update", "gehoert", "hoerkopie", "boxkopie"]  # LS2 (``ladeschutz``, immer), A1, A3, A3d, A4, A9c, A4c, B3 (``gehoert`` nur mit offener Datenbank), AW2 (``auswahl``, immer), A3c (``hoerkopie`` nur mit ``ffmpeg``)
     assert (await ok(admin, "hello", v=1))["darf_schreiben"] is True
     assert (await ok(normal, "hello", v=1))["darf_schreiben"] is False
 

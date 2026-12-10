@@ -70,6 +70,8 @@ export const FEHLER = {
   kein_speicher: 'Auf dem NAS ist kein Platz mehr. Bitte {verwalter_dat} Bescheid sagen.',
   mqtt_nicht_verbunden: 'Die Verbindung zu den Boxen ist gerade gestört. Es wurde nichts gesendet. Versuche es gleich noch einmal.',
   box_offline: '{box} ist aus oder nicht im WLAN. Schalte sie ein und versuche es noch einmal.',
+  github_nicht_erreichbar: 'GitHub antwortet gerade nicht, darum weiß HA nicht, welche Version es gibt. Versuche es in ein paar Minuten noch einmal.', // Box-Update (U3)
+  keine_neuere_version: 'Es gibt keine neuere Version für diese Box. Die Anzeige wird gleich neu geladen.', // Box-Update (U3)
   konfig_nicht_bereit: 'Änderungen sind gerade gesperrt. Bitte {verwalter_dat} Bescheid sagen.',
   unauthorized: 'Dafür fehlt dir die Berechtigung. Frag {verwalter_akk}.',
   zuordnung_geaendert: 'Jemand hat gerade etwas anderes geändert. Die Ansicht ist neu geladen. Bitte versuche es noch einmal.',
@@ -819,6 +821,22 @@ export const TECHNIK = {
     unbekannte_box: 'Diese Box gibt es nicht (mehr).',
     alle: 'Alle Boxen im Detail',
     lernmodus: { titel: 'Lernmodus starten …', zeile: 'Steht unter „Tobies“.' },
+    update: { // Box-Update (U3, Design box-update.md 6): Karte auf der Box-Seite, nur mit der Fähigkeit `update`
+      titel: 'Aktualisierung',
+      version: 'Version {version} ({commit})', version_ohne_commit: 'Version {version}', version_unbekannt: 'Version unbekannt',
+      verfuegbar: 'Verfügbar: {version}', verfuegbar_unbekannt: 'Verfügbar: unbekannt',
+      knopf: 'Aktualisieren', gesendet: 'Das Update wurde an die Box geschickt. Den Fortschritt siehst du hier.',
+      zustand: { // Texte je Zustand (Tabelle in Abschnitt 6); `zurueck` steht dort nicht und meldet nur, was gerade passiert
+        laeuft: 'Wird geladen … (die Box spielt weiter)',
+        testing: 'Wird geprüft …',
+        zurueck: 'Wird zurückgesetzt …',
+        ok: 'Aktualisiert auf {version}',
+        failed_vorher: 'Update nicht möglich: {grund}',
+        failed_zurueck: 'Zurück auf {version}: {grund}',
+        failed_vorher_ohne_grund: 'Update nicht möglich.',
+        failed_zurueck_ohne_grund: 'Zurück auf {version}.',
+      },
+    },
   },
   warnband: { // Admin-Warnleisten, Design 5.9 letzter Punkt (Texte wie in der alten Seite)
     leer_neu: { titel: 'Die Liste der Tobies ist leer.', text: 'Der Speicher in HA ist leer, obwohl es schon einmal eine Liste gab. Bis du entscheidest, ändert sich nichts an den Boxen.', aus_export: 'Aus dem Export holen', neu: 'Mit leerer Liste neu beginnen' },
