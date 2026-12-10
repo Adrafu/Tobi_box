@@ -200,7 +200,7 @@ Fehlen `quell_track` und `quell_start_s` (Einzeldatei), gilt `quell_track = 0` u
 `quell_start_s` je Quell-Track lückenlos; Plausibilität **je Track**: Summe der Stück-Dauern eines Quell-Tracks gegen dessen Dauer in `quelle.tracks` (±2 s). Bei `tracks` sind `quell_track` und `quell_start_s` Pflicht.
 
 **Bau (GH-6):** `BoxAuftrag.tracks` (Liste von Pfad und Größe; Einzeldatei = ein Eintrag); `baue_kopie` als Schleife über `_baue_track`; der Einzeldatei-Weg bleibt gleich.
-- Schnitte je Track nach Schneller Start 4.2: Ein Track unter 3 min wird ein Stück; ein längerer Track wird an Pausen geteilt. Nur das **erste Stück der ganzen Folge** hat etwa 2 min
+- Schnitte je Track nach Schneller Start 4.2: Ein Track unter 3 min wird ein Stück; ein längerer Track wird an Pausen geteilt. (**Nachtrag 10.12., CP2-8:** gebaut ist: Ein Track bis etwa 6 min bleibt ein Stück, nur der erste Track der Folge wird ab etwa 3 min geteilt, weil nur dort die 2-min-Marke gilt; PL angenommen.) Nur das **erste Stück der ganzen Folge** hat etwa 2 min
   (`plane_schnitte(..., erster_der_folge)`), alle weiteren etwa 5 min. ID3-Kapitel einzelner Tracks werden bei `tracks` nicht benutzt.
 - Bitrate **je Track** (`kbit_fuer` je Track): neu kodieren mit 128 kbit/s oder Copy-Zweig.
 - ReplayGain je Track aus dem jeweiligen Original. Zeitgrenzen je ffmpeg-Lauf; Platzprüfung über die Summe.
