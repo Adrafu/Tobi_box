@@ -74,6 +74,9 @@
 *   **Verbindung der Box:** Konto = Box-Name (siehe 2), Client-ID
     `tobibox-<box>`, **dauerhafte Sitzung** (`clean_session=False`),
     Keep-Alive 30 s, Neuverbinden mit Wartezeit 1 s, 2 s, 5 s, 10 s, dann 30 s.
+    Wechselt die Box auf ein Netz (Heimnetz oder Hotspot, auch von einem
+    zum anderen), trennt sie eine bestehende Verbindung, versucht sofort neu,
+    und die Wartezeiten beginnen wieder bei 1 s (P4-B1, Tobias 10.12.).
     Will-Nachricht (siehe 3.2).
 *   **QoS 1** für alle Nachrichten dieses Vertrags (Zustellung mindestens
     einmal). Empfänger verarbeiten **idempotent**: doppelte Zustellung schadet
