@@ -1990,7 +1990,7 @@ def _polster_zeile(z: Zustand, serie_id: str, datei: str, track: int, position_s
     if wert == z.polster_log:
         return z, []
     vorgang = z.figur.vorgang if z.figur else None
-    zeile = _prot("INFO", "polster_wartet", "fehlt", vorgang, serie=serie_id, folge=datei, track=track, position_s=round(position_s, 1), polster_s=wert, polster_soll_s=POLSTER_S)
+    zeile = _prot("INFO", "polster_wartet", "fehlt", vorgang, serie=serie_id, folge=datei, track=track, position_s=round(position_s, 1), polster_s=wert, polster_soll_s=POLSTER_S, **pointer.stueck_stand(serie, datei))
     return replace(z, polster_log=wert), [zeile]
 
 

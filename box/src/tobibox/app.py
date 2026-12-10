@@ -57,7 +57,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from . import __version__, bootid, core, eventlog, fruehton, lauf, library, nachfuehrung, notify, selftest, store, uhrregel
+from . import __version__, bootid, core, eventlog, fruehton, lauf, library, nachfuehrung, notify, pointer, selftest, store, uhrregel
 from . import config as konfig_modul
 from . import idle as idle_modul
 from . import session as session_modul
@@ -141,6 +141,8 @@ TEILLADEN_PRUEFEN_S = 0.25
 TEILLADEN_WARTEN_ABSTAND_S = 1.0
 #: Lücke ohne Netz 5 (GB-10): Im stillen Warten startet der Takt ein offenes Ziel mit Netz spätestens alle 5 min neu (statt ``[sync] intervall_s``)
 LUECKE_WIEDERHOLUNG_S = 300.0
+#: P4-B5c (Lücke ohne Netz 5): Im stillen Warten mit laufendem Sync liest ``app`` die Zielserie so oft neu (der Hauptteil meldet keine Dateien)
+LUECKE_NACHLESEN_S = 10.0
 #: W1-3: ``bei_ziel_ende`` wartet höchstens so lange auf das Teilladen, bevor ``ZielHolen(ende)`` in den Kern geht
 TEILLADEN_WARTEN_MAX_S = 15.0
 ENV_KONFIG = "TOBIBOX_CONFIG"
@@ -298,6 +300,7 @@ class App:
         self._teil_offen: set[str] = set()  # Ordner, die das nächste Teilladen liest
         self._teil_aufgabe: asyncio.Task | None = None
         self._teil_zuletzt = float("-inf")
+        self._nachlesen_zuletzt = float("-inf")  # P4-B5c: Zeit (``time.monotonic``) des letzten Nachlesens im stillen Warten
         self._haupt_begonnen = False  # der Lauf hat den Hauptteil begonnen (das Holen kann Dateien gebracht haben)
         self._mpd_offen: set[str] = set()  # Ordner mit geholten Dateien, die MPD noch nicht (ganz) eingelesen hat: erst einlesen, dann ``_lade_voll``
         self._geholt = False  # der Lauf hat Dateien geholt (``bei_datei_da``): nach seinem Ende lädt ``app`` die Bibliothek neu
@@ -952,6 +955,28 @@ class App:
             if t is None or t.done():
                 self._teil_aufgabe = self._spawn(self._teil_lauf(), "tobibox-teilladen")
 
+    def _luecke_nachlesen(self) -> None:
+        """P4-B5c (Lücke ohne Netz 5): Wartet die Box still an einer Lücke (``luecke_still``) und läuft ein Sync, liest sie die Zielserie höchstens alle ``LUECKE_NACHLESEN_S`` neu.
+
+        Der Hauptteil meldet keine Dateien (``bei_datei_da`` kommt nur aus der Ziel-Phase); ohne das Nachlesen sähe der Kern ein später gebrachtes Stück erst mit ``SyncFertig``.
+        Dieselben Wege wie das Teilladen der Ziel-Phase (``_teil_offen``, ``_teil_lauf``, ``BibliothekGeladen``). Kein Lesen ohne laufenden Sync, ohne stilles Warten, ohne erlaubten
+        Selbststart (stumm, Lernmodus, ``kein_selbststart``: der Kern würde ohnehin nicht starten) und nicht, solange ein Teilladen läuft, ansteht oder jünger als der Abstand ist."""
+        z = self.kern.session
+        if not z.luecke_still or self.sync is None or not self.sync.laeuft or not session_modul.selbststart_erlaubt(z):
+            return
+        t = self._teil_aufgabe
+        if self._teil_offen or (t is not None and not t.done()):
+            return
+        jetzt = time.monotonic()
+        if jetzt < max(self._teil_zuletzt, self._nachlesen_zuletzt) + LUECKE_NACHLESEN_S:
+            return
+        ziel = self._liegendes_ziel()
+        if ziel is None or not ziel.ordner:
+            return
+        self._nachlesen_zuletzt = jetzt
+        self._teil_offen.add(ziel.ordner)
+        self._teil_aufgabe = self._spawn(self._teil_lauf(), "tobibox-teilladen")
+
     async def _teil_lauf(self) -> None:
         """Höchstens ein Teilladen je ``TEILLADEN_ABSTAND_S``, das erste nach einem Warten sofort; mit nur ``TEILLADEN_WARTEN_ABSTAND_S`` Abstand, solange die Sitzung auf Medien wartet (4.3)."""
         try:
@@ -996,9 +1021,26 @@ class App:
                 await self._mpd_ordner_einlesen(ordner)  # nach dem Lesen, vor dem Veröffentlichen, und warten: nie Dateien zeigen, die MPD nicht kennt
                 self.bibliothek = bib
                 self.ereignisse.put_nowait(bib.ereignis())
-                eventlog.logge("app", "INFO", "bibliothek", "teil_geladen", daten={"ordner": ascii(ordner), "serien": len(bib.serien)})
+                eventlog.logge("app", "INFO", "bibliothek", "teil_geladen", daten={"ordner": ascii(ordner), "serien": len(bib.serien), **self._stueck_stand_log(ordner, bib)})
         except library.LadenAbgebrochen:
             eventlog.logge("app", "INFO", "bibliothek", "abgebrochen")
+
+    def _stueck_stand_log(self, ordner: str, bib: library.Bibliothek) -> dict:
+        """P4-B5a/b (nur Protokoll): Stück-Stand der Zielfolge des liegenden Tobies, wenn ``ordner`` sein Ziel-Ordner ist (sonst nichts). Ein Fehler hier darf das Teilladen nie stören."""
+        try:
+            ziel = self._liegendes_ziel()
+            if ziel is None or ziel.ordner != ordner:
+                return {}
+            serie = bib.serie(ziel.serie_id)
+            if serie is None:
+                return {}
+            z = self.kern.session
+            folge = ziel.folge or (z.datei if z.serie_id == serie.id else None)
+            if folge is None or folge not in serie.folgen:
+                return {"ziel_serie": serie.id, "ziel_folge": folge}
+            return {"ziel_serie": serie.id, "ziel_folge": folge, **pointer.stueck_stand(serie, folge)}
+        except Exception:  # noqa: BLE001 - nur Diagnose
+            return {}
 
     async def _teil_fertig(self) -> None:
         """Vor ``ZielHolen(ende)``: auf ein laufendes oder wartendes Teilladen warten (höchstens ``TEILLADEN_WARTEN_MAX_S``)."""
@@ -1086,6 +1128,8 @@ class App:
             e = await self.ereignisse.get()
             try:
                 self.verarbeite(e)
+                if isinstance(e, ev.Takt):
+                    self._luecke_nachlesen()
                 if (
                     isinstance(e, ev.Takt) and self.sync is not None
                     and not self._herunterfahren_laeuft()  # nach dem Entschluss zum Herunterfahren startet kein Sync mehr (B6, F4)

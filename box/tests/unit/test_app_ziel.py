@@ -1165,6 +1165,131 @@ async def test_luecke_verworfener_start_beim_herunterfahren_merkt_das_ziel_als_o
     assert d.app.ziele.offen == Z("x")  # Lücke ohne Netz 5: bleibt offen, damit die Wiederholung greift
 
 
+# --- P4-B5c: stilles Warten mit laufendem Hauptteil liest die Zielserie von selbst neu --------------------------------------------------------------------------
+
+
+async def _still_an_der_luecke(d, monkeypatch, abstand=0.3):
+    """Folge ``f1`` (drei Tracks, nur Track 1 da) der Serie ``neu1`` ist aufgelegt und zu Ende gespielt; die Box wartet still an der Lücke, ein Hauptteil läuft."""
+    import json
+
+    from fixtures.audio import erzeuge_folge_ordner, schreibe_serie_json
+
+    monkeypatch.setattr(app_modul, "LUECKE_NACHLESEN_S", abstand)
+    await _zuordnung_auf_neu1(d)
+    ordner = d.medien / "neu1"
+    ordner.mkdir(parents=True, exist_ok=True)
+    schreibe_serie_json(ordner, "dddddddddddd", "neu1", ["f1"])
+    erzeuge_folge_ordner(ordner, "f1", ["01.wav"], dauer_s=1.0)
+    (d.zustand / "teilfolgen.json").write_text(json.dumps({"schema_version": 1, "folgen": {"neu1/f1": ["01.wav", "02.wav", "03.wav"]}}), encoding="utf-8")
+    await d.app._lade_voll()
+    await d.sende(ev.BibliothekGeladen(d.app.bibliothek.serien))
+    d.fs.ende()
+    d.uhr.vor(60.0)
+    await d.auflegen(UID_NEU1)
+    assert d.abgespielt() == ["dddddddddddd"]
+    await d.sende(ev.FolgeZuEnde("dddddddddddd", "f1", teil=True))
+    sz = d.app.kern.session
+    assert sz.modus == "beendet" and sz.medien_ziel is not None
+    sz = dataclasses.replace(sz, luecke_still=True, leise_luecke=False, stille_bis=None)  # wie nach ``ZielHolen(ende, zu_frueh)``: stilles Warten
+    d.app.kern = dataclasses.replace(d.app.kern, teil={**d.app.kern.teil, "session": sz})
+    d.fs.laeuft, d.fs.phase = True, "haupt"  # die Ziel-Phase ist vorbei, der Hauptteil holt
+    return ordner
+
+
+def _zaehle_lade_teil(monkeypatch):
+    zeiten = []
+    echt = library.lade_teil
+
+    def lade(*a, **k):
+        zeiten.append(time.monotonic())
+        return echt(*a, **k)
+
+    monkeypatch.setattr(library, "lade_teil", lade)
+    return zeiten
+
+
+async def test_luecke_still_mit_laufendem_hauptteil_liest_die_zielserie_und_spielt_von_selbst_weiter(d, monkeypatch):
+    """P4-B5c: Der Hauptteil meldet keine Dateien; die Box merkt trotzdem, dass das Stück da ist, und spielt ohne Knopf weiter."""
+    from fixtures.audio import schreibe_wav
+
+    zeiten = _zaehle_lade_teil(monkeypatch)
+    ordner = await _still_an_der_luecke(d, monkeypatch)
+    n = len(d.abgespielt())
+    await asyncio.sleep(1.0)  # Stück fehlt noch: gelesen wird, gespielt nichts
+    assert len(d.abgespielt()) == n and d.app.kern.session.luecke_still
+    schreibe_wav(ordner / "f1" / "02.wav", 1.0, 560.0)  # der Hauptteil legt das Stück hin, ohne ``bei_datei_da``
+    await d.warte(lambda: len(d.abgespielt()) > n, 20.0, "Wiedergabe startet von selbst")
+    s = d.app.kern.session
+    assert s.modus == "spielt" and s.track == 1 and not s.luecke_still
+    zahl = len(zeiten)
+    await asyncio.sleep(1.0)
+    assert len(zeiten) == zahl  # das Warten ist vorbei: kein Lesen mehr
+
+
+async def test_luecke_still_nachlesen_hoechstens_im_abstand_und_nie_doppelt(d, monkeypatch):
+    zeiten = _zaehle_lade_teil(monkeypatch)
+    await _still_an_der_luecke(d, monkeypatch, abstand=0.5)
+    await asyncio.sleep(2.2)
+    assert 2 <= len(zeiten) <= 5 and all(b - a >= 0.45 for a, b in zip(zeiten, zeiten[1:]))
+
+
+async def test_luecke_still_ohne_laufenden_sync_liest_nichts(d, monkeypatch):
+    zeiten = _zaehle_lade_teil(monkeypatch)
+    await _still_an_der_luecke(d, monkeypatch)
+    d.fs.ende()
+    await asyncio.sleep(1.0)
+    assert zeiten == []
+
+
+async def test_luecke_still_nicht_im_stillen_warten_liest_nichts(d, monkeypatch):
+    zeiten = _zaehle_lade_teil(monkeypatch)
+    await _still_an_der_luecke(d, monkeypatch)
+    sz = dataclasses.replace(d.app.kern.session, luecke_still=False, leise_luecke=True)  # nur die stille Frist: dort lädt das Teilladen der Ziel-Phase
+    d.app.kern = dataclasses.replace(d.app.kern, teil={**d.app.kern.teil, "session": sz})
+    await asyncio.sleep(1.0)
+    assert zeiten == []
+
+
+async def test_luecke_still_gestummt_oder_im_lernmodus_liest_nichts(d, monkeypatch):
+    zeiten = _zaehle_lade_teil(monkeypatch)
+    await _still_an_der_luecke(d, monkeypatch)
+    for kw in ({"stumm": True}, {"lernt": True}):
+        sz = dataclasses.replace(d.app.kern.session, **kw)
+        d.app.kern = dataclasses.replace(d.app.kern, teil={**d.app.kern.teil, "session": sz})
+        await asyncio.sleep(0.8)
+        assert zeiten == [], kw
+
+
+async def test_luecke_still_abheben_beendet_das_nachlesen(d, monkeypatch):
+    zeiten = _zaehle_lade_teil(monkeypatch)
+    await _still_an_der_luecke(d, monkeypatch)
+    await d.abheben()
+    zahl = len(zeiten)
+    await asyncio.sleep(1.0)
+    assert len(zeiten) == zahl and d.app.kern.session.figur is None
+
+
+async def test_teil_geladen_traegt_den_stueck_stand_der_zielfolge(d, monkeypatch):
+    """P4-B5a/b: Journal-Zeile ``bibliothek teil_geladen`` nennt gültige und fehlende Stücke der Zielfolge (nur Protokoll)."""
+    zeilen = []
+    echt = app_modul.eventlog.logge
+
+    def logge(baustein, ebene, ereignis, ergebnis, *a, **k):
+        zeilen.append((ereignis, ergebnis, k.get("daten") or {}))
+        return echt(baustein, ebene, ereignis, ergebnis, *a, **k)
+
+    await _still_an_der_luecke(d, monkeypatch, abstand=1000.0)  # das Nachlesen soll hier nicht stören
+    monkeypatch.setattr(app_modul.eventlog, "logge", logge)
+    await d.app._teil_laden("neu1")
+    (daten,) = [z[2] for z in zeilen if z[:2] == ("bibliothek", "teil_geladen")]
+    assert (daten["ziel_serie"], daten["ziel_folge"], daten["fassung"]) == ("dddddddddddd", "f1", "original")
+    assert (daten["stuecke_gueltig"], daten["stuecke_fehlend"], daten["erstes_fehlend"], daten["original_lokal"], daten["kopie_da"]) == (1, 2, "02.wav", True, False)
+    zeilen.clear()
+    await d.app._teil_laden("x")  # nicht der Ordner des liegenden Tobies: nur die bisherigen Felder
+    (daten,) = [z[2] for z in zeilen if z[:2] == ("bibliothek", "teil_geladen") and z[2].get("ordner") == "'x'"]
+    assert set(daten) == {"ordner", "serien"}
+
+
 # --- Befund S3-B9: Ziel-Anfrage vor der ersten Netz-Einstufung wird vorgemerkt, nicht verworfen --------------------------------------------------------------
 
 

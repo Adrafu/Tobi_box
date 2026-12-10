@@ -10,7 +10,7 @@ import pytest
 from conftest import SitzungsHarnisch, abspielen, mk_konfig, zeiger, zeiger_speichern
 
 from tobibox import events as ev
-from tobibox import idle, led, session
+from tobibox import idle, led, pointer, session
 
 UID_PO = "04bb0001"  # Serie "po" (Folge f1 mit vier Tracks, Folge f2)
 UID_PO_FOLGE = "04bb0002"  # Folgen-Tobie auf Folge f1 der Serie "po"
@@ -714,6 +714,31 @@ def test_polster_wartet_zeile_nur_bei_geaendertem_wert():
     assert d["polster_s"] == 20 and d["polster_soll_s"] == POLSTER and d["folge"] == "f1" and d["track"] == 0
     bib(h, po(da=(0, 1), dauern=(20.0, 10.0, 50.0, 30.0)))
     assert [z.daten["polster_s"] for z in zeilen()] == [20, 30]
+
+
+def test_polster_wartet_zeile_traegt_den_stueck_stand_der_zielfolge():
+    """P4-B5a/b: nur Protokoll. ``f1`` hat vier Tracks, 0 und 1 sind da: zwei gültig, zwei fehlend, erstes fehlendes Stück der dritte Track; ein Original, ohne Kopie."""
+    h = harnisch(po(da=(0,), dauern=(20.0, 10.0, 50.0, 30.0)))
+    h.auflegen(UID_PO)
+    h.sende(ev.ZielHolen("po", None, "laeuft"))
+    bib(h, po(da=(0, 1), dauern=(20.0, 10.0, 50.0, 30.0)))
+    (z,) = [p for p in h.alle if isinstance(p, ev.Protokoll) and p.ereignis == "polster_wartet"]
+    d = z.daten
+    assert (d["fassung"], d["stuecke_gueltig"], d["stuecke_fehlend"], d["original_lokal"], d["kopie_da"]) == ("original", 2, 2, True, False)
+    assert d["erstes_fehlend"] == pointer.tracks_von(po(), "f1")[2].rsplit("/", 1)[-1]
+
+
+def test_stueck_stand_kopie_neben_halbem_original_und_vollstaendige_folge():
+    t = ("f1/k1.mp3", "f1/k2.mp3", "f1/k3.mp3")
+    kopie = ev.Serie(
+        "po", "Polster", "normal", "po", ("f1",), {"f1": t}, dauern={"f1": (10.0, 10.0, None)}, soll=("f1",), fehlende_tracks={"f1": frozenset({t[2]})},
+        kopie_art={"f1": "tracks"}, start_s={"f1": (0.0, 10.0, 20.0)}, original_tracks={"f1": ("01.mp3",)},
+    )
+    assert pointer.stueck_stand(kopie, "f1") == {
+        "fassung": "kopie", "stuecke_gueltig": 2, "stuecke_fehlend": 1, "erstes_fehlend": "k3.mp3", "original_lokal": True, "kopie_da": True,
+    }
+    voll = po(da=(0, 1, 2, 3))
+    assert pointer.stueck_stand(voll, "f1")["stuecke_fehlend"] == 0 and pointer.stueck_stand(voll, "f1")["erstes_fehlend"] is None
 
 
 def test_polster_wartet_zeile_auch_in_der_lauten_luecke():

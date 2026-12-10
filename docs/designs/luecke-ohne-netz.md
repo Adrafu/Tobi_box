@@ -125,6 +125,7 @@ Eine **vollständige** Folge endet wie heute. Ohne `serie.json` (leeres `soll`) 
 - **Wiederholung (GB-10):** Liegt der Tobie im stillen Warten und ist Netz da, startet der Takt das offene Ziel spätestens alle **5 min** neu (statt `intervall_s`). Ohne Netz nichts.
 - **`beschaeftigt` von `app`** (app.py:1247): Ziel bleibt offen (`merke`), damit die Wiederholung greift.
 - **Teilladen:** ohne Drosselung, solange `wartet_auf_ziel` oder `luecke_still`.
+- **Nachtrag 10.12. (P4-B5c): Nachlesen im stillen Warten.** Der Hauptteil eines Syncs meldet keine Dateien (`bei_datei_da` kommt nur aus der Ziel-Phase); ein Stück, das erst dort eintrifft, sähe der Kern sonst erst mit `SyncFertig`. Darum liest `app` im stillen Warten (`luecke_still`) bei laufendem Sync und erlaubtem Selbststart (nicht stumm, nicht Lernmodus, nicht `kein_selbststart`) die Zielserie des liegenden Tobies alle `LUECKE_NACHLESEN_S` (10 s) neu: derselbe Weg wie das Teilladen (`_teil_lauf`, `BibliothekGeladen`), Kern-Zweig 1 aus 4.2 startet dann von selbst. Kein Lesen ohne Sync, ohne stilles Warten, nach Abheben (kein liegendes Ziel mehr) oder solange ein Teilladen läuft oder jünger als 10 s ist. Keine Vertragsänderung.
 - **idle (T1):** `luecke_still` zählt als belegt, höchstens 30 min ab `luecke_still_seit`; danach normal (10 min ohne Wiedergabe, dann aus, nur ohne Strom). Der Zeiger ist gespeichert.
 - **Gehört:** Das stille Warten erzeugt keine Hörzeit (GH-15).
 
