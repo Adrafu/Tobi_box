@@ -1124,6 +1124,8 @@ class Sync:
         if not self._revision_gilt(sp, revision):
             raise _NeueRevision
         ok = await asyncio.to_thread(self._entferne, u)
+        if ok and u.art == "r" and u.folge is not None:
+            await asyncio.to_thread(self._teilfolge_weg, u.ordner, u.folge)  # Start mit Polster 6.3: der Eintrag in ``var/teilfolgen.json`` fällt mit dem Original weg
         if ok:
             self._geloescht += 1
             wall, zeit_ok = self._zeit()
@@ -1547,7 +1549,7 @@ class Sync:
         """Der Start einer Folge mit Box-Kopie ohne Z0 (``schneller-start.md`` 5.5, P22, P23, P37).
 
         Fall A (Folgen-Tobie ohne Lesezeichen): **ein** Aufruf holt ``serie.json``, ``stuecke.json`` und Stück 1. Fall B: Aufruf 1 holt ``serie.json`` und die ``stuecke.json``
-        aller ``kopien``-Folgen; Aufruf 2 holt Stück k und k+1 (k aus der gespeicherten Position, 5.6). Danach die nächsten Stücke einzeln, dann der Rest der Start-Folge.
+        aller ``kopien``-Folgen; Aufruf 2 holt Stück k und k+1 (k aus der gespeicherten Position im Original, 5.6; bei einer Ordner-Kopie aus ``quell_track`` und ``quell_start_s``, Start mit Polster 6.4). Danach die nächsten Stücke einzeln, dann der Rest der Start-Folge.
         Rückgabe ``(Grund eines weichen Endes oder None, aktive Kopien)``. Liegt danach keine gültige ``stuecke.json`` der Start-Folge vor (P37), kehrt sie ohne Start
         zurück: der alte Ablauf holt dann das Original."""
         po = _pat(o)
@@ -1579,7 +1581,7 @@ class Sync:
         st = aktiv[start]
         k = 0
         if not fall_a and start == ziel.lesezeichen_folge and ziel.lesezeichen_position_s is not None:
-            k, _pos = kp.stueck_am_zeiger(st.start_s, ziel.lesezeichen_track, ziel.lesezeichen_position_s)
+            k, _pos = st.start_stueck(ziel.lesezeichen_track, ziel.lesezeichen_position_s)  # ``Ziel`` trägt Original-Koordinaten (T3); bei ``tracks`` rechnet es über ``quell_track`` und ``quell_start_s``
 
         def stueck(i: int) -> tuple[str, int]:
             return f"{o}/{kp.kopie_pfad(start, st.stuecke[i].datei)}", st.stuecke[i].bytes
@@ -1758,6 +1760,19 @@ class Sync:
             with contextlib.suppress(OSError):
                 tmp.unlink()
 
+    def _teilfolge_weg(self, ordner: str, folge: str) -> None:
+        """Der Eintrag ``<ordner>/<folge>`` fällt aus ``var/teilfolgen.json`` (das Original wurde als ersetztes Original gelöscht). Ein Fehler ist nie tödlich. Blockierend."""
+        schluessel = f"{ordner}/{folge}"
+
+        def aendere(d: dict[str, list[str]]) -> Iterable[str]:
+            d.pop(schluessel, None)
+            return ()
+
+        try:
+            self._teilfolgen_pflegen(aendere)
+        except Exception as fehler:  # noqa: BLE001
+            logge("sync", "WARNING", "teilfolgen", "pflege_fehler", daten={"detail": repr(fehler)})
+
     def _teilfolgen_hauptteil(self, plan: Plan, quelle, lokal: dict[str, dict[str, int]]) -> None:
         """Nach der Quellen-Liste des Hauptteils (R2-4): für alle Ordner-Folgen im Plan mit fehlenden Tracks die Soll-Liste schreiben. Blockierend."""
         neu: dict[str, list[str]] = {}
@@ -1773,9 +1788,12 @@ class Sync:
                 praefixe.append(o + "/")
             else:
                 schluessel.update(f"{o}/{f}" for f in z.folgen)
+            aktiv = plan.kopie_aktiv.get(o, frozenset())
             for f, tracks in ordner_folgen.items():
                 if not z.ganz and f not in z.folgen:
                     continue
+                if f in aktiv and not any(f"{f}/{n}" in lok for n, _b in tracks):
+                    continue  # Start mit Polster 6.3: ``var/teilfolgen.json`` gilt nur für die Original-Fassung; ohne ein lokales Stück des Originals hat die Folge keine Soll-Liste. Ein halbes Original behält sie, bis ``r`` es löscht
                 if any(f"{f}/{n}" not in lok for n, _b in tracks):
                     neu[f"{o}/{f}"] = [n for n, _b in tracks]
 

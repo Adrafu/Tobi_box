@@ -104,3 +104,16 @@ def test_vierstellige_namen_ab_1000(tmp_path):
     assert tk.pruefe_stuecke(doc) == []
     doc["stuecke"][5]["datei"] = "006.mp3"
     assert any("datei" in f for f in tk.pruefe_stuecke(doc))
+
+
+def test_tracks_pruefung_kennt_die_sortierung_von_quelle_tracks():
+    """CP-3: wie ``parse_stuecke`` der Box: ``quelle.tracks`` muss natürlich sortiert sein."""
+    from test_kopie_tracks import doc as tracks_doc
+
+    d = tracks_doc()
+    assert tk.pruefe_stuecke(d) == []
+    d["quelle"]["tracks"].reverse()
+    assert any("sortiert" in f for f in tk.pruefe_stuecke(d))
+    d2 = tracks_doc()
+    d2["quelle"]["tracks"][0]["datei"], d2["quelle"]["tracks"][1]["datei"] = "10 b.mp3", "9 a.mp3"  # 10 vor 9: nicht natürlich
+    assert any("sortiert" in f for f in tk.pruefe_stuecke(d2))

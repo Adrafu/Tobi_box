@@ -589,7 +589,7 @@ class Ha:
 
     def _zusatz(self) -> dict[str, Any]:
         """Zusatzfelder des Status: „Gehört“ (Stufe B) und Auswahl je Box (``speicher_gesamt_mb``, ``auswahl``, ``mqtt-v1.md`` 3.3)."""
-        d: dict[str, Any] = {"box_faehig": ["boxkopie"]}  # Schneller Start (P41): immer, unabhängig von „Gehört“
+        d: dict[str, Any] = {"box_faehig": ["boxkopie", "boxkopie_tracks"]}  # Schneller Start (P41): immer, unabhängig von „Gehört“; Start mit Polster 6.6: auch Ordner-Folgen
         if self.gehoert is not None:
             d.update(self.gehoert_status())
         if self.auswahl is not None:
@@ -606,7 +606,7 @@ class Ha:
         """Die Felder des Status für „Gehört“ (mqtt-v1 3.3): Fähigkeit, Handshake, verworfene Zeilen."""
         if self.gehoert is None:
             return {}
-        return {"box_faehig": ["gehoert", "boxkopie"], "gehoert_wartet": self._gehoert_wartet, "gehoert_verworfen": self.gehoert.verworfen}
+        return {"box_faehig": ["gehoert", "boxkopie", "boxkopie_tracks"], "gehoert_wartet": self._gehoert_wartet, "gehoert_verworfen": self.gehoert.verworfen}
 
     def _discovery_senden(self) -> None:
         d = self.status.als_dict(self.uhr.jetzt(), self._serien(), None)

@@ -140,25 +140,78 @@ def lesezeichen(serie: Serie, art: Art, folge: str | None, zeiger: Zeiger | None
     return datei, track
 
 
-def uebertrage_zeiger(serie: Serie, zeiger: Zeiger) -> Zeiger:
-    """Übertrag und Rückweg (``schneller-start.md`` 5.6, P36, P48): rechnet die **gespeicherte** Position (ohne Rücksprung) in die Fassung der Folge um.
+def _quell(serie: Serie, datei: str) -> tuple[Sequence[int], Sequence[float]]:
+    """``quell_track`` und ``quell_start_s`` je Stück der Folge; fehlen sie (Einzeldatei, ältere Bibliothek), gilt ``quell_track = 0`` und ``quell_start_s = start_s`` (``data-model.md`` 5)."""
+    qt = serie.quell_track.get(datei)
+    qs = serie.quell_start_s.get(datei)
+    if qt and qs:
+        return qt, qs
+    ss = serie.start_s.get(datei) or ()
+    return (0,) * len(ss), ss
 
-    Hat die Folge einen Eintrag in ``kopie_art`` (Stücke) und zeigt der Zeiger auf Track 0 mit einer Position ab ``start_s`` von Stück 2: Stück k und Position darin.
-    Hat sie keinen (Original) und zeigt der Zeiger auf Stück k > 0 bei einem einzelnen Track: Position = ``start_s[k]`` + Position im Stück; ohne ``start_s`` von vorn.
+
+def uebertrag_grenze(serie: Serie, datei: str, track: int) -> str | None:
+    """Start mit Polster 6.4 (Grenzen beim Laden): Lässt sich ein gespeicherter Zeiger auf Track ``track`` (im Original) nicht in die Kopie (``kopie_art = tracks``) übertragen?
+
+    ``track_ausserhalb``: ``track`` >= Anzahl der ``quell_tracks``. ``name_weicht_ab``: Das Original ist lokal (``original_tracks``) und sein Name an dieser Stelle weicht von
+    ``quell_tracks[track]`` ab. Sonst (auch bei jeder anderen Fassung) ``None``."""
+    if serie.kopie_art.get(datei) != "tracks":
+        return None
+    namen = serie.quell_tracks.get(datei, ())
+    if track < 0 or track >= len(namen):
+        return "track_ausserhalb"
+    orig = serie.original_tracks.get(datei, ())
+    if track < len(orig) and orig[track] != namen[track]:
+        return "name_weicht_ab"  # hinter der (halben) Liste des Originals lässt sich der Name nicht prüfen: kein Befund
+    return None
+
+
+def uebertrage_zeiger(serie: Serie, zeiger: Zeiger) -> Zeiger:
+    """Übertrag (``schneller-start.md`` 5.6, P36; ``start-polster.md`` 6.4, T3): rechnet den **gespeicherten** Zeiger (Position im Original, ohne Rücksprung) in die Fassung der Folge um.
+
+    Gespeichert wird immer im Original (Track und Position im Original). Hat die Folge einen Eintrag in ``kopie_art`` (Stücke): Stück k und Position darin.
+    ``tracks``: k = das letzte Stück mit ``quell_track`` = Track und ``quell_start_s`` <= Position; ein Track außerhalb von ``quell_tracks`` oder ein abweichender Name des lokalen
+    Originals (``uebertrag_grenze``) lässt die Folge von vorn beginnen. Einzeldatei (``kapitel``, ``abschnitte``): wie bisher (Track 0 und Position ab ``start_s`` von Stück 2;
+    ein alter Zeiger in Stück-Koordinaten bleibt, P48).
+    Hat sie keinen Eintrag (Original) und zeigt ein alter Zeiger auf Stück k > 0 bei einem einzelnen Track: Position = ``start_s[k]`` + Position im Stück (nur Lesen alter Zeiger); ohne ``start_s`` von vorn.
     Sonst unverändert. Zähler und Zeitstempel bleiben."""
     datei = zeiger.datei
     art = serie.kopie_art.get(datei)
     start_s = serie.start_s.get(datei) or ()
+    if art == "tracks":
+        if uebertrag_grenze(serie, datei, zeiger.track) is not None:
+            return replace(zeiger, track=0, position_s=0.0)
+        qt, qs = _quell(serie, datei)
+        r = kp.stueck_im_original(qt, qs, zeiger.track, zeiger.position_s)
+        return replace(zeiger, track=r[0], position_s=r[1]) if r is not None else replace(zeiger, track=0, position_s=0.0)
     if art is not None:
         if start_s and zeiger.track == 0 and len(start_s) >= 2 and zeiger.position_s >= start_s[1]:
             k, pos = kp.stueck_am_zeiger(start_s, 0, zeiger.position_s)
             return replace(zeiger, track=k, position_s=pos)
         return zeiger
-    if zeiger.track > 0 and datei in serie.folgen and len(tracks_von(serie, datei)) == 1:
+    if zeiger.track > 0 and datei in serie.folgen and len(tracks_von(serie, datei)) == 1 and not serie.quell_tracks.get(datei):
         if zeiger.track < len(start_s):
             return replace(zeiger, track=0, position_s=start_s[zeiger.track] + zeiger.position_s)
         return replace(zeiger, track=0, position_s=0.0)
     return zeiger
+
+
+def in_fassung(serie: Serie, datei: str, track: int, position_s: float) -> tuple[int, float]:
+    """(Track, Position) im Original -> (Track, Position) in der Fassung der Folge (``uebertrage_zeiger``, ohne Rücksprung)."""
+    z = uebertrage_zeiger(serie, Zeiger("serie", serie.id, datei, None, track, position_s, 0))
+    return z.track, z.position_s
+
+
+def im_original(serie: Serie, datei: str, track: int, position_s: float) -> tuple[int, float]:
+    """Rückweg beim Speichern (``start-polster.md`` 6.4, T3): (Track, Position) in der Fassung der Folge -> (Track, Position) im Original.
+
+    Spielt das Original (kein Eintrag in ``kopie_art``), ist es dasselbe. Stück k, Position q wird zu (``quell_track[k]``, ``quell_start_s[k]`` + q); liegt k außerhalb der
+    Stücke, beginnt die Folge von vorn (Track 0, Position 0)."""
+    if serie.kopie_art.get(datei) is None:
+        return track, position_s
+    qt, qs = _quell(serie, datei)
+    r = kp.original_im_stueck(qt, qs, track, position_s)
+    return r if r is not None else (0, 0.0)
 
 
 def polster_s(serie: Serie, folge: str, track: int, position_s: float) -> float:
@@ -292,8 +345,8 @@ def weiter(serie: Serie, art: Art, datei: str, index: int, track: int, geholt: b
     tracks = tracks_von(serie, datei)
     kart = serie.kopie_art.get(datei)
     nxt_t = track + 1
-    if kart == "kapitel":
-        nxt_t = _naechstes_kapitel(serie, datei, track)  # 6: „vor“ springt über alle Teile des Kapitels
+    if kart in ("kapitel", "tracks"):
+        nxt_t = _naechstes_kapitel(serie, datei, track)  # 6: „vor“ springt über alle Teile des Kapitels (bei ``tracks`` über alle Stücke des Quell-Tracks, ``kapitel_nr = quell_track + 1``)
     if kart == "abschnitte" and not abschnitte_sichtbar(serie, art):
         nxt_t = len(tracks)  # Abschnitte sind unsichtbar: „vor“ ist die nächste Folge
     if nxt_t < len(tracks):
@@ -355,7 +408,7 @@ def zurueck(
     Folge aus Stücken (``serie.kopie_art``, 6): ``kapitel`` rechnet je Kapitel (Position ab Kapitelanfang über alle Teile); ``abschnitte`` sichtbar: nach einem
     automatischen Wechsel (``abschnitt_auto``) gilt der Abschnitt von vorn, sonst wie oben; ``abschnitte`` unsichtbar: die ganze Folge von vorn."""
     kart = serie.kopie_art.get(datei) if serie is not None else None
-    if serie is not None and kart == "kapitel":
+    if serie is not None and kart in ("kapitel", "tracks"):  # ``tracks``: ein Quell-Track ist ein Kapitel (Start mit Polster 6.5)
         nummern = _kapitel_nummern(serie, datei)
         anfang = _kapitel_anfang(nummern, track)
         dauern = serie.dauern.get(datei, ())

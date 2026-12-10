@@ -501,6 +501,7 @@ def rechne_plan(
     ``ohne_seit``: ``ordner/folge`` -> Wanduhr, seit der die Folge nicht mehr in ``kopien`` steht (``stand.ohne_kopie_seit``); ``wall``: jetzt, **nur bei
     sicherer Uhr** (``None``: die 24 Stunden laufen nicht ab, P53)."""
     fest = set(fest)
+    kopien_gegeben = kopien_lokal is not None
     kopien_lokal = kopien_lokal or {}
     plan = Plan()
     # 1. Quelle je Eintrag
@@ -508,6 +509,19 @@ def rechne_plan(
     for e in auswahl.eintraege:
         if e.ordner not in q_je_ordner:
             q_je_ordner[e.ordner] = quelle.ordner_dateien(e.ordner)
+    # Start mit Polster (CP-2, GH-4): Eine ``stuecke.json``, die lokal liegt, mit der Quelle gleich groß ist und trotzdem nicht gültig gelesen wurde (unbekannte ``kopie_art`` oder kaputt),
+    # macht die Folge nicht zur aktiven Kopie: Der Filter sperrt dann das Original nicht, und es wird geholt. Nur mit ``kopien_lokal`` vom Aufrufer.
+    if kopien_gegeben:
+        for o, q in q_je_ordner.items():
+            if q is None:
+                continue
+            dat = lokal.get(o, {})
+            schlecht = {
+                k for k, b in q.items()
+                if k.startswith(kp.KOPIE_ORDNER + "/") and k.count("/") == 2 and k.endswith("/" + kp.STUECKE_NAME) and dat.get(k) == b and k.split("/")[1] not in kopien_lokal.get(o, {})
+            }
+            if schlecht:
+                q_je_ordner[o] = {k: b for k, b in q.items() if k not in schlecht}
     # 2. nicht gefunden (GB-9): der Eintrag kommt nicht in den Filter, zählt nicht und schützt seine lokale Kopie
     # AW3-Annahme: ``nicht_gefunden`` zählt weder zu ``weggelassen_anzahl`` noch zu ``fehlt_mb`` (eigener Zähler ``nicht_gefunden_anzahl``). Fehlt nur ein Teil eines
     # Folgen-Ziels, zählt der Eintrag dort mit und wird für den Rest trotzdem geholt.
@@ -706,12 +720,12 @@ def _kopie_einheiten(
         q = q_je_ordner.get(o)
         if not dat or q is None:
             continue
-        # r: das Original einer Folge mit Kopie, sobald die Kopie lokal vollständig ist; nur eine Original-Datei (CB-9), nie einen Ordner
+        # r: das Original einer Folge mit Kopie, sobald die Kopie lokal vollständig ist; eine Original-Datei oder (Start mit Polster 6.6, GB-11, hebt CB-9 auf) der Ordner einer Ordner-Folge
         for f in sorted(plan.kopie_aktiv.get(o, ())):
             if (o, f) in plan.geschuetzt_folgen or not kopie_fertig(o, f, q):
                 continue
-            if f not in dat or any(r.startswith(f + "/") for r in dat):
-                continue
+            if not any(_passt_zu_folge(r, f) for r in dat):
+                continue  # kein lokales Original
             gross = _original_bytes(dat, f)
             if gross > 0:
                 r_liste.append(Einheit(o, f, gross, "r", spaet))

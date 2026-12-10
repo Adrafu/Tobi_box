@@ -193,11 +193,20 @@ def test_k_nur_bei_vollstaendigem_lokalem_original():
     assert not [u for u in p.loeschliste if u.art == "k"] and f"x/{F}" not in p.kopie_wartet
 
 
-def test_r_nie_bei_einem_ordner_als_original():
-    """CB-9: ``r`` ersetzt nur eine Original-Datei."""
+def test_r_gilt_auch_bei_einem_ordner_als_original():
+    """Start mit Polster 6.6 (GB-11, hebt CB-9 auf): ``r`` ersetzt auch den Ordner einer Ordner-Folge; die Einheit ist der Ordner ``<serie>/<folge>``."""
     lokal = {k: v for k, v in dateien(original=False).items()}
     lokal[f"{F}/01.mp3"] = 600
-    q = a.QuellInfo({**{f"x/{k}": v for k, v in dateien(original=False).items()}, f"x/{F}/01.mp3": 600}, frozenset({"x"}))
+    lokal[f"{F}/02.mp3"] = 400
+    q = a.QuellInfo({**{f"x/{k}": v for k, v in dateien(original=False).items()}, f"x/{F}/01.mp3": 600, f"x/{F}/02.mp3": 400}, frozenset({"x"}))
+    p = plan([eintrag(folgen=[F], kopien=[F])], lokal, q)
+    r = [u for u in p.loeschliste if u.art == "r"]
+    assert [(u.ordner, u.folge, u.bytes, u.name) for u in r] == [("x", F, 1000, f"x/{F}")]  # alle Dateien der Folge, ``.box/`` nicht
+
+
+def test_r_nicht_ohne_lokales_original_bei_einem_ordner():
+    lokal = dateien(original=False)
+    q = a.QuellInfo({**{f"x/{k}": v for k, v in lokal.items()}, f"x/{F}/01.mp3": 600}, frozenset({"x"}))
     p = plan([eintrag(folgen=[F], kopien=[F])], lokal, q)
     assert not [u for u in p.loeschliste if u.art == "r"]
 
@@ -261,3 +270,22 @@ def test_bedarf_ohne_den_weggelassenen_eintrag_mit_kopien():
     # nur die genommenen Einträge zählen: Eintrag 2 braucht das Original, die ganze Serie passt nicht in 50 Byte
     assert 2 in [e.position for e in pl.weggelassen]
     assert pl.fehlt_bytes >= 1000
+
+
+def test_ungueltige_lokale_stuecke_json_macht_die_folge_nicht_aktiv_das_original_wird_geholt():
+    """CP-2 (GH-4): ``stuecke.json`` liegt lokal, ist gleich groß wie die Quelle, wurde aber nicht gültig gelesen (zum Beispiel unbekannte ``kopie_art``)."""
+    lokal = dateien(original=False)
+    pl = a.rechne_plan(parse([eintrag(folgen=[F], kopien=[F])]), quelle(), {"x": lokal}, 10**9, 0, (), kopien_lokal={"x": {}})
+    assert not pl.kopie_aktiv
+    assert ("x", F) in pl.dateien  # das Original kommt in den Plan
+
+
+def test_gueltige_lokale_stuecke_json_bleibt_aktiv():
+    pl = plan([eintrag(folgen=[F], kopien=[F])], dateien(original=False))
+    assert pl.kopie_aktiv == {"x": frozenset({F})}
+
+
+def test_stuecke_json_noch_nicht_lokal_bleibt_aktiv():
+    lokal = {k: v for k, v in dateien(original=False).items() if not k.endswith("stuecke.json")}
+    pl = a.rechne_plan(parse([eintrag(folgen=[F], kopien=[F])]), quelle(), {"x": lokal}, 10**9, 0, (), kopien_lokal={"x": {}})
+    assert pl.kopie_aktiv == {"x": frozenset({F})}

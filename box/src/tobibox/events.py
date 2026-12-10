@@ -57,11 +57,21 @@ class Serie:
     fehlende_tracks: Mapping[str, frozenset[str]] = field(default_factory=dict)
     #: Schneller Start (``schneller-start.md`` 5.3, 6; ``core-interface.md`` 3.8, P46, P48): je Folge die Art der Box-Kopie. **Allein dieser Eintrag sagt, welche Fassung gilt:**
     #: Hat die Folge einen Eintrag, ist ``tracks[folge]`` die Liste der Stücke (Pfade ``.box/<folge>/<datei>``); ohne Eintrag spielt sie als Original (oder Ordner).
-    kopie_art: Mapping[str, Literal["kapitel", "abschnitte"]] = field(default_factory=dict)
+    kopie_art: Mapping[str, Literal["kapitel", "abschnitte", "tracks"]] = field(default_factory=dict)
     #: ``start_s`` je Stück (parallel zu den Stücken aus ``stuecke.json``) für **jede** Folge mit lokaler gültiger ``stuecke.json``, auch wenn gerade das Original spielt
     start_s: Mapping[str, tuple[float, ...]] = field(default_factory=dict)
     #: Kapitelnummer je Stück, nur bei ``kopie_art[folge] == "kapitel"``
     kapitel_nr: Mapping[str, tuple[int, ...]] = field(default_factory=dict)
+    #: Start mit Polster (``start-polster.md`` 6.3, ``core-interface.md`` 3.8): Namen der Tracks des Originals (``quelle.tracks``), der Index ist ``quell_track``; nur bei ``kopie_art = tracks``
+    #: (für jede Folge mit lokaler gültiger ``stuecke.json`` dieser Art, auch wenn das Original gilt)
+    quell_tracks: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+    #: je Stück der Quell-Track (Index in ``quell_tracks``) und die Position darin, parallel zu den Stücken; wie ``start_s`` für **jede** Folge mit lokaler gültiger ``stuecke.json``
+    #: (bei einer Einzeldatei 0 und ``start_s``). Fehlen die Einträge, gilt ``quell_track = 0`` und ``quell_start_s = start_s``.
+    quell_track: Mapping[str, tuple[int, ...]] = field(default_factory=dict)
+    quell_start_s: Mapping[str, tuple[float, ...]] = field(default_factory=dict)
+    #: Dateinamen der Tracks des **lokalen Originals** einer Ordner-Folge, die als Kopie (``kopie_art = tracks``) gilt; leer, wenn das Original lokal fehlt oder die Kopie nicht gilt.
+    #: Offener Punkt P3: zusätzliches Feld, nicht im Vertrag 3.8; die Prüfung „Name weicht ab“ (6.4, Grenzen) braucht es.
+    original_tracks: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
 
     @property
     def fehlend(self) -> tuple[str, ...]:

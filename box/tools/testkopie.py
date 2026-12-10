@@ -22,6 +22,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -52,6 +53,16 @@ def stuecke_json(
     return {"v": 1, "kopie_art": kopie_art, "quelle": quelle, "kbit": kbit, "stuecke": stuecke}
 
 
+def _natuerlicher_schluessel(name: str) -> tuple:
+    """Dieselbe Regel wie ``tobibox.kopie.natuerlicher_schluessel`` (data-model.md 5): Ziffernblöcke als Zahl vor Textblöcken, Text ohne Groß-/Kleinschreibung, dann die Bytes."""
+    teile = []
+    for t in re.split(r"([0-9]+)", name):
+        if t == "":
+            continue
+        teile.append((0, int(t)) if t[0] in "0123456789" and t.isascii() else (1, t.casefold()))
+    return (tuple(teile), name.encode("utf-8", "surrogateescape"))
+
+
 def pruefe_stuecke(doc: Any) -> list[str]:
     """Prüft ``stuecke.json`` nach 3.1. Gibt die Fehler zurück (leer = gültig)."""
     f: list[str] = []
@@ -60,11 +71,24 @@ def pruefe_stuecke(doc: Any) -> list[str]:
     if doc.get("v") != 1:
         f.append("v")
     art = doc.get("kopie_art")
-    if art not in ("kapitel", "abschnitte"):
+    if art not in ("kapitel", "abschnitte", "tracks"):
         f.append("kopie_art")
     q = doc.get("quelle")
     if not (isinstance(q, dict) and isinstance(q.get("bytes"), int) and isinstance(q.get("mtime_ns"), int) and isinstance(q.get("dauer_s"), (int, float))):
         f.append("quelle")
+    qtracks: list[Any] = []
+    if art == "tracks" and isinstance(q, dict):  # Start mit Polster 6.2: ``quelle.tracks``, je Track datei, bytes, mtime_ns, dauer_s
+        qtracks = q.get("tracks") if isinstance(q.get("tracks"), list) else []
+        if not qtracks or not all(
+            isinstance(t, dict) and isinstance(t.get("datei"), str) and isinstance(t.get("bytes"), int) and isinstance(t.get("mtime_ns"), int)
+            and isinstance(t.get("dauer_s"), (int, float)) for t in qtracks
+        ):
+            f.append("quelle.tracks")
+            qtracks = []
+        else:
+            namen = [_natuerlicher_schluessel(t["datei"]) for t in qtracks]
+            if any(a > b for a, b in zip(namen, namen[1:])):
+                f.append("quelle.tracks: nicht natürlich sortiert")
     kb = doc.get("kbit")
     if not (kb is None or (isinstance(kb, int) and not isinstance(kb, bool) and kb > 0)):
         f.append("kbit")
@@ -104,6 +128,26 @@ def pruefe_stuecke(doc: Any) -> list[str]:
                 letzte_nr = nr
         elif "kapitel" in s:
             f.append(f"stueck {i}: kapitel nur bei kopie_art kapitel")
+        if art == "tracks" and qtracks:
+            qt, qs = s.get("quell_track"), s.get("quell_start_s")
+            vor_s = st[i - 2] if i > 1 and isinstance(st[i - 2], dict) else {}
+            if not isinstance(qt, int) or isinstance(qt, bool) or not 0 <= qt < len(qtracks) or not isinstance(qs, (int, float)):
+                f.append(f"stueck {i}: quell_track oder quell_start_s")
+            elif i == 1:
+                if qt != 0 or qs != 0:
+                    f.append("stueck 1: quell_track und quell_start_s müssen 0 sein")
+            elif qt == vor_s.get("quell_track"):
+                if not isinstance(vor_s.get("quell_start_s"), (int, float)) or abs(qs - (vor_s["quell_start_s"] + vor_s.get("dauer_s", 0))) > START_TOLERANZ_S:
+                    f.append(f"stueck {i}: quell_start_s")
+            elif qt != vor_s.get("quell_track", -1) + 1 or qs != 0:
+                f.append(f"stueck {i}: quell_track")  # steigt nie, lässt keinen Track aus, beginnt bei 0
+    if art == "tracks" and qtracks and not f:
+        summe = [0.0] * len(qtracks)
+        for s in st:
+            summe[s["quell_track"]] += s["dauer_s"]
+        if st[-1]["quell_track"] != len(qtracks) - 1:
+            f.append("ein Quell-Track ohne Stück")
+        f += [f"quell_track {i}: Dauer weicht ab" for i, t in enumerate(qtracks) if abs(summe[i] - t["dauer_s"]) > 2.0]
     return f
 
 

@@ -59,32 +59,12 @@ def logge(*args: Any, **kwargs: Any) -> None:
     if not _LEISE.get():
         _logge(*args, **kwargs)
 
-_ZIFFERN = re.compile(r"([0-9]+)")
-
-
 # --------------------------------------------------------------------------
 # Natürliche Sortierung (data-model.md, Abschnitt 5)
 # --------------------------------------------------------------------------
 
 
-def natuerlicher_schluessel(name: str) -> tuple:
-    """Sortierschlüssel nach der Regel des Datenmodells.
-
-    Abschnitte: Ziffernblöcke (ASCII ``0``-``9``) sind kleiner als Textblöcke;
-    Ziffernblöcke zählen als Zahl, Textblöcke ohne Groß-/Kleinschreibung
-    (``casefold``) nach Codepunkten; kürzere Abschnittsfolge zuerst; bei
-    Gleichstand entscheidet der rohe UTF-8-Byte-String (ungültige Bytes im
-    Dateinamen bleiben über ``surrogateescape`` erhalten).
-    """
-    abschnitte: list[tuple[int, Any]] = []
-    for teil in _ZIFFERN.split(name):
-        if teil == "":
-            continue
-        if teil[0] in "0123456789" and teil.isascii():
-            abschnitte.append((0, int(teil)))
-        else:
-            abschnitte.append((1, teil.casefold()))
-    return (tuple(abschnitte), name.encode("utf-8", "surrogateescape"))
+natuerlicher_schluessel = kp.natuerlicher_schluessel  # steht in ``kopie`` (dort braucht ``parse_stuecke`` ihn für die Sortierung von ``quelle.tracks``); hier der alte Name
 
 
 def sortiere_natuerlich(namen: list[str]) -> list[str]:
@@ -402,18 +382,31 @@ def _serie_aus_ordner(
     start_s: dict[str, tuple[float, ...]] = {}
     kapitel_nr: dict[str, tuple[int, ...]] = {}
     kopie_dauern: dict[str, tuple[float | None, ...]] = {}
+    quell_tracks: dict[str, tuple[str, ...]] = {}
+    quell_track: dict[str, tuple[int, ...]] = {}
+    quell_start_s: dict[str, tuple[float, ...]] = {}
+    original_tracks: dict[str, tuple[str, ...]] = {}
     box_namen = _box_namen(ordner)
     for f in sj.folgen:
         if f in gesehen:
             continue
         gesehen.add(f)
-        st = kp.lies_stuecke(ordner / kp.KOPIE_ORDNER / f / kp.STUECKE_NAME) if (f in box_namen and f not in ordner_tracks) else None
+        st = kp.lies_stuecke(ordner / kp.KOPIE_ORDNER / f / kp.STUECKE_NAME) if f in box_namen else None
+        if st is not None and ((st.kopie_art == "tracks" and f in dateien) or (st.kopie_art != "tracks" and f in ordner_tracks)):
+            st = None  # ``tracks`` gehört zu einer Ordner-Folge, die übrigen Arten zu einer Einzeldatei
         if st is not None:
             start_s[f] = st.start_s  # P48: für jede Folge mit lokaler gültiger ``stuecke.json``, auch wenn das Original gilt
+            quell_track[f] = st.quell_track  # Start mit Polster 6.3: für den Übertrag, den Rückweg beim Speichern und die Knöpfe
+            quell_start_s[f] = st.quell_start_s
+            if st.kopie_art == "tracks":
+                quell_tracks[f] = st.quell_tracks
             if f in (kopien or ()):
                 kdat = _kopie_dateien(ordner, f)
                 fehl = frozenset(kp.fehlende_stuecke(f, st, kdat))
-                if not fehl or f not in dateien:  # vollständig, oder das Original fehlt lokal (Teilfolge)
+                # 6.3 (GB-10): Das Original einer Ordner-Folge ist lokal, wenn mindestens ein Track da ist (ein leerer Rumpf zählt nicht). Die Kopie gilt, wenn sie
+                # vollständig ist **oder** das Original nicht lokal ist (dann ist sie eine Teilfolge); sonst gilt das Original.
+                original_lokal = f in dateien or bool(ordner_tracks.get(f))
+                if not fehl or not original_lokal:
                     if len(fehl) >= len(st.stuecke):
                         fehlend.append(f)  # kein einziges Stück da: wie eine fehlende Folge
                         continue
@@ -423,8 +416,11 @@ def _serie_aus_ordner(
                         fehlende_tracks[f] = fehl
                     kopie_art[f] = st.kopie_art
                     kopie_dauern[f] = st.dauern
-                    if st.kopie_art == "kapitel":
+                    if st.kopie_art in ("kapitel", "tracks"):
                         kapitel_nr[f] = st.kapitel_nr
+                    ft = folge_tracks(f) if st.kopie_art == "tracks" and ordner_tracks.get(f) else None
+                    if ft is not None:  # die Soll-Liste des Originals (bei einem halben Original aus ``teilfolgen.json``), so wie sie als ``tracks`` gälte
+                        original_tracks[f] = tuple(t.rsplit("/", 1)[-1] for t in ft[0])
                     continue
         if f in dateien:
             folgen_l.append(f)
@@ -458,7 +454,7 @@ def _serie_aus_ordner(
     return ev.Serie(
         # Ohne Überraschung (04.12., P7): ``typ = "ueberraschung"`` (alte Serie bis zum Löschen, Ü3) wird wie ``normal`` gelesen
         sj.id, sj.name, "normal" if sj.typ == "ueberraschung" else sj.typ, rel, tuple(folgen_l), tracks, dauern,
-        soll, fehlende_tracks, kopie_art, start_s, kapitel_nr,  # type: ignore[arg-type]
+        soll, fehlende_tracks, kopie_art, start_s, kapitel_nr, quell_tracks, quell_track, quell_start_s, original_tracks,  # type: ignore[arg-type]
     ), sj.angelegt_am  # type: ignore[arg-type]
 
 

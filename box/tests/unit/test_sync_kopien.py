@@ -383,3 +383,125 @@ async def test_r_wartet_auf_den_naechsten_lauf_wenn_die_bibliothek_gerade_laedt(
     await lauf(sy2)
     fertig(aus2)
     assert not (d.box / "reihe" / FOLGE).exists()
+
+
+# --- Ordner-Kopie (Start mit Polster 6.2 bis 6.6, P3) ------------------------------------------------------------------
+
+ORDNER = "Hoerspiel"
+OTRACKS = ("01 Teil 1.mp3", "02 Teil 2.mp3", "03 Teil 3.mp3")
+# Track 0 (720 s): Stücke 1 bis 3, Track 1 (600 s): Stücke 4 und 5, Track 2 (100 s): Stück 6
+O_DAUER = (120.0, 300.0, 300.0, 300.0, 300.0, 100.0)
+O_QT = (0, 0, 0, 1, 1, 2)
+O_QS = (0.0, 120.0, 420.0, 0.0, 300.0, 0.0)
+O_START = (0.0, 120.0, 420.0, 720.0, 1020.0, 1320.0)
+SERIE_JSON_O = {**SERIE_JSON, "folgen": [ORDNER, "Zwei.mp3"]}
+
+
+def ordner_doc(groesse=100):
+    return {
+        "v": 1, "kopie_art": "tracks",
+        "quelle": {"bytes": 12000, "mtime_ns": 5, "dauer_s": 1420.0, "tracks": [
+            {"datei": n, "bytes": 4000, "mtime_ns": 5, "dauer_s": q} for n, q in zip(OTRACKS, (720.0, 600.0, 100.0))]},
+        "kbit": 128,
+        "stuecke": [
+            {"datei": f"{i:03d}.mp3", "start_s": O_START[i - 1], "dauer_s": O_DAUER[i - 1], "bytes": groesse, "titel": None, "quell_track": O_QT[i - 1], "quell_start_s": O_QS[i - 1]}
+            for i in range(1, 7)
+        ],
+    }
+
+
+def nas_ordner(d, *, original=True):
+    """Serie auf dem NAS mit einer Ordner-Folge ``Hoerspiel`` (drei Tracks) und ihrer Ordner-Kopie (sechs Stücke)."""
+    q = d.quelle / "reihe"
+    schreibe(q / "serie.json", json.dumps(SERIE_JSON_O))
+    schreibe(q / "Zwei.mp3", b"z" * 4000)
+    if original:
+        for n in OTRACKS:
+            schreibe(q / ORDNER / n, b"o" * 4000)
+    st = ordner_doc()
+    assert kp.parse_stuecke(st) is not None
+    schreibe(q / ".box" / ORDNER / "stuecke.json", json.dumps(st))
+    for i in range(1, 7):
+        schreibe(q / ".box" / ORDNER / f"{i:03d}.mp3", b"s" * 100)
+
+
+async def test_ordner_hauptlauf_holt_die_kopie_und_nicht_den_original_ordner(rsync_daemon):
+    d = rsync_daemon
+    nas_ordner(d)
+    sy, aus, sp = baue_auswahl(d, [eintrag(kopien=[ORDNER])])
+    await lauf(sy)
+    fertig(aus)
+    da = dateien(d.box)
+    assert {f"reihe/.box/{ORDNER}/{n}" for n in ("stuecke.json", "001.mp3", "006.mp3")} <= da
+    assert not any(p.startswith(f"reihe/{ORDNER}/") for p in da) and "reihe/Zwei.mp3" in da
+    assert not (sy._teilfolgen_pfad.exists() and ORDNER in sy._teilfolgen_pfad.read_text())  # ``teilfolgen.json`` gilt nur für das Original (6.3)
+
+
+async def test_ordner_ziel_phase_fall_a_stueck_1_ohne_z0(rsync_daemon):
+    d = rsync_daemon
+    nas_ordner(d)
+    w = baue_ziel(d, [eintrag(kopien=[ORDNER], folgen=[ORDNER])], fertig=False)
+    aufrufe = spion_rsync(w, d)
+    await lauf_ziel(w, ziel=ev.Ziel("id-reihe", ordner="reihe", folge=ORDNER))
+    assert w.enden and w.enden[-1][1] is None
+    assert not aufrufe[0]["liste"] and {f"reihe/.box/{ORDNER}/stuecke.json", f"reihe/.box/{ORDNER}/001.mp3"} <= aufrufe[0]["neu"]
+    assert w.da_alle[0] == f"reihe/.box/{ORDNER}/001.mp3"
+    assert not any(p.startswith(f"reihe/{ORDNER}/") for p in dateien(d.box))
+
+
+async def test_ordner_ziel_phase_fall_b_holt_das_stueck_zum_zeiger_im_original(rsync_daemon):
+    """T3: ``Ziel`` trägt Track 1 und Position 350 s im Original; ``_ziel_kopie_start`` rechnet Stück 5 (Track 1 ab 300 s) aus und holt 5 und 6."""
+    d = rsync_daemon
+    nas_ordner(d)
+    w = baue_ziel(d, [eintrag(kopien=[ORDNER])], fertig=False)
+    aufrufe = spion_rsync(w, d)
+    ziel = ev.Ziel("id-reihe", ordner="reihe", folge=None, lesezeichen_folge=ORDNER, lesezeichen_track=1, lesezeichen_position_s=350.0)
+    await lauf_ziel(w, ziel=ziel)
+    assert w.enden and w.enden[-1][1] is None
+    a1, a2 = aufrufe[0], aufrufe[1]
+    assert f"reihe/.box/{ORDNER}/stuecke.json" in a1["neu"] and not any(p.endswith(".mp3") and "/.box/" in p and p.rsplit("/", 1)[1][:3].isdigit() for p in a1["neu"])
+    assert a2["neu"] == {f"reihe/.box/{ORDNER}/005.mp3", f"reihe/.box/{ORDNER}/006.mp3"}
+    assert w.da_alle[0] == f"reihe/.box/{ORDNER}/005.mp3"
+
+
+def _box_mit_ordner_original(d, anzahl=3):
+    schreibe(d.box / "reihe" / "serie.json", json.dumps(SERIE_JSON_O))
+    schreibe(d.box / "reihe" / "Zwei.mp3", b"z" * 4000)
+    for n in OTRACKS[:anzahl]:
+        schreibe(d.box / "reihe" / ORDNER / n, b"o" * 4000)
+
+
+async def test_r_ersetzt_den_original_ordner_und_der_teilfolgen_eintrag_faellt_weg(rsync_daemon):
+    """Ein halbes Original (zwei von drei Tracks) behält seine Soll-Liste in ``var/teilfolgen.json``, bis ``r`` es löscht; dann fällt der Eintrag mit weg (6.3)."""
+    d = rsync_daemon
+    nas_ordner(d)
+    _box_mit_ordner_original(d, anzahl=2)
+    wall = 1_800_000_000.0
+    sy, aus, sp = baue_auswahl(d, [eintrag(kopien=[ORDNER])], zeit=lambda: (wall, True))
+    sy.setze_feste_ziele([ev.Ziel("id-reihe", ordner="reihe")])
+    await lauf(sy)
+    fertig(aus)
+    da = dateien(d.box)
+    assert not any(p.startswith(f"reihe/{ORDNER}/") for p in da) and f"reihe/.box/{ORDNER}/001.mp3" in da and "reihe/Zwei.mp3" in da
+    assert sp.geloescht_letzte_24h(wall) == 0  # ``r`` kommt nicht ins 24-Stunden-Protokoll (P28)
+    assert not sy._teilfolgen_pfad.exists() or ORDNER not in sy._teilfolgen_pfad.read_text()
+
+
+async def test_halbes_original_behaelt_seine_soll_liste_solange_es_liegt(rsync_daemon):
+    d = rsync_daemon
+    nas_ordner(d)
+    _box_mit_ordner_original(d, anzahl=2)
+    sy, aus, sp = baue_auswahl(d, [eintrag(kopien=[ORDNER])], aktuell=f"reihe/{ORDNER}/{OTRACKS[0]}")  # MPD hält das Original: ``r`` löscht nichts
+    await lauf(sy)
+    fertig(aus)
+    assert (d.box / "reihe" / ORDNER / OTRACKS[0]).exists()
+    assert json.loads(sy._teilfolgen_pfad.read_text())["folgen"][f"reihe/{ORDNER}"] == list(OTRACKS)  # Bibliothek: Original halb, Kopie ganz -> die Kopie gilt, der Zeiger bleibt prüfbar
+
+
+async def test_r_nicht_wenn_mpd_einen_track_des_original_ordners_spielt(rsync_daemon):
+    d = rsync_daemon
+    nas_ordner(d)
+    _box_mit_ordner_original(d)
+    sy, aus, sp = baue_auswahl(d, [eintrag(kopien=[ORDNER])], aktuell=f"reihe/{ORDNER}/{OTRACKS[1]}")
+    await lauf(sy)
+    assert (d.box / "reihe" / ORDNER / OTRACKS[1]).exists()  # MPD-Pfadvergleich über alle Pfade der Folge
