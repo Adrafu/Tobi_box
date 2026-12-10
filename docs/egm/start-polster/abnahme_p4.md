@@ -13,10 +13,14 @@ Ablauf wie immer: ein Schritt im Chat, Tobias meldet, dann der nächste. Reihenf
 | 5 | Ordner-Folge mit großen Tracks und fertiger Kopie, nicht auf der Box, über den Hotspot auflegen | Hörspiel unter 30 s | |
 | 6 | Ordner-Folge mit sehr kurzen Tracks und Kopie, über den Hotspot | Hörspiel unter 30 s | |
 | 7 | Ordner-Folge, deren Tracks alle unter 10 MB sind | keine Kopie in HA, Box spielt das Original | |
-| 8 | Lesezeichen in Track 3 einer Ordner-Folge mit Kopie: abheben, wieder auflegen | spielt an derselben Stelle weiter (3 s zurück); `resume.json` steht im Original (Track 3) | |
+| 8 | Lesezeichen in Track 3 einer Ordner-Folge mit Kopie: abheben, wieder auflegen | spielt an derselben Stelle weiter (3 s zurück); `resume.json` steht im Original (Track 3) | 10.12., Test-Karte, Gigantosaurus Folge 4 als Kopie (17 Stücke aus 16 Tracks; der erste Track ist in 2 Stücke geteilt). Sprung auf Stück 3 bei 40 s: Zeiger `trackwechsel` Track 1 (Original), 0,0 s. Abgehoben 13:47:24: Zeiger `pause` **Track 1, 77,0 s** (im Original). Aufgelegt 13:47:31: `abspielen` Track 2 (Stück 3), **74,0 s** (3 s zurück), MPD spielt `.box/…/003.mp3`. **Bestanden** |
 | 9 | Original lokal vollständig, Kopie halb | Box spielt das Original | |
-| 10 | Zeit bis `BibliothekGeladen` nach Neustart des Dienstes | etwa wie vorher (Vergleich 3,3 s) | |
+| 10 | Zeit bis `BibliothekGeladen` nach Neustart des Dienstes | etwa wie vorher (Vergleich 3,3 s) | 10.12., 14:48:39,93 `Starting` → 14:48:42,90 `bereit`: **3,0 s** (mit Ordner-Kopien von Gigantosaurus Folge 1 bis 4 auf der Box). **Bestanden** |
 | 11 | F3b: Bauzeit je Folge aus dem HA-Protokoll, Hochrechnung für den Bestand | Wert festhalten (Schätzung 10 bis 30 h) | |
+
+## Beobachtungen
+
+- 10.12., etwa 14:50: Box 1 hat zuhause schon die Kopien von Gigantosaurus Folge 1 bis 3 geholt (`.box/<folge>/`); die Originale von Folge 1 und 2 sind weg (Art `r` für Ordner wirkt), bei Folge 3 liegen beide noch.
 
 ## Befunde
 
