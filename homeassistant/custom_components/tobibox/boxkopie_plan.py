@@ -7,6 +7,7 @@ der Ausgabe von ``silencedetect`` und der Selbstprüfung sowie ``stuecke.json`` 
 
 from __future__ import annotations
 
+import math
 import os
 import re
 from collections.abc import Callable, Collection, Mapping, Sequence
@@ -499,7 +500,7 @@ def baue_stuecke(
 
 
 def _zahl(x: Any) -> bool:
-    return isinstance(x, (int, float)) and not isinstance(x, bool)
+    return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)  # NaN und unendlich lehnt auch die Box ab (``kopie.parse_stuecke``)
 
 
 def _ganz(x: Any) -> bool:

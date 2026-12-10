@@ -389,6 +389,11 @@ BOXKOPIE_MESSEN_ZEITGRENZE_S: Final = 30
 BOXKOPIE_PRUEFUNG_ZEITGRENZE_S: Final = 20
 #: nach einem Fehler neuer Versuch nach 6 h (und beim nächsten Start)
 BOXKOPIE_WIEDERHOLEN_S: Final = 6 * 3600
+#: Pause nach ``original_aendert_sich`` (das Original änderte sich dreimal während des Baus): die Prüfung der Freigabe (alle 10 min) versucht es danach wieder (CP2-3)
+BOXKOPIE_VERALTET_PAUSE_S: Final = 15 * 60
+#: eine Ordner-Folge zählt als „fertig kopiert“ erst nach dieser Ruhe: die größte Änderungszeit liegt so lange zurück oder dieselbe Signatur wurde so lange zuvor schon gesehen.
+#: Davor gilt eine geänderte Signatur nicht (ein Upload ist vielleicht noch im Gang; CP2-3)
+BOXKOPIE_RUHE_S: Final = 60
 #: P55: so weit darf die dekodierte Dauer (Anteil) von der ``ffprobe``-Schätzung abweichen, damit ein mp3 ohne Info-Kopf als CBR gilt (nur dann wird nur geschnitten)
 BOXKOPIE_CBR_TOLERANZ: Final = 0.01
 #: Löschen der Kopie 10 s, nachdem die Auswahl ohne sie veröffentlicht ist (P29)

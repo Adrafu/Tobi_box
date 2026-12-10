@@ -8,11 +8,16 @@
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import importlib.util
 import json
+import os
 import shutil
 import sys
+import threading
+import time
+import unicodedata
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -20,7 +25,7 @@ from typing import Any
 import pytest
 
 from custom_components.tobibox import boxkopie, boxkopie_plan, const, ffprobe
-from custom_components.tobibox.boxkopie import Fassung, fassung_passt, lese_fassung
+from custom_components.tobibox.boxkopie import BauErgebnis, Fassung, fassung_passt, lese_fassung
 from custom_components.tobibox.boxkopie_plan import (
     Pause,
     baue_stuecke,
@@ -310,6 +315,7 @@ def ordner_zeiten(monkeypatch):
     monkeypatch.setattr(boxkopie, "BOXKOPIE_BESTAND_VERZOEGERUNG_S", 10**6)
     monkeypatch.setattr(boxkopie, "BOXKOPIE_LOESCH_FRIST_S", 0.05)
     monkeypatch.setattr(boxkopie, "BOXKOPIE_BESTAND_WARTEN_S", 0.05)
+    monkeypatch.setattr(boxkopie, "BOXKOPIE_RUHE_S", 0)  # die Tests legen Ordner-Folgen frisch an: sie gelten sofort als ruhig (das Entprellen prüfen eigene Tests)
 
 
 @pytest.fixture
@@ -624,3 +630,318 @@ async def test_einzeldatei_weg_bleibt_gleich_neben_ordner_folgen(hass, integrati
     assert einzel["kopie_art"] == "abschnitte" and "tracks" not in einzel["quelle"] and all("quell_track" not in s for s in einzel["stuecke"]) and beide_gueltig(einzel)
     assert doc_von(pfad, "Ordner")["kopie_art"] == "tracks"
     assert integration.medieninfo.boxkopie("b1", "lang.mp3")["kopie_art"] == "abschnitte"
+
+
+# --------------------------------------------------------------------------
+# Befunde aus dem Code-Review (CP2-1 bis CP2-6)
+# --------------------------------------------------------------------------
+
+
+def test_cp2_6_pruefe_stuecke_lehnt_nan_und_unendlich_ab_wie_die_box():
+    gut = tracks_doc([[118.4, 301.7], [77.5]])
+    assert beide_gueltig(gut)
+    for name, f in {
+        "dauer_s eines Stücks NaN": lambda d: d["stuecke"][0].__setitem__("dauer_s", float("nan")),
+        "quell_start_s unendlich": lambda d: d["stuecke"][1].__setitem__("quell_start_s", float("inf")),
+        "start_s NaN": lambda d: d["stuecke"][1].__setitem__("start_s", float("nan")),
+        "dauer_s eines Tracks NaN": lambda d: d["quelle"]["tracks"][0].__setitem__("dauer_s", float("nan")),
+        "quelle.dauer_s unendlich": lambda d: d["quelle"].__setitem__("dauer_s", float("inf")),
+    }.items():
+        d = copy.deepcopy(gut)
+        f(d)
+        assert not beide_gueltig(d), name  # ``beide_gueltig`` wirft, wenn HA und Box sich uneinig sind
+
+
+def test_cp2_3_wiederholung_nach_original_aendert_sich_ist_kuerzer_als_nach_anderen_fehlern():
+    vor_20_min = (jetzt_ - timedelta(minutes=20)).isoformat()
+    assert boxkopie.BoxkopieDienst._wiederholung_faellig({"grund": boxkopie.ORIGINAL_AENDERT_SICH, "zeit": vor_20_min})
+    assert not boxkopie.BoxkopieDienst._wiederholung_faellig({"grund": boxkopie.UNPLAUSIBEL, "zeit": vor_20_min})
+    assert not boxkopie.BoxkopieDienst._wiederholung_faellig({"grund": boxkopie.ORIGINAL_AENDERT_SICH, "zeit": (jetzt_ - timedelta(minutes=5)).isoformat()})
+    assert const.BOXKOPIE_VERALTET_PAUSE_S < const.BOXKOPIE_WIEDERHOLEN_S and const.BOXKOPIE_RUHE_S > 0  # die Konstanten stehen in ``const.py``
+
+
+jetzt_ = datetime.now(timezone.utc)
+
+
+def test_cp2_1_ist_endgueltig_je_grund(tmp_path):
+    ordner = tmp_path / "F"
+    ordner.mkdir()
+    (ordner / "01.mp3").write_bytes(b"x" * 10)
+    f = lese_fassung(ordner)
+    quelle = boxkopie._quelle_dict([(ordner / n, g, m) for n, g, m in f.signatur], True)
+    quelle["tracks"] = [{**t, "datei": t["datei"]} for t in quelle["tracks"]]
+    fest = boxkopie.BoxkopieDienst._ist_endgueltig
+    for grund in (boxkopie.KEIN_MP3, boxkopie.ZU_LANG, boxkopie.VBR_OHNE_LAME, boxkopie.KODIEREN_FEHLGESCHLAGEN):
+        k = {"zustand": "fehler", "grund": grund, "quelle": quelle}
+        assert fest(k, f) and fest(k), grund  # gilt für diese Fassung
+        (ordner / "02.mp3").write_bytes(b"y")
+        assert not fest(k, lese_fassung(ordner)), grund  # eine andere Fassung: neuer Versuch
+        (ordner / "02.mp3").unlink()
+    # ein Aussetzer (ohne Fassung im Store) und alle übrigen Gründe: nie endgültig
+    assert not fest({"zustand": "fehler", "grund": boxkopie.KODIEREN_FEHLGESCHLAGEN, "quelle": {"bytes": 10, "mtime_ns": 0}}, f)
+    for grund in (boxkopie.ZEITGRENZE, boxkopie.UNPLAUSIBEL, boxkopie.KEIN_SPEICHER, boxkopie.KONTINGENT, boxkopie.FFMPEG_FEHLT, boxkopie.ORIGINAL_AENDERT_SICH):
+        assert not fest({"zustand": "fehler", "grund": grund, "quelle": quelle}, f), grund
+    # der Name der Folge ändert sich nie
+    assert fest({"zustand": "fehler", "grund": boxkopie.NAME_ZU_LANG, "quelle": {"bytes": 10, "mtime_ns": 0}}, f)
+
+
+async def test_cp2_3_ruhig_nach_zeit_oder_zwei_gleichen_pruefungen(integration, tmp_path, monkeypatch):
+    monkeypatch.setattr(boxkopie, "BOXKOPIE_RUHE_S", 60)
+    d = integration.boxkopie
+    ordner = tmp_path / "F"
+    ordner.mkdir()
+    (ordner / "01.mp3").write_bytes(b"x" * 10)
+    f = lese_fassung(ordner)
+    assert not d._ruhig(("s", "F"), f), "frisch geschrieben, zum ersten Mal gesehen"
+    assert not d._ruhig(("s", "F"), f), "dieselbe Signatur, aber noch nicht lange"
+    d._gesehen[("s", "F")] = (f.signatur, time.monotonic() - 100)
+    assert d._ruhig(("s", "F"), f), "zwei gleiche Prüfungen im Abstand von mehr als der Ruhezeit"
+    (ordner / "02.mp3").write_bytes(b"x" * 10)
+    assert not d._ruhig(("s", "F"), lese_fassung(ordner)), "eine neue Signatur beginnt von vorn"
+    alt = time.time_ns() - 300 * 10**9
+    for n in ("01.mp3", "02.mp3"):
+        os.utime(ordner / n, ns=(alt, alt))
+    assert d._ruhig(("s", "F2"), lese_fassung(ordner)), "die größte Änderungszeit liegt weit zurück"
+    assert d._ruhig(("s", "E"), lese_fassung(ordner / "01.mp3")), "eine Einzeldatei ist immer ruhig"
+    assert d._ruhig(("s", "G"), None)
+
+
+@braucht_ffmpeg
+async def test_cp2_1_cp2_4_fester_fehler_wird_nur_bei_geaenderter_signatur_wiederholt(hass, integration, nas, ordner_quellen, mit_tracks, monkeypatch):
+    q = ordner_quellen
+    pfad = lege_ordner(nas, "Fest", "fe1", "F", {"01.mp3": q["kurz"], "02.mp3": q["kurz"]})
+    await richte_ein(integration, "fe1", {})
+    aufrufe: list[int] = []
+
+    def zu_lang(auftrag, *_a):
+        aufrufe.append(1)
+        return BauErgebnis("fehler", boxkopie.ZU_LANG, boxkopie._quelle_dict(boxkopie._lies_tracks(auftrag), True))
+
+    monkeypatch.setattr(boxkopie, "baue_kopie", zu_lang)
+    await baue_alles(hass, integration)
+    k = integration.medieninfo.boxkopie("fe1", "F")
+    assert len(aufrufe) == 1 and k["zustand"] == "fehler" and k["grund"] == boxkopie.ZU_LANG and len(k["quelle"]["tracks"]) == 2
+    # 6 Stunden sind um, dann ein Neustart: nicht noch einmal (dasselbe Original)
+    monkeypatch.setattr(boxkopie.BoxkopieDienst, "_wiederholung_faellig", staticmethod(lambda _s: True))
+    await baue_alles(hass, integration)
+    await integration.medien.pruefen()
+    await integration.boxkopie.warte_auf_ende()
+    await hass.async_block_till_done()
+    assert len(aufrufe) == 1
+    # der Nutzer ersetzt einen Track: die Prüfung der Freigabe versucht es sofort wieder (CP2-4), obwohl in diesem Start schon versucht
+    (pfad / "F" / "02.mp3").write_bytes((pfad / "F" / "02.mp3").read_bytes() + b"\0" * 16)
+    await integration.medien.pruefen()
+    await warte_auf(hass, lambda: len(aufrufe) == 2, 400)
+    await integration.boxkopie.warte_auf_ende()
+    assert integration.medieninfo.boxkopie("fe1", "F")["quelle"]["tracks"][1]["bytes"] == (pfad / "F" / "02.mp3").stat().st_size
+    # nach einem Neustart (``_versucht`` leer) und mit dem Bestandslauf: wieder nicht, die neue Fassung ist festgestellt
+    integration.boxkopie._versucht.clear()
+    await baue_alles(hass, integration)
+    assert len(aufrufe) == 2
+
+
+@braucht_ffmpeg
+async def test_cp2_1_billige_pruefungen_aller_tracks_vor_dem_dekodieren(hass, integration, nas, ordner_quellen, mit_tracks, monkeypatch, tmp_path):
+    import dataclasses
+
+    from .test_boxkopie import erzeuge_lang
+
+    q = ordner_quellen
+    ohne_kopf = erzeuge_lang(tmp_path / "ohne_kopf.mp3", dauer=60, kbit=128, xing=False)  # ohne Xing-/Info-Kopf: der erste Track müsste dekodiert werden
+    lege_ordner(nas, "Billig", "bi1", "F", {"01.mp3": ohne_kopf, "02.mp3": q["kurz"]})
+    await richte_ein(integration, "bi1", {})
+    echt = boxkopie.ffprobe.probe_datei
+    monkeypatch.setattr(boxkopie.ffprobe, "probe_datei", lambda p, *a, **kw: dataclasses.replace(echt(p, *a, **kw), codec="mp2") if Path(p).name == "02.mp3" else echt(p, *a, **kw))
+    dekodiert: list[Any] = []
+    echt_messen = boxkopie.messe_dekodiert
+    monkeypatch.setattr(boxkopie, "messe_dekodiert", lambda *a, **k: (dekodiert.append(a[1]), echt_messen(*a, **k))[1])
+    await baue_alles(hass, integration)
+    assert integration.medieninfo.boxkopie("bi1", "F")["grund"] == boxkopie.KEIN_MP3
+    assert dekodiert == [], "der zweite Track ist kein mp3: der erste wird gar nicht erst dekodiert"
+
+
+@braucht_ffmpeg
+@pytest.mark.parametrize("weg", ["folge", "serie"])
+async def test_cp2_2_laufender_bau_hoert_bei_folge_weg_und_serie_weg_auf(weg, hass, integration, nas, ordner_quellen, mit_tracks, monkeypatch):
+    q = ordner_quellen
+    sid = "ab1"
+    pfad = lege_ordner(nas, "Abbruch", sid, "F", {"01.mp3": q["lang"], "02.mp3": q["kurz"]})
+    await richte_ein(integration, sid, {})
+    gestartet = threading.Event()
+    aufrufe: list[int] = []
+
+    def langsam(args, halter, zeit_s):
+        aufrufe.append(1)
+        gestartet.set()
+        for _ in range(400):  # ein langer ffmpeg-Lauf: er dauert, bis ``folge_weg`` oder ``serie_weg`` die Marke setzt
+            if halter.get("verwerfen") is not None:
+                break
+            time.sleep(0.05)
+        return 0, b""
+
+    monkeypatch.setattr(boxkopie, "_laufe", langsam)
+    await integration.boxkopie.bestandslauf()
+    assert await hass.async_add_executor_job(gestartet.wait, 20)
+    assert integration.boxkopie._laeuft is not None
+    if weg == "folge":
+        integration.boxkopie.folge_weg(sid, "F", pfad.name)
+    else:
+        integration.boxkopie.serie_weg(sid)
+    await integration.boxkopie.warte_auf_ende()
+    await hass.async_block_till_done()
+    assert len(aufrufe) == 1, "nach der Marke kein weiterer Schritt"
+    assert integration.medieninfo.boxkopie(sid, "F") is None and not (pfad / ".box" / "F").exists()
+    assert not (integration.boxkopie.tmp_wurzel.exists() and list(integration.boxkopie.tmp_wurzel.iterdir()))
+    assert integration.boxkopie._laeuft is None and integration.boxkopie.schlange_zaehler()["dateien"] == 0
+
+
+def test_cp2_9_messschleife_hoert_auf(tmp_path):
+    """``_stop`` kennt beide Marken: Beenden (WEG) und Verwerfen der gerade gebauten Folge (VERWORFEN)."""
+    assert boxkopie._stop({}) is None
+    assert boxkopie._stop({"abgebrochen": True}).zustand == boxkopie.WEG
+    assert boxkopie._stop({"verwerfen": ("s", "F"), "bau": ("s", "F")}).zustand == boxkopie.VERWORFEN
+    assert boxkopie._stop({"verwerfen": ("s", "F"), "bau": ("s", "G")}) is None, "die Marke galt einer anderen Folge"
+    assert boxkopie._stop({"verwerfen": None, "bau": None}) is None
+
+
+@braucht_ffmpeg
+async def test_cp2_3_neue_ordner_folge_wartet_auf_ruhe_dann_wird_gebaut(hass, integration, nas, ordner_quellen, mit_tracks, monkeypatch):
+    monkeypatch.setattr(boxkopie, "BOXKOPIE_RUHE_S", 60)
+    q = ordner_quellen
+    pfad = lege_ordner(nas, "Upload", "up1", "F", {"01.mp3": q["kurz"], "02.mp3": q["kurz"]})
+    await richte_ein(integration, "up1", {})
+    gebaut: list[int] = []
+    echt = boxkopie.baue_kopie
+    monkeypatch.setattr(boxkopie, "baue_kopie", lambda *a: (gebaut.append(1), echt(*a))[1])
+    await baue_alles(hass, integration)
+    assert not gebaut and integration.medieninfo.boxkopie("up1", "F") is None and ("up1", "F") in integration.boxkopie._entprellt
+    assert integration.boxkopie.schlange_zaehler()["dateien"] == 0
+    # der Upload ist fertig: die Änderungszeiten liegen weit zurück, die nächste Prüfung der Freigabe baut
+    alt = time.time_ns() - 300 * 10**9
+    for n in ("01.mp3", "02.mp3"):
+        os.utime(pfad / "F" / n, ns=(alt, alt))
+    await integration.medien.pruefen()
+    await warte_auf(hass, lambda: (m := integration.medieninfo.boxkopie("up1", "F")) is not None and m["zustand"] == "fertig", 400)
+    assert len(gebaut) == 1 and ("up1", "F") not in integration.boxkopie._entprellt
+
+
+@braucht_ffmpeg
+async def test_cp2_3_gueltige_kopie_bleibt_waehrend_die_ordner_folge_waechst(hass, integration, nas, ordner_quellen, mit_tracks, monkeypatch):
+    q = ordner_quellen
+    pfad = lege_ordner(nas, "Waechst2", "wa1", "F", {"01.mp3": q["kurz"], "02.mp3": q["kurz"]})
+    await richte_ein(integration, "wa1", {})
+    await baue_alles(hass, integration)
+    assert integration.medieninfo.boxkopie("wa1", "F")["zustand"] == "fertig"
+    monkeypatch.setattr(boxkopie, "BOXKOPIE_RUHE_S", 60)
+    gebaut: list[int] = []
+    echt = boxkopie.baue_kopie
+    monkeypatch.setattr(boxkopie, "baue_kopie", lambda *a: (gebaut.append(1), echt(*a))[1])
+    shutil.copyfile(q["kurz"], pfad / "F" / "03.mp3")  # das Kopieren des Uploads läuft noch
+    await integration.medien.pruefen()
+    await integration.boxkopie.warte_auf_ende()
+    await hass.async_block_till_done()
+    k = integration.medieninfo.boxkopie("wa1", "F")
+    assert k["zustand"] == "fertig" and len(k["quelle"]["tracks"]) == 2 and (pfad / ".box" / "F" / "stuecke.json").exists() and not gebaut
+    assert integration.boxkopie.hat_kopie("wa1", "F") and ("wa1", "F") in integration.boxkopie._entprellt
+    alt = time.time_ns() - 300 * 10**9
+    for n in ("01.mp3", "02.mp3", "03.mp3"):
+        os.utime(pfad / "F" / n, ns=(alt, alt))
+    await integration.medien.pruefen()
+    await warte_auf(hass, lambda: (m := integration.medieninfo.boxkopie("wa1", "F")) is not None and m["zustand"] == "fertig" and len(m["quelle"]["tracks"]) == 3, 400)
+    assert len(gebaut) == 1 and beide_gueltig(doc_von(pfad, "F"))
+
+
+@braucht_ffmpeg
+async def test_ordner_folge_kontingent_kein_speicher_zu_lang_und_name_zu_lang(hass, integration, nas, ordner_quellen, mit_tracks, monkeypatch):
+    q = ordner_quellen
+    pfad = lege_ordner(nas, "Grenzen", "gr1", "F", {"01.mp3": q["kurz"], "02.mp3": q["kurz"]})
+    langer_name = "n" * 250  # mit ``@alt<8 Hex>`` mehr als 255 Bytes
+    lege_ordner(nas, "Lang", "gr2", langer_name, {"01.mp3": q["kurz"], "02.mp3": q["kurz"]})
+    await richte_ein(integration, "gr1", {})
+    # Kontingent: die Summe aller Kopien (auch die einer anderen Serie) liegt über der Grenze
+    integration.medieninfo.setze_boxkopie("andere", "x.mp3", "fertig", {"bytes": 1, "mtime_ns": 1}, kopie_art="abschnitte", stuecke=1, bytes_=600 * 1000**3)
+    await baue_alles(hass, integration)
+    assert integration.medieninfo.boxkopie("gr1", "F")["grund"] == boxkopie.KONTINGENT and not (pfad / ".box").exists()
+    integration.medieninfo.loesche_boxkopie("andere", "x.mp3")
+    for sid, f in (("gr1", "F"), ("gr2", langer_name)):
+        integration.medieninfo.loesche_boxkopie(sid, f)
+    # kein Platz: die Prüfung läuft über die Summe aller Tracks (und der zu lange Name kommt davor)
+    integration.boxkopie._versucht.clear()
+    monkeypatch.setattr(boxkopie.dateien, "freier_platz", lambda _p: 1000)
+    await baue_alles(hass, integration)
+    assert integration.medieninfo.boxkopie("gr1", "F")["grund"] == boxkopie.KEIN_SPEICHER and not (pfad / ".box").exists()
+    k = integration.medieninfo.boxkopie("gr2", langer_name)
+    assert k["grund"] == boxkopie.NAME_ZU_LANG and boxkopie.BoxkopieDienst._ist_endgueltig(k), "der Name ändert sich nie: nie wieder versucht"
+    assert integration.boxkopie._fehler_gesperrt(("gr2", langer_name), k, None)
+    monkeypatch.undo()
+    # die Summe der Tracks (2 x 60 s) über dem Deckel, jeder Track für sich darunter
+    monkeypatch.setattr(boxkopie, "BOXKOPIE_AB_BYTES", 1000)
+    monkeypatch.setattr(boxkopie, "BOXKOPIE_BESTAND_VERZOEGERUNG_S", 10**6)
+    monkeypatch.setattr(boxkopie, "BOXKOPIE_LOESCH_FRIST_S", 0.05)
+    monkeypatch.setattr(boxkopie, "BOXKOPIE_RUHE_S", 0)
+    monkeypatch.setattr(boxkopie, "DAUER_DECKEL_S", 100)
+    integration.medieninfo.loesche_boxkopie("gr1", "F")
+    await baue_alles(hass, integration)
+    k = integration.medieninfo.boxkopie("gr1", "F")
+    assert k["grund"] == boxkopie.ZU_LANG and len(k["quelle"]["tracks"]) == 2 and not (pfad / ".box").exists()
+    assert boxkopie.BoxkopieDienst._ist_endgueltig(k, lese_fassung(pfad / "F"))
+
+
+@braucht_ffmpeg
+async def test_ordner_folge_mit_einem_track_und_umlaut_namen_nfc_und_nfd(hass, integration, nas, ordner_quellen, mit_tracks, monkeypatch):
+    q = ordner_quellen
+    nfc = unicodedata.normalize("NFC", "01 Größe.mp3")
+    nfd = unicodedata.normalize("NFD", "01 Größe.mp3")
+    assert nfc != nfd
+    pfade = {
+        "nfc": lege_ordner(nas, "Umlaut C", "um1", "Größe", {nfc: q["lang"]}),
+        "nfd": lege_ordner(nas, "Umlaut D", "um2", "Größe", {nfd: q["lang"]}),
+    }
+    await richte_ein(integration, "um1", {})
+    gebaut: list[int] = []
+    echt = boxkopie.baue_kopie
+    monkeypatch.setattr(boxkopie, "baue_kopie", lambda *a: (gebaut.append(1), echt(*a))[1])
+    await baue_alles(hass, integration)
+    for sid, pfad in (("um1", pfade["nfc"]), ("um2", pfade["nfd"])):
+        k = integration.medieninfo.boxkopie(sid, "Größe")
+        assert k is not None and k["zustand"] == "fertig" and k["kopie_art"] == "tracks", sid
+        doc = doc_von(pfad, "Größe")
+        assert [t["datei"] for t in doc["quelle"]["tracks"]] == os.listdir(pfad / "Größe") and len(doc["quelle"]["tracks"]) == 1 and beide_gueltig(doc)
+        assert fassung_passt(lese_fassung(pfad / "Größe"), k["quelle"]) and fassung_passt(lese_fassung(pfad / "Größe"), doc["quelle"])
+        assert {s["quell_track"] for s in doc["stuecke"]} == {0}
+    n = len(gebaut)
+    assert n == 2
+    # die Prüfung der Freigabe sieht die Namen im Speicher (``stat_folge``) und hält die Kopien nicht für veraltet
+    await integration.medien.pruefen()
+    await integration.boxkopie.warte_auf_ende()
+    await hass.async_block_till_done()
+    assert len(gebaut) == n and all(integration.medieninfo.boxkopie(s, "Größe")["zustand"] == "fertig" for s in ("um1", "um2"))
+
+
+@braucht_ffmpeg
+async def test_cp2_5_boxkopie_tracks_waehrend_des_bestandslaufs_holt_die_ordner_folge_nach(hass, integration, nas, ordner_quellen, box_fabrik, monkeypatch):
+    q = ordner_quellen
+    pfad = lege_ordner(nas, "Mitten", "mi1", "F", {"01.mp3": q["kurz"], "02.mp3": q["kurz"]})
+    await richte_ein(integration, "mi1", {})
+    box = box_fabrik("box1")
+    await box.online()
+    await box.status(box_faehig=["boxkopie"])
+    if integration.boxkopie._bestand_abbruch is not None:
+        integration.boxkopie._bestand_abbruch()
+        integration.boxkopie._bestand_abbruch = None
+    assert integration.boxkopie.darf_neu_anlegen and not integration.boxkopie.darf_tracks
+    monkeypatch.setattr(boxkopie, "BOXKOPIE_BESTAND_VERZOEGERUNG_S", 0.01)
+    echt = integration.boxkopie._pruefe_serie
+    gesendet: list[int] = []
+
+    async def danach_meldet_die_box_tracks(*a, **k):
+        await echt(*a, **k)  # die Serie ist geprüft (ohne Ordner-Folgen, die Fähigkeit fehlt), jetzt kommt die Meldung
+        if not gesendet:
+            gesendet.append(1)
+            await box.status(box_faehig=["boxkopie", "boxkopie_tracks"])
+            await warte_auf(hass, lambda: integration.boxkopie._tracks_bereit, 100)  # ``status_gesehen`` ist gelaufen, während dieser Lauf noch aktiv ist
+
+    monkeypatch.setattr(integration.boxkopie, "_pruefe_serie", danach_meldet_die_box_tracks)
+    integration.boxkopie._bestand_task = asyncio.get_running_loop().create_task(integration.boxkopie.bestandslauf())  # nicht eifrig: die Aufgabe ist gesetzt, bevor sie läuft
+    await warte_auf(hass, lambda: (m := integration.medieninfo.boxkopie("mi1", "F")) is not None and m["zustand"] == "fertig", 600)
+    assert gesendet and beide_gueltig(doc_von(pfad, "F"))
