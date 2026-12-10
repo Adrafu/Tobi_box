@@ -59,3 +59,15 @@ Stand 09.12. · gesammelt von einem Agenten (nur lesend), geprüft von der PL. P
 - `mqtt-v1.md` 3.9 `kopien` (gilt dann auch für Ordner-Folgen), `bytes`.
 - `data-model.md` 5 `stuecke.json` (`quelle` bei Ordner-Folgen, neue Kopie-Art), 5a Store `boxkopie`, 3 `resume.json` (Übertrag), Abgrenzung `var/teilfolgen.json`.
 - `ha-websocket-v1.md` (Grenze 20 MB, Folgen-Objekt).
+
+## F3a Platz (gemessen 10.12. an Box 1, `messung_erste_tracks.py --f3a`, nur Lesen)
+
+| Größe | Wert |
+|---|---|
+| Kandidaten (alle Tracks mp3, ein Track ab 10 MB) | 403 Ordner-Folgen, 95 Einzeldateien |
+| Originalgröße der Kandidaten, ganze Folge | 65,74 GB |
+| davon nur Tracks ab 10 MB | 46,05 GB |
+| alle Audio-Dateien auf dem NAS (ohne `.box`) | 94,54 GB |
+| vorhandene Box-Kopien (`.box`) | 89 Folgen, 1034 Dateien, 5,33 GB |
+
+Einordnung der PL: Die Messung zählt Bytes der Originale, nicht Dauern. Kopien entstehen mit höchstens 128 kbit/s (`BOXKOPIE_KBIT`), bis 160 kbit/s wird nur geschnitten (`BOXKOPIE_NUR_SCHNEIDEN_KBIT`), also ungefähr so groß wie das Original. Die 65,74 GB sind darum die obere Grenze für die Ordner-Kopien; mit den vorhandenen Kopien zusammen höchstens etwa 71 GB. Das heutige Kontingent von 30 GB (`BOXKOPIE_KONTINGENT_BYTES`) reicht nicht für den ganzen Bestand. Vorschlag: 75 GB, wenn der NAS den Platz hat (Entscheidung Tobias). F3b (Bauzeit) steht aus.
