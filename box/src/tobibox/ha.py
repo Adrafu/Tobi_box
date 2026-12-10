@@ -31,7 +31,6 @@ import collections
 import inspect
 import json
 import os
-import re
 import shutil
 import threading
 import uuid
@@ -50,6 +49,7 @@ from . import gehoert as gehoert_modul
 from .eventlog import logge
 from .gehoert_puffer import GehoertPuffer
 from .outbox import Outbox, zeitstempel
+from .stand import ist_commit, ist_version
 from .status import Statussammler
 from .store import KonfigStore
 
@@ -71,7 +71,6 @@ GEHOERT_JE_NACHRICHT = 20  # höchstens 20 Sitzungen je Nachricht
 GEHOERT_NACHRICHTEN_JE_TICK = 20  # höchstens 20 Nachrichten je Sekunde (``tick`` läuft jede Sekunde)
 MAX_QUITTUNG = 100
 STOPP_FRIST_S = 2.0  # so lange wartet ``stop`` auf den PUBACK von ``offline``
-_VERSION_MUSTER = re.compile(r"^\d+\.\d+\.\d+$")
 _MB = 1024 * 1024
 
 
@@ -1062,11 +1061,13 @@ class Ha:
         bis = erzeugt + ttl
         daten = d.get("daten")
         version = daten.get("version") if isinstance(daten, dict) else None
-        if befehl == "update" and not (isinstance(version, str) and _VERSION_MUSTER.match(version)):
+        commit = daten.get("commit") if isinstance(daten, dict) else None
+        if befehl == "update" and not (ist_version(version) and ist_commit(commit)):
+            # streng (Design 5.2): nur ASCII, ohne Zeilenumbruch; ``commit`` ist Pflicht (eine ältere HA sendet ihn nicht, mqtt-v1.md 3.7)
             self._befehl_ids.append(bid)
             logge("ha", "WARNING", "befehl", "version_ungueltig", bid)
             self.sende_event("befehl_abgelehnt", {"befehl": "update", "befehl_id": bid, "grund": "bedingung",
-                                                  "detail": "Die Version im Update-Befehl ist ungültig."})
+                                                  "detail": "Version oder Commit des Befehls sind ungültig."})
             return
         if befehl == "loeschen_bestaetigen":
             werte = [daten.get(k) if isinstance(daten, dict) else None for k in ("revision", "bytes", "anzahl")]
@@ -1086,4 +1087,4 @@ class Ha:
         elif befehl == "loeschen_bestaetigen":
             await self._gib(ev.LoeschenBestaetigen(daten["revision"], daten["bytes"], daten["anzahl"], bid, bis))  # type: ignore[index]
         else:
-            await self._gib(ev.HaUpdateAnstossen(bid, str(version), bis))
+            await self._gib(ev.HaUpdateAnstossen(bid, str(version), bis, str(commit)))

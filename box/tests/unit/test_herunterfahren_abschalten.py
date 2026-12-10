@@ -194,7 +194,7 @@ async def test_f4_auswahl_pruefung_die_waehrend_des_scans_vom_beschluss_ueberhol
 async def test_f4_sync_start_ist_gesperrt_der_haken_wirkt_in_sync_selbst(d):
     """``ZielVermittlung``, ``Takt`` und alle anderen Wege rufen ``Sync.start``/``takt``: dort sitzt die Sperre (``app`` verdrahtet sie)."""
     a = d.app
-    assert a.sync.start_gesperrt == a._herunterfahren_laeuft
+    assert a.sync.start_gesperrt == a._sync_gesperrt  # Herunterfahren oder Box-Update
     setze_idle(a, aus_bis=a.uhr.jetzt().mono + 2.0)
     assert await a.sync.start("takt") is False
     assert await a.sync.takt() is False

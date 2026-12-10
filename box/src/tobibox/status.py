@@ -11,7 +11,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from typing import Any
 
-from . import __version__
+from . import __commit__, __version__
 from . import events as ev
 from .events import Jetzt
 from .outbox import zeitstempel
@@ -107,16 +107,21 @@ class Statussammler:
                 # bis zum ``SyncGestartet`` des Neustarts (oder bis zum schließenden Ende, wenn keiner folgt).
                 return
             # ``herunterfahren``: der Sync endet wegen des Herunterfahrens (kein Fehler; schlägt es fehl, bleibt HA ruhig), ``regel``: die Regel hat den Sync nicht zugelassen, ``nicht_eingerichtet``: kein ``[sync]``; beides ist kein Fehler (12.1)
-            zustand = "idle" if e.grund in ("regel", "nicht_eingerichtet", "nichts_zu_holen", "herunterfahren") else "fehler"
+            zustand = "idle" if e.grund in ("regel", "nicht_eingerichtet", "nichts_zu_holen", "herunterfahren", "update") else "fehler"
             if e.grund == "nichts_zu_holen":
                 # AW3-Annahme: ``app`` unterdrückt ein ``ziel_fehlt`` (5.5) und beantwortet es so; das ist kein Ergebnis eines Laufs, die letzten Werte bleiben
                 self.sync = {**self.sync, "zustand": zustand}
                 return
             self.sync = {**self.sync, "zustand": zustand, "letzter_ende": zeitstempel(jetzt.wall), "ergebnis": "abgebrochen", "grund": e.grund}
-        elif isinstance(e, ev.UpdateGestartet):
-            self.update = {"zustand": "testing", "version": e.version, "grund": None}
-        elif isinstance(e, ev.SelbsttestErgebnis):
-            self.update = {**self.update, "zustand": "ok" if e.bestanden else "failed", "grund": None if e.bestanden else e.grund}
+        elif isinstance(e, ev.UpdateZustand):
+            # ``update.json`` (core-interface.md 12.1): ``version`` ist die laufende Version, ``ziel`` und ``rueckfall`` sind optional (mqtt-v1.md 3.3),
+            # ``grund`` steht nur bei ``failed``. ``UpdateGestartet`` und ``SelbsttestErgebnis`` ändern den Status nicht: der Zustand kommt allein aus der Datei.
+            u: dict[str, Any] = {"zustand": e.zustand, "version": e.version, "grund": e.grund if e.zustand == "failed" else None}
+            if e.ziel is not None:
+                u["ziel"] = e.ziel
+            if e.zustand == "failed":
+                u["rueckfall"] = e.rueckfall
+            self.update = u
 
     def befehl(self, b: ev.Befehl, jetzt: Jetzt) -> None:
         """Die vom Kern ausgegebenen Befehle: ``ZustandMelden`` und ``Protokoll`` mit Ebene ERROR."""
@@ -169,6 +174,7 @@ class Statussammler:
             "sync": self._sync_json(),
             "speicher_frei_mb": frei_mb,
             "version": __version__,
+            "commit": __commit__,
             "firmware": self.hallo.fw if self.hallo is not None else None,
             "protokoll": max(PROTO_UNTERSTUETZT),
             "leser": self.leser(jetzt.mono),

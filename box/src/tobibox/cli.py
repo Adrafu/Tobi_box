@@ -25,7 +25,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import TextIO
 
-from . import __version__
+from . import __commit__, __version__
 from . import config as konfig_modul
 from . import dauerspeicher, library, outbox, selftest, store
 from .protocol import PROTO_UNTERSTUETZT
@@ -195,7 +195,7 @@ def sammle_status(kfg: konfig_modul.BoxKonfig) -> dict:
             "strom": kfg.strom.quelle if kfg.strom is not None else None,
             "sync": f"{kfg.sync.host}/{kfg.sync.modul}" if kfg.sync is not None else None,
         },
-        "versionen": {"tobibox": __version__, "protokoll": max(PROTO_UNTERSTUETZT), "python": platform.python_version()},
+        "versionen": {"tobibox": __version__, "commit": __commit__, "protokoll": max(PROTO_UNTERSTUETZT), "python": platform.python_version()},
     }
 
 
@@ -272,7 +272,9 @@ def formatiere(st: dict) -> str:
         f"Protokoll: {st['protokoll']}",
         "Letzte Fehler:" + ("" if st["letzte_fehler"] else " keine im Protokoll"),
         *[f"  {t}" for t in st["letzte_fehler"]],
-        "Versionen: tobibox {tobibox}, Leser-Protokoll {protokoll}, Python {python}".format(**st["versionen"]),
+        "Versionen: tobibox {tobibox}{commit_text}, Leser-Protokoll {protokoll}, Python {python}".format(
+            commit_text=f" ({st['versionen']['commit'][:7]})" if st["versionen"].get("commit") else "", **st["versionen"]
+        ),
     ]
     return "\n".join(z)
 

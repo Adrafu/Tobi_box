@@ -111,6 +111,9 @@ SIMULATION_RUECKKEHR_S = 10.0
 
 Ausgabe = tuple[ev.Befehl | ev.InternesEreignis, ...]
 
+#: Zustände von ``update.json``, in denen kein Leerlauf zählt, kein Sync startet und (``testing``) nichts spielt (Punkt 17)
+UPDATE_SPERRT = ("laeuft", "testing")
+
 
 @dataclass(frozen=True, slots=True)
 class Zustand:
@@ -561,8 +564,13 @@ def _verarbeite(z: Zustand, e: ev.Ereignis | ev.InternesEreignis, jetzt: Jetzt) 
         return replace(z, sync_laeuft=False, sync_offen_bis=None), ()
     if isinstance(e, ev.UpdateGestartet):
         return replace(z, update_laeuft=True), ()
-    if isinstance(e, ev.SelbsttestErgebnis):
-        return replace(z, update_laeuft=False), ()
+    if isinstance(e, ev.UpdateZustand):
+        # ``laeuft`` und ``testing`` sperren Leerlauf-Abschaltung und Sync; ``ok``, ``zurueck`` und ``failed`` nicht (Punkt 17). Das Ergebnis der Update-Prüfung
+        # (``SelbsttestErgebnis``) beendet die Sperre nicht: das entscheidet allein der Wächter (``ok`` oder ``zurueck``).
+        laeuft = e.zustand in UPDATE_SPERRT
+        if laeuft == z.update_laeuft:
+            return z, ()
+        return replace(z, update_laeuft=laeuft), (_prot("INFO", "update", "sperre_an" if laeuft else "sperre_aus", zustand=e.zustand),)
 
     if isinstance(e, ev.HaSyncAnstossen):
         abgelehnt = _ha_befehl_pruefen(z, e, "sync", jetzt)
@@ -586,7 +594,7 @@ def _verarbeite(z: Zustand, e: ev.Ereignis | ev.InternesEreignis, jetzt: Jetzt) 
                 _abgelehnt("update", e.befehl_id, "bedingung", detail),
             )
         return z, (
-            ev.UpdateStarten(e.befehl_id, e.version),
+            ev.UpdateStarten(e.befehl_id, e.version, e.commit),
             _prot("INFO", "update_befehl", "angenommen", befehl_id=e.befehl_id, version=e.version),
         )
 

@@ -200,6 +200,10 @@ class Zustand:
     luecke_still: bool = False  # stilles Warten: Warten am Ende (``beendet``, ``medien_ziel``) ohne Holen; Ring ``still``, Status ``still.grund = luecke``
     luecke_still_seit: float | None = None  # ``mono`` des Beginns des stillen Wartens dieser Lücke (T1: ``idle`` hält die Box höchstens ``LUECKE_WACH_S`` wach); neu je stillem Warten (``laeuft`` löscht es)
     luecke_angesagt: bool = False  # Ton ``luecke`` schon gespielt (einmal je Lücke, E5); zurück bei Abheben, neuem Track, geschlossener Lücke
+    # --- Box-Update (``docs/designs/box-update.md`` 5.7; ``core-interface.md`` Punkt 17) ---
+    update_testing: bool = False  # ``update.json`` steht auf ``testing``: keine Wiedergabe (``step`` verwirft jedes ``Abspielen``)
+    update_wartet: bool = False  # ein Start wurde in ``testing`` zurückgehalten: nach dem Ende von ``testing`` startet der Tobie von selbst
+    update_hinweis: str | None = None  # ``vorgang`` des Tobies, der in ``testing`` schon den Ton ``hinweis`` bekam (einmal je Tobie)
 
 
 def neuer_zustand() -> Zustand:
@@ -1449,6 +1453,7 @@ def _abgehoben(z: Zustand, jetzt: Jetzt) -> tuple[Zustand, Ausgabe]:
     out: Ausgabe = []
     z = replace(
         z, figur=None, hb_abweichungen=0, neustart_uid=None, lern_wartet_bis=None, lern_ziel=None, strom_wartet_bis=None,
+        update_wartet=False, update_hinweis=None,  # Box-Update: ein zurückgehaltener Start entfällt mit dem Abheben
         **_MEDIEN_AUS, **_STILL_AUS, **_TOBIE_AUS,  # OÜ-S17, OÜ-D5: alle Felder aus 5.1 fallen
     )
     if z.modus in ("spielt", "unbekannt"):
@@ -2037,6 +2042,44 @@ def _ziel_holen(z: Zustand, e: ev.ZielHolen, jetzt: Jetzt) -> tuple[Zustand, Aus
     return _ende_nach_warten(z, jetzt, "ende", e.grund)
 
 
+def _update_zustand(z: Zustand, e: ev.UpdateZustand, jetzt: Jetzt) -> tuple[Zustand, Ausgabe]:
+    """``update.json`` wechselt (Punkt 17): ``testing`` sperrt die Wiedergabe, sein Ende gibt sie frei. Ein zurückgehaltener Start läuft dann von selbst,
+    wenn der Selbststart erlaubt ist (wie nach „Ohne Überraschung“: nicht „stumm“, nicht Lernmodus, nicht ``kein_selbststart``)."""
+    testing = e.zustand == "testing"
+    if testing == z.update_testing:
+        return z, []
+    if testing:
+        z = replace(z, update_testing=True)
+        if z.modus == "spielt":  # ``testing`` beginnt, während etwas spielt (nur bei einem laufenden Dienst denkbar): anhalten, wartet bis ``ok``
+            z, out = _pausiere(z, "stumm", "pause", jetzt)
+            return replace(z, update_wartet=True), [*out, _prot("INFO", "update", "pausiert", z.figur.vorgang if z.figur else None)]
+        return z, []
+    z = replace(z, update_testing=False)
+    wartet, z = z.update_wartet, replace(z, update_wartet=False, update_hinweis=None)
+    f = z.figur
+    if not wartet or f is None or z.modus == "spielt" or not selbststart_erlaubt(z):
+        return z, []
+    z, out = _auflegen(z, f.uid, f.vorgang, jetzt, warten=False, melden=False, entschieden=True)
+    return z, [_prot("INFO", "update", "start_nach_testing", f.vorgang), *out]
+
+
+def _update_unterdruecken(z: Zustand, out: Ausgabe) -> tuple[Zustand, Ausgabe]:
+    """In ``testing`` spielt nichts (Punkt 17): ein ``Abspielen`` eines beliebigen Weges fällt weg, die Sitzung bleibt ``pausiert`` mit dem Tobie am Zeiger;
+    der Tobie bekommt dafür einmal ``hinweis``. Nach ``testing`` startet der Tobie von selbst (``_update_zustand``)."""
+    if not any(isinstance(c, ev.Abspielen) for c in out):
+        return z, out
+    out = [c for c in out if not isinstance(c, ev.Abspielen)]
+    if z.modus == "spielt":
+        z = _ruhe(z, modus="pausiert")
+    z = replace(z, update_wartet=True)
+    f = z.figur
+    if f is not None and z.update_hinweis != f.vorgang:
+        out.append(ev.TonSpielen("hinweis"))
+        z = replace(z, update_hinweis=f.vorgang)
+    out.append(_prot("INFO", "update", "start_zurueckgehalten", f.vorgang if f is not None else None))
+    return z, out
+
+
 def _resume(z: Zustand, e: ev.ResumeGeladen, jetzt: Jetzt) -> tuple[Zustand, Ausgabe]:
     return replace(z, zeiger={pointer.schluessel_von(zg): zg for zg in e.zeiger}), []
 
@@ -2358,6 +2401,7 @@ _HANDLER: dict[type, _Handler] = {
     ev.AusschaltenAusblenden: _ausschalten_ausblenden,
     ev.DienstEndet: _dienst_endet,
     ev.ZielHolen: _ziel_holen,
+    ev.UpdateZustand: _update_zustand,
 }
 
 
@@ -2372,6 +2416,8 @@ def step(
     if handler is None:
         return zustand, ()
     neu, out = handler(zustand, ereignis, jetzt)  # type: ignore[arg-type]
+    if neu.update_testing:
+        neu, out = _update_unterdruecken(neu, out)  # type: ignore[assignment]
     if _signatur(neu) != _signatur(zustand):
         out = list(out) + [ev.SitzungGeaendert(neu.modus, neu.figur is not None, neu.modus == "spielt", neu.serie_id, wartet_medien(neu), neu.leise_luecke, neu.luecke_still, neu.luecke_still_seit)]
     return neu, tuple(out)

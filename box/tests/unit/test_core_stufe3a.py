@@ -74,7 +74,7 @@ def test_ha_sync_befehl_gibt_genau_einen_sync_start():
         ev.LaderGeaendert(False), ev.AkkuStand(40),
         ev.SyncGestartet(), ev.SyncFertig(3, 0), ev.SyncAbgebrochen("regel"), ev.SyncAbgebrochen("netz_weg"),
         ev.HaVerbindung(True), ev.HaVerbindung(False), ev.ZeitquelleGeaendert("ntp", True),
-        ev.UpdateGestartet("1.2.0"), ev.SelbsttestErgebnis(True),
+        ev.UpdateGestartet("1.2.0"), ev.SelbsttestErgebnis(True), ev.UpdateZustand("ok", "1.2.0"),
     ],
 )
 def test_diese_ereignisse_stoeren_den_kern_nicht_und_erzeugen_keine_befehle(e):

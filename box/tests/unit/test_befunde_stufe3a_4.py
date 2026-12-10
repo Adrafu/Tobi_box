@@ -1021,16 +1021,14 @@ async def test_b15_ntp_quelle_liest_die_marke_von_systemd(tmp_path, monkeypatch)
 # --------------------------------------------------------------------------------------------------------------
 
 
-async def test_b16_update_starten_antwortet_mit_befehl_abgelehnt(d):
+async def test_b16_update_starten_ist_seit_u1_kein_nicht_eingerichtet_mehr(d):
+    """B16 (Ablehnung „Update kommt mit Stufe 3b.“) ist ersetzt (10.12., Box-Update): Ein ``update`` mit erfüllten Bedingungen wird ausgeführt; am Mac nur im Journal."""
     a = d.app
     await d.sim(befehl="strom", lader=True, akku=80)
     await d.sim(befehl="netz", klasse="home")
-    await d.sende(ev.HaUpdateAnstossen("u1", "0.2.0", a.uhr.jetzt().wall + 60))
-    abgelehnt = [b for b in a.ha.gesendet if b.art == "befehl_abgelehnt"]
-    assert len(abgelehnt) == 1
-    assert dict(abgelehnt[0].daten) == {
-        "befehl": "update", "befehl_id": "u1", "grund": "bedingung", "detail": "Update kommt mit Stufe 3b.",
-    }
+    await d.sende(ev.HaUpdateAnstossen("u1", "0.2.0", a.uhr.jetzt().wall + 60, "b" * 40))
+    assert [b for b in a.ha.gesendet if b.art == "befehl_abgelehnt"] == []
+    assert not (d.zustand / "update" / "anfrage.json").exists()  # simuliert: keine Datei, kein ``sudo``
 
 
 # --------------------------------------------------------------------------------------------------------------

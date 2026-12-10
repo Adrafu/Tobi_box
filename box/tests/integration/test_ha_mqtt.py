@@ -131,7 +131,7 @@ async def test_befehl_mit_ablaufzeit(tmp_path, broker, gegenstelle):
         assert len(a.typen(ev.HaLernmodus)) == 1
         # Befehle an eine andere Box lesen wir nicht (und dürften es auch nicht)
         gegenstelle.veroeffentliche("tobibox/box2/cmd", cmd("sync", id="b-3", erzeugt=jetzt_utc()))
-        gegenstelle.veroeffentliche(CMD, cmd("update", id="b-4", erzeugt=jetzt_utc(), daten={"version": "1.2.0"}))
+        gegenstelle.veroeffentliche(CMD, cmd("update", id="b-4", erzeugt=jetzt_utc(), daten={"version": "1.2.0", "commit": "b" * 40}))
         await warte_bis(lambda: a.typen(ev.HaUpdateAnstossen), text="update")
         assert [e.befehl_id for e in a.typen(ev.HaSyncAnstossen)] == ["b-2"]
     finally:

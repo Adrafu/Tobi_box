@@ -150,3 +150,31 @@ async def test_folge_ende_traegt_teil_nur_wenn_das_abspielen_gekuerzt_war():
     p._folge_ende({})
     (ende,) = [x for x in e if isinstance(x, ev.FolgeZuEnde)]
     assert ende.teil is False
+
+
+class AusgabenClient(FakeClient):
+    def __init__(self, ausgaben, **kw):
+        super().__init__(**kw)
+        self.ausgaben = ausgaben
+
+    async def outputs(self):
+        if isinstance(self.ausgaben, Exception):
+            raise self.ausgaben
+        return self.ausgaben
+
+
+async def test_ausgabe_pruefen_mpd_antwortet_und_eine_ausgabe_ist_an():
+    p, _ = mk(AusgabenClient([{"outputid": "0", "outputname": "x", "outputenabled": "1"}]))
+    assert await p.ausgabe_pruefen() is True
+
+
+@pytest.mark.parametrize("ausgaben", [[], [{"outputid": "0", "outputenabled": "0"}], CommandError("boom"), TimeoutError()])
+async def test_ausgabe_pruefen_ohne_aktive_ausgabe_oder_bei_fehler_false(ausgaben):
+    p, _ = mk(AusgabenClient(ausgaben))
+    assert await p.ausgabe_pruefen() is False
+
+
+async def test_ausgabe_pruefen_ohne_verbindung_false():
+    p, _ = mk(AusgabenClient([{"outputenabled": "1"}]))
+    p._verbunden = False
+    assert await p.ausgabe_pruefen() is False

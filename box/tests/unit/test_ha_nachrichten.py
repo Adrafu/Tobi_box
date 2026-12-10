@@ -108,18 +108,28 @@ async def test_befehl_wird_zum_ereignis_mit_ablaufzeit(box, befehl, klasse):
     assert e.gueltig_bis == ERZEUGT + 60  # erzeugt + ttl_s als UTC-Sekunden
 
 
-async def test_update_traegt_die_version(box):
-    await box.sende(CMD, cmd("update", daten={"version": "1.2.0"}, erzeugt="2026-11-05T09:11:50Z", ttl_s=300))
+COMMIT = "b7827b2c1d4e5f60718293a4b5c6d7e8f9012345"
+
+
+async def test_update_traegt_version_und_commit(box):
+    await box.sende(CMD, cmd("update", daten={"version": "1.2.0", "commit": COMMIT}, erzeugt="2026-11-05T09:11:50Z", ttl_s=300))
     (e,) = box.typen(ev.HaUpdateAnstossen)
-    assert (e.version, e.gueltig_bis) == ("1.2.0", ERZEUGT + 300)
+    assert (e.version, e.commit, e.gueltig_bis) == ("1.2.0", COMMIT, ERZEUGT + 300)
 
 
-@pytest.mark.parametrize("daten", [{}, {"version": "1.2"}, {"version": "v1.2.0"}, {"version": 3}, "x"])
-async def test_update_mit_ungueltiger_version_wird_abgelehnt(box, daten):
+@pytest.mark.parametrize("daten", [
+    {}, {"version": "1.2"}, {"version": "v1.2.0"}, {"version": 3}, "x",
+    {"version": "1.2.0"},  # eine ältere HA sendet keinen Commit: abgelehnt (mqtt-v1.md 3.7)
+    {"version": "1.2.0\n", "commit": COMMIT}, {"version": "١.٢.٠", "commit": COMMIT},
+    {"version": "1.2.0", "commit": COMMIT[:39]}, {"version": "1.2.0", "commit": COMMIT.upper()}, {"version": "1.2.0", "commit": COMMIT + "\n"},
+    {"version": "1.2.0", "commit": 7}, {"version": "1.2.0", "commit": None},
+])
+async def test_update_mit_ungueltiger_version_oder_commit_wird_abgelehnt(box, daten):
     await box.sende(CMD, cmd("update", daten=daten))
     assert box.typen(ev.HaUpdateAnstossen) == []
     (m,) = events(box, "befehl_abgelehnt")
-    assert m["daten"]["befehl"] == "update" and m["daten"]["grund"] == "bedingung" and m["daten"]["detail"]
+    assert m["daten"]["befehl"] == "update" and m["daten"]["grund"] == "bedingung"
+    assert m["daten"]["detail"] == "Version oder Commit des Befehls sind ungültig."
 
 
 async def test_abgelaufener_befehl_wird_unveraendert_an_den_kern_gegeben(box):

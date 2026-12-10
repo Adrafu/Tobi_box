@@ -269,6 +269,10 @@ class Leser:
         if thread is not None:
             await asyncio.get_running_loop().run_in_executor(None, thread.join, 2.0)
 
+    def angesteckt(self) -> bool:
+        """Gibt es das Gerät des Lesers (Update-Prüfung: ``HELLO`` zählt nur, wenn einer angesteckt ist)?"""
+        return self._finde_pfad() is not None
+
     def _finde_pfad(self) -> str | None:
         treffer = sorted(glob.glob(self._port))
         if treffer:

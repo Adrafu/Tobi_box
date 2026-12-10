@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from tobibox import __version__
+
 import io
 import json
 
@@ -40,7 +42,7 @@ def test_status_ohne_laufenden_dienst_sagt_es(box):
     code, text = lauf("status", "--config", str(toml))
     assert "kein laufender Dienst nötig" in text
     assert "Medien:    ok  3 Serien, 7 Folgen" in text
-    assert "Versionen: tobibox 0.1.0, Leser-Protokoll 1" in text
+    assert f"Versionen: tobibox {__version__}" in text and ", Leser-Protokoll 1" in text
     assert "Letzte Fehler: keine im Protokoll" in text
     assert code == 0
 
@@ -67,7 +69,7 @@ def test_status_json(box):
     _, toml = box
     code, text = lauf("status", "--config", str(toml), "--json")
     d = json.loads(text)
-    assert d["medien"]["serien"] == 3 and d["versionen"]["tobibox"] == "0.1.0"
+    assert d["medien"]["serien"] == 3 and d["versionen"]["tobibox"] == __version__
 
 
 def test_status_ohne_ueberraschungs_serie_ist_in_ordnung(tmp_path):

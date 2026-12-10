@@ -55,6 +55,17 @@ def _marken_verzeichnis(monkeypatch, tmp_path_factory):
     return verz
 
 
+@pytest.fixture(autouse=True)
+def _update_ordner(monkeypatch, tmp_path_factory):
+    """Die Tests lesen nie das ``update.json`` und messen nie den Platz der echten Box (``/var/lib/tobibox-update``, ``/opt/tobibox``)."""
+    from tobibox import update
+
+    verz = tmp_path_factory.mktemp("update-ordner")
+    monkeypatch.setattr(update, "UPDATE_ORDNER", verz / "tobibox-update")
+    monkeypatch.setattr(update, "OPT_ORDNER", verz / "opt-tobibox")
+    return verz
+
+
 @pytest.fixture
 def kurz() -> Path:
     """Kurzes Verzeichnis für Unix-Sockets (``sim.sock``, ``NOTIFY_SOCKET``)."""

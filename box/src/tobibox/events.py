@@ -381,6 +381,8 @@ class HaUpdateAnstossen(Ereignis):
     befehl_id: str
     version: str
     gueltig_bis: float
+    #: Git-Commit der Marke (``mqtt-v1.md`` 3.7, 10.12.); ``ha`` hat Form und Pflicht geprüft
+    commit: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -546,7 +548,27 @@ class ZielHolen(Ereignis):
 
 @dataclass(frozen=True, slots=True)
 class UpdateGestartet(Ereignis):
+    """``update.json`` zeigt ``laeuft`` (Box-Update, ``core-interface.md`` Punkt 17): Zielversion und -commit."""
+
     version: str
+    commit: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class UpdateZustand(Ereignis):
+    """Der Zustand aus ``update.json`` (Box-Update, 10.12.), von ``update`` gelesen: beim Start (vor ``Bereit``) und bei jedem Wechsel.
+
+    **Nicht im Vertrag** (Abweichung, ``core-interface.md`` Punkt 17 nennt nur ``UpdateGestartet`` und ``SelbsttestErgebnis``): Ein Dienst, der in ``testing`` neu
+    startet, sah nie ein ``UpdateGestartet``, ``laeuft`` -> ``failed`` hat keine Prüfung, und ``testing`` dauert über das Prüfergebnis hinaus. Erst dieses Ereignis
+    sagt dem Kern, wann ``laeuft``/``testing`` anfangen und enden. ``version`` ist die laufende Version, ``ziel`` die Zielversion, ``fehlgeschlagen`` die
+    gemerkten fehlgeschlagenen Versionen."""
+
+    zustand: Literal["ok", "laeuft", "testing", "zurueck", "failed"]
+    version: str
+    ziel: str | None = None
+    rueckfall: bool = False
+    grund: str | None = None
+    fehlgeschlagen: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -817,6 +839,7 @@ class SyncAbbrechen(Befehl):
 class UpdateStarten(Befehl):
     befehl_id: str
     version: str
+    commit: str = ""
 
 
 @dataclass(frozen=True, slots=True)

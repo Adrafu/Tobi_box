@@ -136,7 +136,7 @@ def test_laufendes_update_verhindert_die_abschaltung(box):
     box.sende(ev.UpdateGestartet("1.2.0"))
     warte(box, 3 * LEERLAUF_S)
     assert fahren(box) == []
-    box.sende(ev.SelbsttestErgebnis(True))
+    box.sende(ev.UpdateZustand("ok", "1.2.0"))
     assert [b.grund for b in fahren(box)] == ["leerlauf"]
 
 

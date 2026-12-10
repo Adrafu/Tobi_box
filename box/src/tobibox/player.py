@@ -319,6 +319,22 @@ class Player:
         logge("player", "DEBUG", "ton_pause", "ende")
         return True
 
+    async def ausgabe_pruefen(self) -> bool:
+        """Update-Prüfung (``box-update.md`` 5.6, ohne Ton): MPD antwortet auf ``status`` und mindestens eine Ausgabe ist eingeschaltet.
+
+        Es klingt nichts: eine Ausgabe öffnet sich erst beim Spielen, die Prüfung sieht nur, dass MPD sie hat und anbietet. Jeder Fehler ist ``False``."""
+        if not self._verbunden or self._client is None:
+            return False
+        try:
+            async with self._lock:
+                await self._status()
+                ausgaben = await self._mpd(self._client.outputs())
+        except (asyncio.CancelledError, KeyboardInterrupt):
+            raise
+        except Exception:  # noqa: BLE001 - MPD-Fehler, Zeitüberschreitung, getrennt: alles heißt „antwortet nicht“
+            return False
+        return any(str(o.get("outputenabled", "0")) == "1" for o in ausgaben)
+
     async def pausiere_hart(self) -> bool:
         """Beim Beenden: MPD in jedem Fall anhalten, unabhängig von Serie und Sitzung.
 

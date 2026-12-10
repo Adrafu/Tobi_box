@@ -309,7 +309,7 @@ def test_leerlauf_abschaltung_trifft_lernmodus_sync_oder_update_die_box_schaltet
     box.sende(ev.UpdateGestartet("1.2.0"))
     box.sende(ev.Takt(), dt=60 * 60)
     assert box.befehle(ev.Herunterfahren) == []
-    box.sende(ev.SelbsttestErgebnis(True))
+    box.sende(ev.UpdateZustand("ok", "1.2.0"))
     assert [b.grund for b in box.befehle(ev.Herunterfahren)] == ["leerlauf"]
 
 

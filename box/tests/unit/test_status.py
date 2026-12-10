@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from tobibox import __commit__, __version__
 from tobibox import events as ev
 from tobibox.events import Jetzt
 from tobibox.outbox import zeitstempel
@@ -216,14 +217,42 @@ def test_sync_abgebrochen_fuer_ziel_bleibt_laeuft_ohne_prozent_und_ohne_fehler()
     assert s.als_dict(J, [], 1)["sync"]["zustand"] != "laeuft"
 
 
-def test_update_testing_ok_und_failed():
-    s = mit(ev.UpdateGestartet("1.3.0"))
-    assert s.als_dict(J, [], 1)["update"] == {"zustand": "testing", "version": "1.3.0", "grund": None}
-    s.beobachte(ev.SelbsttestErgebnis(True), J)
-    assert s.als_dict(J, [], 1)["update"] == {"zustand": "ok", "version": "1.3.0", "grund": None}
-    s.beobachte(ev.UpdateGestartet("1.4.0"), J)
-    s.beobachte(ev.SelbsttestErgebnis(False, "leser fehlt"), J)
-    assert s.als_dict(J, [], 1)["update"] == {"zustand": "failed", "version": "1.4.0", "grund": "leser fehlt"}
+def test_update_folgt_update_json_ueber_update_zustand():
+    s = mit()
+    assert s.als_dict(J, [], 1)["update"] == {"zustand": "ok", "version": __version__, "grund": None}
+    s.beobachte(ev.UpdateZustand("laeuft", "0.2.0", ziel="0.2.1"), J)
+    assert s.als_dict(J, [], 1)["update"] == {"zustand": "laeuft", "version": "0.2.0", "grund": None, "ziel": "0.2.1"}
+    s.beobachte(ev.UpdateZustand("testing", "0.2.1", ziel="0.2.1"), J)
+    assert s.als_dict(J, [], 1)["update"] == {"zustand": "testing", "version": "0.2.1", "grund": None, "ziel": "0.2.1"}
+    s.beobachte(ev.UpdateZustand("ok", "0.2.1"), J)
+    assert s.als_dict(J, [], 1)["update"] == {"zustand": "ok", "version": "0.2.1", "grund": None}
+
+
+def test_update_failed_vor_dem_umlegen_und_nach_dem_rueckfall():
+    s = mit()
+    s.beobachte(ev.UpdateZustand("failed", "0.2.0", ziel="0.2.1", rueckfall=False, grund="Zu wenig Platz."), J)
+    assert s.als_dict(J, [], 1)["update"] == {"zustand": "failed", "version": "0.2.0", "grund": "Zu wenig Platz.", "ziel": "0.2.1", "rueckfall": False}
+    s.beobachte(ev.UpdateZustand("failed", "0.2.0", ziel="0.2.1", rueckfall=True, grund="Die Prüfung ist durchgefallen: mpd."), J)
+    u = s.als_dict(J, [], 1)["update"]
+    assert u["rueckfall"] is True and u["grund"].startswith("Die Prüfung")
+
+
+def test_update_gestartet_und_selbsttest_aendern_den_status_nicht():
+    s = mit()
+    s.beobachte(ev.UpdateGestartet("0.2.1", "a" * 40), J)
+    s.beobachte(ev.SelbsttestErgebnis(False, "mpd"), J)
+    assert s.als_dict(J, [], 1)["update"]["zustand"] == "ok"
+
+
+def test_status_nennt_version_und_commit():
+    d = mit().als_dict(J, [], 1)
+    assert d["version"] == __version__ and d["commit"] == __commit__
+
+
+def test_sync_abbruch_update_ist_kein_fehler():
+    s = mit()
+    s.beobachte(ev.SyncAbgebrochen("update"), J)
+    assert s.als_dict(J, [], 1)["sync"]["zustand"] == "idle"
 
 
 def test_status_dicts_sind_unabhaengige_kopien():

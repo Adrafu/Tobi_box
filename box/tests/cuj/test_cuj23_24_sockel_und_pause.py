@@ -143,7 +143,7 @@ def test_in_den_10_min_wird_etwas_bedient_die_frist_beginnt_neu(ohne_sockel):
     "anfang, ende",
     [
         (ev.SyncGestartet(), ev.SyncFertig(1, 0)),
-        (ev.UpdateGestartet("1.2.0"), ev.SelbsttestErgebnis(True)),
+        (ev.UpdateGestartet("1.2.0"), ev.UpdateZustand("ok", "1.2.0")),
     ],
 )
 def test_sync_und_update_halten_die_abschaltung_auf(ohne_sockel, anfang, ende):

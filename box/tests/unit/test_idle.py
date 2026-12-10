@@ -249,18 +249,40 @@ def test_sync_endet_vor_ablauf_die_zehn_minuten_gelten_weiter():
     assert r.vor(LEERLAUF_S - 300) == FAHREN
 
 
-def test_update_haelt_die_abschaltung_auf_bis_zum_selbsttest():
+def test_update_haelt_die_abschaltung_auf_bis_der_zustand_endet():
     r = leer()
     r.sende(ev.UpdateGestartet("1.2.0"))
     assert r.vor(2 * LEERLAUF_S) == []
-    assert r.sende(ev.SelbsttestErgebnis(True)) == FAHREN
+    assert r.sende(ev.SelbsttestErgebnis(True)) == []  # das Prüfergebnis allein beendet die Sperre nicht (Punkt 17: das entscheidet der Wächter)
+    assert r.sende(ev.UpdateZustand("ok", "1.2.0")) == FAHREN
 
 
-def test_fehlgeschlagener_selbsttest_beendet_das_update_auch():
+def test_update_zustand_laeuft_und_testing_sperren_failed_und_zurueck_nicht():
+    for gesperrt in ("laeuft", "testing"):
+        r = leer()
+        r.sende(ev.UpdateZustand(gesperrt, "1.2.0"))  # type: ignore[arg-type]
+        assert r.vor(2 * LEERLAUF_S) == []
+    for frei in ("ok", "failed", "zurueck"):
+        r = leer()
+        r.sende(ev.UpdateZustand("testing", "1.2.0"))
+        r.vor(LEERLAUF_S)
+        assert r.sende(ev.UpdateZustand(frei, "1.2.0", rueckfall=True)) == FAHREN  # type: ignore[arg-type]
+
+
+def test_update_zustand_beim_start_sperrt_schon_vor_bereit():
     r = leer()
-    r.sende(ev.UpdateGestartet("1.2.0"))
-    r.vor(LEERLAUF_S)
-    assert r.sende(ev.SelbsttestErgebnis(False, "mpd")) == FAHREN
+    r.sende(ev.UpdateZustand("testing", "1.2.0"))
+    assert r.vor(LEERLAUF_S + 10) == []
+
+
+def test_update_laeuft_und_testing_lassen_hauptknopf_lang_und_akku_tiefstand_zu():
+    r = leer()
+    r.sende(ev.UpdateZustand("testing", "1.2.0"))
+    assert r.sende(ev.Hauptknopf("lang")) == [ev.HerunterfahrenAngefordert("hauptknopf")]
+    r2 = leer()
+    r2.sende(ev.UpdateZustand("laeuft", "1.2.0"))
+    assert [b.grund for b in r2.sende(ev.AkkuTiefstand())
+            if isinstance(b, ev.HerunterfahrenAngefordert)] == ["akku_tiefstand"]
 
 
 def test_lernmodus_und_sync_zusammen_beide_muessen_enden():

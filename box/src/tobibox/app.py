@@ -57,12 +57,14 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from . import __version__, bootid, core, eventlog, fruehton, lauf, library, nachfuehrung, notify, pointer, selftest, store, uhrregel
+from . import __commit__, __version__, bootid, core, eventlog, fruehton, lauf, library, nachfuehrung, notify, pointer, selftest, store, uhrregel
 from . import config as konfig_modul
 from . import idle as idle_modul
 from . import session as session_modul
 from . import simzustand
 from . import sync as sync_modul
+from . import update as update_modul
+from . import updatepruefung
 from . import events as ev
 from .clock import SystemUhr, Uhr
 from . import kopie as kp
@@ -127,7 +129,6 @@ FRUEHTON_WARTEN_S = 3.0
 FRUEHTON_PRUEFEN_S = 0.1
 #: Vor dem Herunterfahren wartet ``App`` höchstens so lange auf den Ton ``akku_leer`` (B12).
 TON_VOR_HERUNTERFAHREN_S = 5.0
-UPDATE_NOCH_NICHT_TEXT = "Update kommt mit Stufe 3b."
 #: Auswahl je Box (5.5): mehrere ``konfig_neu`` und ``auswahl_neu`` kurz hintereinander fasst die Box zu einem Lauf zusammen.
 AUSWAHL_SAMMELN_S = 2.0
 #: B9 (Auswahl je Box, 5.5): Kommt während des Holens eine neue Revision und danach so lange keine weitere, bricht die Box das Holen ab und startet neu.
@@ -225,6 +226,8 @@ class App:
         boot_id: bootid.BootId = bootid.lese,
         ring_ausgabe: Callable[[str], None] | None = None,
         marken: Path | str | None = None,
+        update_ordner: Path | str | None = None,
+        opt_ordner: Path | str | None = None,
     ) -> None:
         self.konfig = konfig
         self.uhr: Uhr = uhr or SystemUhr()
@@ -270,6 +273,19 @@ class App:
         )
         self.ereignisse: asyncio.Queue[ev.Ereignis] = asyncio.Queue()
         self.befehle: asyncio.Queue[tuple[ev.Befehl, float]] = asyncio.Queue()
+        # Box-Update (``docs/designs/box-update.md`` 5.2; ``core-interface.md`` Punkt 17): auslösen, ``update.json`` lesen, Ergebnis melden. Am Mac und in der
+        # Simulation (``SimStrom`` oder kein ``[strom]``) kein ``sudo`` und keine Anfrage-Datei: nur das Journal (wie beim Herunterfahren).
+        self.update = update_modul.UpdateDienst(
+            laufende_version=__version__,
+            anfrage_ordner=Path(zustand) / update_modul.ANFRAGE_ORDNER_NAME,
+            update_ordner=update_ordner if update_ordner is not None else update_modul.UPDATE_ORDNER,
+            opt_ordner=opt_ordner if opt_ordner is not None else update_modul.OPT_ORDNER,
+            ausgabe=self.ereignisse.put_nowait,
+            melde_fehler=self._update_melde_fehler,
+            boot_id=lambda: self._boot_id(),
+            simuliert=self.power is None or bool(getattr(self.power.treiber, "simuliert", False)),
+        )
+        self._update_pruefung_aufgabe: asyncio.Task | None = None
         self.player = Player(
             self.ereignisse.put_nowait, konfig.mpd.host, konfig.mpd.port, medien=konfig.pfade.medien
         )
@@ -391,7 +407,7 @@ class App:
                 self._teil_fertig, self._nach_lauf,
             )
             self.sync.bei_phase = self._bei_phase
-            self.sync.start_gesperrt = self._herunterfahren_laeuft  # F4: kein Lauf nach dem Beschluss, aus keinem Weg
+            self.sync.start_gesperrt = self._sync_gesperrt  # F4: kein Lauf nach dem Beschluss, aus keinem Weg; Box-Update: nicht in ``laeuft`` und ``testing``
             self.sync.bei_ziel_ende = self.ziele.bei_ziel_ende
             self.sync.bei_datei_da = self._datei_da
             self.sync.bei_mpd_offen = self._mpd_offen_merken
@@ -773,6 +789,10 @@ class App:
             raise
         except Exception:  # noqa: BLE001
             self._ausnahme("holen_abbrechen")
+
+    def _sync_gesperrt(self) -> bool:
+        """Kein Sync, aus keinem Weg: nach dem Entschluss zum Herunterfahren (F4) und solange ein Update läuft oder geprüft wird (``update.json`` ``laeuft``/``testing``)."""
+        return self._herunterfahren_laeuft() or self.update.sperrt_sync
 
     def _herunterfahren_laeuft(self) -> bool:
         """Nach dem Entschluss zum Herunterfahren startet kein Sync mehr (B6), auch keiner, den ``app`` selbst anstößt.
@@ -1281,16 +1301,35 @@ class App:
             if self.sync is not None:  # ``abbrechen`` wartet auf rsync: nicht im Ausführer, sonst steht die Wiedergabe
                 self._spawn(self.sync.abbrechen(b.grund), "tobibox-sync-abbrechen")
         elif isinstance(b, ev.UpdateStarten):
-            # Bis Stufe 3b gibt es kein Update: HA bekommt eine ehrliche Ablehnung statt Schweigen (B16)
-            eventlog.logge("app", "WARNING", "update", "nicht_eingerichtet", daten={"befehl_id": b.befehl_id, "version": b.version})
-            await self._fuehre_aus(
-                ev.EreignisSenden("befehl_abgelehnt", {
-                    "befehl": "update", "befehl_id": b.befehl_id, "grund": "bedingung", "detail": UPDATE_NOCH_NICHT_TEXT,
-                }),
-                mono,
-            )
+            # Auslösen (Design 5.2): die Bedingungen von ``idle`` sind erfüllt; Platz, Downgrade, schon fehlgeschlagen und Form prüft ``update``. Eigene Aufgabe:
+            # das ``sudo`` darf den Ausführer (Pause, Zeiger, Töne) nicht aufhalten.
+            self._spawn(self._update_starten(b, mono), "tobibox-update-starten")
         else:
             eventlog.logge("app", "DEBUG", "befehl_nicht_umgesetzt", "ignoriert", daten={"befehl": type(b).__name__})
+
+    async def _update_starten(self, b: ev.UpdateStarten, mono: float) -> None:
+        """``UpdateStarten`` ausführen. Eine Ablehnung geht als ``befehl_abgelehnt`` mit ``detail`` an HA, ein gescheiterter Start als ``fehler`` (``update_fehlgeschlagen``)."""
+        try:
+            detail = await self.update.ausloesen(b)
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:  # noqa: BLE001 - nie eine ungefangene Ausnahme aus dem Auslösen
+            eventlog.logge("app", "ERROR", "befehl_fehler", "fehler", daten={"befehl": "UpdateStarten", "detail": repr(e)[:200]})
+            detail = update_modul.TEXT_START
+        if detail is None:
+            return
+        if detail == update_modul.TEXT_START:
+            await self._fuehre_aus(ev.EreignisSenden("fehler", {"baustein": "update", "code": "update_fehlgeschlagen", "text": detail}), mono)
+        else:
+            await self._fuehre_aus(
+                ev.EreignisSenden("befehl_abgelehnt", {"befehl": "update", "befehl_id": b.befehl_id, "grund": "bedingung", "detail": detail}), mono
+            )
+
+    def _update_melde_fehler(self, baustein: str, code: str, text: str) -> bool:
+        """Ergebnis des Updates an HA (``fehler``). ``False``, solange die Meldung nicht hinausging (kein MQTT): ``update`` versucht es später noch einmal."""
+        if self.ha is None:
+            return True  # kein ``[mqtt]``: es gibt niemanden, dem etwas zu melden wäre
+        return self.ha.sende_event("fehler", {"baustein": baustein, "code": code, "text": text})
 
     async def _loeschreste_raeumen(self) -> None:
         """A-5: Beim Dienststart die ``.loeschen-*`` im Medienordner entfernen (ein hartes Ende mitten im ``rmtree``), höchstens ``LOESCHRESTE_WARTEN_S``."""
@@ -1335,25 +1374,33 @@ class App:
         if self._herunterfahren_laeuft():  # F4: auch ein Aufruf, der schon vor dem Beschluss unterwegs war
             eventlog.logge("app", "INFO", "sync", "start_verworfen", daten={"grund": grund, "weil": "herunterfahren"})
             return False
+        if self.update.sperrt_sync:  # Box-Update: auch ein Aufruf, der vor ``laeuft`` unterwegs war (Warten auf die Netz-Klasse)
+            eventlog.logge("app", "INFO", "sync", "start_verworfen", daten={"grund": grund, "weil": "update"})
+            self.ereignisse.put_nowait(ev.SyncAbgebrochen("update"))
+            return False
         ziel = self.ziele.ziel_fuer_lauf() if self.ziele is not None else None
         if ziel is None:
             return await self.sync.start(grund)
         return await self.sync.start(grund, ziel)
 
-    def _sync_start_verworfen(self, b: ev.SyncStarten) -> None:
+    def _sync_start_verworfen(self, b: ev.SyncStarten, weil: str = "herunterfahren") -> None:
         """F4: Ein ``SyncStarten`` nach dem Entschluss zum Herunterfahren: protokollieren und so beantworten, dass nichts wartet
         (``ZielHolen(ende, beschaeftigt)`` für ein Ziel, sonst ``SyncAbgebrochen("regel")`` wie bei einer verneinenden Regel)."""
-        eventlog.logge("app", "INFO", "sync", "start_verworfen", daten={"grund": b.grund, "weil": "herunterfahren"})
+        eventlog.logge("app", "INFO", "sync", "start_verworfen", daten={"grund": b.grund, "weil": weil})
         if b.ziel is not None:
             if self.ziele is not None:
                 self.ziele.merke(b.ziel, "beschaeftigt")  # Lücke ohne Netz 5: das Ziel bleibt offen, damit die Wiederholung im stillen Warten greift
             self.ereignisse.put_nowait(ev.ZielHolen(b.ziel.serie_id, b.ziel.folge, "ende", "beschaeftigt"))
         else:
-            self.ereignisse.put_nowait(ev.SyncAbgebrochen("regel"))
+            # Herunterfahren: wie eine verneinende Regel. Update (``laeuft``/``testing``): der eigene Grund ``update`` (``core-interface.md`` 3.6, Punkt 17)
+            self.ereignisse.put_nowait(ev.SyncAbgebrochen("update" if weil == "update" else "regel"))
 
     async def _sync_starten(self, b: ev.SyncStarten) -> None:
         if self.sync is not None and self._herunterfahren_laeuft():
             self._sync_start_verworfen(b)
+            return
+        if self.sync is not None and self.update.sperrt_sync:
+            self._sync_start_verworfen(b, "update")
             return
         if self.sync is not None:
             if b.grund == "ziel_fehlt" and b.ziel is not None and self.ziele is not None:
@@ -1477,6 +1524,56 @@ class App:
             bibliothek=self.bibliothek,
             teilfolgen=self.teilfolgen_pfad,
         )
+
+    # ------------------------------------------------------------------
+    # Update-Prüfung (Design 5.6; eigener Weg, nicht die Status-Karte)
+    # ------------------------------------------------------------------
+
+    def _update_pruefung_starten(self) -> None:
+        """Nach ``READY`` und nur im Zustand ``testing``: still prüfen, ``pruefung.json`` schreiben, ``SelbsttestErgebnis`` geben."""
+        u = self.update.aktuell
+        if u is None or u.zustand != "testing":
+            return
+        if not u.pruef_id:
+            eventlog.logge("selftest", "ERROR", "update_pruefung", "ohne_pruef_id", daten={"ziel": u.ziel})
+            return
+        self._update_pruefung_aufgabe = asyncio.create_task(self._update_pruefen(u.pruef_id), name="tobibox-update-pruefung")
+        self._aufgaben.append(self._update_pruefung_aufgabe)
+
+    def _pruefe_leser(self) -> bool | None:
+        """Hart: ``HELLO`` mit passendem Protokoll, **wenn ein Leser angesteckt ist**; sonst ``None`` (nicht geprüft)."""
+        if self.konfig.leser.simulation or not self.leser.angesteckt():
+            return None
+        return self.status.leser(self.uhr.jetzt().mono) == "ok"
+
+    async def _update_pruefen(self, pruef_id: str) -> None:
+        eventlog.logge("selftest", "INFO", "update_pruefung", "beginnt", daten={"pruef_id": pruef_id, "version": __version__})
+        zustand = self.konfig.pfade.zustand
+        toene = self.konfig.toene.ordner or STANDARD_TOENE
+        hart = {
+            "mpd": self.player.ausgabe_pruefen,
+            "leser": self._pruefe_leser,
+            "zustandsdateien": lambda: asyncio.to_thread(updatepruefung.pruefe_zustandsdateien, zustand),
+            "toene": lambda: asyncio.to_thread(updatepruefung.pruefe_toene, toene),
+        }
+        weich = {
+            "mqtt": lambda: self.status.ha_verbunden,
+            "netz": lambda: self.status.netz in ("home", "hotspot"),
+            "werkzeuge": lambda: updatepruefung.pruefe_werkzeuge(self.update.opt_ordner / "bin"),
+        }
+        erg = await updatepruefung.pruefe(hart, weich)
+        try:
+            await asyncio.to_thread(
+                update_modul.schreibe_pruefung, Path(zustand) / update_modul.ANFRAGE_ORDNER_NAME, pruef_id=pruef_id, bestanden=erg.bestanden,
+                grund=erg.grund, hart=erg.hart, weich=erg.weich, version=__version__,
+            )
+        except OSError as e:  # ohne die Datei fällt die Prüfung für den Wächter in die Frist: das ist der sichere Weg (Rückfall)
+            eventlog.logge("selftest", "ERROR", "update_pruefung", "datei_fehler", daten={"detail": repr(e)[:200]})
+        eventlog.logge(
+            "selftest", "INFO" if erg.bestanden else "WARNING", "update_pruefung", "bestanden" if erg.bestanden else "durchgefallen",
+            daten={"pruef_id": pruef_id, "grund": erg.grund, **{f"hart_{k}": v for k, v in erg.hart.items()}, **{f"weich_{k}": v for k, v in erg.weich.items()}},
+        )
+        self.ereignisse.put_nowait(ev.SelbsttestErgebnis(erg.bestanden, erg.grund))
 
     def _status_pruefen(self, b: ev.StatusPruefen) -> None:
         """Status-Admin-Karte (CUJ 11): je Prüfpunkt ein Ton, nacheinander."""
@@ -1670,7 +1767,7 @@ class App:
             raise
 
     async def _starte(self) -> None:
-        eventlog.logge("app", "INFO", "start", "ok", daten={"version": __version__})
+        eventlog.logge("app", "INFO", "start", "ok", daten={"version": __version__, "commit": __commit__})
         raeume_auf(self.konfig.pfade.zustand)  # Reste halber Schreibvorgänge: nur hier, nie zur Laufzeit
         self._spawn(self._loeschreste_raeumen(), "tobibox-loeschreste")  # A-5: ``.loeschen-*`` eines harten Endes, im Thread und mit Frist
         await asyncio.to_thread(self.auswahl.laden)  # ``var/auswahl.json``: auch ohne Netz (5.1); vor der Bibliothek (B4: Folgen-Ziele)
@@ -1696,6 +1793,7 @@ class App:
             eventlog.logge("app", "INFO", "start", "dienst_neustart", daten={"uid": neustart_uid})
         for e in (
             replace(self.konfig.geraete_einstellungen(), neustart_uid=neustart_uid),
+            *self.update.anfangszustand(),  # ``update.json`` nach den Geräte-Einstellungen (der Marker ``lauf.json`` braucht ``neustart_uid`` zuerst), vor ``Bereit``: in ``testing`` spielt nichts, auch kein Tobie, der gleich nach ``Bereit`` aufgelegt wird
             self.konfig_store.laden(),
             self.bibliothek.ereignis(),
             self.resume.laden(),
@@ -1731,6 +1829,8 @@ class App:
         if self._melde_bereit:
             notify.bereit()
         eventlog.logge("app", "INFO", "bereit", "ok")
+        self._aufgaben.append(asyncio.create_task(self.update.lauf(), name="tobibox-update"))
+        self._update_pruefung_starten()
 
     def _strom_misst_selbst(self) -> bool:
         """HW8: Kommt gleich nach ``Bereit`` von selbst eine erste Strom-Messung? Nur mit einem echten Treiber (PiSugar). ``SimStrom`` (Mac, Tests)
