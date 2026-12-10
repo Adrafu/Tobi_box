@@ -207,9 +207,9 @@ Reihenfolge: B5c zuerst (unabhängig und klar), dann Messung für B5a/b, dann B4
 
 ## 5a. Entscheidungen (Tobias, 10.12.)
 
-- **P4-B5c:** bauen wie vorgeschlagen (`app.py`, im stillen Warten mit laufendem Sync die Zielserie etwa alle 10 s neu lesen), testgetrieben, ohne Vertragsänderung; Design-Text (Lücke ohne Netz 5) nachziehen.
+- **P4-B5c:** bauen wie vorgeschlagen (`app.py`, im stillen Warten mit laufendem Sync die Zielserie etwa alle 10 s neu lesen), testgetrieben, ohne Vertragsänderung; Design-Text (Lücke ohne Netz 5) nachziehen. **Gebaut: 940ddf0** (`LUECKE_NACHLESEN_S`, `App._luecke_nachlesen`; Design nachgezogen).
 - **P4-B4:** **wie heute.** Bei `datei_fehlt` beginnt die Folge wieder von vorn (Entscheidung F, 05.11., bleibt). Kein Umbau.
-- **P4-B5a/b:** erst messen. Journal ergänzen (`polster_wartet` und `teil_geladen` mit Stück-Stand: gültig, fehlend, erstes fehlendes Stück), dann ein Messlauf an Box 1 nach 2.4.
+- **P4-B5a/b:** erst messen. Journal ergänzen (`polster_wartet` und `teil_geladen` mit Stück-Stand: gültig, fehlend, erstes fehlendes Stück), dann ein Messlauf an Box 1 nach 2.4. **Journal gebaut: 940ddf0** (`pointer.stueck_stand`: `fassung`, `stuecke_gueltig`, `stuecke_fehlend`, `erstes_fehlend`, `original_lokal`, `kopie_da`; in `polster_wartet` und `bibliothek teil_geladen`, dort mit `ziel_serie`, `ziel_folge`). Messlauf steht aus.
 
 ## 6. Offene Punkte
 
