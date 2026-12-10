@@ -1,78 +1,117 @@
 # Box-Update aus HA (AP 3.8 neu, Variante B): Entwurf
 
-Rev. 1, 10.12.2026, Projektleitung. Grundlage: `concepts_brief.md` (Entscheidungen von Tobias 08.12.), `fakten.md` (07.12., Varianten), `fakten_nachtrag_10-12.md`. Ersetzt nach Annahme den Update-Teil von `docs/designs/box-software.md` (Grundsatz, Ablauf „Paket, Signatur, `releases/`, `current`, `guard.py`“, AP 3.8) und hebt dort die Ablehnung „Update per `git pull`“ auf (Tobias 08.12., Entscheidung 1).
+**Rev. 2, 10.12.2026 abends**, Projektleitung, nach dem Goldfisch-Review (`review_goldfisch.md`, U-1 bis U-22; Zuordnung in Abschnitt 11). Rev. 1: 1317aa1.
+
+Grundlage: `concepts_brief.md` (Entscheidungen von Tobias 08.12.), `fakten.md` (07.12., Varianten), `fakten_nachtrag_10-12.md`. Ersetzt nach Annahme den Update-Teil von `docs/designs/box-software.md` (Paket mit Signatur aus `releases/` auf dem NAS) und hebt dort die Ablehnung „Update per `git pull`“ auf (Tobias 08.12., Entscheidung 1).
 
 ## 1. Ziel und Grenzen
 
-**Ziel:** Ein Knopf in HA bringt einen freigegebenen Stand auf eine Box, ohne SSH. Besteht die Box danach den Selbsttest nicht in 15 min, geht sie von selbst auf den letzten guten Stand zurück und meldet den Grund in HA. HA zeigt je Box die laufende Version `X.Y.Z` und die verfügbare.
+**Ziel:** Ein Knopf in HA bringt einen freigegebenen Stand auf eine Box, ohne SSH. Besteht die Box danach die Update-Prüfung nicht, geht sie **ohne Netz und ohne `install.sh`** auf den vorigen Stand zurück und meldet den Grund in HA. HA zeigt je Box die laufende und die verfügbare Version `X.Y.Z`.
 
-**Nicht Teil:** Leser-Firmware, Betriebssystem, HA selbst (bleibt: HA-Terminal von GitHub; Regel „erst die Boxen, dann HA“, Entscheidung 7), automatisches Update, Update über den Hotspot.
+**Kern der Rev. 2:** Ein Update tauscht **nur Code und Python-Umgebung** aus, in einem neuen Ordner neben dem alten; umgeschaltet wird mit einem Verweis `current` erst ganz am Ende. Zurück heißt: Verweis zurück. Systemteile (apt, MPD, ALSA, systemd, sudoers, Wächter) ändern sich nur per Hand mit dem vollen `install.sh` (U-1, U-12, U-17, U-19, U-22).
 
-**Bedingungen (wie gebaut, `idle.py`, `core-interface.md` 9 Punkt 9):** Heimnetz, am Lader, spielt nicht, kein Sync, kein anderes Update, Uhr sicher, Befehl nicht abgelaufen (300 s).
+**Nicht Teil:** Leser-Firmware, Betriebssystem, Systemteile, HA selbst (bleibt: HA-Terminal von GitHub; Regel „erst die Boxen, dann HA“), automatisches Update, Update über den Hotspot.
 
-## 2. Freigabe und Versionen
+**Bedingungen (wie gebaut, `idle.py`; `core-interface.md` 9 Punkt 9):** Heimnetz, am Lader, spielt nicht, kein Sync, kein anderes Update, Uhr sicher, Befehl nicht abgelaufen (300 s). **Neu:** mindestens 400 MB frei auf der Systempartition (U-11); Zielversion höher als die laufende (kein Downgrade per Knopf, U-18); gleiche System-Revision (Abschnitt 2).
 
-- **Freigabe = Git-Marke `box-vX.Y.Z`** im öffentlichen Repo auf GitHub (Entscheidung 2 und 4). Nur solche Marken kommen per Knopf auf eine Box; der Hauptzweig nie. Vertrauen: Tobias' GitHub-Konto mit Zwei-Faktor-Anmeldung, keine Signatur (Entscheidung 8).
-- **Wer setzt die Marke:** Tobias gibt im Chat frei („Freigabe 0.2.0“); die Projektleitung setzt die Marke auf den genannten Commit und pusht sie. Vorher: ganze Box-Testreihe grün, Abnahme des Inhalts erledigt.
-- **Versionsschema:** `0.MINOR.PATCH`. MINOR steigt mit einem angenommenen Design, PATCH mit jeder weiteren Freigabe. Erste Marke: `box-v0.2.0` (Stand mit Update).
-- **Version auf der Box:** `install.sh` schreibt `/opt/tobibox/app/VERSION` (JSON: `version` aus der nächsten Marke `box-v*` laut `git describe`, `stand` = Kurz-SHA, `abstand` = Commits seit der Marke, `geaendert` = lokale Änderungen ja/nein). `tobibox.__version__` liest diese Datei, sonst `0.0.0`. `tobibox status`, Journal `app` `start` und der MQTT-Status zeigen Version und Stand.
-- **Ein Stand ohne Marke** (Entwicklung, `git pull` von Hand) meldet die Version der letzten Marke und `abstand` > 0; HA zeigt dann „0.2.0 + 3 (b7827b2)“.
+## 2. Freigabe, Versionen, System-Revision
+
+- **Freigabe = Git-Marke `box-vX.Y.Z`** im öffentlichen Repo auf GitHub. Nur solche Marken kommen per Knopf auf eine Box. Vertrauen: Tobias' GitHub-Konto mit Zwei-Faktor-Anmeldung, keine Signatur (Entscheidung 8).
+- **Wer setzt die Marke:** Tobias gibt im Chat frei („Freigabe 0.2.1“), die Projektleitung setzt die Marke auf den genannten Commit und pusht sie. Voraussetzung: ganze Box-Testreihe grün. **Eine gesetzte Marke wird nie verschoben**; ein Fehler bekommt eine neue PATCH-Nummer (U-18).
+- **Schema `0.MINOR.PATCH`**: MINOR mit einem angenommenen Design, PATCH mit jeder Freigabe. Erste Marke: `box-v0.2.0`.
+- **System-Revision:** `deploy/pi/SYSTEM_REV` (eine Zahl). Der volle `install.sh` schreibt die installierte nach `/opt/tobibox/SYSTEM_REV`. Hat eine Marke eine andere Zahl, lehnt die Box den Knopf ab: „Dieser Stand braucht einmal Handarbeit am Pi.“ Wer `deploy/pi/` außer den Code-Schritten ändert, erhöht die Zahl (Regel für die Agents, Test in der CI).
+- **Version auf der Box:** Beim Bau eines Standes entsteht `VERSION` (JSON: `version`, `stand` = Kurz-SHA, `abstand` = Commits seit der Marke, `geaendert`). `tobibox.__version__` liest sie, sonst `0.0.0`. `tobibox status`, Journal `app` `start` und MQTT-Status zeigen Version und Stand. Ein Stand ohne Marke (Entwicklung) zeigt „0.2.0 + 3 (b7827b2)“.
 
 ## 3. Woher HA weiß, was verfügbar ist
 
-HA fragt die Marken `box-v*` über die öffentliche GitHub-Schnittstelle ab (ohne Anmeldung; beim Start, alle 6 h und beim Öffnen der Seite Technik, höchstens alle 5 min), nimmt die höchste `X.Y.Z` und vergleicht mit der Version jeder Box. Der Knopf `update` (gibt es, `mqtt-v1.md` 9) sendet `cmd` `update` mit `daten.version` = diese Version. Fällt GitHub aus, zeigt HA „verfügbar: unbekannt“ und der Knopf ist gesperrt.
+HA fragt die Marken `box-v*` über die öffentliche GitHub-Schnittstelle ab (ohne Anmeldung, mit ETag-Zwischenspeicher; beim Start, alle 6 h, beim Öffnen der Seite Technik höchstens alle 5 min), vergleicht **numerisch** und nimmt die höchste. Der Knopf `update` sendet `cmd` `update` mit `daten.version`. Ohne Antwort von GitHub: „verfügbar: unbekannt“, Knopf gesperrt.
 
-Alternative (verworfen): Die Box fragt `git ls-remote`. Dann sieht HA nichts, solange die Box aus ist oder unterwegs.
+## 4. Aufbau auf der Box
 
-## 4. Ablauf auf der Box
+```
+/opt/tobibox/
+  releases/0.2.0/{src,venv,VERSION}   # src: flacher Klon der Marke; venv: Python-Umgebung für genau diesen Stand
+  releases/0.2.1/{…}
+  current -> releases/0.2.1           # tobiboxd startet aus current/venv
+  bin/update.sh, bin/update-waechter  # Systemteil, nur per vollem install.sh
+  SYSTEM_REV
+/var/lib/tobibox-update/              # root, 0700: update.json, Protokoll; nie vom Dienst beschreibbar (U-7)
+```
 
-**Rechte:** Der Dienst `tobiboxd` (Benutzer `tobibox`) darf nicht root werden (heute nur `systemctl poweroff`). Er schreibt nur eine **Anfrage**; ein eigener root-Weg führt aus:
+Es bleiben höchstens zwei Stände (`current` und der vorige). Konfiguration (`/opt/tobibox/config`) und Zustand (`/var/lib/tobibox`) liegen außerhalb und werden nie zurückgespielt.
 
-1. `tobiboxd` prüft die Bedingungen (wie heute) und die Form der Version (`^\d+\.\d+\.\d+$`), schreibt `$STATE/var/update_anfrage.json` (`{"version": "0.2.1", "befehl_id": …, "zeit": …}`) atomar und meldet `update` `zustand` `laeuft`.
-2. `tobibox-update.path` (systemd, root) sieht die Datei und startet `tobibox-update.service` (oneshot, root, eigene Einheit, also nicht im cgroup von `tobiboxd`; stirbt nicht, wenn `install.sh` den Dienst neu startet). `TimeoutStartSec=15min` (Entscheidung 9).
-3. `tobibox-update.service` ruft `/opt/tobibox/bin/update.sh` auf. Das Skript liegt **außerhalb** des Code-Ordners (von `install.sh` kopiert; ein laufendes Update tauscht es nicht unter sich aus). Schritte:
-   1. Anfrage lesen und löschen, Version prüfen, `update.json` schreiben: `zustand` `laeuft`, `ziel`, `vorher` (Version und Commit des laufenden Stands = letzter guter Stand).
-   2. Quelle ist ein eigener Klon **`/opt/tobibox/src`** (root, nur `box/` und `deploy/` per Sparse-Checkout). `git fetch --tags origin`, Marke `box-v<ziel>` muss existieren, `git checkout --detach box-v<ziel>`.
-   3. `deploy/pi/install.sh` aus diesem Klon. Es installiert, schreibt `VERSION`, startet `tobiboxd` neu. Endet es mit Fehler: Rückfall (Schritt 5).
-   4. `update.json` `zustand` `testing`. `tobiboxd` startet und macht im Zustand `testing` den Selbsttest (Abschnitt 5); das Ergebnis schreibt er nach `$STATE/var/selbsttest.json`. `update.sh` wartet darauf bis zur Frist (15 min ab Schritt 1 insgesamt).
-   5. **Bestanden:** `update.json` `ok`, `vorher` wird der neue Stand. **Nicht bestanden, Frist um, `install.sh` fehlgeschlagen oder `git` fehlgeschlagen:** `git checkout --detach <vorher.commit>`, `install.sh` erneut, `update.json` `failed` mit Grund; nach dem Neustart meldet `tobiboxd` `fehler` `baustein="update"`, `code="rueckfall"` an HA (gibt es, `mqtt-v1.md`).
-4. **Strom weg oder Neustart mitten im Update:** `tobibox-update-pruefen.service` (oneshot, root, vor `tobiboxd`) sieht `update.json` mit `laeuft` oder `testing` und ohne laufendes `update.sh`: Bei `laeuft` sofort Rückfall wie 3.5. Bei `testing` gilt der Selbsttest des nächsten Starts; ein zweiter Neustart in `testing` führt zum Rückfall.
-5. **Netz weg mitten im Update:** `git fetch` scheitert vor jeder Änderung: `failed`, nichts geändert. Scheitert `pip` in `install.sh` mitten drin, ist die venv möglicherweise halb: Rückfall versucht `install.sh` mit dem alten Stand; braucht das Netz und fehlt es, bleibt `update.json` `failed` mit Grund „Rückfall braucht Netz“ und `tobibox-update-pruefen` versucht beim nächsten Start erneut. **Offen für den Review:** reicht das, oder soll `install.sh` die venv vorher kopieren (`venv.alt`) und beim Rückfall zurückschieben (ohne Netz)?
+## 5. Ablauf
 
-Während des Updates: kein Ton, LED-Ring wie im Design (zwei Pulse), Box schaltet nicht ab (Leerlauf, Akku-Tiefstand bleibt Vorrang), Tobies werden angenommen, aber nicht gespielt („die Box ist gleich wieder da“: Ton `hinweis`).
+**Auslösen (Dienst, Benutzer `tobibox`):** Bedingungen prüfen, Version streng prüfen (nur ASCII, `^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}$` ohne Zeilenumbruch, U-8), Anfrage `$STATE/var/update_anfrage.json` atomar schreiben (`version`, `befehl_id`, `boot_id`, `uptime_s`), dann **genau** `sudo /usr/bin/systemctl start --no-block tobibox-update.service` (sudoers-Zeile ohne Platzhalter, wie `poweroff`; U-22). Danach sperrt der Dienst Sync und Wiedergabe, bis das Update entschieden ist (U-16).
 
-## 5. Selbsttest (Entscheidung 6, ohne Testton)
+**Vorwärts (`tobibox-update.service`, root, oneshot, `TimeoutStartSec=12min`):** `bin/update.sh`
 
-Im Zustand `testing` nach dem Start, höchstens 5 min: Dienst meldet `READY=1`, MPD antwortet und eine Ausgabe lässt sich öffnen, Leser meldet `HELLO` mit passender Protokollversion (ohne Leser: Simulation gilt als bestanden, mit Hinweis), Zustandsdateien lesbar, MQTT verbunden. Ergebnis in `selbsttest.json` (`bestanden`, `punkte`, `grund`). Die Ereignisse `UpdateGestartet` und `SelbsttestErgebnis` (`events.py`, gibt es) werden dabei erzeugt.
+1. Anfrage lesen ohne Symlinks zu folgen (`O_NOFOLLOW`, höchstens 1 KB), streng parsen, löschen. Verwerfen, wenn `boot_id` anders oder älter als 300 s (`/proc/uptime`, nicht die Uhr; U-9, U-10). `update.json` in `/var/lib/tobibox-update/` schreiben: `zustand` `laeuft`, `ziel`, `vorher` (Pfad von `current`), `frist_uptime_s`.
+2. **Frist-Wächter stellen:** `systemd-run --on-active=15min /opt/tobibox/bin/update-waechter --frist` (U-4). Er entscheidet, falls `update.sh` stirbt oder hängt.
+3. Platz prüfen. `git clone --depth 1 --branch box-v<ziel>` nach `releases/<ziel>.neu/src`. Marke fehlt oder `SYSTEM_REV` anders: `failed`, aufräumen, Ende.
+4. Python-Umgebung in `releases/<ziel>.neu/venv` bauen (`pip`, braucht Netz). `VERSION` schreiben. `releases/<ziel>.neu` → `releases/<ziel>` umbenennen. **Bis hier läuft der alte Stand unberührt weiter.**
+5. Umschalten: `tobiboxd` stoppen, `update.json` `testing` mit neuer `pruef_id` **vor** dem Start (U-6), `current` atomar auf den neuen Stand (`ln -s` + `mv -T`), `systemctl reset-failed tobiboxd` und starten (U-5). `update.sh` endet.
 
-## 6. HA-Seite
+**Entscheiden (`update-waechter`, nur Standardbibliothek, liegt in `bin/`):**
 
-Seite Technik, je Box: „Version 0.2.1 (b7827b2)“, „Verfügbar: 0.2.2“, Knopf „Aktualisieren“ (aktiv, wenn verfügbar > laufend und Box online; die Box prüft die Bedingungen und lehnt sonst mit Grund ab, der wie heute angezeigt wird), danach „Wird aktualisiert …“, „Aktualisiert auf 0.2.2“ oder „Zurück auf 0.2.1: <Grund>“. Kein Vormerken (der Befehl läuft nach 300 s ab).
+- **Als `ExecStartPre=+` von `tobiboxd`** (vor jedem Start, Zeitgrenze 10 s, ohne Netz; U-3): zählt Starts im Zustand `testing`. Beim dritten Start ohne bestandene Prüfung: zurück (unten).
+- **Mit `--frist`** (vom Frist-Timer): Ist der Zustand `laeuft` (Vorwärts nicht fertig): `failed`, halben Ordner löschen, alter Stand läuft ja noch. Ist er `testing` ohne bestandene Prüfung: zurück.
+- **Zurück** heißt: `tobiboxd` stoppen, `current` auf `vorher`, `reset-failed`, starten, `update.json` `failed` mit Grund; der neue Ordner bleibt für die Fehlersuche bis zum nächsten Update. **Kein Netz, kein `pip`, kein `install.sh`** (U-1, U-2, U-17).
+- Bestanden: Der Dienst meldet die bestandene Prüfung mit derselben `pruef_id` über eine root-lesbare Datei im Zustandsordner des Dienstes; der Wächter übernimmt sie nach `update.json` `ok` (der Dienst schreibt nie in `/var/lib/tobibox-update/`). Danach wird der vorvorige Stand gelöscht.
 
-## 7. Umstieg der heutigen Box
+## 6. Update-Prüfung (eigener Name, nicht `selftest.py`; ohne Ton, U-15)
 
-Einmal von Hand am Pi (letzte SSH-Runde): neuer `install.sh` legt `/opt/tobibox/src` an (Klon von GitHub, Marke `box-v0.2.0`), installiert `update.sh`, die Einheiten und `VERSION`. Danach nur noch per Knopf. Der Klon `~/Tobi_box` im Home-Ordner bleibt für Tests.
+Im Zustand `testing`, höchstens 5 min nach dem Start. **Hart:** Dienst `active` und seit 60 s ohne Neustart, MPD antwortet und eine Ausgabe öffnet sich, Leser `HELLO` mit passendem Protokoll **wenn ein Leser angesteckt ist**, Zustandsdateien lesbar, `bin/update.sh` und `bin/update-waechter` vorhanden und ausführbar. **Weich (nur Meldung):** MQTT verbunden, Netz. Ergebnis mit `pruef_id`, Punkten und Grund. Die Ereignisse `UpdateGestartet` und `SelbsttestErgebnis` (`events.py`) werden dabei erzeugt.
 
-## 8. Vertragsänderungen (brauchen Tobias' Ja)
+Während `laeuft` und `testing`: kein Sync, keine Wiedergabe, kein Abschalten durch Leerlauf (Akku-Tiefstand hat Vorrang); ein aufgelegter Tobie bekommt einmal den Ton `hinweis`.
 
-- `mqtt-v1.md`: Status `update.zustand` zusätzlich `laeuft`; neues Feld `stand` (Kurz-SHA, `abstand`, `geaendert`) neben `version`; der Knopf nimmt die Version von GitHub statt aus `releases/` (Zeile 595).
-- `core-interface.md`: Ablauf Update (Anfrage-Datei statt Prozess im Dienst), Selbsttest-Punkte, Zustände.
-- `data-model.md`: `update.json`, `update_anfrage.json`, `selbsttest.json`, `VERSION`; Rückfall spielt **keine** Zustandsdateien zurück (anders als im alten Design: `config.json` zurück würde HA verwirren; alle Zustandsdateien sind additiv, `schema_version` bleibt).
-- `ha-websocket-v1.md`: Version, verfügbar, Update-Zustand je Box für die Seite Technik.
+## 7. HA-Seite
+
+Seite Technik, je Box: „Version 0.2.1 (b7827b2)“, „Verfügbar: 0.2.2“, Knopf „Aktualisieren“ (aktiv, wenn verfügbar > laufend und Box online), dann „Wird aktualisiert …“, „Aktualisiert auf 0.2.2“ oder „Zurück auf 0.2.1: <Grund>“. Das Ergebnis bleibt sichtbar, bis das nächste Update läuft (U-20); Netzfehler vor dem Umschalten heißen „Update nicht möglich: kein Netz“, nicht „zurück“.
+
+## 8. Umstieg der heutigen Box
+
+Einmal von Hand am Pi: neuer voller `install.sh` (Marke `box-v0.2.0`) legt `releases/0.2.0`, `current`, `bin/`, `/var/lib/tobibox-update/`, `SYSTEM_REV`, die Einheiten und die sudoers-Zeile an und stellt `tobiboxd` auf `current/venv` um. Danach nur noch per Knopf (solange `SYSTEM_REV` gleich bleibt). Der Klon `~/Tobi_box` bleibt für Tests. Eine neue Box (Box 2) bekommt dasselbe über den vollen `install.sh` (U-13).
+
+## 9. Vertragsänderungen (brauchen Tobias' Ja)
+
+- `mqtt-v1.md`: Status `update.zustand` zusätzlich `laeuft`; Felder `stand` (Kurz-SHA, `abstand`, `geaendert`) neben `version`; Knopf nimmt die Version von GitHub statt aus `releases/` auf dem NAS; neue `detail`-Texte der Ablehnung (Platz, Downgrade, System-Revision).
+- `core-interface.md`: Ablauf (Anfrage, sudo-Start, Sperren in `laeuft`/`testing`), Update-Prüfung, Zustände.
+- `data-model.md`: `update.json` (root), `update_anfrage.json`, Prüf-Ergebnis, `VERSION`, `SYSTEM_REV`; Rückfall spielt **keine** Zustandsdateien zurück.
+- `ha-websocket-v1.md`: Version, verfügbar, Update-Zustand je Box.
 - `box-software.md`: Update-Abschnitte ersetzen.
 
-## 9. Arbeitspakete
+## 10. Arbeitspakete und Abnahme
 
-- **U0** Verträge (nach Ja).
-- **U1 Box** (Sonnet): `VERSION` in `install.sh`, `__version__`, Status/Journal; Anfrage statt Ablehnung; Selbsttest im Zustand `testing`; Tests.
-- **U2 Box-System** (Sonnet): `update.sh`, `tobibox-update.path/.service`, `tobibox-update-pruefen.service`, Sparse-Klon in `install.sh`; Tests mit einem lokalen Git-Repo und Stand-ins für `install.sh`.
-- **U3 HA** (Sonnet): GitHub-Abfrage, Anzeige, Knopf.
-- **U4 Abnahme an Box 1:** Umstieg (7); Update auf `box-v0.2.1`; absichtlich kaputte Marke (Importfehler) → Rückfall; Netz weg vor `git fetch`; Strom weg in `testing`; Ablehnung über den Hotspot.
+- **F-U1 (vor dem Einfrieren):** Dauer von Klon und `pip` für eine Python-Umgebung auf Box 1 messen (Grenze 12 min).
+- **U0** Verträge (nach Ja). **U1 Box** (Sonnet): `VERSION`, Auslösen, Sperren, Update-Prüfung. **U2 System** (Sonnet): `update.sh`, `update-waechter`, Einheiten, sudoers, voller `install.sh` mit `releases/`/`current`, `SYSTEM_REV`-Regel in der CI; Tests mit lokalem Git-Repo. **U3 HA** (Sonnet): GitHub-Abfrage, Anzeige, Knopf.
+- **U4 Abnahme an Box 1:** Umstieg; Update auf `box-v0.2.1`; Marke mit Importfehler → zurück; `kill -9` auf `update.sh` in Schritt 3, 4 und 5; Strom weg in `laeuft` und in `testing`; Netz weg nach dem Umschalten (Rückfall ohne Netz); Ablehnungen: Hotspot, Downgrade, andere `SYSTEM_REV`, zu wenig Platz (U-21).
 
-## 10. Offene Punkte für den Review
+## 11. Zuordnung der Review-Befunde
 
-1. venv-Sicherung für Rückfall ohne Netz (4.5).
-2. Sparse-Checkout und `install.sh`: braucht `install.sh` Dateien außerhalb `box/` und `deploy/`?
-3. Dauer von `install.sh` auf dem Pi 3A+ (nicht gemessen); reicht 15 min mit Rückfall?
-4. Darf ein Update laufen, während HA eine Box-Kopie baut oder die Box Kopien holt (Sync ist Bedingung, Bau nicht)?
-5. GitHub-Abfrage aus HA: Grenzen ohne Anmeldung (60 Anfragen je Stunde und IP) reichen?
+| Befund | Wie gelöst |
+|---|---|
+| U-1, U-17, U-19 | Neuer Ordner je Stand, Umschalten erst am Ende, Rückfall per Verweis ohne Netz (4, 5) |
+| U-2 | Rückfall braucht keine Zeit mehr (Verweis); Vorwärts-Grenze 12 min |
+| U-3 | Wächter als `ExecStartPre=+` mit 10 s, ohne Netz, ohne `install.sh` |
+| U-4 | Frist-Timer ab Schritt 2 entscheidet, auch wenn `update.sh` stirbt |
+| U-5 | Dienst vor dem Umschalten stoppen, `reset-failed`, kein Restart einer laufenden Einheit |
+| U-6 | `testing` und `pruef_id` vor dem Start; Ergebnis nur mit passender `pruef_id` |
+| U-7 | Zustand in root-eigenem Ordner; Anfrage ohne Symlinks, streng geparst; kein Pfad oder Commit aus Dienst-Dateien |
+| U-8 | ASCII-Regel ohne `\d` und `$`-Falle |
+| U-9, U-10 | Anfrage mit `boot_id` und Uptime; Fristen nur über Uptime |
+| U-11 | 400 MB frei als Bedingung |
+| U-12, U-22 | Nur Code und venv; Systemteile per `SYSTEM_REV` und Handarbeit; sudoers statt `.path` |
+| U-13 | Voller `install.sh` legt alles an (8) |
+| U-14 | Update-Weg liegt in `bin/` (nur Handarbeit ändert ihn) und ist Teil der Prüfung |
+| U-15 | Eigene Prüfung, harte und weiche Punkte, Leser nur wenn angesteckt |
+| U-16 | Sperren in `laeuft`/`testing`, ein `hinweis` |
+| U-18 | Marken nie verschieben; kein Downgrade per Knopf; `stand` zeigt den Commit |
+| U-20 | Ergebnis bleibt sichtbar; Texte unterscheiden „nicht möglich“ und „zurück“ |
+| U-21 | Abnahme um `kill -9`, Strom und Netz erweitert |
+
+## 12. Offen für Tobias
+
+1. **Nur Code per Knopf**, Systemänderungen weiter per Hand (`SYSTEM_REV`)? Vorschlag ja: macht den Rückfall sicher und schnell.
+2. **Während des Updates (bis etwa 10 min) spielt die Box nicht**, ein aufgelegter Tobie bekommt einmal `hinweis`. In Ordnung?
+3. **Kein Downgrade per Knopf** (zurück nur automatisch oder per Hand). In Ordnung?
