@@ -1,0 +1,39 @@
+# Testtag 11.12. (nur Hotspot)
+
+Stand 10.12. abends. Grundlage für die Tests mit Tobias am 11.12. Wir gehen sie wie immer **Schritt für Schritt im Chat** durch; diese Liste ist nur die Übersicht.
+
+Umgebung: Kein Heim-WLAN. Box 1 und Mac hängen am Handy-Hotspot. SSH zur Box über ihren `.local`-Namen (Mac im selben Hotspot). HA über die HA-App am Handy. Über Nacht läuft zuhause der Bestandsbau weiter (HA baut Box-Kopien, Box 1 holt sie).
+
+Hilfen am Pi (nach dem Einspielen in T0): `source ~/Tobi_box/box/tools/test_helfer.sh`, dann `hilfe`.
+
+## T0 Einspielen (über den Hotspot)
+
+- `cd ~/Tobi_box && git pull && sudo deploy/pi/install.sh && tobibox status`
+- Stand prüfen: `git -C ~/Tobi_box log -1 --oneline` zeigt den Stand, den ich morgens nenne (mit P4-B1 und den Hilfen).
+- HA bleibt unverändert.
+
+## T1 P4-B1: Nach dem Netzwechsel sofort mit HA verbinden
+
+- Hotspot 1 min aus, dann wieder an.
+- **Bestanden:** im Journal zwischen `netz_klasse` `hotspot` und `ha` `verbunden` höchstens etwa 5 s (vorher bis 34 s), mit dem neuen Grund für den sofortigen Versuch.
+
+## T2 P4-B5: Auflegen bei halber Kopie (Bestätigung P4-B5c, Messlauf P4-B5a/b)
+
+- Testfolge wählen: noch nicht auf der Box, kurzer erster Track, ein Track ab 10 MB, Kopie in HA fertig. (Liste vom NAS wie am 10.12. mit `messung_erste_tracks.py … --csv`, Filter im Chat.)
+- In HA die Test-Karte (uid f1abc66d) dieser Folge zuordnen. Die Box beginnt sofort im Hintergrund, die Kopie zu holen.
+- `stuecke_zaehlen <Muster>`: Wenn etwa die Hälfte der Stücke da ist, Karte auflegen.
+- Zuhören bis über die ersten zwei Track-Wechsel; dann `journal_b5 10`.
+- **Bestanden (P4-B5c):** Die Box spielt die Folge von selbst und bleibt nie stumm stecken. Kommt eine Lücke, geht es von selbst weiter, sobald ab der Stelle 45 s Polster da sind oder der Sync fertig ist (Tobias 10.12., CR-3).
+- **Messung (P4-B5a/b):** Startzeit ab Auflegen; die Felder `stuecke_gueltig`, `stuecke_fehlend`, `erstes_fehlend`, `original_lokal`, `kopie_da` an `polster_wartet` und `teil_geladen` zeigen, ob Kandidat K-1 oder K-2 zutrifft (`analyse_p4_b4_b5.md` 2.3, 2.4). Ziel unter 30 s; wenn nicht, ist das der Befund für den nächsten Bau.
+
+## T3 S3 Schritt 7: Übergänge anhören
+
+- `grenzen <Muster>` für eine Ordner-Kopie (`tracks`) und, wenn vorhanden, eine Kopie mit Kapiteln oder Abschnitten.
+- Drei Grenzen anhören mit `zu_grenze N`: ein „Schnitt im Track“, ein „Track-Wechsel“, ein Kapitel- oder Abschnittsschnitt.
+- **Bestanden:** keine hörbare Lücke, kein Knacken, Lautstärke wie sonst (`schneller-start.md`, Abnahme 5).
+
+## Nicht am 11.12. (braucht Heim-WLAN oder Upload)
+
+- P4-B3: Rückkehr ins Heim-WLAN nach dem Hotspot.
+- S3 Schritt 10: Original in HA ersetzen.
+- Messung Abschluss Bestandsbau (F3b am Ende des Laufs nachprüfen).
