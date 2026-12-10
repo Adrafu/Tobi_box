@@ -607,6 +607,8 @@ class App:
         if isinstance(e, ev.LoeschenBestaetigen):
             self._sicher(lambda: self._loeschen_bestaetigen(e, jetzt), "loeschen_bestaetigen")
             return ()
+        if isinstance(e, ev.NetzKlasse) and self.ha is not None:
+            self.ha.netz_klasse(e.klasse)  # P4-B1: Netz zurück -> MQTT sofort neu verbinden statt die Pause abzuwarten
         self._sicher(lambda: self._melde_an_sync(e), "sync_eingabe")
         if isinstance(e, ev.Abgehoben) and self.ziele is not None:
             self._sicher(self.ziele.abgehoben, "ziel_abgehoben")  # ein wartendes Ziel (noch nicht in der Auswahl) endet

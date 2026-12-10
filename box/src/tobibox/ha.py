@@ -223,6 +223,9 @@ class Klient(Protocol):
     bei_veroeffentlicht: Callable[[int], None] | None
 
     def starten(self) -> None: ...
+    def netz_geaendert(self, klasse: str) -> None:
+        """Die Netz-Klasse hat sich geändert (P4-B1): bei einem Netz die Neuverbindungs-Pause abbrechen und sofort versuchen."""
+        ...
     def abonnieren(self, themen: list[tuple[str, int]]) -> None: ...
     def veroeffentlichen(self, thema: str, nutzlast: bytes, retain: bool) -> int | None:
         """Gibt die Nachrichten-Nummer (für den PUBACK) zurück, ``None`` ohne Verbindung."""
@@ -264,6 +267,8 @@ class PahoKlient:
         self._stufe = 0
         self._stopp = threading.Event()
         self._getrennt = threading.Event()
+        self._wecken = threading.Event()  # bricht die Pause vor dem nächsten Versuch ab (Netz zurück, P4-B1) oder beendet sie (Stopp)
+        self._wartet = False  # nur in der Pause nimmt ``netz_geaendert`` einen Wechsel an
         self._thread: threading.Thread | None = None
 
     # -- Rückrufe von paho (Netz-Thread) -------------------------------------------
@@ -326,7 +331,24 @@ class PahoKlient:
             wartezeit = WARTEZEITEN_S[min(self._stufe, len(WARTEZEITEN_S) - 1)]
             self._stufe += 1
             logge("ha", "INFO", "neu_verbinden", "wartet", daten={"sekunden": wartezeit})
-            self._stopp.wait(wartezeit)
+            self._wecken.clear()
+            self._wartet = True
+            try:
+                if self._stopp.is_set():
+                    break
+                geweckt = self._wecken.wait(wartezeit)
+            finally:
+                self._wartet = False
+            if geweckt and not self._stopp.is_set():
+                # P4-B1: Das Netz ist (wieder) da; die wachsende Pause beginnt von vorn, der Versuch folgt sofort
+                self._stufe = 0
+                logge("ha", "INFO", "neu_verbinden", "sofort", daten={"grund": "netz", "statt_sekunden": wartezeit})
+
+    def netz_geaendert(self, klasse: str) -> None:
+        """Wechsel auf ein Netz (``home``/``hotspot``): die laufende Pause abbrechen. Ohne Wirkung bei ``offline``, bei bestehender
+        Verbindung und während eines Versuchs (dann gibt es nichts abzubrechen): höchstens ein sofortiger Versuch je Wechsel."""
+        if klasse != "offline" and self._wartet and not self._verbunden:
+            self._wecken.set()
 
     def abonnieren(self, themen: list[tuple[str, int]]) -> None:
         self._c.subscribe(themen)
@@ -339,6 +361,7 @@ class PahoKlient:
 
     def stoppen(self) -> None:
         self._stopp.set()
+        self._wecken.set()
         with suppress(Exception):
             self._c.disconnect()
         if self._thread is not None:
@@ -502,6 +525,12 @@ class Ha:
                     return
             else:
                 await self._queue.join()
+
+    def netz_klasse(self, klasse: str) -> None:
+        """Rückruf von ``app`` bei jeder ``NetzKlasse`` (P4-B1): ein verfügbares Netz weckt die Neuverbindung des Klienten."""
+        gib = getattr(self.klient, "netz_geaendert", None)
+        if gib is not None:
+            gib(klasse)
 
     # -- Brücke vom Netz-Thread in die Ereignisschleife ----------------------------
 

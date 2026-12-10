@@ -48,6 +48,9 @@ class HaSpion:
     def melde(self, eintrag) -> None:  # pragma: no cover - nicht gebraucht
         pass
 
+    def netz_klasse(self, klasse: str) -> None:  # P4-B1: nichts zu tun
+        pass
+
     async def start(self) -> None:
         pass
 
