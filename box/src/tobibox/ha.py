@@ -267,8 +267,9 @@ class PahoKlient:
         self._stufe = 0
         self._stopp = threading.Event()
         self._getrennt = threading.Event()
-        self._wecken = threading.Event()  # bricht die Pause vor dem nächsten Versuch ab (Netz zurück, P4-B1) oder beendet sie (Stopp)
-        self._wartet = False  # nur in der Pause nimmt ``netz_geaendert`` einen Wechsel an
+        self._wecken = threading.Event()  # Merker "Netzwechsel" (P4-B1/CB1-1): bricht Pause und bestehende Verbindung ab; auch Stopp weckt
+        self._netz: str | None = None  # zuletzt gemeldetes Netz (``home``/``hotspot``), ``offline`` ändert es nicht
+        self._verb_netz: str | None = None  # das Netz beim letzten ``on_connect``
         self._thread: threading.Thread | None = None
 
     # -- Rückrufe von paho (Netz-Thread) -------------------------------------------
@@ -279,6 +280,7 @@ class PahoKlient:
             return
         self._verbunden = True
         self._stufe = 0
+        self._verb_netz = self._netz
         if self.bei_verbunden:
             self.bei_verbunden()
 
@@ -315,6 +317,7 @@ class PahoKlient:
         c, k = self._c, self._konfig
         while not self._stopp.is_set():
             self._getrennt.clear()
+            self._wecken.clear()  # vor dem Versuch: ein Wechsel währenddessen bleibt als Merker stehen (CB1-1)
             laeuft = False
             try:
                 c.connect(k.host, k.port, keepalive=KEEPALIVE_S)
@@ -324,30 +327,37 @@ class PahoKlient:
                 logge("ha", "WARNING", "verbinden", "fehler", daten={"detail": repr(e)})
             if laeuft:
                 while not self._stopp.is_set() and not self._getrennt.wait(0.2):
-                    pass
+                    if self._wecken.is_set():
+                        # CB1-2/CB1-3: Netz gewechselt, die Verbindung hängt am alten Weg (oder ohne CONNACK): bewusst trennen, neu verbinden
+                        logge("ha", "INFO", "neu_verbinden", "netzwechsel_trennt")
+                        with suppress(Exception):
+                            c.disconnect()
+                        self._getrennt.wait(1.0)  # paho meldet ``on_disconnect`` aus dem Netz-Thread
+                        break
                 c.loop_stop()
+                if self._verbunden:  # ``on_disconnect`` kam nicht: den Zustand trotzdem nachziehen
+                    self._on_disconnect(None, None, None)
             if self._stopp.is_set():
                 break
+            if self._wecken.is_set():
+                # P4-B1: Das Netz ist (wieder) da; die wachsende Pause beginnt von vorn, der Versuch folgt sofort
+                self._stufe = 0
+                logge("ha", "INFO", "neu_verbinden", "sofort", daten={"grund": "netz"})
+                continue
             wartezeit = WARTEZEITEN_S[min(self._stufe, len(WARTEZEITEN_S) - 1)]
             self._stufe += 1
             logge("ha", "INFO", "neu_verbinden", "wartet", daten={"sekunden": wartezeit})
-            self._wecken.clear()
-            self._wartet = True
-            try:
-                if self._stopp.is_set():
-                    break
-                geweckt = self._wecken.wait(wartezeit)
-            finally:
-                self._wartet = False
-            if geweckt and not self._stopp.is_set():
-                # P4-B1: Das Netz ist (wieder) da; die wachsende Pause beginnt von vorn, der Versuch folgt sofort
+            if self._wecken.wait(wartezeit) and not self._stopp.is_set():
                 self._stufe = 0
                 logge("ha", "INFO", "neu_verbinden", "sofort", daten={"grund": "netz", "statt_sekunden": wartezeit})
 
     def netz_geaendert(self, klasse: str) -> None:
-        """Wechsel auf ein Netz (``home``/``hotspot``): die laufende Pause abbrechen. Ohne Wirkung bei ``offline``, bei bestehender
-        Verbindung und während eines Versuchs (dann gibt es nichts abzubrechen): höchstens ein sofortiger Versuch je Wechsel."""
-        if klasse != "offline" and self._wartet and not self._verbunden:
+        """Netz-Klasse gemeldet. ``offline``: nichts. Sonst wird der Wechsel als Merker gesetzt, wenn keine Verbindung steht (Pause oder
+        Versuch läuft) oder wenn die bestehende Verbindung aus einem anderen Netz stammt (dann wird sie getrennt). Höchstens ein Versuch je Wechsel."""
+        if klasse == "offline":
+            return
+        self._netz = klasse
+        if not self._verbunden or (self._verb_netz is not None and self._verb_netz != klasse):
             self._wecken.set()
 
     def abonnieren(self, themen: list[tuple[str, int]]) -> None:
@@ -528,7 +538,7 @@ class Ha:
 
     def netz_klasse(self, klasse: str) -> None:
         """Rückruf von ``app`` bei jeder ``NetzKlasse`` (P4-B1): ein verfügbares Netz weckt die Neuverbindung des Klienten."""
-        gib = getattr(self.klient, "netz_geaendert", None)
+        gib = getattr(self.klient, "netz_geaendert", None)  # Testdoppel ohne die Methode bleiben erlaubt (CB1-7), der echte PahoKlient hat sie
         if gib is not None:
             gib(klasse)
 
