@@ -19,5 +19,7 @@ Stand 10.12. · Review `review_goldfisch.md`
 
 ## FF-B1 (FG-9): Stand 10.12.
 
+**Entschieden 10.12. abends (Tobias: „Lassen wir heute“): bleibt wie heute.** Kein Bau, keine Vertragsänderung; HA zeigt nach Auflegen und Abheben unter „stumm“ weiter „pausiert bei …“. Befund geschlossen.
+
 **Nicht behoben, Vertragsänderung nötig (gestoppt).** Ursache: unter „stumm“ legt `_still_beginnen`/`_entscheiden` den Tobie auf (Modus `gehalten`, Ziel = Serie des Tobies, Zeiger gesetzt, nichts gespielt). `_abgehoben` macht daraus `pausiert` (Vertrag `core-interface.md` 4 und Punkt 2/3 „in `pausiert`, `beendet`, `gehalten` Zustand `pausiert`“; Test „Abheben aus `gehalten` → falsch“). `status.zustand = pausiert`, `folge_fertig = false`, `figur_liegt = false`, `serie` gesetzt: HA zeigt nach 5.1.1 Zeile 5 „pausiert bei „…““. Box und HA verhalten sich nach Vertrag, die Box meldet nichts, woran HA „nichts gespielt“ erkennen könnte (gleiche Meldung wie nach dem Abheben aus `spielt`).
 Vorschlag (Tobias entscheidet): (a) Box: Abheben aus `gehalten` ohne Tobie-Wiedergabe führt nach `leer`-ähnlichem Zustand, also Ziel löschen, Modus `pausiert` ohne Serie/Ziel (Änderung von `core-interface.md` Punkt 2/3 und `_abgehoben`; HA zeigt dann Zeile 9 „bereit“, vorher gelesenes Lesezeichen bleibt gespeichert); oder (b) neues Statusfeld (Vertrag `mqtt-v1`/`core-interface.md` 4) ähnlich `folge_fertig` und Zeile 5c in 5.1.1.
