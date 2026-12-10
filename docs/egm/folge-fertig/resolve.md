@@ -15,4 +15,4 @@ Stand 10.12. · Review `review_goldfisch.md`
 | FG-9 | niedrig | notiert als FF-B1, nicht in diesem Paket |
 | FG-10 | niedrig | zur Kenntnis; Alternativen verworfen (HA merkt sich nichts, Box bleibt nicht in `beendet`) |
 
-Offen: Ja von Tobias zu den Vertragsänderungen (Entwurf Abschnitt 4).
+**Angenommen 10.12. (Tobias: „Ja, freigeben“), Verträge geschrieben (FF0).** Weiter: FF1 Box, FF2 HA (nach P2, weil P2 dieselben HA-Dateien ändert), FF3 Abnahme.

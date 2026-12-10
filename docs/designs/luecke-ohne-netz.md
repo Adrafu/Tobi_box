@@ -140,7 +140,7 @@ Eine **vollständige** Folge endet wie heute. Ohne `serie.json` (leeres `soll`) 
 | 2 | offline | wie heute (`figur_liegt` wird nicht ausgewertet) |
 | 3 | `still`, Grund `luecke`, nicht `herunterfahren` | „{Box}: „{Serie}“ wartet auf den Rest. Der Tobie kann liegen bleiben.“ Ohne Serie: „{Box}: Ein Hörspiel wartet auf den Rest. Der Tobie kann liegen bleiben.“ Nebentext bei `netz` offline zusätzlich: „Die Box ist gerade nicht im WLAN.“ |
 | 4 | `still`, andere Gründe | wie heute |
-| 5 | `spielt`, `pausiert`, `herunterfahren` | wie heute |
+| 5 | `spielt`, `pausiert`, `herunterfahren` | wie heute (**Nachtrag 10.12.:** `pausiert` mit `folge_fertig` → „bereit“, Nr 5a in `ha-oberflaeche.md` 5.1.1, `docs/egm/folge-fertig/`) |
 | 6 | `beendet` mit `figur_liegt` | „{Box}: Die Folge ist zu Ende. Der Tobie liegt noch auf.“ |
 | 7 | `gehalten`, `unbekannt` mit `figur_liegt` | „{Box} ist bereit. Ein Tobie liegt auf.“ |
 | 8 | `figur_liegt` fehlt (ältere Box), Zustand `beendet`, `gehalten`, `unbekannt` | „{Box} ist bereit.“ |

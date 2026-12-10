@@ -343,7 +343,7 @@ Der Start zeigt **nur Inhalte**: keine Boxen, keine Uploads, keine Admin-Blöcke
 #### 5.1.1 Status-Karte der Box (ein Satz; liegt seit Runde 15 auf „Geräte“)
 
 Links Cover des Gespielten (sonst Lautsprecher-Symbol), rechts ein **Satz**, darunter eine Zeile Nebentext. Punkt grün (online) oder grau. Quelle: `boxen/list` (`anzeige`, `online`,
-`status.zustand`, `status.serie`, `status.folge`, `status.akku_prozent`, `status.lader`, `status.figur_liegt`, `status.still`, `konfig_stand`). `status.folge` ist ein Dateiname; den Anzeigenamen holt die Seite **einmal je spielender Serie**
+`status.zustand`, `status.serie`, `status.folge`, `status.akku_prozent`, `status.lader`, `status.figur_liegt`, `status.still`, `status.folge_fertig` (10.12.), `konfig_stand`). `status.folge` ist ein Dateiname; den Anzeigenamen holt die Seite **einmal je spielender Serie**
 über `serie/get` (`folgen_info`), nicht über `serien/list` (U21b). Den Namen der Serie schlägt sie über `status.serie.id` in ihrer eigenen Liste nach.
 
 Die Zeilen gelten **in dieser Reihenfolge**; die erste zutreffende Zeile gilt (geordnete Liste, Lücke ohne Netz, 09.12., `docs/designs/luecke-ohne-netz.md` Abschnitt 6, Rev. 2). Die Box-Detailseite (5.1.2) erbt den Satz.
@@ -354,6 +354,7 @@ Die Zeilen gelten **in dieser Reihenfolge**; die erste zutreffende Zeile gilt (g
 | 2 | offline (`online=false`) | „Box 2 ist aus oder nicht im WLAN.“ (`figur_liegt` wird hier nicht ausgewertet) | „Zuletzt gesehen: heute um 18:40. Akku war bei 35 %.“ |
 | 3 | `still`, `grund` = `luecke` (Lücke ohne Netz, 09.12.), nicht `herunterfahren` | „{Box}: „{Serie}“ wartet auf den Rest. Der Tobie kann liegen bleiben.“ Ohne Serie: „{Box}: Ein Hörspiel wartet auf den Rest. Der Tobie kann liegen bleiben.“ | bei `netz` = `offline` zusätzlich: „Die Box ist gerade nicht im WLAN.“ |
 | 4 | `still`, andere Gründe | „{Box}: Ein Tobie liegt auf, die Box kennt ihn noch nicht.“ (`ohne_zuordnung`); „{Box}: Ein Tobie liegt auf, den die Box nicht lesen kann.“ (`gesperrt`); „{Box}: „{Serie}“ ist noch nicht auf der Box.“ (`fehlt`; ohne Treffer „Ein Hörspiel ist noch nicht auf der Box.“) (Ohne Überraschung, 04.12.) | |
+| 5a | `pausiert` mit `folge_fertig` = `true` (Folge fertig, 10.12., `docs/egm/folge-fertig/`; gilt vor Nr 5) | „{Box} ist bereit.“ wie Nr 9; kein Cover, keine Folge | wie unten |
 | 5 | `spielt`, `pausiert`, `herunterfahren` | „Box 1 spielt „Lange Serie“ · Folge 4: Der Rabe.“; „Box 1 ist pausiert bei „Lange Serie“.“; „Box 1 geht gerade aus.“ | wie unten (Akku, Ladeschutz) |
 | 6 | `beendet` mit `figur_liegt` = `true` | „{Box}: Die Folge ist zu Ende. Der Tobie liegt noch auf.“ | wie unten |
 | 7 | `gehalten`, `unbekannt` mit `figur_liegt` = `true` | „{Box} ist bereit. Ein Tobie liegt auf.“ | wie unten |
