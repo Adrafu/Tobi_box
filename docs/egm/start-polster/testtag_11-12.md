@@ -32,8 +32,12 @@ Hilfen am Pi (nach dem Einspielen in T0): `source ~/Tobi_box/box/tools/test_helf
 - Drei Grenzen anhören mit `zu_grenze N`: ein „Schnitt im Track“, ein „Track-Wechsel“, ein Kapitel- oder Abschnittsschnitt.
 - **Bestanden:** keine hörbare Lücke, kein Knacken, Lautstärke wie sonst (`schneller-start.md`, Abnahme 5).
 
-## Nicht am 11.12. (braucht Heim-WLAN oder Upload)
+## T4 S3 Schritt 10: Original ersetzen
+
+- Ersetzen heißt für HA: `quelle` passt nicht mehr (Größe oder Änderungszeit, `schneller-start.md` 4.4). Statt eine neue Datei hochzuladen, ändern wir die Änderungszeit des Originals einer kleinen Testfolge mit Kopie (auf Box 1 vorhanden, Original dort schon gelöscht, Art `r`): im HA-Terminal über die App `touch` auf die Originaldatei in der Medienfreigabe, dann auf der Seite Technik „Medien neu einlesen“.
+- **Bestanden (Abnahme 9):** HA nimmt die Folge sofort aus `kopien` und löscht nach 10 s `.box/<folge>/`; die Box holt das Original (über den Hotspot) und spielt es; die alte Kopie auf der Box bleibt bis 24 h; HA baut eine neue Kopie, die Box holt sie danach.
+
+## Nicht am 11.12. (braucht Heim-WLAN)
 
 - P4-B3: Rückkehr ins Heim-WLAN nach dem Hotspot.
-- S3 Schritt 10: Original in HA ersetzen.
 - Messung Abschluss Bestandsbau (F3b am Ende des Laufs nachprüfen).
