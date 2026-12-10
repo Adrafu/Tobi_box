@@ -113,6 +113,7 @@ def _zusammenfassung(teil: Mapping[str, Any]) -> ev.ZustandMelden:
         still=still,  # type: ignore[arg-type]
         still_serie=still_serie,
         still_folge=still_folge,
+        folge_fertig=session.folge_fertig(sz),
     )
 
 

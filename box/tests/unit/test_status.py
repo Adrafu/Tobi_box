@@ -96,6 +96,19 @@ def test_status_json_still_nur_wenn_ein_tobie_still_liegt():
     assert s.als_dict(J, (S1,), 1)["still"] == {"grund": "fehlt", "serie_id": "neu", "folge": "n2"}
 
 
+def test_status_json_folge_fertig_folgt_zustand_melden():
+    """Folge fertig (mqtt-v1.md 3.3, N3-B2): optionales bool; fehlt vor dem ersten ``ZustandMelden``, danach immer da (wie ``figur_liegt``)."""
+    s = Statussammler()
+    assert "folge_fertig" not in s.als_dict(J, (S1,), 1)
+    s.befehl(zm(), J)
+    assert s.als_dict(J, (S1,), 1)["folge_fertig"] is False
+    s.befehl(zm(sitzung="pausiert", figur_liegt=False, folge_fertig=True), J)
+    d = s.als_dict(J, (S1,), 1)
+    assert d["folge_fertig"] is True and d["figur_liegt"] is False and d["zustand"] == "pausiert"
+    s.befehl(zm(sitzung="spielt"), J)
+    assert s.als_dict(J, (S1,), 1)["folge_fertig"] is False
+
+
 def test_status_json_herunterfahren_und_serie_ohne_namen():
     s = Statussammler()
     s.befehl(zm(strom="herunterfahren", serie_id="unbekannt-id", folge=None, track=None), J)

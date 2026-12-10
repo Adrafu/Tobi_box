@@ -180,6 +180,8 @@ class Statussammler:
         }
         if z is not None:
             d["figur_liegt"] = bool(z.figur_liegt)  # Lücke ohne Netz (L3, E7): liegt ein Tobie? (Leser unterbrochen gilt als liegend; unbekannte und gesperrte Karte: wahr)
+        if z is not None:
+            d["folge_fertig"] = bool(z.folge_fertig)  # Folge fertig (N3-B2): fertig gespielt, abgehoben, kein Tobie (nur bei ``pausiert``)
         if z is not None and z.still is not None:
             # Ohne Überraschung (04.12.): optionales Feld ``still``; ``serie_id`` und ``folge`` nur bei ``fehlt`` (``folge`` ``None`` bei einem Ziel ``serie``)
             d["still"] = {"grund": z.still, **({"serie_id": z.still_serie, "folge": z.still_folge} if z.still == "fehlt" and z.still_serie is not None else {})}

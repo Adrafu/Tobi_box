@@ -787,6 +787,8 @@ class ZustandMelden(Befehl):
     #: nur bei ``still="fehlt"``: das fehlende Ziel (``Ziel.serie_id``, ``Ziel.folge``; ``folge`` ist bei einem Ziel ``serie`` ``None``), für die Statuszeile in HA
     still_serie: str | None = None
     still_folge: str | None = None
+    #: Folge fertig (10.12., N3-B2): die Folge ist fertig gespielt, die Box ist abgehoben (``pausiert``, kein Tobie). Nur dann wahr; Statusfeld ``folge_fertig``.
+    folge_fertig: bool = False
 
 
 @dataclass(frozen=True, slots=True)

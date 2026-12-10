@@ -130,6 +130,9 @@ class Zustand:
     serien_neu: tuple[ev.Serie, ...] = ()
     # eben beendete Folge (Serie, Name), nur im Zustand ``beendet`` (für Zurück)
     ende: tuple[str, str] | None = None
+    #: Folge fertig (N3-B2, ``docs/egm/folge-fertig/``): Die Folge ist natürlich zu Ende gegangen (``_folge_zu_ende``, ``_warten_ende_am_ende``). Lebt wie ``ende``:
+    #: ``_ruhe`` setzt es zurück, das Auflegen (``_figur_gemeldet``) auch; ``_abgehoben`` fasst es nicht an. Gemeldet wird es nur mit Modus ``pausiert`` und ohne Tobie (``folge_fertig``).
+    folge_fertig: bool = False
     konfig: ev.Konfig | None = None
     serien: tuple[ev.Serie, ...] = ()
     bibliothek_da: bool = False  # ``BibliothekGeladen`` war schon da (vorher sähe jedes Ziel „fehlend“ aus), 12.11.
@@ -209,6 +212,11 @@ def kennzeichen(zustand: Zustand) -> str:
 
 def figur_liegt(zustand: Zustand) -> bool:
     return zustand.figur is not None
+
+
+def folge_fertig(zustand: Zustand) -> bool:
+    """``ZustandMelden.folge_fertig``: die Folge ist fertig gespielt, die Sitzung steht nach dem Abheben in ``pausiert`` und es liegt kein Tobie (Vertrag ``core-interface.md`` 4)."""
+    return zustand.folge_fertig and zustand.modus == "pausiert" and zustand.figur is None
 
 
 def _antwortfrist(z: Zustand) -> bool:
@@ -594,6 +602,7 @@ def _grenze_weg(z: Zustand) -> Ausgabe:
 def _ruhe(z: Zustand, **felder: object) -> Zustand:
     """Zustand für „es läuft nichts mehr“: Fristen und Ausblenden verwerfen."""
     felder.setdefault("ende", None)
+    felder.setdefault("folge_fertig", False)
     return replace(z, unbekannt_seit=None, mpd_verloren=False, mpd_bis=None, ausblenden=None, ausschalten=False, **felder)
 
 
@@ -1185,7 +1194,7 @@ def _warten_ende_am_ende(z: Zustand, grund: str, jetzt: Jetzt) -> tuple[Zustand,
             z = replace(z, datei=n.datei, index=n.index, track=0, position_s=0.0)
         z, sp = _speichern(z, "folgenende", jetzt)
         out += sp
-    return z, out
+    return replace(z, folge_fertig=True), out  # das Warten endet ohne den Track: wie Folgenende (nur hier, nicht beim Weiterspielen oben)
 
 
 def _ziel_still_vorbereiten(z: Zustand, jetzt: Jetzt) -> Zustand:
@@ -1389,7 +1398,7 @@ def _figur_gemeldet(z: Zustand, uid: str | None, vorgang: str, jetzt: Jetzt) -> 
         return replace(z, figur=replace(f, vorgang=vorgang)), []
 
     # OÜ-A2: ein anderer Tobie (oder derselbe nach dem Abheben): alles, was am vorigen hing, fällt
-    z = replace(z, **_TOBIE_AUS, **_STILL_AUS)
+    z = replace(z, folge_fertig=False, **_TOBIE_AUS, **_STILL_AUS)
     out: Ausgabe = []
     if z.modus == "unbekannt":
         out.append(ev.Pausieren("leser_unbekannt"))
@@ -1584,7 +1593,7 @@ def _folge_zu_ende(z: Zustand, e: ev.FolgeZuEnde, jetzt: Jetzt) -> tuple[Zustand
                 ohne_holen=not holt,
             )
             return z, out + warten
-    z = _ruhe(z, modus="gehalten" if ausblenden else "beendet", ende=None if ausblenden else beendete)
+    z = _ruhe(z, modus="gehalten" if ausblenden else "beendet", ende=None if ausblenden else beendete, folge_fertig=not ausblenden)
     if serie is not None and serie.folgen:
         if z.ziel == "folge":
             z = replace(z, track=0, position_s=0.0)
