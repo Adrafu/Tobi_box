@@ -1,6 +1,6 @@
 # Töne der Box: Liste für eigene Aufnahmen
 
-Stand 04.12. (Ohne Überraschung: Die Überraschungs-Serie entfällt, neue Töne `gesperrt` und `fehlt`) · Entscheidung von Tobias (10.11.): Die gesprochenen Töne bleiben für Tests („Debug“) so, wie sie sind.
+Stand 10.12. (neu: `holen` nachgetragen, `luecke` aus Lücke ohne Netz; Tobias 10.12.: beide kommen mit allen anderen ganz am Ende) · 04.12.: Ohne Überraschung, neue Töne `gesperrt` und `fehlt` · Entscheidung von Tobias (10.11.): Die gesprochenen Töne bleiben für Tests („Debug“) so, wie sie sind.
 **Für den Echtbetrieb ersetzt Tobias alle Töne durch eigene MP3-Dateien.** Diese Liste trägt er vor dem Abschluss
 aus; dann bauen wir sie ein.
 
@@ -22,6 +22,8 @@ aus; dann bauen wir sie ein.
 | `unbekannt` | Ein unbekannter Tobie liegt auf (noch keine Zuordnung). Danach blau pulsierend, still | „Diesen Tobie kenne ich noch nicht.“ | „leiser“: leise · „stumm“: Hinweiston | |
 | `gesperrt` | Ein Tobie liegt auf, den die Box nicht lesen kann. Danach still, ohne Meldung an HA | „Diesen Tobie kann ich nicht lesen.“ | „leiser“: leise · „stumm“: Hinweiston | |
 | `fehlt` | Das Hörspiel ist nicht auf der Box, und Holen geht nicht. Danach blau pulsierend, still. Einmal je Auflegen | „Dieses Hörspiel ist noch nicht auf der Box.“ | „leiser“: leise · „stumm“: Hinweiston | |
+| `holen` | Das Hörspiel wird gerade geholt, die Box wartet (Spielen während des Syncs; auch an einer Lücke, wenn geholt wird). Höchstens alle 10 s | kurzer Ton (synthetischer Platzhalter) | „leiser“: leise · „stumm“: Hinweiston | |
+| `luecke` | Die Box wartet an einer Lücke ohne Netz still; einmal je Lücke, Hauptknopf wiederholt (Lücke ohne Netz, 09.12.) | kurze Melodie (synthetischer Platzhalter), dann „Hier geht es gleich weiter.“ | „leiser“: leise · „stumm“: Hinweiston | |
 | `gute_nacht` | Gute-Nacht-Karte aufgelegt (Entscheidung R) | „Gute Nacht! Ich spiele noch ein bisschen.“ | „leiser“: leise · „stumm“: keiner | |
 | `lader` | Box wird angedockt, während sie läuft und nichts spielt | „Strom ist da.“ | in beiden Fenstern keiner | |
 | `akku_leer` | Akku fast leer, kurz bevor die Box ausgeht | „Mein Akku ist fast leer. Ich gehe gleich aus.“ | „leiser“: leise · „stumm“: Hinweiston | |

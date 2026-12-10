@@ -196,7 +196,7 @@ Ordner und Namen wie Schneller Start 3: `.box/<folge>/` mit `stuecke.json`, `001
 
 Fehlen `quell_track` und `quell_start_s` (Einzeldatei), gilt `quell_track = 0` und `quell_start_s = start_s`. So gibt es auf der Box **einen** Rechenweg für beide Arten.
 
-**Prüfung** (`pruefe_stuecke` in HA, `parse_stuecke` auf der Box) zusätzlich: `quell_track` steigt nie, ist höchstens `len(quelle.tracks) − 1`, jeder Quell-Track hat mindestens ein Stück,
+**Prüfung** (`pruefe_stuecke` in HA, `parse_stuecke` auf der Box) zusätzlich: `quell_track` fällt nie (bleibt gleich oder steigt; Klärung 10.12.), ist höchstens `len(quelle.tracks) − 1`, jeder Quell-Track hat mindestens ein Stück,
 `quell_start_s` je Quell-Track lückenlos; Plausibilität **je Track**: Summe der Stück-Dauern eines Quell-Tracks gegen dessen Dauer in `quelle.tracks` (±2 s). Bei `tracks` sind `quell_track` und `quell_start_s` Pflicht.
 
 **Bau (GH-6):** `BoxAuftrag.tracks` (Liste von Pfad und Größe; Einzeldatei = ein Eintrag); `baue_kopie` als Schleife über `_baue_track`; der Einzeldatei-Weg bleibt gleich.
@@ -212,10 +212,10 @@ Fehlen `quell_track` und `quell_start_s` (Einzeldatei), gilt `quell_track = 0` u
 **Regel (ersetzt `library.py:409-431` für Ordner-Folgen):**
 - Das Original einer Ordner-Folge ist lokal, wenn `ordner_tracks.get(f)` mindestens einen Track hat (ein leerer Rumpf zählt nicht).
 - Die Kopie gilt, wenn `f in kopien` und (die Kopie ist vollständig **oder** das Original ist nicht lokal). Sonst gilt das Original. Das ist die Regel aus Schneller Start 5.3, sauber für Ordner gefasst.
-- `start_s`, `quell_tracks` und `quell_start_s` setzt die Bibliothek für **jede** Folge mit lokaler gültiger `stuecke.json`, auch wenn das Original gilt (für den Rückweg).
+- `start_s`, `quell_tracks`, `quell_track` und `quell_start_s` setzt die Bibliothek für **jede** Folge mit lokaler gültiger `stuecke.json`, auch wenn das Original gilt (für den Rückweg).
 - `var/teilfolgen.json` gilt nur für die Original-Fassung. Wird das Original gelöscht (Art `r`), fällt der Eintrag mit weg.
 - Eine `stuecke.json` mit unbekannter `kopie_art` zählt nicht als aktive Kopie (`aktive_kopien`, Härtung für alte und neue Stände, GH-4).
-- Neue Felder in `Serie`: `quell_tracks` und `quell_start_s` je Folge; `kopie_art` erlaubt `tracks`.
+- Neue Felder in `Serie`: `quell_tracks`, `quell_track` und `quell_start_s` je Folge, dazu `original_tracks` (Namen der Tracks des lokalen Originals einer Ordner-Folge, deren Kopie gilt; für die Prüfung „Name weicht ab“ in 6.4); `kopie_art` erlaubt `tracks`. (Klärung 10.12., Tobias: `quell_track` und `original_tracks` nachgetragen.)
 
 ### 6.4 Zeiger und Übertrag (T3)
 
@@ -229,7 +229,7 @@ Fehlen `quell_track` und `quell_start_s` (Einzeldatei), gilt `quell_track = 0` u
   Bei Ordner-Folgen gab es keine Kopie, alte Zeiger stehen also immer im Original.
 - **Ziel und Ziel-Phase:** `Ziel` trägt immer Original-Koordinaten. `_ziel_kopie_start` (`sync.py:1543-1603`) rechnet nach Aufruf 1 aus `stuecke.json` (`quell_track`, `quell_start_s`) das Start-Stück k und holt k und k+1 (eigene Bauaufgabe in P3).
 - **Fassungswechsel während des Wartens am Ende (GB-14):** Wechselt die Fassung der Folge, während die Sitzung im Warten am Ende steht, rechnet sie den Zeiger über das Original in die neue Fassung um.
-  `_fassung_halten` führt `quell_tracks` und `quell_start_s` mit.
+  `_fassung_halten` führt `quell_tracks`, `quell_track` und `quell_start_s` mit.
 - Damit ändern sich P24 und P48 aus Schneller Start (Rückweg nicht mehr beim Laden, sondern beim Speichern).
 
 ### 6.5 Knöpfe (ändert P26)
