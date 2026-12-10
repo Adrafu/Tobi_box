@@ -853,7 +853,7 @@ export const TECHNIK = {
     cover_titel: 'Cover aus den Dateien neu lesen?', cover_ja: 'Ja, neu lesen', cover_gemacht: 'Das Einlesen der Cover läuft. Das dauert ein paar Minuten.',
     hoerkopien_schlange: '{dateien} von höchstens {dateien_max} Dateien · {gb} von höchstens {gb_max} GB', // Zähler der Warteschlange (Design 5.9, 14.8)
     hoerkopien: 'Hörkopien neu erzeugen', hoerkopien_gemacht: { eins: '1 Folge wartet auf eine neue Hörkopie.', mehr: '{anzahl} Folgen warten auf eine neue Hörkopie.' },
-    boxkopien_schlange: { eins: 'Für die Boxen vorbereiten: 1 Datei wartet ({gb} GB)', mehr: 'Für die Boxen vorbereiten: {anzahl} Dateien warten ({gb} GB)' }, // Zähler der Schlange `boxkopie` (Schneller Start, `hello.grenzen.boxkopie_schlange`; ohne Höchstwerte)
+    boxkopien_schlange: { eins: 'Für die Boxen vorbereiten: 1 Folge wartet ({gb} GB)', mehr: 'Für die Boxen vorbereiten: {anzahl} Folgen warten ({gb} GB)' }, // Zähler der Schlange `boxkopie` (Schneller Start, `hello.grenzen.boxkopie_schlange`; ohne Höchstwerte). Ein Auftrag ist eine Folge (lange Einzeldatei oder Ordner-Folge, Start mit Polster 6.2); `dateien` im Vertrag zählt Aufträge, die GB die Summe aller Tracks
     boxkopien: 'Box-Kopien neu erzeugen', boxkopien_gemacht: { eins: '1 Folge wartet auf eine neue Box-Kopie.', mehr: '{anzahl} Folgen warten auf eine neue Box-Kopie.' }, // Befehl 45 mit `kopie: "box"`: derselbe Knopf wie „Hörkopien neu erzeugen“
     boxkopien_leer: 'Für die Boxen vorbereiten: nichts in Arbeit', // Schlange leer
     boxkopien_grund: { // `hello.grenzen.boxkopie_grund` (P51); kein Wert (`null`): alles möglich, nichts zu zeigen
@@ -1076,7 +1076,7 @@ export const SERIE = {
       ffmpeg_fehlt: 'Keine Hörprobe: Umwandler fehlt',
     },
   },
-  boxkopie: { // Schneller Start (Design 8): eine Zeile unter einer langen Einzeldatei, nur mit der Fähigkeit `boxkopie`; „nicht vorbereitet“ nur für Administratoren. Gründe: Vertrag 14.2
+  boxkopie: { // Schneller Start (Design 8): eine Zeile unter einer langen Einzeldatei oder einer Ordner-Folge mit großen Tracks (Start mit Polster 6.1), nur mit der Fähigkeit `boxkopie`; „nicht vorbereitet“ nur für Administratoren. Gründe: Vertrag 14.2
     fertig: 'Für die Boxen vorbereitet ({stuecke}, {mb} MB).',
     stuecke: { eins: '1 Stück', mehr: '{anzahl} Stücke' },
     wartet: 'Wird für die Boxen vorbereitet.',

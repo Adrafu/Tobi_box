@@ -9,12 +9,13 @@ from __future__ import annotations
 
 import os
 import re
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
 from . import const as _c
+from .namen import natuerlicher_schluessel
 
 # Die Werte stehen mit ihren Namen in diesem Modul, damit Tests sie (``monkeypatch``) senken können.
 BOXKOPIE_ERSTES_STUECK_S = _c.BOXKOPIE_ERSTES_STUECK_S
@@ -31,7 +32,10 @@ BOXKOPIE_KAPITEL_TEILEN_S = _c.BOXKOPIE_KAPITEL_TEILEN_S
 
 KOPIE_ART_KAPITEL = "kapitel"
 KOPIE_ART_ABSCHNITTE = "abschnitte"
+KOPIE_ART_TRACKS = "tracks"  # Ordner-Folge (Start mit Polster 6.2)
+KOPIE_ARTEN = _c.KOPIE_ARTEN  # die Liste steht in ``const`` (GH-5)
 START_TOLERANZ_S = 0.5  # ``data-model.md`` 5 (P49)
+TRACK_TOLERANZ_S = 2.0  # ``data-model.md`` 5: die Stücke eines Quell-Tracks ergeben seine Dauer ± 2 s (wie ``kopie.TRACK_TOLERANZ_S`` auf der Box)
 
 # Gründe für ``hello.grenzen.boxkopie_grund`` (P51)
 GRUND_KEIN_FFPROBE = "kein_ffprobe"
@@ -306,9 +310,24 @@ def _kapitel_stuecke(kapitel: Sequence[tuple[float, str]], dauer_s: float) -> li
     return stuecke
 
 
+def braucht_pausen_track(dauer_s: float, erster_der_folge: bool) -> bool:
+    """Braucht der Plan für einen Track einer Ordner-Folge die Pausen (``silencedetect``)? Nur, wenn überhaupt eine Marke vor dem letzten Stück liegt: ein Track unter 3 min
+    (beim ersten der Folge) bzw. unter 6 min (sonst) wird ein Stück."""
+    marke = BOXKOPIE_ERSTES_STUECK_S if erster_der_folge else BOXKOPIE_STUECK_S
+    return dauer_s - BOXKOPIE_LETZTES_MIN_S > marke
+
+
+def plane_track(dauer_s: float, pausen: Sequence[Pause], kodieren: bool, erster_der_folge: bool) -> Plan:
+    """Der Plan der Stücke **eines Tracks** einer Ordner-Folge (``kopie_art = tracks``, Start mit Polster 6.2): ID3-Kapitel werden nicht benutzt. Ein Track unter 3 min wird
+    ein Stück; sonst Schnitte an Pausen. Nur das **erste Stück der ganzen Folge** hat etwa 2 min (Marke bei 2 min, ``erster_der_folge``), alle weiteren etwa 5 min."""
+    schnitte = teile_bereich(0.0, dauer_s, pausen, kodieren, erster=erster_der_folge)
+    grenzen = [0.0, *schnitte.zeiten, dauer_s]
+    return Plan(KOPIE_ART_TRACKS, [PlanStueck(a, b) for a, b in zip(grenzen, grenzen[1:], strict=False)], schnitte.hart)
+
+
 def plane_schnitte(dauer_s: float, kapitel: Sequence[tuple[float, str]] | None, pausen: Sequence[Pause], kodieren: bool) -> Plan:
     """Der Plan der Stücke (4.2). Mit mindestens zwei Kapiteln ``kopie_art = kapitel``, sonst ``abschnitte``. ``pausen`` darf leer sein, wo der Plan sie nicht braucht
-    (``braucht_pausen``)."""
+    (``braucht_pausen``). Für eine Ordner-Folge: ``plane_track``."""
     stuecke = _kapitel_stuecke(kapitel, dauer_s) if kapitel and len(kapitel) >= 2 else []
     if len(stuecke) < 2:
         # Abschnitte: Marken bei 2 min, dann alle 5 min
@@ -375,6 +394,7 @@ def baue_ffmpeg_befehl(
     tags: Mapping[str, str],
     *,
     breit: bool = False,
+    start_nr: int = 1,
 ) -> list[str]:
     """Kodieren (oder nur Schneiden) und Teilen in **einem** Lauf (E3): der Muxer ``segment`` schreibt die Stücke ``001.mp3`` … in ``ziel_ordner``.
 
@@ -383,8 +403,8 @@ def baue_ffmpeg_befehl(
     * Kodieren: ``libmp3lame -b:a <kbit>k -reservoir 0`` (jeder Rahmen steht für sich, auch ein harter Schnitt klingt sauber, BX17). Kanäle und Abtastrate bleiben.
       Nur Schneiden (``kbit`` ist ``None``): ``-c copy``.
     * ``-segment_format_options write_xing=0``: kein Xing-Kopf je Stück (der Vorlauf würde an der Grenze Audio abschneiden, HA8.3; gemessen auch im Copy-Zweig rund
-      13 ms je Grenze). Die Dauer der Stücke ist deshalb nur beim Kodieren (CBR) aus ``ffprobe`` genau; im Copy-Zweig misst ``boxkopie.messe_dekodiert`` (CH-2); ``-segment_start_number 1``: die
-      Stücke beginnen bei ``001.mp3``; ``-reset_timestamps 1``.
+      13 ms je Grenze). Die Dauer der Stücke ist deshalb nur beim Kodieren (CBR) aus ``ffprobe`` genau; im Copy-Zweig misst ``boxkopie.messe_dekodiert`` (CH-2); ``-segment_start_number``: die
+      Stücke beginnen bei ``001.mp3`` (``start_nr``; bei einer Ordner-Folge zählt es über alle Tracks weiter); ``-reset_timestamps 1``.
     Nie über eine Shell."""
     befehl = [
         programm,
@@ -417,7 +437,7 @@ def baue_ffmpeg_befehl(
         befehl += ["-segment_time", "1000000"]
     befehl += [
         "-segment_start_number",
-        "1",
+        str(start_nr),
         "-segment_format",
         "mp3",
         "-segment_format_options",
@@ -443,10 +463,15 @@ def baue_stuecke(
     plan: Plan | None = None,
 ) -> dict[str, Any]:
     """Das Dokument ``stuecke.json``. ``messungen``: je Stück ``{"datei", "dauer_s", "bytes"}`` (gemessen); ``start_s`` ist die Summe der **gemessenen** Dauern davor,
-    nicht die geplante Schnittstelle (BX14.8). ``plan`` liefert bei ``kapitel`` Titel und Nummer."""
+    nicht die geplante Schnittstelle (BX14.8). ``plan`` liefert bei ``kapitel`` Titel und Nummer.
+
+    Bei ``tracks`` (Ordner-Folge, Start mit Polster 6.2) trägt ``quelle`` zusätzlich ``tracks`` (je Track ``datei``, ``bytes``, ``mtime_ns``, ``dauer_s``, natürlich sortiert) und
+    jede Messung ``quell_track`` (Index in ``quelle.tracks``); ``quell_start_s`` ist die Summe der gemessenen Dauern davor **im selben Quell-Track**. ``kbit`` ist ``None``,
+    wenn die Tracks verschieden behandelt wurden (der Aufrufer entscheidet)."""
     breit = len(messungen) >= 1000
     stuecke: list[dict[str, Any]] = []
     start = 0.0
+    je_track: dict[int, float] = {}
     for i, m in enumerate(messungen, 1):
         st: dict[str, Any] = {
             "datei": dateiname(i, breit),
@@ -458,15 +483,19 @@ def baue_stuecke(
         if kopie_art == KOPIE_ART_KAPITEL and plan is not None:
             st["titel"] = plan.stuecke[i - 1].titel
             st["kapitel"] = plan.stuecke[i - 1].kapitel
+        if kopie_art == KOPIE_ART_TRACKS:
+            qt = int(m["quell_track"])
+            st["quell_track"] = qt
+            st["quell_start_s"] = round(je_track.get(qt, 0.0), 3)
+            je_track[qt] = je_track.get(qt, 0.0) + float(m["dauer_s"])
         stuecke.append(st)
         start += float(m["dauer_s"])
-    return {
-        "v": 1,
-        "kopie_art": kopie_art,
-        "quelle": {"bytes": int(quelle["bytes"]), "mtime_ns": int(quelle["mtime_ns"]), "dauer_s": round(float(quelle["dauer_s"]), 3)},
-        "kbit": kbit,
-        "stuecke": stuecke,
-    }
+    q: dict[str, Any] = {"bytes": int(quelle["bytes"]), "mtime_ns": int(quelle["mtime_ns"]), "dauer_s": round(float(quelle["dauer_s"]), 3)}
+    if kopie_art == KOPIE_ART_TRACKS:
+        q["tracks"] = [
+            {"datei": str(t["datei"]), "bytes": int(t["bytes"]), "mtime_ns": int(t["mtime_ns"]), "dauer_s": round(float(t["dauer_s"]), 3)} for t in quelle["tracks"]
+        ]
+    return {"v": 1, "kopie_art": kopie_art, "quelle": q, "kbit": kbit, "stuecke": stuecke}
 
 
 def _zahl(x: Any) -> bool:
@@ -477,19 +506,50 @@ def _ganz(x: Any) -> bool:
     return isinstance(x, int) and not isinstance(x, bool)
 
 
+def _pruefe_quelle_tracks(q: Any) -> tuple[list[Mapping[str, Any]], list[str]]:
+    """``quelle.tracks`` bei ``kopie_art = tracks``: nicht leer, je Track ``datei`` (nicht leer), ``bytes`` und ``mtime_ns`` (ganz), ``dauer_s`` (Zahl, nicht negativ),
+    natürlich sortiert (wie ``kopie.parse_stuecke`` auf der Box). Gibt die gültigen Tracks (oder ``[]``) und die Fehler zurück."""
+    roh = q.get("tracks") if isinstance(q, dict) else None
+    if not isinstance(roh, list) or not roh:
+        return [], ["quelle.tracks"]
+    for t in roh:
+        if not (
+            isinstance(t, dict)
+            and isinstance(t.get("datei"), str)
+            and t["datei"]
+            and _ganz(t.get("bytes"))
+            and _ganz(t.get("mtime_ns"))
+            and _zahl(t.get("dauer_s"))
+            and t["dauer_s"] >= 0
+        ):
+            return [], ["quelle.tracks"]
+    schl = [natuerlicher_schluessel(t["datei"]) for t in roh]
+    if any(a > b for a, b in zip(schl, schl[1:], strict=False)):
+        return [], ["quelle.tracks: nicht natürlich sortiert"]
+    return roh, []
+
+
 def pruefe_stuecke(doc: Any) -> list[str]:
-    """Gültigkeit von ``stuecke.json`` nach ``data-model.md`` 5 (P49; Box und HA prüfen gleich). Gibt die Fehler zurück (leer = gültig)."""
+    """Gültigkeit von ``stuecke.json`` nach ``data-model.md`` 5 (P49; Box und HA prüfen gleich: ``kopie.parse_stuecke``). Gibt die Fehler zurück (leer = gültig).
+
+    Bei ``kopie_art = tracks`` (Start mit Polster 6.2) zusätzlich: ``quelle.tracks``; je Stück ``quell_track`` und ``quell_start_s`` (Pflicht); das erste Stück liegt in Track 0
+    bei 0; im selben Quell-Track schließt ``quell_start_s`` lückenlos an (± ``START_TOLERANZ_S``); sonst genau der nächste Track bei 0 (``quell_track`` fällt nie und lässt
+    keinen Track aus); das letzte Stück liegt im letzten Track; die Summe der Dauern der Stücke eines Tracks weicht höchstens ``TRACK_TOLERANZ_S`` von seiner ``dauer_s`` ab."""
     f: list[str] = []
     if not isinstance(doc, dict):
         return ["kein Objekt"]
     if doc.get("v") != 1 or isinstance(doc.get("v"), bool):
         f.append("v")
     art = doc.get("kopie_art")
-    if art not in (KOPIE_ART_KAPITEL, KOPIE_ART_ABSCHNITTE):
+    if art not in KOPIE_ARTEN:
         f.append("kopie_art")
     q = doc.get("quelle")
     if not (isinstance(q, dict) and _ganz(q.get("bytes")) and _ganz(q.get("mtime_ns")) and _zahl(q.get("dauer_s"))):
         f.append("quelle")
+    qtracks: list[Mapping[str, Any]] = []
+    if art == KOPIE_ART_TRACKS:
+        qtracks, fehler_tracks = _pruefe_quelle_tracks(q)
+        f += fehler_tracks
     kb = doc.get("kbit")
     if not (kb is None or (_ganz(kb) and kb > 0)):
         f.append("kbit")
@@ -498,6 +558,7 @@ def pruefe_stuecke(doc: Any) -> list[str]:
         return [*f, "stuecke"]
     letzte_nr = 0
     breite = 4 if len(st) >= 1000 else 3
+    summe_track = [0.0] * len(qtracks)
     for i, s in enumerate(st, 1):
         if not isinstance(s, dict):
             f.append(f"stueck {i}: kein Objekt")
@@ -528,6 +589,30 @@ def pruefe_stuecke(doc: Any) -> list[str]:
                 letzte_nr = nr
         elif "kapitel" in s:
             f.append(f"stueck {i}: kapitel nur bei kopie_art kapitel")
+        if art == KOPIE_ART_TRACKS and qtracks:
+            qt, qs = s.get("quell_track"), s.get("quell_start_s")
+            if not _ganz(qt) or not _zahl(qs) or not 0 <= qt < len(qtracks):
+                f.append(f"stueck {i}: quell_track")
+                continue
+            vor = st[i - 2] if i > 1 else None
+            if vor is None:
+                if qt != 0 or qs != 0:
+                    f.append("stueck 1: quell_track und quell_start_s müssen 0 sein")
+            elif isinstance(vor, dict) and _ganz(vor.get("quell_track")) and _zahl(vor.get("quell_start_s")) and _zahl(vor.get("dauer_s")):
+                if qt == vor["quell_track"]:
+                    if abs(qs - (vor["quell_start_s"] + vor["dauer_s"])) > START_TOLERANZ_S:
+                        f.append(f"stueck {i}: quell_start_s")
+                elif qt != vor["quell_track"] + 1 or qs != 0:  # fällt nie, lässt keinen Track aus, beginnt bei 0
+                    f.append(f"stueck {i}: quell_track")
+            if _zahl(s.get("dauer_s")):
+                summe_track[qt] += s["dauer_s"]
+    if art == KOPIE_ART_TRACKS and qtracks and not f:
+        letztes = st[-1]
+        if letztes["quell_track"] != len(qtracks) - 1:
+            f.append("quell_track: nicht jeder Quell-Track hat ein Stück")
+        for k, t in enumerate(qtracks):
+            if abs(summe_track[k] - t["dauer_s"]) > TRACK_TOLERANZ_S:
+                f.append(f"quell_track {k}: Summe der Stücke weicht von dauer_s ab")
     return f
 
 
@@ -580,20 +665,23 @@ def kopien_buendeln(
     letzte: datetime | None,
     fenster_s: float,
     aufnehmen: bool,
+    darf: Callable[[str, str], bool] | None = None,
 ) -> Buendelung:
     """Nur das **Hinzufügen** zu ``kopien`` wird gebündelt (P9, P29); das **Entfernen** nie (was in ``neu`` fehlt, fehlt im Ergebnis sofort).
 
     ``alt``: je Serie die Folgen in ``kopien`` der zuletzt veröffentlichten Auswahl. ``neu``: je Serie die Folgen mit gültiger Kopie samt Bytes (Store). ``alt_serien``:
     Serien, die in der zuletzt veröffentlichten Auswahl stehen: Für eine Serie, die **neu in die Auswahl** kommt, geht ohnehin eine neue Revision hinaus; ihre Kopien
     werden mitgenommen. ``gebraucht``: je Serie die Folgen, die ein Tobie braucht (sofort). ``aufnehmen``: die Voraussetzungen fürs Neu-Anlegen (P21: ffmpeg kann es und mindestens
-    eine Box meldet ``boxkopie``); ohne sie wird nichts Neues aufgenommen, Bestehendes bleibt."""
+    eine Box meldet ``boxkopie``); ohne sie wird nichts Neues aufgenommen, Bestehendes bleibt.
+    ``darf(serie, folge)``: zusätzliche Voraussetzung **je neu aufzunehmender Folge** (Ordner-Folgen: mindestens eine Box meldet ``boxkopie_tracks``, Start mit Polster 6.6);
+    eine Folge, die nicht darf, wird still ausgelassen (die Auswahl rechnet neu, sobald die Box die Fähigkeit meldet). Auf Bestehendes (``alt``) wirkt es nie (P21)."""
     aus: dict[str, dict[str, int]] = {}
     zurueck = False
     bestand = False
     frei = letzte is None or (jetzt - letzte).total_seconds() >= fenster_s
     for sid, folgen in neu.items():
         behalten = {f: b for f, b in folgen.items() if f in alt.get(sid, ())}
-        hinzu = {f: b for f, b in folgen.items() if f not in behalten}
+        hinzu = {f: b for f, b in folgen.items() if f not in behalten and (darf is None or darf(sid, f))}
         if hinzu:
             if sid not in alt_serien:
                 if aufnehmen:

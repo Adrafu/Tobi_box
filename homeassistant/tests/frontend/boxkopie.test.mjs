@@ -85,10 +85,10 @@ async function technik(grenzen, opts = {}) {
 
 mit('Technik: Zähler der Schlange der Box-Kopien ohne Höchstwerte und der Grund', async () => {
   const s = await technik({ boxkopie_schlange: { dateien: 3, bytes: 1.4e9 }, boxkopie_grund: null });
-  assert.equal(s.q('[data-boxkopien-schlange]').textContent.trim(), 'Für die Boxen vorbereiten: 3 Dateien warten (1,4 GB)');
+  assert.equal(s.q('[data-boxkopien-schlange]').textContent.trim(), 'Für die Boxen vorbereiten: 3 Folgen warten (1,4 GB)');
   assert.equal(s.q('[data-boxkopien-grund]'), null, 'kein Grund: nichts zu zeigen');
   const eins = await technik({ boxkopie_schlange: { dateien: 1, bytes: 2e9 }, boxkopie_grund: null });
-  assert.equal(eins.q('[data-boxkopien-schlange]').textContent.trim(), 'Für die Boxen vorbereiten: 1 Datei wartet (2 GB)');
+  assert.equal(eins.q('[data-boxkopien-schlange]').textContent.trim(), 'Für die Boxen vorbereiten: 1 Folge wartet (2 GB)');
   const leer = await technik({ boxkopie_schlange: { dateien: 0, bytes: 0 }, boxkopie_grund: null });
   assert.equal(leer.q('[data-boxkopien-schlange]').textContent.trim(), TECHNIK.aufraeumen.boxkopien_leer);
   const nurSchneiden = await technik({ boxkopie_schlange: { dateien: 0, bytes: 0 }, boxkopie_grund: 'nur_schneiden' });
@@ -116,18 +116,18 @@ mit('Technik: ohne Fähigkeit oder ohne Angaben im Backend nichts; unbekannter G
 mit('Technik: hört auf `serien_geaendert` und liest den Zähler neu', async () => {
   let n = 3;
   const s = await technik(() => ({ boxkopie_schlange: { dateien: n, bytes: 1e9 }, boxkopie_grund: null }));
-  assert.match(s.q('[data-boxkopien-schlange]').textContent, /3 Dateien/);
+  assert.match(s.q('[data-boxkopien-schlange]').textContent, /3 Folgen/);
   n = 2;
   s.m.emit('medien', 'serien_geaendert', { serie_ids: ['s1'] });
   await s.flush(12);
-  assert.match(s.q('[data-boxkopien-schlange]').textContent, /2 Dateien/);
+  assert.match(s.q('[data-boxkopien-schlange]').textContent, /2 Folgen/);
   const zahl = s.m.aufrufe('tobibox/hello').length;
   n = 1;
   s.m.emit('medien', 'serien_geaendert', { serie_ids: ['s1'] });
   s.m.emit('medien', 'serien_geaendert', { serie_ids: ['s1'] });
   await s.flush(12);
   assert.ok(s.m.aufrufe('tobibox/hello').length <= zahl + 2);
-  assert.match(s.q('[data-boxkopien-schlange]').textContent, /1 Datei wartet/);
+  assert.match(s.q('[data-boxkopien-schlange]').textContent, /1 Folge wartet/);
 });
 
 mit('Technik: Ereignisse während einer laufenden Abfrage gehen nicht verloren (CH-11)', async () => {

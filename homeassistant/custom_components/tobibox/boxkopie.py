@@ -1,12 +1,15 @@
-"""Box-Kopien für lange Einzeldateien (Schneller Start, S2; ``docs/designs/schneller-start.md`` 3 bis 5.1 und 8; Vertrag W, 14.1, 14.2, 14.8, 14.10 und Befehl 45).
+"""Box-Kopien für lange Einzeldateien und Ordner-Folgen (Schneller Start, S2, und Start mit Polster, P2; ``docs/designs/schneller-start.md`` 3 bis 5.1 und 8,
+``docs/designs/start-polster.md`` 6; Vertrag W, 14.1, 14.2, 14.8, 14.10 und Befehl 45).
 
-Eine Folge aus genau einer langen mp3-Datei (ab ``BOXKOPIE_AB_BYTES``) bekommt eine **Box-Kopie**: neu kodiert (128 kbit/s) und in Stücke geteilt, im Serien-Ordner
-unter ``.box/<Name der Folge>/`` mit der Beschreibung ``stuecke.json``. Die Box holt und spielt die Stücke statt des Originals und fängt nach dem ersten Stück an.
-HA selbst (Bibliothek, Reinhören, Hörstellen, Kapitelanzeige, „Gehört“) arbeitet weiter mit dem **Original**.
+Eine Folge, deren Audio-Tracks alle mp3 sind und von denen mindestens einer ab ``BOXKOPIE_AB_BYTES`` groß ist (eine Einzeldatei oder eine **Ordner-Folge**), bekommt eine
+**Box-Kopie**: neu kodiert (128 kbit/s) und in Stücke geteilt, im Serien-Ordner unter ``.box/<Name der Folge>/`` mit der Beschreibung ``stuecke.json``. Bei einer
+Ordner-Folge (``kopie_art = tracks``) sind die Stücke über **alle** Tracks der Folge nummeriert. Die Box holt und spielt die Stücke statt des Originals und fängt nach dem
+ersten Stück an. HA selbst (Bibliothek, Reinhören, Hörstellen, Kapitelanzeige, „Gehört“) arbeitet weiter mit dem **Original**.
 
 * **Schlange** ``boxkopie``: eigene Warteschlange, **ohne** gemeinsame Sperre mit den Hörkopien (E2, P14), eine Datei zugleich, ``nice`` und Speichergrenze wie dort.
-* **Voraussetzungen** (4.1) gelten nur fürs **Neu-Anlegen**: ffmpeg kann es (E7) und mindestens eine Box meldet ``boxkopie`` (R6). Ohne beides tut dieses Modul nichts
-  (HA verhält sich wie vor dem Schneller Start). Aus ``kopien`` fällt eine Folge nur aus fachlichem Grund, nie, weil eine Voraussetzung kurz fehlt (P21).
+* **Voraussetzungen** (4.1) gelten nur fürs **Neu-Anlegen**: ffmpeg kann es (E7) und mindestens eine Box meldet ``boxkopie`` (R6), für Ordner-Folgen mindestens eine
+  ``boxkopie_tracks`` (6.6). Ohne beides tut dieses Modul nichts (HA verhält sich wie vor dem Schneller Start). Aus ``kopien`` fällt eine Folge nur aus fachlichem Grund,
+  nie, weil eine Voraussetzung kurz fehlt (P21).
 * **Bauen** im HA-Temp-Verzeichnis (4.2), erst die fertige Kopie geht unter der Serien-Sperre auf das NAS (``.box/<folge>@<kennung>/`` und Umbenennen).
 * **Platte gilt** (HA14): ``stuecke.json`` ist die Wahrheit, der Store ``tobibox.medieninfo`` (Feld ``boxkopie``) ein Zwischenspeicher („wiedergefunden“).
 * **Nie mitbewegt** (E8): Löschen, Verschieben, Zusammenführen, „Anders einsortieren“ und ein ersetztes Original nehmen die Folge zuerst aus ``kopien`` (Auswahl) und
@@ -31,7 +34,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from . import boxkopie_plan as plan_modul
 from . import dateien, ffprobe
@@ -41,10 +44,12 @@ from .boxkopie_plan import (
     baue_pausen_befehl,
     baue_stuecke,
     braucht_pausen,
+    braucht_pausen_track,
     kbit_fuer,
     lese_faehigkeiten,
     lese_pausen,
     plane_schnitte,
+    plane_track,
     plausibel,
     pruefe_stuecke,
 )
@@ -54,6 +59,8 @@ from .const import (
     BOXKOPIE_BESCHREIBUNG,
     BOXKOPIE_BESTAND_VERZOEGERUNG_S,
     BOXKOPIE_BESTAND_WARTEN_S,
+    BOX_FAEHIG_BOXKOPIE,
+    BOX_FAEHIG_BOXKOPIE_TRACKS,
     BOXKOPIE_CBR_TOLERANZ,
     BOXKOPIE_GROESSE_TOLERANZ,
     BOXKOPIE_KBIT,
@@ -77,10 +84,12 @@ from .const import (
     HOERKOPIE_SPEICHER_BYTES,
     MEDIENINFO_ZEITGRENZE_S,
 )
+from .namen import sortiere_natuerlich
 from .util import jetzt, jetzt_iso, parse_iso
 
 if TYPE_CHECKING:
     from .hub import Hub
+    from .media import FolgenStat
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -171,7 +180,9 @@ def pruefe_ffmpeg(programm: str | None, ffprobe_programm: str | None) -> Faehigk
 
 @dataclass
 class BoxAuftrag:
-    """Eine Folge in der Schlange."""
+    """Eine Folge in der Schlange. ``tracks``: Pfad und Größe je Track des Originals in natürlicher Sortierung (eine Einzeldatei ist ein Eintrag; Start mit Polster 6.2, GH-6).
+    ``ordner``: eine Ordner-Folge (``kopie_art = tracks``); ``quelle`` ist dann der Ordner, ``groesse`` die Summe aller Tracks. Der Bau liest die Tracks **neu** von der Platte
+    (die Ordner-Folge kann inzwischen gewachsen sein); die Liste hier dient der Schlange (Größe) und den Tests."""
 
     serie_id: str
     folge: str
@@ -180,6 +191,12 @@ class BoxAuftrag:
     ausloeser: str = BESTAND
     vorn: bool = False
     laeuft: bool = False
+    tracks: list[tuple[Path, int]] = field(default_factory=list)
+    ordner: bool = False
+
+    def __post_init__(self) -> None:
+        if not self.tracks and not self.ordner:
+            self.tracks = [(self.quelle, self.groesse)]
 
     @property
     def schluessel(self) -> tuple[str, str]:
@@ -204,6 +221,59 @@ def _statistik(pfad: Path) -> tuple[int, int] | None:
     except OSError:
         return None
     return st.st_size, st.st_mtime_ns
+
+
+class Fassung(NamedTuple):
+    """Die Fassung des Originals einer Folge, wie sie auf der Platte liegt: Einzeldatei (``art = datei``, ein Eintrag in ``signatur``) oder Ordner-Folge (``art = ordner``,
+    ``signatur`` = ``(name, bytes, mtime_ns)`` je Track in natürlicher Sortierung, ``bytes`` die Summe, ``mtime_ns`` die größte; Start mit Polster 6.2, GH-2)."""
+
+    art: str
+    bytes: int
+    mtime_ns: int
+    signatur: tuple[tuple[str, int, int], ...]
+
+
+def lese_fassung(pfad: Path) -> Fassung | None:
+    """Die Fassung einer Folge von der Platte; ``None``, wenn sie fehlt, unlesbar oder (Ordner) ohne Track ist. Synchron (Executor)."""
+    try:
+        if pfad.is_dir():
+            tracks = sortiere_natuerlich(dateien.tracks_in_ordner(pfad))
+            signatur = []
+            for t in tracks:
+                st = (pfad / t).stat()
+                signatur.append((t, st.st_size, st.st_mtime_ns))
+            if not signatur:
+                return None
+            return Fassung("ordner", sum(g for _n, g, _m in signatur), max(m for _n, _g, m in signatur), tuple(signatur))
+        st = pfad.stat()
+    except OSError:
+        return None
+    return Fassung("datei", st.st_size, st.st_mtime_ns, ((pfad.name, st.st_size, st.st_mtime_ns),))
+
+
+def fassung_aus_stat(stat: FolgenStat | None) -> Fassung | None:
+    """Dieselbe Fassung aus dem, was ``stat_folge`` beim letzten Durchlauf fand (nur Speicher, kein Plattenzugriff)."""
+    if stat is None or not stat.vorhanden or not stat.signatur or len(stat.signatur) != stat.tracks:
+        return None  # ein Track war beim ``stat`` nicht lesbar: keine Auskunft (wie bei einer Einzeldatei), nie ein falsches „veraltet“
+    return Fassung(stat.art, stat.groesse, max(m for _n, _g, m in stat.signatur), stat.signatur)
+
+
+def fassung_passt(fassung: Fassung | None, quelle: Any) -> bool:
+    """Passt die Fassung des Originals zur ``quelle`` (aus ``stuecke.json`` oder dem Store)? Einzeldatei: ``bytes`` und ``mtime_ns``. Ordner-Folge: dazu die Liste der Tracks
+    (Name, Größe, Änderungszeit); eine ``quelle`` ohne ``tracks`` passt nie zu einer Ordner-Folge (und umgekehrt)."""
+    if fassung is None or not isinstance(quelle, dict):
+        return False
+    tracks = quelle.get("tracks")
+    if (fassung.art == "ordner") != isinstance(tracks, list):
+        return False
+    if (fassung.bytes, fassung.mtime_ns) != (quelle.get("bytes"), quelle.get("mtime_ns")):
+        return False
+    if tracks is None:
+        return True
+    try:
+        return tuple((t["datei"], t["bytes"], t["mtime_ns"]) for t in tracks) == fassung.signatur
+    except (KeyError, TypeError):
+        return False
 
 
 def _kind_grenzen() -> None:  # pragma: no cover - läuft im Kindprozess
@@ -305,6 +375,133 @@ def _ergebnis_aus_oserror(err: OSError, medien: Path) -> BauErgebnis:
     return BauErgebnis(WEG) if not medien.is_dir() else BauErgebnis("fehler", KODIEREN_FEHLGESCHLAGEN)
 
 
+@dataclass
+class _Track:
+    """Ein Track des Originals im Bau: Ergebnis der Untersuchung (Durchgang 1), des Plans (Durchgang 2) und des Kodierens (Durchgang 3)."""
+
+    pfad: Path
+    groesse: int
+    mtime_ns: int
+    eintrag: dict[str, Any]  # das Wörterbuch in ``quelle`` (Einzeldatei: ``quelle`` selbst, Ordner: ``quelle["tracks"][i]``), bekommt ``dauer_s``
+    dauer: float = 0.0
+    tags: dict[str, str] = field(default_factory=dict)
+    gain: bool = False
+    kbit: int | None = None
+    geschaetzt: int = 0
+    probe: ffprobe.Probe | None = None
+    plan: plan_modul.Plan | None = None
+    erste_nr: int = 1  # Nummer des ersten Stücks dieses Tracks in der ganzen Folge
+
+
+def _lies_tracks(auftrag: BoxAuftrag) -> list[tuple[Path, int, int]] | None:
+    """Pfad, Größe und Änderungszeit je Track **frisch von der Platte** (Einzeldatei: ein Eintrag; Ordner-Folge: natürlich sortiert, sie kann seit dem Einreihen
+    gewachsen sein). ``None``, wenn nichts Lesbares da ist. Aktualisiert ``auftrag.tracks`` und ``auftrag.groesse`` bei einer Ordner-Folge."""
+    if not auftrag.ordner:
+        stat = _statistik(auftrag.quelle)
+        if stat is None:
+            return None
+        return [(auftrag.quelle, stat[0], stat[1])]
+    liste: list[tuple[Path, int, int]] = []
+    try:
+        for t in sortiere_natuerlich(dateien.tracks_in_ordner(auftrag.quelle)):
+            st = (auftrag.quelle / t).stat()
+            liste.append((auftrag.quelle / t, st.st_size, st.st_mtime_ns))
+    except OSError:
+        return None
+    if not liste:
+        return None
+    auftrag.tracks = [(p, g) for p, g, _m in liste]
+    auftrag.groesse = sum(g for _p, g, _m in liste)
+    return liste
+
+
+def _untersuche_track(t: _Track, faehig: Faehigkeiten, medien: Path, halter: dict[str, Any], quelle: dict[str, Any]) -> BauErgebnis | None:
+    """Durchgang 1 für **einen** Track (Schritt 1 von 4.2): ``ffprobe``, mp3?, Dauer, ReplayGain-Tags des Originals, CBR oder VBR, Bitrate. ``None`` = weiter; sonst der Fehler
+    (oder ``WEG``) für die ganze Folge: ein Track ohne Stücke gäbe der Box eine Lücke."""
+    probe = ffprobe.probe_datei(t.pfad, "mp3", zeitlimit=MEDIENINFO_ZEITGRENZE_S, programm=faehig.ffprobe)
+    if probe.status != ffprobe.OK or not probe.hat_audio or probe.dauer_s is None or not probe.dauer_s > 0:
+        return BauErgebnis(WEG) if not medien.is_dir() else BauErgebnis("fehler", KODIEREN_FEHLGESCHLAGEN, quelle)
+    dauer = float(probe.dauer_s)
+    t.eintrag["dauer_s"] = round(dauer, 3)
+    if (probe.codec or "").lower() != "mp3":
+        return BauErgebnis("fehler", KEIN_MP3, quelle)
+    if dauer > DAUER_DECKEL_S:
+        return BauErgebnis("fehler", ZU_LANG, quelle)
+    # Lautheit (4.3, P57): Tags des Originals kommen in jedes Stück (je Track aus dem jeweiligen Track); ohne Tags wird sofort ohne gebaut (die Box spielt Originale ohne Tags
+    # mit dem gleichen Vorverstärker)
+    gain = probe.tags.get("replaygain_track_gain")
+    peak = probe.tags.get("replaygain_track_peak")
+    if gain:
+        t.tags["REPLAYGAIN_TRACK_GAIN"] = gain
+        if peak:
+            t.tags["REPLAYGAIN_TRACK_PEAK"] = peak
+    t.gain = bool(gain)
+    # CBR oder VBR (P55): nur CBR wird nur geschnitten. Ohne Xing-/Info-Kopf schätzt ``ffprobe`` die Dauer aus den ersten Rahmen: dann misst das Dekodieren die
+    # wahre Dauer, und eine Abweichung über ``BOXKOPIE_CBR_TOLERANZ`` heißt VBR. Die gemessene Dauer gilt dann auch für den Schnittplan.
+    kopfart = lese_kopfart(t.pfad)
+    exakt = None
+    if kopfart is None:
+        exakt = messe_dekodiert(faehig.programm, t.pfad, halter, _zeitgrenze(dauer, BOXKOPIE_PAUSEN_FAKTOR))  # type: ignore[arg-type]
+        if halter.get("abgebrochen") or not medien.is_dir():
+            return BauErgebnis(WEG)
+        if exakt is None or not exakt > 0:
+            return BauErgebnis("fehler", KODIEREN_FEHLGESCHLAGEN, quelle)
+    cbr = plan_modul.ist_cbr(kopfart, dauer, exakt, BOXKOPIE_CBR_TOLERANZ)
+    if exakt is not None:
+        dauer = exakt
+        t.eintrag["dauer_s"] = round(dauer, 3)
+    if not cbr and not faehig.kodieren:
+        return BauErgebnis("fehler", VBR_OHNE_LAME, quelle)  # ohne ``libmp3lame`` bekommt ein VBR-Original keine Kopie: MPD kennt die Dauer der Stücke nicht
+    t.kbit = kbit_fuer(probe.kanaele, probe.bit_rate, faehig.kodieren, BOXKOPIE_NUR_SCHNEIDEN_KBIT, BOXKOPIE_KBIT, BOXKOPIE_MONO_KBIT, cbr)
+    t.geschaetzt = int(dauer * t.kbit * 125) if t.kbit is not None else t.groesse
+    t.dauer = dauer
+    t.probe = probe
+    return None
+
+
+def _plane_track(
+    t: _Track, faehig: Faehigkeiten, medien: Path, halter: dict[str, Any], quelle: dict[str, Any], *, ordner: bool, erster_der_folge: bool
+) -> BauErgebnis | None:
+    """Durchgang 2 für **einen** Track (Schritt 2 von 4.2): Schnittstellen finden, Plan. Einzeldatei: Kapitel oder Abschnitte; Ordner-Folge: ``plane_track`` (je Track, ohne ID3-Kapitel,
+    das erste Stück der **ganzen Folge** etwa 2 min, alle weiteren etwa 5 min)."""
+    assert t.probe is not None and faehig.programm is not None
+    dauer = t.dauer
+    kodieren = t.kbit is not None
+    if ordner:
+        kapitel: list[tuple[float, str]] = []
+        braucht = braucht_pausen_track(dauer, erster_der_folge)
+    else:
+        kapitel = plan_modul.bereinige_kapitel_liste(t.probe.kapitel, dauer) if len(t.probe.kapitel) >= 2 else []
+        braucht = braucht_pausen(kapitel if len(kapitel) >= 2 else None, dauer)
+    pausen = []
+    if braucht:
+        rc, fehler = _laufe(baue_pausen_befehl(faehig.programm, t.pfad, BOXKOPIE_PAUSE_DB, BOXKOPIE_PAUSE_MIN_S), halter, _zeitgrenze(dauer, BOXKOPIE_PAUSEN_FAKTOR))
+        if halter.get("abgebrochen") or not medien.is_dir():
+            return BauErgebnis(WEG)
+        if rc is None:
+            return BauErgebnis("fehler", ZEITGRENZE, quelle)
+        if rc != 0:
+            return BauErgebnis("fehler", KODIEREN_FEHLGESCHLAGEN, quelle)
+        pausen = lese_pausen(fehler.decode("utf-8", "replace"), dauer)
+    if ordner:
+        t.plan = plane_track(dauer, pausen, kodieren, erster_der_folge)
+    else:
+        t.plan = plane_schnitte(dauer, kapitel if len(kapitel) >= 2 else None, pausen, kodieren)
+    return None
+
+
+def _quelle_dict(liste: list[tuple[Path, int, int]], ordner: bool) -> dict[str, Any]:
+    """``quelle`` im Bau (bis die Dauern dazukommen): Einzeldatei ``bytes`` und ``mtime_ns``; Ordner-Folge Summe, größte Änderungszeit und ``tracks`` mit Namen, Größe, Zeit."""
+    if not ordner:
+        _p, groesse, mtime = liste[0]
+        return {"bytes": groesse, "mtime_ns": mtime}
+    return {
+        "bytes": sum(g for _p, g, _m in liste),
+        "mtime_ns": max(m for _p, _g, m in liste),
+        "tracks": [{"datei": p.name, "bytes": g, "mtime_ns": m} for p, g, m in liste],
+    }
+
+
 def baue_kopie(
     auftrag: BoxAuftrag,
     faehig: Faehigkeiten,
@@ -312,9 +509,13 @@ def baue_kopie(
     tmp_wurzel: Path,
     halter: dict[str, Any],
 ) -> BauErgebnis:
-    """Synchron (Executor): Schritte 1 bis 5 von 4.2. Prüfen, Schnittstellen finden, **ein** ``ffmpeg``-Lauf mit ``segment``, Messen mit ``ffprobe``,
-    Plausibilität, ``stuecke.json`` bauen. Gebaut wird in ``tmp_wurzel`` (HA-Temp), nicht auf dem NAS; ``arbeit`` ist der Ordner mit den Stücken.
-    ``WEG``, wenn die Freigabe nicht erreichbar ist."""
+    """Synchron (Executor): Schritte 1 bis 5 von 4.2. Prüfen, Schnittstellen finden, ``ffmpeg``-Lauf mit ``segment``, Messen mit ``ffprobe``, Plausibilität, ``stuecke.json``
+    bauen. Gebaut wird in ``tmp_wurzel`` (HA-Temp), nicht auf dem NAS; ``arbeit`` ist der Ordner mit den Stücken. ``WEG``, wenn die Freigabe nicht erreichbar ist.
+
+    Eine Ordner-Folge (``auftrag.ordner``, ``kopie_art = tracks``, Start mit Polster 6.2) läuft als Schleife über ihre Tracks (``_untersuche_track``, ``_plane_track``, dann je
+    Track ein ``ffmpeg``-Lauf) in **drei Durchgängen**, damit die Zahl der Stücke und damit die Breite der Namen (vierstellig ab 1000 Stücken) feststehen, bevor das erste
+    Stück entsteht. Ein Track, der fehlschlägt, lässt die ganze Folge scheitern (die Box lehnt eine Kopie mit Lücke ab). Bitrate, Schnitte und ReplayGain gelten je Track,
+    Zeitgrenzen je ``ffmpeg``-Lauf, die Platzprüfung über die Summe. Für eine Einzeldatei ist es ein Track."""
     arbeit: Path | None = None
     quelle_dict: dict[str, Any] | None = None
     try:
@@ -322,120 +523,112 @@ def baue_kopie(
             return BauErgebnis(WEG)
         if len(auftrag.folge.encode("utf-8")) + NAME_ZUSATZ_BYTES > NAME_MAX_BYTES:
             return BauErgebnis("fehler", NAME_ZU_LANG, {"bytes": auftrag.groesse, "mtime_ns": 0})  # ``<folge>@alt<kennung>`` passt nicht in einen Dateinamen (CH-10)
-        stat = _statistik(auftrag.quelle)
-        if stat is None:
+        liste = _lies_tracks(auftrag)
+        if liste is None:
             return BauErgebnis("fehler", KODIEREN_FEHLGESCHLAGEN, {"bytes": 0, "mtime_ns": 0})
-        groesse, mtime_ns = stat
-        quelle_dict = {"bytes": groesse, "mtime_ns": mtime_ns}
+        quelle_dict = _quelle_dict(liste, auftrag.ordner)
         if faehig.programm is None or faehig.ffprobe is None:
             return BauErgebnis("fehler", FFMPEG_FEHLT, quelle_dict)
-        probe = ffprobe.probe_datei(auftrag.quelle, "mp3", zeitlimit=MEDIENINFO_ZEITGRENZE_S, programm=faehig.ffprobe)
-        if probe.status != ffprobe.OK or not probe.hat_audio or probe.dauer_s is None or not probe.dauer_s > 0:
-            return BauErgebnis(WEG) if not medien.is_dir() else BauErgebnis("fehler", KODIEREN_FEHLGESCHLAGEN, quelle_dict)
-        dauer = float(probe.dauer_s)
-        quelle_dict["dauer_s"] = round(dauer, 3)
-        if (probe.codec or "").lower() != "mp3":
-            return BauErgebnis("fehler", KEIN_MP3, quelle_dict)
-        if dauer > DAUER_DECKEL_S:
-            return BauErgebnis("fehler", ZU_LANG, quelle_dict)
-        # Lautheit (4.3, P57): Tags des Originals kommen in jedes Stück; ohne Tags wird sofort ohne gebaut (die Box spielt Originale ohne Tags mit dem gleichen Vorverstärker)
-        tags: dict[str, str] = {}
-        gain = probe.tags.get("replaygain_track_gain")
-        peak = probe.tags.get("replaygain_track_peak")
-        if gain:
-            tags["REPLAYGAIN_TRACK_GAIN"] = gain
-            if peak:
-                tags["REPLAYGAIN_TRACK_PEAK"] = peak
-        # CBR oder VBR (P55): nur CBR wird nur geschnitten. Ohne Xing-/Info-Kopf schätzt ``ffprobe`` die Dauer aus den ersten Rahmen: dann misst das Dekodieren die
-        # wahre Dauer, und eine Abweichung über ``BOXKOPIE_CBR_TOLERANZ`` heißt VBR. Die gemessene Dauer gilt dann auch für den Schnittplan.
-        kopfart = lese_kopfart(auftrag.quelle)
-        exakt = None
-        if kopfart is None:
-            exakt = messe_dekodiert(faehig.programm, auftrag.quelle, halter, _zeitgrenze(dauer, BOXKOPIE_PAUSEN_FAKTOR))
-            if halter.get("abgebrochen") or not medien.is_dir():
+        if auftrag.ordner and any(ffprobe.endung_von(p.name) != "mp3" for p, _g, _m in liste):
+            return BauErgebnis("fehler", KEIN_MP3, quelle_dict)  # ein Track, der kein mp3 ist: keine Kopie für diese Fassung der Folge
+        tracks = [_Track(p, g, m, quelle_dict["tracks"][i] if auftrag.ordner else quelle_dict) for i, (p, g, m) in enumerate(liste)]
+        # Durchgang 1 (Schritt 1): jeden Track untersuchen, dann der Platz über die Summe
+        for t in tracks:
+            if halter.get("abgebrochen"):
                 return BauErgebnis(WEG)
-            if exakt is None or not exakt > 0:
-                return BauErgebnis("fehler", KODIEREN_FEHLGESCHLAGEN, quelle_dict)
-        cbr = plan_modul.ist_cbr(kopfart, dauer, exakt, BOXKOPIE_CBR_TOLERANZ)
-        if exakt is not None:
-            dauer = exakt
-            quelle_dict["dauer_s"] = round(dauer, 3)
-        if not cbr and not faehig.kodieren:
-            return BauErgebnis("fehler", VBR_OHNE_LAME, quelle_dict)  # ohne ``libmp3lame`` bekommt ein VBR-Original keine Kopie: MPD kennt die Dauer der Stücke nicht
-        kbit = kbit_fuer(probe.kanaele, probe.bit_rate, faehig.kodieren, BOXKOPIE_NUR_SCHNEIDEN_KBIT, BOXKOPIE_KBIT, BOXKOPIE_MONO_KBIT, cbr)
-        kodieren = kbit is not None
-        geschaetzt = int(dauer * kbit * 125) if kbit is not None else groesse
+            erg = _untersuche_track(t, faehig, medien, halter, quelle_dict)
+            if erg is not None:
+                return erg
+        if auftrag.ordner:
+            quelle_dict["dauer_s"] = round(sum(t.dauer for t in tracks), 3)
+            if sum(t.dauer for t in tracks) > DAUER_DECKEL_S:
+                return BauErgebnis("fehler", ZU_LANG, quelle_dict)
+        geschaetzt = sum(t.geschaetzt for t in tracks)
         try:
             tmp_wurzel.mkdir(parents=True, exist_ok=True)
             if dateien.freier_platz(tmp_wurzel) < geschaetzt * 1.2 or dateien.freier_platz(auftrag.quelle.parent) < geschaetzt * 1.2:
                 return BauErgebnis("fehler", KEIN_SPEICHER, quelle_dict)
         except OSError as err:
             return _ergebnis_aus_oserror(err, medien)
-        # Schnittstellen (Schritt 2): ein ``silencedetect``-Lauf, wo der Plan Pausen braucht
-        kapitel = plan_modul.bereinige_kapitel_liste(probe.kapitel, dauer) if len(probe.kapitel) >= 2 else []
-        pausen = []
-        if braucht_pausen(kapitel if len(kapitel) >= 2 else None, dauer):
-            rc, fehler = _laufe(
-                baue_pausen_befehl(faehig.programm, auftrag.quelle, BOXKOPIE_PAUSE_DB, BOXKOPIE_PAUSE_MIN_S), halter, _zeitgrenze(dauer, BOXKOPIE_PAUSEN_FAKTOR)
-            )
-            if halter.get("abgebrochen") or not medien.is_dir():
+        # Durchgang 2 (Schritt 2): Schnittstellen und Plan je Track
+        for i, t in enumerate(tracks):
+            if halter.get("abgebrochen"):
                 return BauErgebnis(WEG)
-            if rc is None:
-                return BauErgebnis("fehler", ZEITGRENZE, quelle_dict)
-            if rc != 0:
-                return BauErgebnis("fehler", KODIEREN_FEHLGESCHLAGEN, quelle_dict)
-            pausen = lese_pausen(fehler.decode("utf-8", "replace"), dauer)
-        plan = plane_schnitte(dauer, kapitel if len(kapitel) >= 2 else None, pausen, kodieren)
-        # Schritt 3: kodieren und schneiden in einem Lauf
+            erg = _plane_track(t, faehig, medien, halter, quelle_dict, ordner=auftrag.ordner, erster_der_folge=i == 0)
+            if erg is not None:
+                return erg
+        anzahl = 0
+        for t in tracks:
+            assert t.plan is not None
+            t.erste_nr = anzahl + 1
+            anzahl += len(t.plan.stuecke)
+        breit = anzahl >= 1000
+        # Durchgang 3 (Schritt 3 und 4): je Track kodieren und schneiden in einem Lauf, dann messen. Die Stücke tragen von Anfang an ihre Nummer in der ganzen Folge.
         arbeit = tmp_wurzel / f"{auftrag.serie_id}-{secrets.token_hex(4)}"
         arbeit.mkdir(parents=True)
-        breit = len(plan.stuecke) >= 1000
-        befehl = baue_ffmpeg_befehl(faehig.programm, auftrag.quelle, arbeit, plan.schnitt_zeiten, kbit, tags, breit=breit)
-        rc, _fehler = _laufe(befehl, halter, _zeitgrenze(dauer, BOXKOPIE_KODIEREN_FAKTOR))
-        if halter.get("abgebrochen") or not medien.is_dir():
-            shutil.rmtree(arbeit, ignore_errors=True)
-            return BauErgebnis(WEG)
-        if rc is None:
-            shutil.rmtree(arbeit, ignore_errors=True)
-            return BauErgebnis("fehler", ZEITGRENZE, quelle_dict)
-        dateinamen = sorted(p.name for p in arbeit.iterdir() if p.is_file() and p.suffix == ".mp3")
-        if rc != 0 or not dateinamen:
-            shutil.rmtree(arbeit, ignore_errors=True)
-            return BauErgebnis("fehler", KODIEREN_FEHLGESCHLAGEN, quelle_dict)
-        if len(dateinamen) >= 1000 and not breit:
-            for i, name in enumerate(dateinamen, 1):  # alle vierstellig (ab 1000 Stücken)
-                os.rename(arbeit / name, arbeit / plan_modul.dateiname(i, True))
-            dateinamen = [plan_modul.dateiname(i, True) for i in range(1, len(dateinamen) + 1)]
-        if len(dateinamen) != len(plan.stuecke):
-            _LOGGER.warning("Box-Kopie: %s Stücke statt der geplanten %s (%s)", len(dateinamen), len(plan.stuecke), auftrag.folge)
-            shutil.rmtree(arbeit, ignore_errors=True)
-            return BauErgebnis("fehler", UNPLAUSIBEL, quelle_dict)
-        # Schritt 4: messen mit ffprobe; Plausibilität (HA9.4)
-        messungen = []
-        for name in dateinamen:
-            groesse_stueck = (arbeit / name).stat().st_size
-            if kodieren:
-                p = ffprobe.probe_datei(arbeit / name, "mp3", zeitlimit=BOXKOPIE_MESSEN_ZEITGRENZE_S, programm=faehig.ffprobe)
-                stueck_dauer = p.dauer_s if p.status == ffprobe.OK else None
-            else:  # Copy-Zweig: exakt durch Dekodieren (CH-2)
-                stueck_dauer = messe_dekodiert(faehig.programm, arbeit / name, halter, _zeitgrenze(dauer, BOXKOPIE_PAUSEN_FAKTOR))
-                if halter.get("abgebrochen") or not medien.is_dir():
-                    shutil.rmtree(arbeit, ignore_errors=True)
-                    return BauErgebnis(WEG)
-            if stueck_dauer is None or not stueck_dauer > 0:
+        messungen: list[dict[str, Any]] = []
+        vorhanden: set[str] = set()
+        for ti, t in enumerate(tracks):
+            assert t.plan is not None
+            if halter.get("abgebrochen"):
+                shutil.rmtree(arbeit, ignore_errors=True)
+                return BauErgebnis(WEG)
+            befehl = baue_ffmpeg_befehl(faehig.programm, t.pfad, arbeit, t.plan.schnitt_zeiten, t.kbit, t.tags, breit=breit, start_nr=t.erste_nr)
+            rc, _fehler = _laufe(befehl, halter, _zeitgrenze(t.dauer, BOXKOPIE_KODIEREN_FAKTOR))
+            if halter.get("abgebrochen") or not medien.is_dir():
+                shutil.rmtree(arbeit, ignore_errors=True)
+                return BauErgebnis(WEG)
+            if rc is None:
+                shutil.rmtree(arbeit, ignore_errors=True)
+                return BauErgebnis("fehler", ZEITGRENZE, quelle_dict)
+            jetzt_da = {p.name for p in arbeit.iterdir() if p.is_file() and p.suffix == ".mp3"}
+            neu = jetzt_da - vorhanden
+            if rc != 0 or not neu:
                 shutil.rmtree(arbeit, ignore_errors=True)
                 return BauErgebnis("fehler", KODIEREN_FEHLGESCHLAGEN, quelle_dict)
-            messungen.append({"datei": name, "dauer_s": float(stueck_dauer), "bytes": groesse_stueck})
-        if plausibel(messungen, dauer, kbit, BOXKOPIE_SUMME_TOLERANZ_S, BOXKOPIE_GROESSE_TOLERANZ) is not None:
-            shutil.rmtree(arbeit, ignore_errors=True)
-            return BauErgebnis("fehler", UNPLAUSIBEL, quelle_dict)
-        doc = baue_stuecke(kopie_art=plan.kopie_art, quelle=quelle_dict, kbit=kbit, messungen=messungen, plan=plan)
+            erwartet = {plan_modul.dateiname(nr, breit) for nr in range(t.erste_nr, t.erste_nr + len(t.plan.stuecke))}
+            if neu != erwartet:
+                _LOGGER.warning("Box-Kopie: %s Stücke statt der geplanten %s (%s, Track %s)", len(neu), len(erwartet), auftrag.folge, ti)
+                shutil.rmtree(arbeit, ignore_errors=True)
+                return BauErgebnis("fehler", UNPLAUSIBEL, quelle_dict)
+            vorhanden = jetzt_da
+            # Schritt 4: messen mit ffprobe; Plausibilität (HA9.4; bei Ordner-Folgen je Track gegen seine Dauer)
+            je_track: list[dict[str, Any]] = []
+            for name in sorted(erwartet):
+                groesse_stueck = (arbeit / name).stat().st_size
+                if t.kbit is not None:
+                    p = ffprobe.probe_datei(arbeit / name, "mp3", zeitlimit=BOXKOPIE_MESSEN_ZEITGRENZE_S, programm=faehig.ffprobe)
+                    stueck_dauer = p.dauer_s if p.status == ffprobe.OK else None
+                else:  # Copy-Zweig: exakt durch Dekodieren (CH-2)
+                    stueck_dauer = messe_dekodiert(faehig.programm, arbeit / name, halter, _zeitgrenze(t.dauer, BOXKOPIE_PAUSEN_FAKTOR))
+                    if halter.get("abgebrochen") or not medien.is_dir():
+                        shutil.rmtree(arbeit, ignore_errors=True)
+                        return BauErgebnis(WEG)
+                if stueck_dauer is None or not stueck_dauer > 0:
+                    shutil.rmtree(arbeit, ignore_errors=True)
+                    return BauErgebnis("fehler", KODIEREN_FEHLGESCHLAGEN, quelle_dict)
+                je_track.append({"datei": name, "dauer_s": float(stueck_dauer), "bytes": groesse_stueck, "quell_track": ti})
+            if plausibel(je_track, t.dauer, t.kbit, BOXKOPIE_SUMME_TOLERANZ_S, BOXKOPIE_GROESSE_TOLERANZ) is not None:
+                shutil.rmtree(arbeit, ignore_errors=True)
+                return BauErgebnis("fehler", UNPLAUSIBEL, quelle_dict)
+            messungen += je_track
+        # ``kbit`` der Kopie: die gemeinsame Bitrate, wenn alle Tracks neu kodiert wurden (Einzeldatei: ihre); sonst ``null`` (nur geschnitten oder gemischt, GH-7)
+        kbits = {t.kbit for t in tracks}
+        kbit = next(iter(kbits)) if len(kbits) == 1 else None
+        plan_doc: plan_modul.Plan | None = None
+        if auftrag.ordner:
+            kopie_art = plan_modul.KOPIE_ART_TRACKS
+        else:
+            plan_doc = tracks[0].plan
+            assert plan_doc is not None
+            kopie_art = plan_doc.kopie_art
+        doc = baue_stuecke(kopie_art=kopie_art, quelle=quelle_dict, kbit=kbit, messungen=messungen, plan=plan_doc)
         probleme = pruefe_stuecke(doc)
         if probleme:
             _LOGGER.warning("Box-Kopie %s: stuecke.json ungültig (%s)", auftrag.folge, "; ".join(probleme[:5]))
             shutil.rmtree(arbeit, ignore_errors=True)
             return BauErgebnis("fehler", UNPLAUSIBEL, quelle_dict)
-        return BauErgebnis("fertig", None, quelle_dict, arbeit, doc, ohne_lautheit=not gain)
+        return BauErgebnis("fertig", None, quelle_dict, arbeit, doc, ohne_lautheit=not all(t.gain for t in tracks))
     except OSError as err:
         if arbeit is not None:
             shutil.rmtree(arbeit, ignore_errors=True)
@@ -448,14 +641,13 @@ def lege_ab(serie_pfad: Path, folge: str, arbeit: Path, doc: dict[str, Any]) -> 
     """Synchron (Executor, **unter der Serien-Sperre**; 4.2 Schritt 6): prüft, dass Serien-Ordner und Original noch da sind und ``quelle`` stimmt, legt ``.box/`` an (ohne
     ``parents``: ein fehlender Serien-Ordner wird kein Geister-Ordner), kopiert die Stücke nach ``.box/<folge>@<kennung>/``, schreibt ``stuecke.json`` als **letzte** Datei
     und benennt um. Lag dort schon eine Kopie, wird sie vorher zur Seite gelegt und danach gelöscht. ``None`` = abgelegt, sonst ``VERWORFEN`` (Serie oder Original weg)
-    oder ``VERALTET`` (das Original hat sich geändert). Wirft ``OSError``."""
+    oder ``VERALTET`` (das Original hat sich geändert; bei einer Ordner-Folge zählt jeder geänderte, neue oder fehlende Track). Wirft ``OSError``."""
     if not serie_pfad.is_dir():
         return VERWORFEN
-    stat = _statistik(serie_pfad / folge)
-    if stat is None:
+    fassung = lese_fassung(serie_pfad / folge)
+    if fassung is None:
         return VERWORFEN
-    q = doc["quelle"]
-    if stat != (q["bytes"], q["mtime_ns"]):
+    if not fassung_passt(fassung, doc["quelle"]):  # Einzeldatei: Größe und Zeit; Ordner-Folge: die Liste der Tracks (Name, Größe, Zeit), GH-2
         return VERALTET
     box = serie_pfad / BOXKOPIE_ORDNER
     box.mkdir(exist_ok=True)  # nur ``.box`` selbst, nie ``parents=True``
@@ -484,7 +676,8 @@ def lege_ab(serie_pfad: Path, folge: str, arbeit: Path, doc: dict[str, Any]) -> 
 
 
 def lese_kopie(serie_pfad: Path, folge: str) -> dict[str, Any] | None:
-    """``stuecke.json`` der Kopie, wenn sie gültig ist **und** alle Stücke da sind (Größe wie dort); sonst ``None``. Synchron (Executor)."""
+    """``stuecke.json`` der Kopie, wenn sie gültig ist **und** alle Stücke da sind (Größe wie dort); sonst ``None``. Synchron (Executor). Die Stücke prüft **ein** ``scandir``
+    je Kopie statt ein ``stat`` je Stück (GH-10: eine Ordner-Kopie hat Hunderte)."""
     pfad = serie_pfad / BOXKOPIE_ORDNER / folge
     try:
         doc = dateien.lese_json(pfad / BOXKOPIE_BESCHREIBUNG)
@@ -492,18 +685,22 @@ def lese_kopie(serie_pfad: Path, folge: str) -> dict[str, Any] | None:
         return None
     if pruefe_stuecke(doc):
         return None
+    try:
+        with os.scandir(pfad) as it:
+            groessen = {e.name: e.stat().st_size for e in it if e.is_file()}
+    except OSError:
+        return None
     for s in doc["stuecke"]:
-        st = _statistik(pfad / s["datei"])
-        if st is None or st[0] != s["bytes"]:
+        if groessen.get(s["datei"]) != s["bytes"]:
             return None
     return doc
 
 
-def lese_befund(serie_pfad: Path, folgen: list[str]) -> dict[str, tuple[tuple[int, int] | None, dict[str, Any] | None]]:
-    """Je Folge ``((Größe, mtime_ns) des Originals oder None, gültige stuecke.json oder None)``. Synchron (Executor). Wirft ``OSError`` bei unlesbarem Ordner."""
+def lese_befund(serie_pfad: Path, folgen: list[str]) -> dict[str, tuple[Fassung | None, dict[str, Any] | None]]:
+    """Je Folge ``(Fassung des Originals oder None, gültige stuecke.json oder None)``. Synchron (Executor). Wirft ``OSError`` bei unlesbarem Ordner."""
     if not serie_pfad.is_dir():
         raise OSError(errno.ENOENT, "Serien-Ordner fehlt", str(serie_pfad))
-    return {f: (_statistik(serie_pfad / f), lese_kopie(serie_pfad, f)) for f in folgen}
+    return {f: (lese_fassung(serie_pfad / f), lese_kopie(serie_pfad, f)) for f in folgen}
 
 
 def loesche_kopie(pfad: Path) -> int:
@@ -542,6 +739,15 @@ def loesche_box_ordner(serie_pfad: Path) -> int:
     return dateien.loesche_baum(box)
 
 
+def _store_quelle(doc: dict[str, Any]) -> dict[str, Any]:
+    """``quelle`` im Store (``data-model.md`` 5a: wie in ``stuecke.json``): ``bytes``, ``mtime_ns``, ``dauer_s``, bei einer Ordner-Folge dazu ``tracks`` (die Signatur fürs Veralten)."""
+    q = doc["quelle"]
+    aus: dict[str, Any] = {k: q[k] for k in ("bytes", "mtime_ns", "dauer_s")}
+    if doc["kopie_art"] == plan_modul.KOPIE_ART_TRACKS:
+        aus["tracks"] = [dict(t) for t in q["tracks"]]
+    return aus
+
+
 @dataclass
 class _Loeschung:
     """Ein Löschauftrag für ``.box/<folge>/`` (P29): wartet, bis die Auswahl ohne die Folge veröffentlicht ist, dann ``BOXKOPIE_LOESCH_FRIST_S``."""
@@ -576,6 +782,8 @@ class BoxkopieDienst:
         self._halter: dict[str, Any] = {"prozess": None}
         self._gestoppt = False
         self._box_bereit = False
+        #: mindestens eine Box meldet ``boxkopie_tracks`` (Ordner-Folgen, Start mit Polster 6.6); nur um den Wechsel zu erkennen
+        self._tracks_bereit = False
         self._bestand_abbruch: Callable[[], None] | None = None
         self._bestand_task: asyncio.Task | None = None
         #: Der Bestandslauf ist in diesem Start mindestens einmal vollständig gelaufen (Auslöser 1 verlässt sich darauf: dann ist „wiedergefunden“ erledigt)
@@ -618,8 +826,18 @@ class BoxkopieDienst:
     @property
     def darf_neu_anlegen(self) -> bool:
         """Die Voraussetzungen fürs Neu-Anlegen (4.1, P21, R6): ``ffmpeg`` kann es **und** mindestens eine Box meldet ``boxkopie`` (Sperre je Box)."""
-        return self.verfuegbar and bool(self.hub.mqtt.boxen_mit("boxkopie"))
+        return self.verfuegbar and bool(self.hub.mqtt.boxen_mit(BOX_FAEHIG_BOXKOPIE))
 
+    @property
+    def darf_tracks(self) -> bool:
+        """Ordner-Folgen neu anlegen (Start mit Polster 6.6, GH-4): wie ``darf_neu_anlegen`` und mindestens eine Box meldet ``boxkopie_tracks``. Gilt wie P21 nur fürs
+        **Neu-Anlegen** (Kandidat, Bau, Aufnahme in ``kopien``), nie fürs Entfernen."""
+        return self.darf_neu_anlegen and bool(self.hub.mqtt.boxen_mit(BOX_FAEHIG_BOXKOPIE_TRACKS))
+
+    def darf_aufnehmen(self, serie_id: str, folge: str) -> bool:
+        """Darf die Folge **neu** in ``kopien`` aufgenommen werden (``kopien_buendeln``, ``darf``)? Eine Ordner-Kopie (``kopie_art = tracks`` im Store) nur mit ``boxkopie_tracks``."""
+        k = self.hub.medieninfo.boxkopie(serie_id, folge)
+        return self.darf_tracks if k is not None and k.get("kopie_art") == plan_modul.KOPIE_ART_TRACKS else self.darf_neu_anlegen
     @property
     def tmp_wurzel(self) -> Path:
         return Path(self.hub.hass.config.path("tobibox", "boxkopie_tmp"))
@@ -697,12 +915,20 @@ class BoxkopieDienst:
         """Ein ``status`` einer Box ist da (``mqtt.py``): meldet jetzt mindestens eine Box ``boxkopie`` (und war es vorher nicht), kann der Bestandslauf beginnen und
         die Auswahl rechnet neu (R6)."""
         bereit = self.darf_neu_anlegen
+        tracks = self.darf_tracks
         if bereit and not self._box_bereit:
             self._box_bereit = True
             self._plane_bestand(BOXKOPIE_BESTAND_VERZOEGERUNG_S if not self.bestand_gelaufen else 0)
             self.hub.auswahl.anfordern()
         elif not bereit:
             self._box_bereit = False
+        if tracks and not self._tracks_bereit:
+            self._tracks_bereit = True  # eine Box kann jetzt Ordner-Folgen: der Bestandslauf holt sie nach (er kennt sie vorher nicht als Kandidaten), die Auswahl rechnet neu
+            if self._box_bereit:
+                self._plane_bestand(BOXKOPIE_BESTAND_VERZOEGERUNG_S if not self.bestand_gelaufen else 0)
+            self.hub.auswahl.anfordern()
+        elif not tracks:
+            self._tracks_bereit = False
 
     # --- Zustand (nur Arbeitsspeicher und Store, nie die Platte: läuft in der Event-Loop) ------------------
 
@@ -713,7 +939,8 @@ class BoxkopieDienst:
         return ([self._laeuft] if self._laeuft is not None else []) + self._schlange
 
     def schlange_zaehler(self) -> dict[str, int]:
-        """``hello.grenzen.boxkopie_schlange``: ``{"dateien", "bytes"}`` (Aufträge einschließlich des laufenden, Summe der Größen ihrer Quellen; ohne Höchstwerte, P40)."""
+        """``hello.grenzen.boxkopie_schlange``: ``{"dateien", "bytes"}`` (Aufträge einschließlich des laufenden, Summe der Größen ihrer Quellen, bei einer Ordner-Folge aller ihrer Tracks;
+        ohne Höchstwerte, P40). Ein Auftrag ist eine Folge."""
         alle = self._alle()
         return {"dateien": len(alle), "bytes": sum(a.groesse for a in alle)}
 
@@ -760,19 +987,31 @@ class BoxkopieDienst:
     # --- Kandidaten ---------------------------------------------------------------------------------------------
 
     def _ist_kandidat(self, serie_id: str, folge: str) -> BoxAuftrag | None:
-        """Eine lange Einzeldatei (4.2 Schritt 1): genau eine mp3-Datei ab ``BOXKOPIE_AB_BYTES``. Die Dauer muss **nicht** bekannt sein (der Bau misst selbst). Nur Speicher und Store."""
+        """Eine Einzeldatei oder Ordner-Folge, deren Audio-Tracks **alle** mp3 sind und von denen mindestens einer ab ``BOXKOPIE_AB_BYTES`` groß ist (4.2 Schritt 1, Start mit
+        Polster 6.1). Eine Ordner-Folge nur, wenn mindestens eine Box ``boxkopie_tracks`` meldet (``darf_tracks``; nur fürs Neu-Anlegen, nie fürs Entfernen). Die Dauer muss **nicht**
+        bekannt sein (der Bau misst selbst). Nur Speicher und Store: die Daten kommen aus dem letzten ``stat_folge`` (``SerieInfo.platte``)."""
         info = self.hub.medien.serien.get(serie_id)
         if info is None or folge not in info.serie.folgen:
             return None
         objekt = next((o for o in info.folgen_objekte if o.get("name") == folge), None)
-        if objekt is None or objekt.get("art") != "datei" or ffprobe.endung_von(folge) != "mp3":
+        if objekt is None:
             return None
-        groesse = int(objekt.get("groesse_bytes") or 0)
-        # Das Design nennt hier „Dauer bekannt (Medieninfo)“. Nach Wiederherstellen, Verschieben und Zusammenführen fehlt die Dauer aber, bis der Hintergrundlauf sie nachgeholt
-        # hat: ein Anstoß fände dann nichts. Der Bau misst die Dauer ohnehin selbst (``ffprobe``, 4.2 Schritt 1) und verwirft, was sich nicht messen lässt.
-        if groesse < BOXKOPIE_AB_BYTES:
+        pfad = self.hub.medien.pfad_serie(info.ordner)
+        if objekt.get("art") == "datei":
+            if ffprobe.endung_von(folge) != "mp3":
+                return None
+            groesse = int(objekt.get("groesse_bytes") or 0)
+            # Das Design nennt hier „Dauer bekannt (Medieninfo)“. Nach Wiederherstellen, Verschieben und Zusammenführen fehlt die Dauer aber, bis der Hintergrundlauf sie nachgeholt
+            # hat: ein Anstoß fände dann nichts. Der Bau misst die Dauer ohnehin selbst (``ffprobe``, 4.2 Schritt 1) und verwirft, was sich nicht messen lässt.
+            if groesse < BOXKOPIE_AB_BYTES:
+                return None
+            return BoxAuftrag(serie_id, folge, pfad / folge, groesse)
+        stat = info.platte.get(folge)
+        if objekt.get("art") != "ordner" or stat is None or not stat.vorhanden or not self.darf_tracks:
             return None
-        return BoxAuftrag(serie_id, folge, self.hub.medien.pfad_serie(info.ordner) / folge, groesse)
+        if not stat.nur_mp3 or stat.max_track_bytes < BOXKOPIE_AB_BYTES:  # ein Track kein mp3 oder alle Tracks klein: keine Kopie (Start mit Polster 6.1)
+            return None
+        return BoxAuftrag(serie_id, folge, pfad / folge, stat.groesse, tracks=[(pfad / folge / n, g) for n, g, _m in stat.signatur], ordner=True)
 
     # --- Auslöser ----------------------------------------------------------------------------------------------
 
@@ -817,12 +1056,17 @@ class BoxkopieDienst:
                 if info is None:
                     continue
                 pfad = hub.medien.pfad_serie(info.ordner)
-                stats = await hub.hass.async_add_executor_job(lambda p=pfad, fl=folgen: {f: _statistik(p / f) for f in fl})
+                # Ordner-Folgen: im Speicher gegen die Signatur aus ``stat_folge`` (kein Plattenzugriff, GH-2); Einzeldateien wie bisher mit ``stat``
+                im_speicher = {f for f in folgen if (hub.medieninfo.boxkopie(sid, f) or {}).get("kopie_art") == plan_modul.KOPIE_ART_TRACKS}
+                stats = await hub.hass.async_add_executor_job(
+                    lambda p=pfad, fl=[f for f in folgen if f not in im_speicher]: {f: lese_fassung(p / f) for f in fl}
+                )
+                stats.update({f: fassung_aus_stat(info.platte.get(f)) for f in im_speicher})
                 for f in folgen:
                     k = hub.medieninfo.boxkopie(sid, f)
                     if k is None or k["zustand"] != "fertig" or stats[f] is None:
                         continue  # Original nicht da: das Löschen der Folge selbst räumt auf; hier nichts
-                    if stats[f] != (k["quelle"]["bytes"], k["quelle"]["mtime_ns"]):
+                    if not fassung_passt(stats[f], k["quelle"]):
                         _LOGGER.info("Box-Kopie %s/%s: das Original hat sich geändert, die Kopie wird neu gebaut", sid, f)
                         self.folge_weg(sid, f, info.ordner, neu_bauen=True)
         except asyncio.CancelledError:
@@ -914,15 +1158,13 @@ class BoxkopieDienst:
         befund = await hub.hass.async_add_executor_job(lese_befund, pfad, [f for f, _ in kandidaten])
         geaendert = False
         for f, auftrag in kandidaten:
-            stat, doc = befund[f]
-            if stat is None:
+            fassung, doc = befund[f]
+            if fassung is None:
                 continue  # das Original ist weg: die Prüfung der Freigabe räumt die Folge auf
             store = hub.medieninfo.boxkopie(serie_id, f)
-            passt = doc is not None and (doc["quelle"]["bytes"], doc["quelle"]["mtime_ns"]) == stat
+            passt = doc is not None and fassung_passt(fassung, doc["quelle"])
             if passt:
-                if store is None or store["zustand"] != "fertig" or store["quelle"] != {k: doc["quelle"][k] for k in ("bytes", "mtime_ns")} | {
-                    **({"dauer_s": store["quelle"]["dauer_s"]} if "dauer_s" in store["quelle"] else {})
-                }:
+                if store is None or store["zustand"] != "fertig" or not fassung_passt(fassung, store["quelle"]) or store.get("kopie_art") != doc["kopie_art"]:
                     self._merke_fertig(serie_id, f, doc, store)
                     geaendert = True
                 continue
@@ -930,7 +1172,7 @@ class BoxkopieDienst:
                 # die Kopie ist veraltet, kaputt oder fehlt: zuerst aus ``kopien`` nehmen, dann löschen, dann neu bauen (4.4)
                 self.folge_weg(serie_id, f, info.ordner, neu_bauen=True, erzwingen=True)
                 continue
-            if self._ist_endgueltig(store, stat):
+            if self._ist_endgueltig(store, fassung):
                 continue  # ``kein_mp3``: erst wieder, wenn sich das Original ändert oder „neu erzeugen“ kommt (S3-B2)
             if store is not None and store["zustand"] == "fehler" and (serie_id, f) in self._versucht and not self._wiederholung_faellig(store):
                 continue  # ein Fehler wird beim Start einmal, danach alle 6 h neu versucht
@@ -940,12 +1182,12 @@ class BoxkopieDienst:
             hub.emit("medien", "serien_geaendert", {"serie_ids": [serie_id]})
 
     @staticmethod
-    def _ist_endgueltig(store: dict[str, Any] | None, stat: tuple[int, int] | None = None) -> bool:
-        """``kein_mp3`` gilt für die Fassung der Datei, an der es festgestellt wurde (``bytes``, ``mtime_ns``). Ohne ``stat`` (nur Speicher) genügt der Grund."""
+    def _ist_endgueltig(store: dict[str, Any] | None, fassung: Fassung | None = None) -> bool:
+        """``kein_mp3`` gilt für die Fassung der Datei (oder der Tracks), an der es festgestellt wurde (``bytes``, ``mtime_ns``, bei einer Ordner-Folge die Liste der Tracks).
+        Ohne ``fassung`` (nur Speicher) genügt der Grund."""
         if store is None or store["zustand"] != "fehler" or store.get("grund") != KEIN_MP3:
             return False
-        q = store.get("quelle") or {}
-        return stat is None or (q.get("bytes"), q.get("mtime_ns")) == tuple(stat)
+        return fassung is None or fassung_passt(fassung, store.get("quelle") or {})
 
     @staticmethod
     def _wiederholung_faellig(store: dict[str, Any]) -> bool:
@@ -958,7 +1200,7 @@ class BoxkopieDienst:
             serie_id,
             folge,
             "fertig",
-            {"bytes": doc["quelle"]["bytes"], "mtime_ns": doc["quelle"]["mtime_ns"], "dauer_s": doc["quelle"]["dauer_s"]},
+            _store_quelle(doc),
             kopie_art=doc["kopie_art"],
             stuecke=len(doc["stuecke"]),
             bytes_=plan_modul.gesamtbytes(doc),
@@ -1033,6 +1275,8 @@ class BoxkopieDienst:
                 self._schlange.clear()  # Voraussetzung weg: nichts Neues bauen; der Bestandslauf reiht später wieder ein (P21: Bestehendes bleibt)
                 return
             auftrag = self._schlange.pop(0)
+            if auftrag.ordner and not self.darf_tracks:
+                continue  # keine Box meldet mehr ``boxkopie_tracks``: Ordner-Folgen werden nicht neu angelegt (Start mit Polster 6.6); der Bestandslauf reiht später wieder ein
             auftrag.laeuft = True
             self._laeuft = auftrag
             erg: BauErgebnis
@@ -1121,7 +1365,7 @@ class BoxkopieDienst:
                 sid,
                 folge,
                 "fertig",
-                {k: erg.doc["quelle"][k] for k in ("bytes", "mtime_ns", "dauer_s")},
+                _store_quelle(erg.doc),
                 kopie_art=erg.doc["kopie_art"],
                 stuecke=len(erg.doc["stuecke"]),
                 bytes_=plan_modul.gesamtbytes(erg.doc),

@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 from homeassistant.helpers.storage import Store
 
-from .const import DAUER_DECKEL_S, KAPITEL_MAX, KAPITEL_ROH_MAX, MEDIENINFO_VERSION
+from .const import DAUER_DECKEL_S, KAPITEL_MAX, KAPITEL_ROH_MAX, KOPIE_ARTEN, MEDIENINFO_VERSION
 from .util import jetzt_iso
 
 if TYPE_CHECKING:
@@ -231,7 +231,7 @@ class MedienInfo:
         if not (isinstance(q, dict) and _ist_ganz(q.get("bytes")) and _ist_ganz(q.get("mtime_ns"))):
             return None
         if roh["zustand"] == "fertig" and not (
-            roh.get("kopie_art") in ("kapitel", "abschnitte") and _ist_ganz(roh.get("stuecke")) and roh["stuecke"] >= 1 and _ist_ganz(roh.get("bytes")) and roh["bytes"] >= 0
+            roh.get("kopie_art") in KOPIE_ARTEN and _ist_ganz(roh.get("stuecke")) and roh["stuecke"] >= 1 and _ist_ganz(roh.get("bytes")) and roh["bytes"] >= 0
         ):
             return None
         return roh

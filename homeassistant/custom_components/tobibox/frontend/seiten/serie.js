@@ -959,7 +959,7 @@ class SerieSeite {
         : ctx.leer('suche', 'sucheOhneTreffer', { werte: { suchwort: term }, aktion: () => { this.sterm = ''; ctx.neuZeichnen(); } })}`;
   }
 
-  /* Schneller Start (Design 8): eine Zeile zur Box-Kopie einer langen Einzeldatei, nur mit der Fähigkeit `boxkopie`. Ein Fehler steht nur bei Administratoren da (sie können ihn beheben).
+  /* Schneller Start (Design 8): eine Zeile zur Box-Kopie einer langen Einzeldatei oder Ordner-Folge, nur mit der Fähigkeit `boxkopie`. Ein Fehler steht nur bei Administratoren da (sie können ihn beheben).
    * Das Feld fehlt bei Folgen ohne Kopie und solange nichts geprüft ist: dann keine Zeile. */
   _boxkopieZeile(x) {
     const k = x.boxkopie;

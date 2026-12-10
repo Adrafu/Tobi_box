@@ -344,10 +344,17 @@ HOERKOPIE_SCHAETZ_FAKTOR: Final = 15
 #: Länge einer Datei in der Schätzung, solange ihre Dauer unbekannt ist
 HOERKOPIE_SCHAETZ_UNBEKANNT_S: Final = 600
 # --- Box-Kopie (Schneller Start, S2; ``docs/designs/schneller-start.md`` 4; Vertrag W, 14.1, 14.8, 14.10) -----------------------------
-#: Eine Folge aus genau einer mp3-Datei ab dieser Größe bekommt eine Box-Kopie (1000er wie bei den Gigabyte-Werten; ``ha-websocket-v1.md``: 20 MB)
-BOXKOPIE_AB_BYTES: Final = 20 * 1000**2
-#: Summe der Box-Kopien auf dem NAS (Muster wie ``HOERKOPIE_KONTINGENT_BYTES``); gerechnet aus dem Store, nicht aus einem Plattenlauf
-BOXKOPIE_KONTINGENT_BYTES: Final = 30 * 1000**3
+#: Eine Folge bekommt eine Box-Kopie, wenn alle ihre Audio-Tracks mp3 sind und mindestens ein Track ab dieser Größe groß ist; Einzeldatei oder Ordner-Folge
+#: (1000er wie bei den Gigabyte-Werten; ``ha-websocket-v1.md``: 10 MB; Start mit Polster 6.1, vorher 20 MB und nur Einzeldatei)
+BOXKOPIE_AB_BYTES: Final = 10 * 1000**2
+#: Summe der Box-Kopien auf dem NAS (Muster wie ``HOERKOPIE_KONTINGENT_BYTES``); gerechnet aus dem Store, nicht aus einem Plattenlauf. 500 GB (Tobias, 10.12. nach F3a):
+#: nur eine Sicherung gegen einen Fehler, der den NAS vollschreibt, keine Platzplanung (der Bestand braucht höchstens etwa 71 GB)
+BOXKOPIE_KONTINGENT_BYTES: Final = 500 * 1000**3
+#: Die Arten einer Box-Kopie (``stuecke.json`` ``kopie_art``, ``data-model.md`` 5; **eine** Stelle, GH-5): ``kapitel`` und ``abschnitte`` für Einzeldateien, ``tracks`` für Ordner-Folgen
+KOPIE_ARTEN: Final = ("kapitel", "abschnitte", "tracks")
+#: Fähigkeiten der Box in ``status.box_faehig`` (``mqtt-v1.md`` 3.3): Box-Kopien allgemein und für Ordner-Folgen
+BOX_FAEHIG_BOXKOPIE: Final = "boxkopie"
+BOX_FAEHIG_BOXKOPIE_TRACKS: Final = "boxkopie_tracks"
 BOXKOPIE_KBIT: Final = 128
 #: Original mit höchstens so vielen kbit/s: nur schneiden (Copy-Zweig, ``kbit: null``)
 BOXKOPIE_NUR_SCHNEIDEN_KBIT: Final = 160

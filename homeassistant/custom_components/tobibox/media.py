@@ -23,7 +23,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import timedelta
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from . import dateien, ffprobe
 from .bibliothek import Bibliothek
@@ -326,21 +326,48 @@ def schreibe_serie(ordner_pfad: Path, serie: Serie) -> None:
 # --------------------------------------------------------------------------
 
 
-def stat_folge(ordner_pfad: Path, name: str) -> tuple[str, int, int, bool]:
-    """``(art, tracks, groesse_bytes, vorhanden)`` einer Folge."""
+class FolgenStat(NamedTuple):
+    """Was ``stat_folge`` über eine Folge auf der Platte weiß. Die ersten vier Felder bauen das Folge-Objekt; der Rest bleibt **intern** (``SerieInfo.platte``, nie im
+    WebSocket-Folgenobjekt): Er sagt der Box-Kopie, ob die Folge Kandidat ist und ob das Original sich geändert hat (Start mit Polster 6.1)."""
+
+    art: str
+    tracks: int
+    groesse: int
+    vorhanden: bool
+    #: größter Track in Bytes (bei einer Einzeldatei ihre Größe)
+    max_track_bytes: int = 0
+    #: alle Audio-Tracks haben die Endung mp3 (bei einer Folge ohne Track: ``False``)
+    nur_mp3: bool = False
+    #: ``(name, bytes, mtime_ns)`` je Track in natürlicher Sortierung (wie ``quelle.tracks`` in ``stuecke.json``); bei einer Einzeldatei ein Eintrag
+    signatur: tuple[tuple[str, int, int], ...] = ()
+
+
+def stat_folge(ordner_pfad: Path, name: str) -> FolgenStat:
+    """``FolgenStat`` (``art``, ``tracks``, ``groesse``, ``vorhanden`` und intern ``max_track_bytes``, ``nur_mp3``, ``signatur``) einer Folge. Ein Durchlauf: jeder Track
+    wird **einmal** mit ``stat`` gelesen, auch für die Box-Kopie."""
     pfad = ordner_pfad / name
     try:
         if pfad.is_dir():
-            tracks = dateien.tracks_in_ordner(pfad)
-            groesse = 0
+            tracks = sortiere_natuerlich(dateien.tracks_in_ordner(pfad))
+            signatur: list[tuple[str, int, int]] = []
             for t in tracks:
                 with contextlib.suppress(OSError):
-                    groesse += (pfad / t).stat().st_size
-            return "ordner", max(len(tracks), 1), groesse, bool(tracks)
+                    st = (pfad / t).stat()
+                    signatur.append((t, st.st_size, st.st_mtime_ns))
+            groesse = sum(g for _n, g, _m in signatur)
+            return FolgenStat(
+                "ordner",
+                max(len(tracks), 1),
+                groesse,
+                bool(tracks),
+                max((g for _n, g, _m in signatur), default=0),
+                bool(signatur) and len(signatur) == len(tracks) and all(ffprobe.endung_von(n) == "mp3" for n, _g, _m in signatur),
+                tuple(signatur),
+            )
         st = pfad.stat()
-        return "datei", 1, st.st_size, True
+        return FolgenStat("datei", 1, st.st_size, True, st.st_size, ffprobe.endung_von(name) == "mp3", ((name, st.st_size, st.st_mtime_ns),))
     except OSError:
-        return "datei", 1, 0, False
+        return FolgenStat("datei", 1, 0, False)
 
 
 def liste_auf_platte(ordner_pfad: Path) -> list[str]:
@@ -375,17 +402,17 @@ def pruefung_signatur(pfad: Path) -> tuple:
 
 def scanne_serien(
     auftraege: list[tuple[Path, list[str], set[str]]],
-) -> list[dict[str, tuple[tuple[str, int, int, bool], tuple | None]]]:
+) -> list[dict[str, tuple[FolgenStat, tuple | None]]]:
     """Alle Dateizugriffe für den Aufbau der Folgen-Objekte, gebündelt für mehrere Serien (Executor).
 
     ``auftraege``: je Serie ``(Ordner-Pfad, Folgen, Namen, deren Prüfsignatur gebraucht wird)``. Ergebnis je Serie:
     Folge -> ``(stat_folge, signatur | None)``. Rechnet nur; verändert keinen Zustand."""
     ergebnis = []
     for ordner_pfad, namen, mit_sig in auftraege:
-        je_serie: dict[str, tuple[tuple[str, int, int, bool], tuple | None]] = {}
+        je_serie: dict[str, tuple[FolgenStat, tuple | None]] = {}
         for n in namen:
             statistik = stat_folge(ordner_pfad, n)
-            je_serie[n] = (statistik, pruefung_signatur(ordner_pfad / n) if statistik[3] and n in mit_sig else None)
+            je_serie[n] = (statistik, pruefung_signatur(ordner_pfad / n) if statistik.vorhanden and n in mit_sig else None)
         ergebnis.append(je_serie)
     return ergebnis
 
@@ -610,6 +637,8 @@ class SerieInfo:
     #: Fingerabdruck der angezeigten Cover-Datei und ihre Quelle (``eigen`` oder ``auto``); ``None``: kein Cover (Vertrag W, 14.2)
     cover_stand: str | None = None
     cover_quelle: str | None = None
+    #: je Folge, was ``stat_folge`` gefunden hat (intern: die Box-Kopie liest daraus Kandidat und Signatur, Start mit Polster 6.1); nie im WebSocket-Folgenobjekt
+    platte: dict[str, FolgenStat] = field(default_factory=dict)
 
 
 @dataclass
@@ -777,10 +806,10 @@ class Medien:
         return {sid: self._eintrags_alter(i.serie) for sid, i in self.serien.items()}
 
     def _folge_objekt(
-        self, s: Serie, ordner: str, name: str, platte: tuple[tuple[str, int, int, bool], tuple | None]
+        self, s: Serie, ordner: str, name: str, platte: tuple[FolgenStat, tuple | None]
     ) -> dict[str, Any]:
-        """Baut das Folge-Objekt in der Event-Loop; ``platte`` kommt aus ``scanne_serien`` (Executor)."""
-        (art, tracks, groesse, vorhanden), signatur = platte
+        """Baut das Folge-Objekt in der Event-Loop; ``platte`` kommt aus ``scanne_serien`` (Executor). Die internen Felder von ``FolgenStat`` gehören nicht ins Objekt."""
+        (art, tracks, groesse, vorhanden, *_intern), signatur = platte
         info = s.info(name)
         cache = self._pruefergebnisse.get((ordner, name))
         if not vorhanden:
@@ -824,6 +853,7 @@ class Medien:
         for (s, o, hinweise), platte_je_serie, (cover_stand, cover_quelle) in zip(auftraege, scan, covers, strict=True):
             info = SerieInfo(serie=s, ordner=o, hinweise=list(hinweise), cover_stand=cover_stand, cover_quelle=cover_quelle)
             info.folgen_objekte = [self._folge_objekt(s, o, n, platte_je_serie[n]) for n in s.folgen]
+            info.platte = {n: platte_je_serie[n][0] for n in s.folgen}
             infos.append(info)
         return infos
 

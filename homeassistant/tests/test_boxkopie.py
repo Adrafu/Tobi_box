@@ -526,7 +526,7 @@ async def test_zeitgrenze_je_prozess(hass, integration, nas, quellen, mit_box, t
 async def test_kontingent_und_zu_lang_und_kein_speicher(hass, integration, nas, quellen, mit_box, monkeypatch):
     lege_serie(nas, "Kont", "s7", {"k.mp3": quellen["stereo"]})
     await richte_ein(integration, "s7", {"k.mp3": 600})
-    integration.medieninfo.setze_boxkopie("andere", "x.mp3", "fertig", {"bytes": 1, "mtime_ns": 1}, kopie_art="abschnitte", stuecke=1, bytes_=40 * 1000**3)
+    integration.medieninfo.setze_boxkopie("andere", "x.mp3", "fertig", {"bytes": 1, "mtime_ns": 1}, kopie_art="abschnitte", stuecke=1, bytes_=600 * 1000**3)  # über dem Kontingent von 500 GB (Tobias, 10.12.)
     await baue_alles(hass, integration)
     k = integration.medieninfo.boxkopie("s7", "k.mp3")
     assert k["zustand"] == "fehler" and k["grund"] == "kontingent" and not (nas.medien / "Kont" / ".box").exists()

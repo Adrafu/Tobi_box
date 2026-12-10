@@ -674,6 +674,7 @@ class Auswahl:
             letzte=self._kopien_letzte,
             fenster_s=AUSWAHL_KOPIEN_BUENDEL_S,
             aufnehmen=self.hub.boxkopie.darf_neu_anlegen,
+            darf=self.hub.boxkopie.darf_aufnehmen,  # Ordner-Folgen nur mit einer Box, die ``boxkopie_tracks`` meldet (Start mit Polster 6.6)
         )
         if b.bestand_durchgelassen:
             self._kopien_letzte = jetzt
