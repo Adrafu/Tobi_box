@@ -159,3 +159,5 @@ Vorschlag: Nur der Hinweis; falls P4 lange Sperrzeiten zeigt: in `.box/<folge>@<
 ## Resolve (PL, 10.12.)
 
 Behoben in 66e63f5: CP2-1 (feste Fehler nur bei geänderter Fassung; Nebenwirkung: alte Einträge `kodieren_fehlgeschlagen` mit echter Fassung gelten jetzt als fest, Neuversuch über „neu erzeugen“), CP2-2 und CP2-9 (Abbruch), CP2-3 (Entprellen 60 s, Pause 15 min), CP2-4, CP2-5, CP2-6, Testlücken. CP2-8: Doku und Design nachgezogen (514fbe8). Bleiben: CP2-7 (Toleranz, beobachten in P4), CP2-10 (Sperre beim Ablegen, niedrig).
+
+**CP2-10 Behoben: 4d1ab07** (10.12.): `lege_ab` ist geteilt. `kopiere_vor` kopiert ohne Serien-Sperre in `.box/<folge>@<kennung>/` (`stuecke.json` als letzte Datei); unter der Sperre prüft `veroeffentliche` die Fassung noch einmal (`VERALTET`/`VERWORFEN`) und benennt um. `_raeume_auf` lässt eine Serie mit laufendem Ablegen aus (`_ablegend`). Verträge unverändert; der Satz „Ablegen unter der Serien-Sperre“ in `schneller-start.md` 4.2 Schritt 6 gilt jetzt nur noch für das Umbenennen. Nur HA einzuspielen.
