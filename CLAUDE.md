@@ -58,6 +58,8 @@ EGM artifact directory: docs/egm
 
 ## Regeln
 
+- **Backlog:** `docs/plan/backlog.md` (Kanban) ist die einzige Quelle für alles Offene (seit 10.12.). Regeln: `docs/plan/backlog-regeln.md`. Jede Änderung am Stand im selben Commit dort nachziehen.
+
 - Das Tonie-Passwort wird **nie** committet. Firmware liest es aus
   `config.h` (gitignored), im Repo liegt nur `config.example.h`.
 - Das Repo ist öffentlich: **keine echten Namen** der Kinder und der Partnerin, keine Passwörter, keine WLAN-Namen.
