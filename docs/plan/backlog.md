@@ -48,7 +48,7 @@ kanban-plugin: basic
 
 ## Test mit Tobias (Box 1, ohne neue Hardware)
 
-- [ ] **B-040** Testtag T0: Box auf den neuesten Stand bringen, Helfer laden #box · S · `docs/egm/start-polster/testtag_11-12.md`
+- [ ] **B-040** Testtag T0: Box auf festen Stand `511b192` bringen (nicht den neuesten: U2-Umstieg erst nach Review), Helfer laden #box · S · `docs/egm/start-polster/testtag_11-12.md`
 - [ ] **B-041** Testtag T1 (P4-B1): nach Netzwechsel sofort mit HA verbunden, Soll höchstens etwa 5 s #box · S · `testtag_11-12.md` T1
 - [ ] **B-042** Testtag T2 (P4-B5): halbe Kopie spielt von selbst weiter (B5c); Startzeit messen, Ursache B5a/b finden, Ziel unter 30 s #box · M · `testtag_11-12.md` T2, `analyse_p4_b4_b5.md`
 - [ ] **B-043** Testtag T3 (S3 Schritt 7): Übergänge in Box-Kopien anhören #box · S · `testtag_11-12.md` T3
@@ -70,7 +70,7 @@ kanban-plugin: basic
 ## In Arbeit (Claude)
 
 - [ ] **B-060** U1 Box-Update, Box-Teil (VERSION, Auslösen, Sperren, Update-Prüfung, Tobie startet nach ok) #box #update · L · `box-update.md` 9
-- [ ] **B-061** U2 Box-Update, System (update.sh, Wächter, Einheiten, sudoers, install.sh mit Ständen und Umstieg, SYSTEM_REV, CI; dazu SPI0 für den Ring) #box #update · L · `box-update.md` 9
+- [ ] **B-061** U2 gebaut (a28281b, 51 Tests), Code-Review läuft; dann Umstieg an Box 1 mit Tobias. U2 Box-Update, System (update.sh, Wächter, Einheiten, sudoers, install.sh mit Ständen und Umstieg, SYSTEM_REV, CI; dazu SPI0 für den Ring) #box #update · L · `box-update.md` 9
 - [ ] **B-062** U3 Box-Update in HA (GitHub-Abfrage, Anzeige, Knopf, fehlgeschlagene Version merken) #ha #update · L · `box-update.md` 9
 - [ ] **B-063** Ring/HW5: Review fertig (CR-R1 bis R8, Ring ohne Befund); Fix CR-R1 bis R4, R7 läuft; CR-R6 (dunkles Bild früher beim Beenden, `app.py`) erst nach U1 #box · S · `docs/egm/hardware-pruefung/review_code_ring_hw5.md`
 - [ ] **B-064** Code-Reviews U1, U2, U3 und Befunde beheben #update · M · –
