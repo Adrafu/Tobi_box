@@ -39,5 +39,5 @@ Hilfen am Pi (nach dem Einspielen in T0): `source ~/Tobi_box/box/tools/test_helf
 
 ## Nicht am 11.12. (braucht Heim-WLAN)
 
-- P4-B3: Rückkehr ins Heim-WLAN nach dem Hotspot.
+- P4-B3 erledigt 10.12. abends (Rückkehr nach 20 s, kein Fehler).
 - Messung Abschluss Bestandsbau (F3b am Ende des Laufs nachprüfen).
