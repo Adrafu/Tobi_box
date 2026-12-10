@@ -9,7 +9,11 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import signal
+import socket
 import subprocess
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -29,9 +33,19 @@ case "$1" in
           ActiveEnterTimestampMonotonic) cat "$d/enter.$last" 2>/dev/null || echo 0 ;;
           *) echo ;;
         esac ;;
-  stop) echo inactive >"$d/aktiv.$last" ;;
-  start) echo active >"$d/aktiv.$last" ;;
+  stop) echo inactive >"$d/aktiv.$last"
+        if [ "$last" = tobiboxd.service ] && [ -e "$d/kill_bei_stop" ]; then kill -9 "$PPID"; fi ;;
+  start) if [ -e "$d/start_fehler.$last" ]; then exit 1; fi
+         echo active >"$d/aktiv.$last"
+         if [ "$last" = tobibox-update-waechter.service ] && [ -e "$d/kill_bei_waechter_start" ]; then kill -9 "$PPID"; fi ;;
+  reset-failed) if [ "$last" = tobiboxd.service ] && [ -e "$d/kill_bei_zweitem_reset" ] \
+                   && [ "$(grep -c '^reset-failed tobiboxd.service$' "$d/calls.log")" -ge 2 ]; then kill -9 "$PPID"; fi ;;
 esac
+exit 0
+"""
+
+FAKESYNC = r"""#!/usr/bin/env bash
+if [ -e "$FAKE_SC/kill_bei_sync" ] && grep -q '"testing"' "$TOBIBOX_UPD/update.json" 2>/dev/null; then kill -9 "$PPID"; fi
 exit 0
 """
 
@@ -43,11 +57,14 @@ cat >"$1/bin/pip" <<'PIP'
 echo "pip $*" >>"$FAKE_SC/pip.log"
 if [ -e "$FAKE_SC/pip_netz_fehler" ]; then echo "Could not find a version that satisfies the requirement" >&2; exit 1; fi
 if [ -e "$FAKE_SC/pip_kill" ]; then kill -9 "$PPID"; exit 1; fi
+if [ -e "$FAKE_SC/pip_waechter_tot" ]; then echo inactive >"$FAKE_SC/aktiv.tobibox-update-waechter.service"; : >"$FAKE_SC/start_fehler.tobibox-update-waechter.service"; fi
+if [ -e "$FAKE_SC/pip_schlaf" ]; then echo laeuft >"$FAKE_SC/pip_schlaeft"; exec sleep 60; fi
 if [ -e "$FAKE_SC/pip_extra_fehler" ]; then case "$*" in *"[pi]"*) exit 1 ;; esac; fi
 exit 0
 PIP
 cat >"$1/bin/python" <<'PY'
 #!/usr/bin/env bash
+case "$*" in *spidev*) if [ -e "$FAKE_SC/spidev_fehlt" ]; then echo "no spidev" >&2; exit 1; fi ;; esac
 if [ -e "$FAKE_SC/import_fehler" ]; then echo "ImportError" >&2; exit 1; fi
 exit 0
 PY
@@ -67,7 +84,7 @@ class Welt:
         self.opt, self.upd, self.anf, self.fake = root / "opt", root / "upd", root / "anf", root / "fake"
         self.quelle = root / "quelle"
         (self.fake / "bin").mkdir(parents=True)
-        for n, text in (("systemctl", SYSTEMCTL), ("fakevenv", FAKEVENV)):
+        for n, text in (("systemctl", SYSTEMCTL), ("fakevenv", FAKEVENV), ("sync", FAKESYNC)):
             (self.fake / "bin" / n).write_text(text)
             (self.fake / "bin" / n).chmod(0o755)
         (self.opt / "bin").mkdir(parents=True)
@@ -496,10 +513,23 @@ def test_trocken_aendert_nichts_und_ist_heil(welt):
     assert not any(c.split()[0] in ("stop", "start", "reset-failed") for c in welt.calls()[calls:]) and z["zustand"] == "testing"
 
 
-def test_werkzeuge_syntax():
-    subprocess.run(["bash", "-n", str(BIN / "update.sh")], check=True)
-    subprocess.run(["python3", "-m", "py_compile", str(BIN / "update-waechter")], check=True)
-    shutil.rmtree(BIN / "__pycache__", ignore_errors=True)
+@pytest.mark.parametrize("skript", [BIN / "update.sh", REPO / "deploy" / "pi" / "install.sh"], ids=lambda p: p.name)
+def test_skript_syntax_einzeln(skript):
+    # CU2-6: "bash -n a b" prüft nur die erste Datei; deshalb je Datei ein eigener Aufruf.
+    subprocess.run(["bash", "-n", str(skript)], check=True)
+
+
+def test_waechter_syntax_ohne_pycache():
+    quelle = (BIN / "update-waechter").read_text(encoding="utf-8")
+    compile(quelle, "update-waechter", "exec")
+    assert not (BIN / "__pycache__").exists()
+
+
+def test_ci_prueft_jede_datei_einzeln():
+    ci = (REPO / ".github" / "workflows" / "ci-box.yml").read_text(encoding="utf-8")
+    assert "bash -n deploy/pi/bin/update.sh deploy/pi/install.sh" not in ci
+    assert "bash -n deploy/pi/bin/update.sh\n" in ci and "bash -n deploy/pi/install.sh\n" in ci
+    assert "-m py_compile" not in ci  # schreibt __pycache__ in den Arbeitsbaum
 
 
 @pytest.mark.skipif(shutil.which("rsync") is None, reason="rsync fehlt")
@@ -530,7 +560,9 @@ def test_install_sh_u2_bausteine():
 
 
 def test_system_rev_ist_eine_zahl():
-    assert (PI / "SYSTEM_REV").read_text() == "1\n"
+    # Die CI verlangt bei jeder Änderung unter deploy/pi/ eine höhere Zahl: der Test darf nicht an einem Wert hängen.
+    text = (PI / "SYSTEM_REV").read_text()
+    assert text.endswith("\n") and text.strip().isdigit() and text.strip().isascii() and int(text) >= 1
 
 
 def test_einheiten_laufen_aus_current_und_haben_fruehschritt():
@@ -539,6 +571,415 @@ def test_einheiten_laufen_aus_current_und_haben_fruehschritt():
     assert "ExecStart=/opt/tobibox/current/venv/bin/tobiboxd" in d and not [z for z in d.splitlines() if "/opt/tobibox/venv" in z and not z.startswith("#")]
     assert "/opt/tobibox/current/venv/bin/python" in (PI / "tobibox-fruehton.service").read_text()
     u = (PI / "tobibox-update.service").read_text()
-    assert "Type=oneshot" in u and "TimeoutStartSec=10min" in u and "StartLimitBurst=3" in u and "\n[Install]" not in u
+    assert "Type=oneshot" in u and "TimeoutStartSec=10min" in u and "StartLimitBurst=10" in u and "\n[Install]" not in u
     w = (PI / "tobibox-update-waechter.service").read_text()
     assert "ExecStart=/opt/tobibox/bin/update-waechter" in w and "\n[Install]" not in w
+
+
+def test_update_einheit_stoert_das_hoeren_nicht():
+    u = (PI / "tobibox-update.service").read_text()
+    # CU2-2: Klasse "idle" bekäme neben MPD nie Platte; best-effort mit niedrigster Stufe, kleines Gewicht
+    assert "IOSchedulingClass=idle" not in u
+    assert "IOSchedulingClass=best-effort" in u and "IOSchedulingPriority=7" in u and "IOWeight=" in u
+    # CU2-19: Ablehnungen zählen als Start, deshalb großzügig
+    assert "StartLimitBurst=10" in u
+
+
+# --- Review CU2: Abbruch, Strom weg, Rückfall -----------------------------------------------------------------------------
+
+def _tot(welt, marker):
+    """update.sh läuft bis zur Attrappe, die ihn mit ``kill -9`` beendet; danach gibt es keinen Prozess mehr (nur Zustand auf Platte)."""
+    welt.marker(marker)
+    welt.anfrage()
+    r = welt.update()
+    assert r.returncode == -signal.SIGKILL, r.stdout + r.stderr
+    (welt.fake / marker).unlink()
+
+
+def _update_dienst_aus(welt):
+    (welt.fake / "aktiv.tobibox-update.service").write_text("inactive\n")
+
+
+def test_kill9_vor_schritt_3(welt):
+    (welt.opt / "releases" / "halb").mkdir()
+    _tot(welt, "kill_bei_waechter_start")      # tot nach "laeuft" und Wächterstart, vor dem Aufräumen
+    assert welt.zustand()["zustand"] == "laeuft" and (welt.opt / "releases" / "halb").exists()
+    _update_dienst_aus(welt)
+    welt.uptime(1100.0)
+    assert welt.waechter("--einmal").returncode == 0
+    z = welt.zustand()
+    assert z["zustand"] == "failed" and z["rueckfall"] is False and z["fehlgeschlagen"] == ["0.2.0"]
+    assert os.readlink(welt.opt / "current") == "releases/0.1.0" and "stop tobiboxd.service" not in welt.calls()
+
+
+def test_kill9_in_schritt_5_nach_dem_stopp(welt):
+    _tot(welt, "kill_bei_stop")
+    assert welt.zustand()["zustand"] == "laeuft" and os.readlink(welt.opt / "current") == "releases/0.1.0"
+    assert (welt.fake / "aktiv.tobiboxd.service").read_text().strip() == "inactive"
+    _update_dienst_aus(welt)
+    welt.uptime(1100.0)
+    davor = len(welt.calls())
+    welt.waechter("--einmal")
+    z = welt.zustand()
+    assert z["zustand"] == "failed" and z["fehlgeschlagen"] == ["0.2.0"] and not (welt.opt / "releases" / "0.2.0").exists()
+    assert "start --no-block tobiboxd.service" in welt.calls()[davor:]          # der gestoppte Dienst läuft wieder
+
+
+def test_kill9_zwischen_testing_und_umlegen(welt):
+    _tot(welt, "kill_bei_sync")
+    z = welt.zustand()
+    assert z["zustand"] == "testing" and os.readlink(welt.opt / "current") == "releases/0.1.0"
+    _update_dienst_aus(welt)
+    welt.uptime(1100.0)
+    davor = len(welt.calls())
+    welt.waechter("--einmal")
+    f = welt.zustand()
+    assert f["zustand"] == "failed" and f["rueckfall"] is True and "Umlegen" in f["grund"] and f["version"] == "0.1.0"
+    assert os.readlink(welt.opt / "current") == "releases/0.1.0" and "start --no-block tobiboxd.service" in welt.calls()[davor:]
+
+
+def test_kill9_nach_dem_umlegen_vor_dem_start_wartet_nicht_die_ganze_frist(welt):
+    _tot(welt, "kill_bei_zweitem_reset")
+    assert welt.zustand()["zustand"] == "testing" and os.readlink(welt.opt / "current") == "releases/0.2.0"
+    assert (welt.fake / "aktiv.tobiboxd.service").read_text().strip() == "inactive"
+    _update_dienst_aus(welt)
+    welt.uptime(1030.0)
+    welt.waechter("--einmal")
+    assert welt.zustand()["zustand"] == "testing"                    # unter 60 s: noch Geduld
+    welt.uptime(1000.0 + 61)
+    davor = len(welt.calls())
+    welt.waechter("--einmal")                                        # CU2-9: nicht erst nach 6 min
+    f = welt.zustand()
+    assert f["zustand"] == "failed" and f["rueckfall"] is True and f["grund_code"] == "start_ohne_ready"
+    assert os.readlink(welt.opt / "current") == "releases/0.1.0" and "start --no-block tobiboxd.service" in welt.calls()[davor:]
+
+
+def test_term_im_bau_schreibt_den_grund_nicht_selbst(welt):
+    welt.marker("pip_schlaf")
+    welt.anfrage()
+    p = subprocess.Popen([str(welt.opt / "bin" / "update.sh")], env=welt.env(), start_new_session=True,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        for _ in range(200):
+            if (welt.fake / "pip_schlaeft").exists():
+                break
+            time.sleep(0.1)
+        assert (welt.fake / "pip_schlaeft").exists()
+        os.killpg(p.pid, signal.SIGTERM)
+        p.wait(timeout=30)
+    finally:
+        if p.poll() is None:
+            os.killpg(p.pid, signal.SIGKILL)
+    # CU2-10: Der Wächter bricht bei Fristablauf per TERM ab; den Grund "frist_vorwaerts" setzt dann er, nicht der Trap.
+    assert welt.zustand()["zustand"] == "laeuft"
+    welt.uptime(1000.0 + 541)
+    welt.waechter("--einmal")
+    z = welt.zustand()
+    assert z["zustand"] == "failed" and z["grund_code"] == "frist_vorwaerts" and not (welt.opt / "releases" / "0.2.0").exists()
+
+
+def test_strom_weg_in_laeuft(welt):
+    welt.waechter("--zustand-laeuft", "--ziel", "0.2.0", "--commit", welt.tags["0.2.0"])
+    (welt.opt / "releases" / "0.2.0").mkdir()
+    (welt.opt / "releases" / "0.2.0" / "UNFERTIG").write_text("")
+    (welt.fake / "boot_id").write_text("bootB\n")                   # neuer Start, keine Prozesse von vorher
+    welt.uptime(30.0)
+    assert welt.waechter("--start").returncode == 0
+    assert welt.calls() == ["start --no-block tobibox-update-waechter.service"]
+    welt.waechter("--einmal")
+    z = welt.zustand()
+    assert z["zustand"] == "failed" and z["fehlgeschlagen"] == ["0.2.0"] and not (welt.opt / "releases" / "0.2.0").exists()
+    assert os.readlink(welt.opt / "current") == "releases/0.1.0"
+
+
+def test_strom_weg_zwischen_testing_und_link(welt):
+    _tot(welt, "kill_bei_sync")
+    (welt.fake / "boot_id").write_text("bootB\n")
+    welt.uptime(30.0)
+    _update_dienst_aus(welt)
+    assert welt.waechter("--start").returncode == 0                  # Frühschritt: zählt einen Start ohne READY, legt noch nicht zurück
+    assert welt.zustand()["zustand"] == "testing" and welt.zustand()["starts_ohne_ready"] == 1
+    welt.waechter("--einmal")                                        # erster Schritt nach dem Boot: Frist beginnt neu
+    assert welt.zustand()["zustand"] == "testing" and welt.zustand()["boot_id"] == "bootB"
+    welt.waechter("--einmal")
+    f = welt.zustand()
+    assert f["zustand"] == "failed" and f["rueckfall"] is True and os.readlink(welt.opt / "current") == "releases/0.1.0"
+
+
+def test_zustand_zurueck_aus_der_schleife(welt):
+    welt.vorwaerts()
+    d = json.loads((welt.upd / "update.json").read_text())
+    d.update(zustand="zurueck", grund="Der neue Stand wurde zurückgelegt.", grund_code="nachpruefung")
+    (welt.upd / "update.json").write_text(json.dumps(d))
+    davor = len(welt.calls())
+    welt.waechter("--einmal")
+    f = welt.zustand()
+    assert f["zustand"] == "failed" and f["rueckfall"] is True and f["grund_code"] == "nachpruefung" and f["fehlgeschlagen"] == ["0.2.0"]
+    assert os.readlink(welt.opt / "current") == "releases/0.1.0"
+    neu = welt.calls()[davor:]
+    assert neu.index("stop tobiboxd.service") < neu.index("start --no-block tobiboxd.service")
+
+
+def test_zustand_zurueck_mit_schon_gesetztem_verweis_stoppt_den_dienst_nicht(welt):
+    # Der Frühschritt hat current schon zurückgelegt (derselbe Start läuft mit dem alten Stand): kein Stopp.
+    welt.vorwaerts()
+    for _ in range(3):
+        welt.waechter("--start")
+    assert welt.zustand()["zustand"] == "zurueck"
+    davor = len(welt.calls())
+    welt.waechter("--einmal")
+    assert welt.zustand()["zustand"] == "failed" and "stop tobiboxd.service" not in welt.calls()[davor:]
+
+
+def test_rueckfall_ohne_vorher_meldet_ehrlich_und_stoppt_nichts(welt):
+    z = welt.vorwaerts()
+    shutil.rmtree(welt.opt / "releases" / "0.1.0")
+    welt.pruefung(z["pruef_id"], bestanden=False, grund="mpd")
+    davor = len(welt.calls())
+    welt.waechter("--einmal")
+    f = welt.zustand()
+    assert f["zustand"] == "failed" and f["rueckfall"] is False and "vorige Stand fehlt" in f["grund"] and f["fehlgeschlagen"] == ["0.2.0"]
+    assert not any(c.startswith("stop") for c in welt.calls()[davor:])
+
+
+def test_fruehschritt_ohne_vorher_schreibt_failed(welt):
+    welt.vorwaerts()
+    shutil.rmtree(welt.opt / "releases" / "0.1.0")
+    davor = len(welt.calls())
+    for _ in range(3):
+        assert welt.waechter("--start").returncode == 0
+    f = welt.zustand()
+    assert f["zustand"] == "failed" and f["grund_code"] == "start_ohne_ready" and not any(c.startswith("stop") for c in welt.calls()[davor:])
+
+
+def test_update_lehnt_ab_wenn_der_laufende_stand_nicht_lesbar_ist(welt):
+    # CU2-11 (a): ohne lesbaren vorigen Stand gäbe es später keinen Rückfall: gar nicht erst umlegen.
+    (welt.opt / "releases" / "0.1.0" / "VERSION").unlink()
+    welt.anfrage()
+    welt.update()
+    z = welt.zustand()
+    assert z["zustand"] == "failed" and "laufende Stand" in z["grund"] and not (welt.fake / "pip.log").exists()
+    assert not any(c.startswith("stop") for c in welt.calls())
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="als root lässt sich ein Ordner nicht schreibgeschützt machen")
+def test_rueckfall_startet_den_dienst_auch_wenn_der_verweis_nicht_geht(welt):
+    z = welt.vorwaerts()
+    welt.pruefung(z["pruef_id"], bestanden=False, grund="mpd")
+    davor = len(welt.calls())
+    os.chmod(welt.opt, 0o555)
+    try:
+        r = welt.waechter("--einmal")
+        assert r.returncode != 0                                     # die Schleife fängt die Ausnahme, der Einzelschritt zeigt sie
+        neu = welt.calls()[davor:]
+        assert "stop tobiboxd.service" in neu and neu[-1] == "start --no-block tobiboxd.service"   # CU2-11 (b)
+        assert welt.zustand()["zustand"] == "zurueck"
+    finally:
+        os.chmod(welt.opt, 0o755)
+    welt.waechter("--einmal")                                        # nächster Takt, Platte wieder gut
+    f = welt.zustand()
+    assert f["zustand"] == "failed" and f["rueckfall"] is True and os.readlink(welt.opt / "current") == "releases/0.1.0"
+
+
+# --- Review CU2: Wächter vor dem Umlegen, Platz, Sperre, Warnungen ------------------------------------------------------------
+
+def test_ohne_laufenden_waechter_wird_nichts_umgelegt(welt):
+    (welt.fake / "aktiv.tobibox-update-waechter.service").write_text("inactive\n")
+    (welt.fake / "start_fehler.tobibox-update-waechter.service").write_text("")
+    welt.anfrage()
+    welt.update(TOBIBOX_WAECHTER_VERSUCHE="1")
+    z = welt.zustand()
+    assert z["zustand"] == "failed" and "Wächter" in z["grund"] and os.readlink(welt.opt / "current") == "releases/0.1.0"
+    assert not any(c.startswith("stop") for c in welt.calls())
+
+
+def test_waechter_stirbt_waehrend_des_baus_nichts_wird_umgelegt(welt):
+    welt.marker("pip_waechter_tot")
+    welt.anfrage()
+    welt.update(TOBIBOX_WAECHTER_VERSUCHE="1")
+    z = welt.zustand()
+    assert z["zustand"] == "failed" and "Wächter" in z["grund"] and os.readlink(welt.opt / "current") == "releases/0.1.0"
+    assert "stop tobiboxd.service" not in welt.calls()
+
+
+@pytest.mark.skipif(shutil.which("rsync") is None, reason="rsync fehlt")
+def test_stand_bauen_prueft_den_platz(welt):
+    r = welt.update("--stand-bauen", str(welt.quelle), "0.2.0", "0.2.0", welt.tags["0.2.0"], "0", "false", TOBIBOX_FREI_KB="1000")
+    assert r.returncode != 0 and "Platz" in r.stdout + r.stderr
+    assert not (welt.opt / "releases" / "0.2.0").exists() and not (welt.fake / "pip.log").exists()
+
+
+@pytest.mark.skipif(shutil.which("rsync") is None, reason="rsync fehlt")
+def test_stand_bauen_weicht_einem_laufenden_update(welt):
+    welt.waechter("--zustand-laeuft", "--ziel", "0.2.0", "--commit", welt.tags["0.2.0"])
+    r = welt.update("--stand-bauen", str(welt.quelle), "0.2.1", "0.2.1", welt.tags["0.2.0"], "0", "false")
+    assert r.returncode != 0 and "Update läuft" in r.stdout + r.stderr
+    assert not (welt.opt / "releases" / "0.2.1").exists() and welt.zustand()["zustand"] == "laeuft"
+
+
+@pytest.mark.skipif(shutil.which("rsync") is None, reason="rsync fehlt")
+def test_stand_bauen_nimmt_die_sperre(welt):
+    halter = subprocess.Popen([str(welt.opt / "bin" / "update-waechter"), "--mit-sperre", "--", "sleep", "20"], env=welt.env())
+    try:
+        time.sleep(1.0)
+        r = welt.update("--stand-bauen", str(welt.quelle), "0.2.0", "0.2.0", welt.tags["0.2.0"], "0", "false", TOBIBOX_SPERRE_WARTE="1")
+        assert r.returncode == 75 and not (welt.opt / "releases" / "0.2.0").exists()
+    finally:
+        halter.kill()
+        halter.wait()
+
+
+def test_fehlendes_spidev_wird_im_protokoll_gewarnt(welt):
+    geraet = welt.root / "spidev0.0"
+    geraet.write_text("")
+    welt.marker("spidev_fehlt")
+    welt.anfrage()
+    assert welt.update(TOBIBOX_SPIDEV_GERAET=str(geraet)).returncode == 0
+    assert welt.zustand()["zustand"] == "testing" and "spidev" in (welt.upd / "protokoll").read_text()
+
+
+def _pisugar_server(antwort: bytes):
+    srv = socket.socket()
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(1)
+    gesehen = []
+
+    def lauf():
+        c, _ = srv.accept()
+        gesehen.append(c.recv(100))
+        c.sendall(antwort[:5])
+        time.sleep(0.2)                                              # geteilte Antwort
+        c.sendall(antwort[5:])
+        c.close()
+        srv.close()
+
+    th = threading.Thread(target=lauf, daemon=True)
+    th.start()
+    return srv.getsockname()[1], gesehen, th
+
+
+@pytest.mark.parametrize("antwort,erwartet", [(b"battery_power_plugged: true\n", 0), (b"battery_power_plugged: false\n", 1)])
+def test_lader_pruefen_nimmt_den_port_aus_der_konfiguration(welt, antwort, erwartet):
+    port, gesehen, th = _pisugar_server(antwort)
+    (welt.opt / "config").mkdir()
+    (welt.opt / "config" / "tobibox.toml").write_text(f"[strom]\n# pisugar_port = 1\npisugar_port = {port}  # eigener Port\n[andere]\npisugar_port = 9\n")
+    r = welt.waechter("--lader-pruefen", TOBIBOX_LADER_TEST="")
+    th.join(5)
+    assert r.returncode == erwartet and gesehen == [b"get battery_power_plugged\n"]
+
+
+# --- Review CU2: install.sh (Stücke des echten Skripts, ohne root) --------------------------------------------------------------
+
+INSTALL = REPO / "deploy" / "pi" / "install.sh"
+FAKE_INSTALL = r"""#!/usr/bin/env bash
+# Attrappe für install(1): ohne -o/-g (kein root), sonst Kopieren oder Ordner anlegen.
+modus=""; dir=0; args=()
+while [ $# -gt 0 ]; do
+  case "$1" in -m) modus="$2"; shift 2 ;; -o|-g) shift 2 ;; -d) dir=1; shift ;; *) args+=("$1"); shift ;; esac
+done
+if [ "$dir" = 1 ]; then mkdir -p "${args[@]}"; exit 0; fi
+cp "${args[0]}" "${args[1]}"
+[ -z "$modus" ] || chmod "$modus" "${args[1]}"
+"""
+
+
+def _stueck(von: str, bis: str, einschliesslich_bis: bool = False) -> str:
+    text = INSTALL.read_text(encoding="utf-8")
+    a = text.index(von)
+    b = text.index(bis, a)
+    return text[a:(b + len(bis) if einschliesslich_bis else b)]
+
+
+def _install_stueck(welt, code: str, **env):
+    kopf = (
+        'set -euo pipefail\nschritt() { :; }\ninfo() { echo "info: $*"; }\nwarnung() { echo "warnung: $*" >&2; }\n'
+        'fehler() { echo "FEHLER: $*" >&2; exit 1; }\nTODO=()\n'
+        f'REPO={welt.quelle}\nDEPLOY={REPO / "deploy" / "pi"}\nOPT={welt.opt}\n'
+    )
+    skript = welt.root / "stueck.sh"
+    skript.write_text(kopf + code + '\necho FERTIG\n')
+    (welt.fake / "bin" / "install").write_text(FAKE_INSTALL)
+    (welt.fake / "bin" / "install").chmod(0o755)
+    return subprocess.run(["bash", str(skript)], env=welt.env(**env), capture_output=True, text=True, timeout=120)
+
+
+def SCHRITT4() -> str:
+    """Der Text von Schritt 4 aus dem echten install.sh (ohne die Kopfzeile ``schritt ...``)."""
+    return _stueck('schritt "4/13', 'schritt "5/13').split("\n", 1)[1].rsplit("\n# ----", 1)[0]
+
+
+TOML_ALT = """# Tobi Box
+[strom]
+quelle = "pisugar"
+[toene]
+ordner = "{alt}"   # Töne
+liste = [
+  ["a", "b"],
+  ["ordner = \\"{alt}\\""],
+]
+[sonst]
+ordner = "{alt}"
+"""
+
+
+def test_install_toml_umstieg_atomar_und_zielgenau(welt):
+    alt = f"{welt.opt}/app/box/sounds/sprache"
+    (welt.opt / "config").mkdir()
+    toml = welt.opt / "config" / "tobibox.toml"
+    toml.write_text(TOML_ALT.format(alt=alt))
+    toml.chmod(0o640)
+    code = _stueck("TOENE_ALT=", 'rm -f "$TOML_TMP"', True)
+    r = _install_stueck(welt, code)
+    assert r.returncode == 0 and "FERTIG" in r.stdout, r.stdout + r.stderr
+    neu = toml.read_text()
+    assert f'ordner = "{welt.opt}/current/sounds/sprache"   # Töne' in neu
+    assert f'[sonst]\nordner = "{alt}"' in neu                       # anderer Abschnitt bleibt
+    assert f'["ordner = \\"{alt}\\""]' in neu                      # Zeile in der Liste bleibt
+    assert (welt.opt / "config" / "tobibox.toml.vor-update").read_text() == TOML_ALT.format(alt=alt)
+    assert oct(toml.stat().st_mode & 0o777) == "0o640"
+    assert [n for n in os.listdir(welt.opt / "config") if n.startswith(".")] == []   # keine Reste der Zwischendatei
+    # zweiter Lauf: nichts mehr zu tun, Sicherung bleibt die erste
+    r2 = _install_stueck(welt, code)
+    assert r2.returncode == 0 and toml.read_text() == neu and "warnung" not in r2.stderr
+
+
+def test_install_toml_unbekannter_wert_gibt_nur_eine_warnung(welt):
+    (welt.opt / "config").mkdir()
+    toml = welt.opt / "config" / "tobibox.toml"
+    toml.write_text('[toene]\nordner = "/woanders"\n')
+    r = _install_stueck(welt, _stueck("TOENE_ALT=", 'rm -f "$TOML_TMP"', True))
+    assert r.returncode == 0 and "von Hand prüfen" in r.stderr and toml.read_text() == '[toene]\nordner = "/woanders"\n'
+    assert not (welt.opt / "config" / "tobibox.toml.vor-update").exists()
+
+
+@pytest.mark.skipif(shutil.which("rsync") is None, reason="rsync fehlt")
+def test_install_umstieg_ohne_current_baut_und_legt_um(welt):
+    (welt.opt / "current").unlink()
+    shutil.rmtree(welt.opt / "releases" / "0.1.0")
+    shutil.rmtree(welt.opt / "bin")
+    (welt.opt / "bin").mkdir()
+    (welt.opt / "venv").mkdir()                                      # alte Ordner bleiben liegen
+    r = _install_stueck(welt, SCHRITT4())
+    assert r.returncode == 0 and "FERTIG" in r.stdout, r.stdout + r.stderr
+    assert os.readlink(welt.opt / "current") == "releases/0.2.0"
+    assert (welt.opt / "bin" / "update.sh").is_file() and (welt.opt / "bin" / "update-waechter").is_file()
+    assert (welt.opt / "venv").is_dir() and "bleiben liegen" in r.stdout
+    z = welt.zustand()
+    assert z["zustand"] == "ok" and z["version"] == "0.2.0" and z["commit"] == welt.tags["0.2.0"] and z["vorher"] is None
+    # zweiter Lauf: der Stand ist schon gebaut und bleibt; nichts wird neu gebaut
+    r2 = _install_stueck(welt, SCHRITT4())
+    assert r2.returncode == 0 and "ist schon gebaut" in r2.stdout
+
+
+@pytest.mark.skipif(shutil.which("rsync") is None, reason="rsync fehlt")
+def test_install_laeuft_nicht_mitten_im_update(welt):
+    welt.waechter("--zustand-laeuft", "--ziel", "0.2.0", "--commit", welt.tags["0.2.0"])
+    (welt.opt / "bin" / "update.sh").unlink()
+    r = _install_stueck(welt, SCHRITT4())
+    assert r.returncode == 1 and "Update läuft" in r.stderr
+    assert not (welt.opt / "bin" / "update.sh").exists()             # nichts kopiert, bevor der Zustand geprüft ist
+
+
+def test_install_git_laesst_den_klon_des_menschen_in_ruhe():
+    text = INSTALL.read_text(encoding="utf-8")
+    assert "git_repo() { git --no-optional-locks " in text

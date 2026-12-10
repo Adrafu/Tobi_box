@@ -5,15 +5,17 @@
 # Die Box löst das Update nur im Heimnetz aus, git und pip melden sonst selbst einen Fehler.
 #
 # Vorwärts-Frist 9 min überwacht der Wächter (tobibox-update-waechter.service); TimeoutStartSec=10min ist das Sicherheitsnetz darüber.
-# StartLimit: höchstens 3 Starts je Stunde (ein Update ist selten; ein Fehler soll sich nicht in einer Schleife wiederholen).
-# Die Box spielt während des Ladens weiter: kleine CPU- und Platten-Priorität, damit pip und git das Hören nicht stören.
+# StartLimit: höchstens 10 Starts je Stunde (auch Ablehnungen wie "nicht am Lader" und Exit 75 zählen als Start; die Box löst ein Update selten aus,
+# der Dienst selbst lässt je Zustand nur eine Anfrage zu).
+# Die Box spielt während des Ladens weiter: kleine CPU- und Platten-Priorität, damit pip und git das Hören nicht stören. Nicht "idle":
+# Diese Klasse bekäme neben MPD nie Platte (die 9-min-Frist risse); best-effort mit der niedrigsten Stufe und kleinem Gewicht.
 
 [Unit]
 Description=Tobi Box: Update (Stand bauen und umlegen)
 After=local-fs.target
 ConditionPathExists=/opt/tobibox/bin/update.sh
 StartLimitIntervalSec=3600
-StartLimitBurst=3
+StartLimitBurst=10
 
 [Service]
 Type=oneshot
@@ -27,6 +29,8 @@ TimeoutStartSec=10min
 TimeoutStopSec=30
 Nice=10
 CPUWeight=20
-IOSchedulingClass=idle
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+IOWeight=20
 StandardOutput=journal
 StandardError=journal

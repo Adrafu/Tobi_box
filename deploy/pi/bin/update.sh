@@ -11,10 +11,11 @@
 #
 # Zweite Betriebsart (für den vollen install.sh, Umstieg Design 7):
 #   update.sh --stand-bauen QUELLE NAME VERSION COMMIT ABSTAND GEAENDERT
-#   baut releases/NAME aus QUELLE/box (ohne Sperre, ohne Zustand, ohne Wächter).
+#   baut releases/NAME aus QUELLE/box. Nimmt die Sperre (wartet höchstens TOBIBOX_SPERRE_WARTE, Vorgabe 30 s, sonst Exit 75), bricht ab,
+#   solange ein Update läuft (Zustand laeuft/testing/zurueck), prüft den Platz, schreibt aber keinen Zustand und startet keinen Wächter.
 #
 # Für Tests lassen sich die Pfade umlenken (TOBIBOX_OPT, TOBIBOX_UPD, TOBIBOX_ANF), dazu TOBIBOX_REPO_URL, TOBIBOX_VENV_KOMMANDO,
-# TOBIBOX_FREI_KB und TOBIBOX_LADER_TEST (siehe update-waechter). In der Einheit ist davon nichts gesetzt.
+# TOBIBOX_FREI_KB, TOBIBOX_WAECHTER_VERSUCHE, TOBIBOX_SPERRE_WARTE, TOBIBOX_SPIDEV_GERAET und TOBIBOX_LADER_TEST (siehe update-waechter). In der Einheit ist davon nichts gesetzt.
 set -euo pipefail
 umask 022
 export LC_ALL=C
@@ -33,6 +34,9 @@ STAND_BEDARF_MB="${TOBIBOX_STAND_BEDARF_MB:-300}"
 PLATZ_RESERVE_MB=100
 BAU="$OPT/bau"
 PROTOKOLL="$UPD/protokoll"
+
+SPIDEV_GERAET="${TOBIBOX_SPIDEV_GERAET:-/dev/spidev0.0}"
+WAECHTER_DIENST=tobibox-update-waechter.service
 
 MODUS=update
 ZIEL_V=""
@@ -59,12 +63,44 @@ scheitern() {   # $1 Code, $2 Text
     exit 1
 }
 
+# Freier Platz unter $OPT in KB (0, wenn unlesbar).
+frei_kb_lesen() {
+    local kb
+    if [ -n "${TOBIBOX_FREI_KB:-}" ]; then
+        kb="$TOBIBOX_FREI_KB"
+    else
+        mkdir -p "$OPT"
+        kb="$(df -Pk "$OPT" | awk 'NR == 2 {print $4}')"
+    fi
+    case "$kb" in ""|*[!0-9]*) kb=0 ;; esac
+    echo "$kb"
+}
+
+platz_reicht() { [ "$(frei_kb_lesen)" -ge $(( (STAND_BEDARF_MB + PLATZ_RESERVE_MB) * 1024 )) ]; }
+
+waechter_aktiv() {
+    case "$(systemctl is-active "$WAECHTER_DIENST" 2>/dev/null || true)" in active|activating) return 0 ;; *) return 1 ;; esac
+}
+
+# Startet den Wächter und wartet kurz, bis er läuft (--no-block kehrt vorher zurück). Ohne Wächter darf nichts umgelegt werden:
+# ab "testing" setzt nur er ok oder zurueck.
+waechter_sichern() {
+    local i versuche="${TOBIBOX_WAECHTER_VERSUCHE:-10}"
+    systemctl start --no-block "$WAECHTER_DIENST" || log "WARNUNG: Wächter ließ sich nicht starten"
+    for ((i = 1; i <= versuche; i++)); do
+        waechter_aktiv && return 0
+        if [ "$i" -lt "$versuche" ]; then sleep 0.5; fi
+    done
+    return 1
+}
+
 beim_ende() {
     local rc=$?
     trap - EXIT
     if [ "$MODUS" = update ]; then
-        if [ "$IN_LAEUFT" = 1 ]; then
-            # Abbruch (Fehler, TERM): nichts ist umgelegt, der alte Stand läuft. Ehrlich melden, aufräumen.
+        if [ "$IN_LAEUFT" = 1 ] && [ "$rc" -ne 143 ]; then
+            # Abbruch (Fehler): nichts ist umgelegt, der alte Stand läuft. Ehrlich melden, aufräumen.
+            # Bei TERM (143) schreibt der Trap nichts: Den Grund setzt der Wächter (bei Fristablauf "frist_vorwaerts", er stoppt uns selbst).
             "$W" --zustand-failed --code bau_fehlgeschlagen --text "Das Update brach ab." --ziel "$ZIEL_V" --commit "$ZIEL_C" \
                 --merken --nur-wenn laeuft || true
             if [ -n "$ZIEL_V" ]; then rm -rf "$OPT/releases/$ZIEL_V"; fi
@@ -113,6 +149,10 @@ stand_bauen() {   # $1 Quelle des Ordners box/ (Pfad), $2 Name, $3 Version, $4 C
     if [ ! -d "$boxdir/sounds" ]; then
         scheitern bau_fehlgeschlagen "Die Töne fehlen im Stand (box/sounds)."
     fi
+    # Gibt es den LED-Ring-Anschluss, aber kein spidev im Stand, bleibt der Ring dunkel: wenigstens im Protokoll sagen.
+    if [ -e "$SPIDEV_GERAET" ] && ! "$ziel/venv/bin/python" -I -c "import spidev" >>"$pip_log" 2>&1; then
+        log "WARNUNG: $SPIDEV_GERAET ist da, aber spidev fehlt im neuen Stand: der LED-Ring bleibt aus"
+    fi
     cp -R "$boxdir/sounds" "$ziel/sounds"
     printf '{"version": "%s", "commit": "%s", "abstand": %d, "geaendert": %s}\n' "$version" "$commit" "$abstand" "$geaendert" >"$ziel/VERSION"
     if ! "$ziel/venv/bin/python" -I -c "import tobibox" >>"$pip_log" 2>&1; then
@@ -128,6 +168,16 @@ stand_bauen() {   # $1 Quelle des Ordners box/ (Pfad), $2 Name, $3 Version, $4 C
 if [ "${1:-}" = "--stand-bauen" ]; then
     MODUS=umstieg
     [ $# -eq 7 ] || { echo "Aufruf: update.sh --stand-bauen QUELLE NAME VERSION COMMIT ABSTAND GEAENDERT" >&2; exit 2; }
+    # Sperre wie beim Update (sonst räumen sich install.sh und ein Update gegenseitig releases/ und bau/ weg).
+    if [ -z "${TOBIBOX_SPERRE_GEHALTEN:-}" ]; then
+        mkdir -p "$UPD"
+        exec "$W" --mit-sperre --warte "${TOBIBOX_SPERRE_WARTE:-30}" -- "${BASH_SOURCE[0]}" "$@"
+    fi
+    case "$("$W" --lies zustand)" in
+        ok|failed) ;;
+        *) echo "Ein Update läuft gerade (update.json). Bitte warten und noch einmal starten." >&2; exit 3 ;;
+    esac
+    if ! platz_reicht; then echo "Zu wenig Platz für einen neuen Stand (nötig: $((STAND_BEDARF_MB + PLATZ_RESERVE_MB)) MB frei unter $OPT)." >&2; exit 4; fi
     trap beim_ende EXIT
     trap 'exit 143' TERM INT
     rm -rf "$BAU"
@@ -193,14 +243,9 @@ ablehnen() {   # $1 Code ("-" = keiner), $2 Text; nichts umgelegt, die Version w
 }
 
 if ! "$W" --lader-pruefen; then ablehnen - "Die Box hängt nicht am Lader."; fi
-if [ -n "${TOBIBOX_FREI_KB:-}" ]; then
-    frei_kb="$TOBIBOX_FREI_KB"
-else
-    mkdir -p "$OPT"
-    frei_kb="$(df -Pk "$OPT" | awk 'NR == 2 {print $4}')"
-fi
-case "$frei_kb" in ""|*[!0-9]*) frei_kb=0 ;; esac
-if [ "$frei_kb" -lt $(( (STAND_BEDARF_MB + PLATZ_RESERVE_MB) * 1024 )) ]; then ablehnen kein_platz "Zu wenig Platz."; fi
+if ! platz_reicht; then ablehnen kein_platz "Zu wenig Platz."; fi
+# Ohne lesbaren laufenden Stand (VERSION) gäbe es später keinen Rückfall: gar nicht erst umlegen.
+if ! "$W" --stand-version "$OPT/current" >/dev/null 2>&1; then ablehnen bau_fehlgeschlagen "Der laufende Stand ist nicht lesbar (VERSION fehlt)."; fi
 laufend="$("$W" --stand-version "$OPT/current" 2>/dev/null | sed -n 's/^version=//p' || true)"
 if [ -z "$laufend" ]; then laufend=0.0.0; fi
 if ! "$W" --version-vergleich "$ZIEL_V" "$laufend"; then ablehnen - "Diese Version ist nicht neuer als die laufende."; fi
@@ -215,7 +260,7 @@ if [ -z "$VORHER" ]; then ablehnen bau_fehlgeschlagen "Es gibt keinen laufenden 
 IN_LAEUFT=1
 
 # --- 2. Wächter ------------------------------------------------------------------------------------------------------------
-systemctl start --no-block tobibox-update-waechter.service || log "WARNUNG: Wächter ließ sich nicht starten"
+if ! waechter_sichern; then scheitern bau_fehlgeschlagen "Der Update-Wächter läuft nicht."; fi
 
 # --- 3. Aufräumen -----------------------------------------------------------------------------------------------------------
 "$W" --aufraeumen-staende
@@ -247,6 +292,8 @@ stand_bauen "$BAU/src/box" "$ZIEL_V" "$ZIEL_V" "$ZIEL_C" 0 false
 rm -rf "$BAU"
 
 # --- 5. Umlegen ----------------------------------------------------------------------------------------------------------------
+# Der Wächter kann während des Baus ausgefallen sein (er läuft ab hier allein weiter): ohne ihn nicht umlegen.
+if ! waechter_sichern; then scheitern bau_fehlgeschlagen "Der Update-Wächter läuft nicht."; fi
 log "lege um: $VORHER -> $ZIEL_V"
 GESTOPPT=1
 systemctl stop tobiboxd.service || true

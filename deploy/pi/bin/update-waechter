@@ -20,16 +20,21 @@ Ordner und Zeitquellen lassen sich für Tests umlenken: ``TOBIBOX_OPT``, ``TOBIB
 
 from __future__ import annotations
 
+import os
+import sys
+
+# Schneller Ausgang für den Frühschritt jedes tobiboxd-Starts: ohne update.json gibt es nichts zu tun (spart die übrigen Importe, Startzeit).
+if sys.argv[1:] == ["--start"] and not os.path.exists(os.path.join(os.environ.get("TOBIBOX_UPD", "/var/lib/tobibox-update"), "update.json")):
+    sys.exit(0)
+
 import fcntl
 import json
-import os
 import re
 import shutil
 import signal
 import socket
 import stat
 import subprocess
-import sys
 import time
 import uuid
 from datetime import datetime, timezone
@@ -47,6 +52,7 @@ WAECHTER_DIENST = "tobibox-update-waechter.service"
 
 VORWAERTS_FRIST_S = 540.0        # 9 min (Design 5.3)
 PRUEF_FRIST_S = 360.0            # 6 min ab Umlegen (Design 5.4, V-9)
+START_FRIST_S = 60.0             # Nach dem Umlegen: so lange darf tobiboxd ohne Start sein, bevor zurückgelegt wird
 MIN_AKTIV_S = 60.0               # Nachprüfung: Dienst mindestens so lange aktiv (V-6)
 TAKT_S = float(os.environ.get("TOBIBOX_WAECHTER_TAKT", "5"))
 ANFRAGE_ALTER_S = 300.0
@@ -478,13 +484,16 @@ def rueckfall_ausfuehren(z: dict, code: str, text: str) -> None:
             zustand_failed("bau_fehlgeschlagen", "Rückfall nicht möglich: der vorige Stand fehlt.", merken=True, rueckfall=False)
         return
     muss_starten = False
-    if link_lesen() != vorher:
-        systemctl("stop", DIENST, frist_s=90)
-        link_setzen(OPT / "current", f"releases/{vorher}")
-        muss_starten = True
-    systemctl("reset-failed", DIENST)
-    if muss_starten or not dienst_lebt(DIENST):
-        systemctl("start", "--no-block", DIENST)
+    try:
+        if link_lesen() != vorher:
+            systemctl("stop", DIENST, frist_s=90)
+            muss_starten = True
+            link_setzen(OPT / "current", f"releases/{vorher}")
+    finally:
+        # Der gestoppte Dienst läuft in jedem Fall wieder, auch wenn der Verweis sich nicht setzen ließ (dann bleibt zurueck stehen, nächster Takt).
+        systemctl("reset-failed", DIENST)
+        if muss_starten or not dienst_lebt(DIENST):
+            systemctl("start", "--no-block", DIENST)
     with Sperre():
         zustand_failed(code, text, merken=True, nur_wenn="zurueck", rueckfall=True, aus=lese_update_oder_leer())
     log(f"Rückfall auf {vorher}: {text}")
@@ -609,6 +618,11 @@ def schritt_testing(z: dict) -> bool:
             pass
     p = lese_streng(ANF / "pruefung.json", PRUEFUNG_MAX)
     if not p or p.get("pruef_id") != z["pruef_id"] or not isinstance(p.get("bestanden"), bool):
+        # Umgelegt, aber der Dienst steht (Start brach ab, z. B. kill -9 von update.sh vor dem Start): nicht die ganze Prüf-Frist abwarten.
+        if (z["ziel"] and link_lesen() == z["ziel"] and jetzt - (z["gestartet_uptime_s"] or 0) > START_FRIST_S
+                and dienst_zustand(DIENST) in ("inactive", "failed") and not dienst_lebt(UPDATE_DIENST)):
+            rueckfall_ausfuehren(z, "start_ohne_ready", "Der neue Stand wurde nicht gestartet.")
+            return False
         return True
     if not p["bestanden"]:
         punkt = p.get("grund") if p.get("grund") in HARTE_PUNKTE else sauber(p.get("grund"))
@@ -693,15 +707,39 @@ def trocken() -> int:
 
 # --- Bausteine für update.sh und install.sh -------------------------------------------------------------------------
 
+def pisugar_port() -> int:
+    """``[strom] pisugar_port`` aus ``tobibox.toml`` (einfaches Lesen, nur diese Zeile); sonst 8423."""
+    try:
+        text = (OPT / "config" / "tobibox.toml").read_text(encoding="utf-8")
+    except (OSError, ValueError):
+        return 8423
+    abschnitt = ""
+    for zeile in text.splitlines():
+        s = zeile.split("#", 1)[0].strip()
+        if s.startswith("[") and s.endswith("]"):
+            abschnitt = s.strip("[]").strip()
+        elif abschnitt == "strom":
+            m = re.fullmatch(r"pisugar_port\s*=\s*([0-9]{1,5})", s)
+            if m and 1 <= int(m.group(1)) <= 65535:
+                return int(m.group(1))
+    return 8423
+
+
 def lader_pruefen() -> int:
     """Exit 0, wenn ``pisugar-server`` meldet, dass das Netzteil steckt; unbekannt zählt als nein (core-interface 9, Punkt 9)."""
     test = os.environ.get("TOBIBOX_LADER_TEST")
     if test:
         return 0 if test == "ja" else 1
     try:
-        with socket.create_connection(("127.0.0.1", 8423), timeout=3) as s:
+        with socket.create_connection(("127.0.0.1", pisugar_port()), timeout=3) as s:
             s.sendall(b"get battery_power_plugged\n")
-            antwort = s.recv(200).decode("utf-8", "replace").strip().lower()
+            daten = b""
+            while b"\n" not in daten and len(daten) < 200:     # die Antwort kann in Stücken kommen
+                teil = s.recv(200)
+                if not teil:
+                    break
+                daten += teil
+            antwort = daten.decode("utf-8", "replace").strip().lower()
     except OSError:
         return 1
     return 0 if antwort.endswith("true") else 1

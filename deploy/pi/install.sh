@@ -152,17 +152,24 @@ fi
 
 # ---------------------------------------------------------------------------------------------------------
 schritt "4/13 Stand bauen ($OPT/releases/<Name>) und current umlegen"
-# Die Werkzeuge des Updates zuerst (der Wächter nimmt unten die Sperre); sie gehören zum Systemteil.
-install -m 0755 -o root -g root "$DEPLOY/bin/update.sh" "$OPT/bin/update.sh"
-install -m 0755 -o root -g root "$DEPLOY/bin/update-waechter" "$OPT/bin/update-waechter"
-W="$OPT/bin/update-waechter"
 export TOBIBOX_OPT="$OPT"
-ZUSTAND_UPDATE="$("$W" --lies zustand)"
+# Zuerst prüfen, ob gerade ein Update läuft (mit dem Wächter aus dem Repo: unter $OPT/bin gibt es ihn beim ersten Mal noch nicht),
+# erst danach die Werkzeuge ersetzen; sie gehören zum Systemteil. update.sh --stand-bauen nimmt dieselbe Sperre wie ein Update.
+ZUSTAND_UPDATE="$("$DEPLOY/bin/update-waechter" --lies zustand)"
 case "$ZUSTAND_UPDATE" in
     ok|failed) ;;
     *) fehler "Ein Update läuft gerade (update.json: $ZUSTAND_UPDATE). Bitte warten und install.sh danach noch einmal starten." ;;
 esac
-git_repo() { git -c safe.directory="$REPO" -C "$REPO" "$@"; }
+# Neben der Zieldatei schreiben und umbenennen: ein laufendes Skript wird nie mitten im Lesen überschrieben.
+werkzeug_installieren() {   # $1 Name unter bin/
+    install -m 0755 -o root -g root "$DEPLOY/bin/$1" "$OPT/bin/.$1.neu"
+    mv -f "$OPT/bin/.$1.neu" "$OPT/bin/$1"
+}
+werkzeug_installieren update.sh
+werkzeug_installieren update-waechter
+W="$OPT/bin/update-waechter"
+# --no-optional-locks: als root schreibt "git status" sonst .git/index im Klon des Menschen neu (Besitzer root).
+git_repo() { git --no-optional-locks -c safe.directory="$REPO" -C "$REPO" "$@"; }
 STAND_VERSION=0.0.0
 STAND_ABSTAND=0
 STAND_COMMIT=0000000000000000000000000000000000000000
@@ -205,7 +212,7 @@ if [ -d "$OPT/releases/$STAND_NAME" ]; then
 fi
 if [ "$STAND_NEU" -eq 1 ]; then
     "$DEPLOY/bin/update.sh" --stand-bauen "$REPO" "$STAND_NAME" "$STAND_VERSION" "$STAND_COMMIT" "$STAND_ABSTAND" "$STAND_GEAENDERT" \
-        || fehler "Der Stand $STAND_NAME ließ sich nicht bauen (Meldungen oben; Netz zu PyPI?)"
+        || fehler "Der Stand $STAND_NAME ließ sich nicht bauen (Meldungen oben; Netz zu PyPI? Wenig Platz? Läuft ein Update?)"
 fi
 if [ "$AKTUELL_VORHER" != "$STAND_NAME" ]; then
     "$W" --mit-sperre --warte 30 -- "$W" --link-setzen "$OPT/current" "releases/$STAND_NAME"
@@ -335,16 +342,23 @@ fi
 # Alles andere in tobibox.toml bleibt unberührt.
 TOENE_ALT="$OPT/app/box/sounds/sprache"
 TOENE_NEU="$OPT/current/sounds/sprache"
-TOML_TMP="$(mktemp)"
+TOML="$OPT/config/tobibox.toml"
+# Zwischendatei im selben Ordner (Besitzer und Rechte per cp -a vom Original), dann umbenennen: Strom weg lässt nie eine halbe tobibox.toml zurück.
+TOML_TMP="$OPT/config/.tobibox.toml.neu"
+cp -a "$TOML" "$TOML_TMP"
+# Abschnitt merken nur bei einer echten Kopfzeile ([name] oder [[name]], nichts sonst in der Zeile), nicht bei Zeilen in mehrzeiligen Listen.
 awk -v alt="$TOENE_ALT" -v neu="$TOENE_NEU" '
-    /^[[:space:]]*\[/ { abschnitt = $0; sub(/[[:space:]]*#.*$/, "", abschnitt); gsub(/[[:space:]]/, "", abschnitt) }
-    abschnitt == "[toene]" && $0 ~ /^[[:space:]]*ordner[[:space:]]*=/ && index($0, "\"" alt "\"") > 0 { sub(alt, neu) }
-    { print }' "$OPT/config/tobibox.toml" >"$TOML_TMP"
-if ! cmp -s "$TOML_TMP" "$OPT/config/tobibox.toml"; then
-    [ -e "$OPT/config/tobibox.toml.vor-update" ] || cp -a "$OPT/config/tobibox.toml" "$OPT/config/tobibox.toml.vor-update"
-    cat "$TOML_TMP" >"$OPT/config/tobibox.toml"
+    /^[[:space:]]*\[\[?[A-Za-z0-9_."-]+\]\]?[[:space:]]*(#.*)?$/ { abschnitt = $0; sub(/[[:space:]]*#.*$/, "", abschnitt); gsub(/[[:space:]]/, "", abschnitt) }
+    abschnitt == "[toene]" && $0 ~ /^[[:space:]]*ordner[[:space:]]*=/ && (i = index($0, "\"" alt "\"")) > 0 {
+        $0 = substr($0, 1, i) neu substr($0, i + length(alt) + 1)
+    }
+    { print }' "$TOML" >"$TOML_TMP"
+if ! cmp -s "$TOML_TMP" "$TOML"; then
+    [ -e "$TOML.vor-update" ] || cp -a "$TOML" "$TOML.vor-update"
+    sync
+    mv -f "$TOML_TMP" "$TOML"
     info "[toene] ordner zeigt jetzt auf $TOENE_NEU (Sicherung: tobibox.toml.vor-update)"
-elif ! grep -qF "$TOENE_NEU" "$OPT/config/tobibox.toml"; then
+elif ! grep -qF "$TOENE_NEU" "$TOML"; then
     warnung "[toene] ordner in tobibox.toml steht nicht auf $TOENE_NEU (und nicht auf dem alten Wert): von Hand prüfen"
     TODO+=("tobibox.toml: [toene] ordner = \"$TOENE_NEU\" setzen (die Töne gehören zum Stand)")
 fi

@@ -48,11 +48,17 @@ jobs:
             echo "::error::deploy/pi/ wurde geändert, aber deploy/pi/SYSTEM_REV nicht erhöht"; exit 1
           fi
 
-      - name: Update-Werkzeuge prüfen (bash -n, shellcheck, py_compile)
+      - name: Update-Werkzeuge prüfen (bash -n, shellcheck, Syntax des Wächters)
         run: |
-          bash -n deploy/pi/bin/update.sh deploy/pi/install.sh
-          if command -v shellcheck >/dev/null; then shellcheck -S warning deploy/pi/bin/update.sh; fi
-          python3 -m py_compile deploy/pi/bin/update-waechter
+          # Je Datei ein eigener Aufruf: "bash -n a b" prüft nur die erste Datei.
+          bash -n deploy/pi/bin/update.sh
+          bash -n deploy/pi/install.sh
+          if command -v shellcheck >/dev/null; then
+            shellcheck -S warning deploy/pi/bin/update.sh
+            shellcheck -S error deploy/pi/install.sh
+          fi
+          # Syntax des Wächters prüfen, ohne __pycache__ in den Arbeitsbaum zu schreiben.
+          python3 -c "import sys; compile(open(sys.argv[1], encoding='utf-8').read(), sys.argv[1], 'exec')" deploy/pi/bin/update-waechter
           deploy_tmp="$(mktemp -d)"
           TOBIBOX_UPD="$deploy_tmp" TOBIBOX_ANF="$deploy_tmp" python3 deploy/pi/bin/update-waechter --trocken
 
