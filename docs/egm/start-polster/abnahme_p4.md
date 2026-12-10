@@ -1,6 +1,6 @@
 # Abnahme P4 (Ordner-Kopien) mit FF3 (Folge fertig) an Box 1
 
-Stand 10.12.: vorbereitet · Grundlage: `docs/designs/start-polster.md` 6 und 9 (Am Pi), `docs/egm/folge-fertig/design_draft.md` Rev. 2
+Stand 10.12.: Schritte 1 bis 4 und 7 bis 11 erledigt; offen 5 und 6 (Hotspot, nach dem Bestandsbau, zusammen mit S3 Schritt 6) · Grundlage: `docs/designs/start-polster.md` 6 und 9 (Am Pi), `docs/egm/folge-fertig/design_draft.md` Rev. 2
 Code: P2 (deed801, 66e63f5), P3 (3d89eb4, schon auf Box 1), FF1 (af3cba4), FF2 (078b80f).
 Ablauf wie immer: ein Schritt im Chat, Tobias meldet, dann der nächste. Reihenfolge beim Einspielen: zuerst die Box, dann HA (Design 6.6, Handbuch 3).
 

@@ -287,16 +287,25 @@ Alternativen“.
     meldet `ffprobe` den Codec `drms` oder scheitert eine Probedekodierung
     von 1 s, warnt sie. Die Box meldet ihren freien Platz mit dem Status; die HA-Seite
     zeigt ihn je Box (FLAC ist etwa 5× größer als mp3).
-*   **D6 — Lautheitsangleich (Projektplan `docs/plan/`, Abschnitt 7.2) (07.12., Schneller Start: Die Stücke einer Box-Kopie tragen die ReplayGain-Tags des Originals, von HA beim Bauen ausdrücklich in jedes Stück geschrieben; `rsgain -S` überspringt getaggte Dateien. HA baut eine Kopie erst, wenn das Original getaggt ist, `schneller-start.md` 4.3):** Die Lautstärke aller Titel wird
+*   **D6 — Lautheitsangleich (Projektplan `docs/plan/`, Abschnitt 7.2) (07.12., Schneller Start: Die Stücke einer Box-Kopie tragen die ReplayGain-Tags des Originals, von HA beim Bauen ausdrücklich in jedes Stück geschrieben; `rsgain -S` überspringt getaggte Dateien. ~~HA baut eine Kopie erst, wenn das Original getaggt ist~~ **seit P57 (07.12.):** HA baut sofort, auch ohne Tags; wird das Original später getaggt, gilt die Kopie als veraltet und HA baut sie mit Tags neu, `schneller-start.md` 4.3) **(Nachtrag 10.12., gebaut und abgenommen, `docs/egm/lautheit/`, `docs/betrieb/lautheit.md`; Pegel-Test am Pi bestanden, Abnahme N3 Schritt 11):** Die Lautstärke aller Titel wird
     angeglichen. Gemessen wird **auf dem NAS** von einem kleinen Container
     (Werkzeug `rsgain`), der ReplayGain-Werte in neue Dateien schreibt.
     Auslöser
-    ist nur ein Zeitplan im Container (alle 15 min), kein Auslöser aus HA.
-    `rsgain` läuft im Easy-Modus mit `-S` (vorhandene Tags nicht neu
+    ist nur ein Zeitplan im Container (alle 15 min), kein Auslöser aus HA;
+    **gebaut als Schleife im Container** (`entrypoint.sh`, PID 1, damit ein
+    Stopp-Signal den laufenden Lauf erreicht), **kein cron**, die Datei
+    `crontab` entfällt.
+    `rsgain` läuft im **Custom-Modus** (statt Easy): Das Skript `lautheit.sh`
+    sucht die Dateien selbst, nur unter `medien/`, ohne Ordner wie `.box`,
+    `_papierkorb`, `eingang`, nur Dateien ab 30 min Alter und ohne Tag, und
+    gibt sie an `rsgain custom` mit `-S` (vorhandene Tags nicht neu
     schreiben, sonst überträgt rsync alles erneut), Ziel −18 LUFS (Bezug
-    ReplayGain 2.0), feste Version. Es gibt kein offizielles Container-Bild;
-    es wird gebaut, die CPU-Architektur des QNAP ist eine Vorleistung von
-    Tobias. MPD wendet ReplayGain an (Modus Track, für gemischte Quellen) mit
+    ReplayGain 2.0), Modus Track. Feste Version **rsgain 3.8** (statischer
+    Linux-Build, Prüfsumme im Dockerfile). Ein offizielles fertiges
+    Container-Bild gibt es nicht; das Bild wird auf dem NAS gebaut
+    (Anleitung `docs/betrieb/lautheit.md`). Eine Zustandsdatei im
+    Container merkt sich getaggte Dateien, damit nicht jeder Lauf alles
+    liest. MPD wendet ReplayGain an (Modus Track, für gemischte Quellen) mit
     `replaygain_preamp` 0 und `replaygain_missing_preamp` −6 dB. Es ist **nicht**
     garantiert, dass ReplayGain nur dämpft: Ein positiver Gain wird durch den
     Peak-Schutz (`replaygain_limit`) und am Pi durch die ALSA-Kappung
