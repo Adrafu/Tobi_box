@@ -159,10 +159,10 @@ def netz_zustand() -> str:
     return "unbekannt"
 
 
-def netz_trennen() -> None:
+def netz_trennen(rueckkehr_s: int = RUECKKEHR_S) -> None:
     # Sicherheitsnetz zuerst: ein transienter Timer verbindet nach RUECKKEHR_S, auch wenn dieses Skript nicht mehr läuft
-    lauf([SYSTEMD_RUN, f"--unit={SICHERHEIT_UNIT}", "--collect", f"--on-active={RUECKKEHR_S}", NMCLI, "device", "connect", NETZ_GERAET])
-    log(f"Sicherheitsnetz: {NETZ_GERAET} wird nach {RUECKKEHR_S // 60} min von systemd wieder verbunden")
+    lauf([SYSTEMD_RUN, f"--unit={SICHERHEIT_UNIT}", "--collect", f"--on-active={rueckkehr_s}", NMCLI, "device", "connect", NETZ_GERAET])
+    log(f"Sicherheitsnetz: {NETZ_GERAET} wird nach {rueckkehr_s // 60} min von systemd wieder verbunden")
     lauf([NMCLI, "device", "disconnect", NETZ_GERAET], timeout=30)
     ende = time.monotonic() + 15
     while time.monotonic() < ende:
@@ -174,9 +174,19 @@ def netz_trennen() -> None:
     raise Abbruch(f"{NETZ_GERAET} blieb nach 15 s verbunden: {netz_zustand()}")
 
 
-def netz_verbinden() -> None:
-    p = lauf([NMCLI, "device", "connect", NETZ_GERAET], timeout=60, pruefen=False)
-    log(f"nmcli device connect: rc={p.returncode} {(p.stdout or p.stderr).strip()[:200]}")
+def netz_verbinden(frist_s: int = 20) -> None:
+    """Verbindet das WLAN-Gerät; ein Fehler oder eine Zeitüberschreitung (zuletzt benutzter Hotspot nicht erreichbar) wird nur geloggt, nie geworfen.
+    Danach ``autoconnect yes``: NetworkManager verbindet sich selbst mit einem erreichbaren Profil."""
+    try:
+        p = subprocess.run([NMCLI, "--wait", str(frist_s), "device", "connect", NETZ_GERAET], capture_output=True, text=True, timeout=frist_s + 10)
+        log(f"nmcli device connect: rc={p.returncode} {(p.stdout or p.stderr).strip()[:200]}")
+    except Exception as e:  # noqa: BLE001 - auch subprocess.TimeoutExpired
+        log(f"nmcli device connect: {e!r} (weiter)")
+    try:
+        p = subprocess.run([NMCLI, "device", "set", NETZ_GERAET, "autoconnect", "yes"], capture_output=True, text=True, timeout=10)
+        log(f"nmcli device set autoconnect yes: rc={p.returncode} {(p.stdout or p.stderr).strip()[:200]}")
+    except Exception as e:  # noqa: BLE001
+        log(f"nmcli autoconnect: {e!r} (weiter)")
 
 
 def dienst_neu_starten() -> None:
@@ -330,7 +340,26 @@ def ausgangslage() -> tuple[Path, str, str, str, Path, Path]:
     return serie_dir, serie_ordner, n, n1, ordner_n, ordner_n1
 
 
-def hauptlauf(erster_track_neu: bool) -> None:
+def akku_zeile() -> str:
+    """Akku und Lader aus dem Status vom Dienst (``akku_prozent``, ``lader``, wie ``tobibox status``); ohne Dienst steht es in der Zeile."""
+    s = sitzung()
+    if not s or "fehler" in s:
+        return "akku=? (kein Status)"
+    return f"akku={s.get('akku_prozent')} % lader={s.get('lader')}"
+
+
+def akku_warten(minuten: int) -> None:
+    """Schritt 10 (Design T1): stilles Warten ohne Strom. Nichts drücken, jede Minute eine Zeile; die Box fährt voraussichtlich selbst herunter (SIGTERM beendet das Skript)."""
+    seit = time.monotonic()
+    log("*** Strom jetzt abziehen ***")
+    log(f"Beobachtung {minuten} min ab Beginn des stillen Wartens")
+    while time.monotonic() - seit < minuten * 60:
+        log(f"  Laufzeit {int((time.monotonic() - seit) // 60)} min | {kurz()} | {akku_zeile()}")
+        time.sleep(max(0.0, 60 - ((time.monotonic() - seit) % 60)))
+    log("Beobachtung zu Ende; die Box läuft noch")
+
+
+def hauptlauf(erster_track_neu: bool, akku_min: int | None = None) -> None:
     schritt("0 Ausgangslage")
     serie_dir, serie_ordner, n, n1, ordner_n, ordner_n1 = ausgangslage()
     pn = f"{serie_ordner}/{n}/"
@@ -340,7 +369,7 @@ def hauptlauf(erster_track_neu: bool) -> None:
         raise Abbruch(f"{WEG} enthält schon {n1!r}: erst aufräumen")
 
     schritt("1 Netz trennen")
-    netz_trennen()
+    netz_trennen((akku_min + 5) * 60 if akku_min is not None else RUECKKEHR_S)  # --akku: Sicherheitsnetz MINUTEN + 5
     nachher("1 Netz trennen")
 
     schritt("2 N+1 wegschieben, Dienst neu starten")
@@ -385,6 +414,10 @@ def hauptlauf(erster_track_neu: bool) -> None:
         urteil("Schritt 9 (T2)", False, "MPD spielt nach Vor weiter (N+1 gilt nicht als fehlend, oder Vor sprang): Rest entfällt")
         raise Abbruch("Schritt 9 nicht erfüllt")
     urteil("Schritt 9 (T2)", wartet_still(), "Box hält an und wartet (Sitzung beendet, MPD nicht im Spielen); Ansage im Journal von tobiboxd prüfen (luecke_still, Ton luecke)")
+
+    if akku_min is not None:
+        akku_warten(akku_min)
+        return
 
     schritt("5 Schritt 5: Hauptknopf im stillen Warten")
     taste("haupt")
@@ -431,12 +464,13 @@ def hauptlauf(erster_track_neu: bool) -> None:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--erster-track-neu", action="store_true", help="den ersten Track von N+1 nicht zurücklegen: die Box holt ihn nach der Rückkehr des Netzes")
+    ap.add_argument("--akku", type=int, metavar="MINUTEN", help="Schritt 10 (T1): nach dem stillen Warten nur beobachten (jede Minute eine Zeile), nichts drücken; danach das übliche Aufräumen")
     args = ap.parse_args()
     signal.signal(signal.SIGTERM, _sigterm)
     log("Start (Abnahme N3 Runde 2)")
     rc = 0
     try:
-        hauptlauf(args.erster_track_neu)
+        hauptlauf(args.erster_track_neu, args.akku)
     except Abbruch as e:
         log(f"ABBRUCH: {e}")
         rc = 1
@@ -450,12 +484,16 @@ def main() -> int:
         except Exception:  # noqa: BLE001
             log("FEHLER beim Zurückschieben:\n" + traceback.format_exc())
         try:
-            netz_verbinden()
-            time.sleep(5)
-            log(f"Netz: {NETZ_GERAET} {netz_zustand()}")
-            subprocess.run([SYSTEMCTL, "stop", f"{SICHERHEIT_UNIT}.timer"], capture_output=True, timeout=20)  # Sicherheitsnetz wird nicht mehr gebraucht
+            netz_verbinden(5 if args.akku is not None else 20)  # mit --akku: beim Herunterfahren kurze Frist
+            if args.akku is None:
+                time.sleep(5)
+                log(f"Netz: {NETZ_GERAET} {netz_zustand()}")
         except Exception:  # noqa: BLE001
             log("FEHLER beim Netz-Verbinden:\n" + traceback.format_exc())
+        try:
+            subprocess.run([SYSTEMCTL, "stop", f"{SICHERHEIT_UNIT}.timer"], capture_output=True, timeout=10)  # Sicherheitsnetz wird nicht mehr gebraucht
+        except Exception:  # noqa: BLE001
+            log("FEHLER beim Stoppen des Timers:\n" + traceback.format_exc())
         log("Ende")
     return rc
 
