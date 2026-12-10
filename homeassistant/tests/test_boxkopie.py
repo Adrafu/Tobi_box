@@ -1100,14 +1100,158 @@ async def test_cp2_10_serie_ist_waehrend_des_kopierens_der_kopie_nicht_gesperrt(
     assert not [p for p in (pfad / ".box").iterdir() if "@" in p.name]
 
 
-async def test_cp2_10_veraltet_nach_dem_kopieren_verwirft_und_raeumt(hass, integration, nas, lege_mp3, tmp_path):
-    pfad = nas.serie("Sperre2", "s91", "Sperre2", ["a.mp3"])
+def _haltepunkt(monkeypatch, *, ab: int = 1):
+    """Hält ``shutil.copyfile`` beim ``ab``-ten Aufruf an (Thread-Ereignisse); gibt ``(kopiert, weiter, aufrufe)`` zurück."""
+    import threading
+
+    kopiert, weiter, aufrufe = threading.Event(), threading.Event(), []
+    echt = shutil.copyfile
+
+    def langsam(quelle, ziel, *a, **kw):
+        aufrufe.append(ziel)
+        if len(aufrufe) == ab:
+            kopiert.set()
+            assert weiter.wait(10)
+        return echt(quelle, ziel, *a, **kw)
+
+    monkeypatch.setattr(boxkopie.shutil, "copyfile", langsam)
+    return kopiert, weiter, aufrufe
+
+
+def _zwischen(pfad: Path) -> list[str]:
+    box = pfad / ".box"
+    return [p.name for p in box.iterdir() if "@" in p.name] if box.is_dir() else []
+
+
+async def _bereit(hass, integration, nas, lege_mp3, tmp_path, name, sid, anzahl=2):
+    pfad = nas.serie(name, sid, name, ["a.mp3"])
     lege_mp3(pfad / "a.mp3")
     await integration.medien.pruefen()
-    doc = doc_fuer(pfad, "a.mp3", 2)
+    doc = doc_fuer(pfad, "a.mp3", anzahl)
     lege_arbeit(tmp_path / "arbeit", doc)
-    (pfad / "a.mp3").write_bytes(b"o" * 51)  # das Original hat sich geändert
-    auftrag = boxkopie.BoxAuftrag("s91", "a.mp3", pfad / "a.mp3", 51)
-    erg = await integration.boxkopie._lege_ab(auftrag, boxkopie.BauErgebnis("fertig", None, doc["quelle"], tmp_path / "arbeit", doc))
-    assert erg.zustand == boxkopie.VERALTET
-    assert not (pfad / ".box" / "a.mp3").exists() and not [p for p in (pfad / ".box").glob("*@*")]
+    auftrag = boxkopie.BoxAuftrag(sid, "a.mp3", pfad / "a.mp3", (pfad / "a.mp3").stat().st_size)
+    erg = boxkopie.BauErgebnis("fertig", None, doc["quelle"], tmp_path / "arbeit", doc)
+    return pfad, doc, auftrag, erg
+
+
+async def test_cp2_10_veraltet_nach_dem_kopieren_verwirft_und_raeumt(hass, integration, nas, lege_mp3, tmp_path, monkeypatch):
+    pfad, doc, auftrag, erg = await _bereit(hass, integration, nas, lege_mp3, tmp_path, "Sperre2", "s91")
+    kopiert, weiter, _ = _haltepunkt(monkeypatch)
+    aufgabe = hass.async_create_task(integration.boxkopie._lege_ab(auftrag, erg))
+    assert await hass.async_add_executor_job(kopiert.wait, 10)
+    assert (pfad / ".box").is_dir() and _zwischen(pfad), "der Zwischenordner existiert, die erste Prüfung ist bestanden"
+    (pfad / "a.mp3").write_bytes(b"o" * 51)  # das Original ändert sich erst jetzt: die zweite Prüfung (``veroeffentliche``) greift
+    weiter.set()
+    assert (await aufgabe).zustand == boxkopie.VERALTET
+    assert (pfad / ".box").is_dir()
+    assert not (pfad / ".box" / "a.mp3").exists() and _zwischen(pfad) == []
+    assert not integration.boxkopie._zwischen
+
+
+async def test_cp10_1_aufraeumen_im_scandir_loescht_den_entstehenden_zwischenordner_nicht(hass, integration, nas, lege_mp3, tmp_path, monkeypatch):
+    import threading
+
+    pfad, doc, auftrag, erg = await _bereit(hass, integration, nas, lege_mp3, tmp_path, "Fenster", "s92")
+    (pfad / ".box").mkdir()
+    dienst = integration.boxkopie
+    kopiert, weiter, _ = _haltepunkt(monkeypatch)
+    im_scandir, los = threading.Event(), threading.Event()
+    echt = os.scandir
+    einmal = []
+
+    def scandir(p="."):
+        if str(p).endswith(".box") and not einmal:
+            einmal.append(1)
+            im_scandir.set()
+            assert los.wait(10)
+        return echt(p)
+
+    monkeypatch.setattr(boxkopie.os, "scandir", scandir)
+    aufraeumen = hass.async_create_task(dienst._raeume_auf())  # Prüfung der Sperre ist bestanden, der Executor steht vor dem ``scandir``
+    assert await hass.async_add_executor_job(im_scandir.wait, 10)
+    aufgabe = hass.async_create_task(dienst._lege_ab(auftrag, erg))
+    assert await hass.async_add_executor_job(kopiert.wait, 10)
+    los.set()
+    await aufraeumen
+    assert _zwischen(pfad), "der Zwischenordner im Entstehen bleibt"
+    weiter.set()
+    assert (await aufgabe).zustand == "fertig"
+    assert boxkopie.lese_kopie(pfad, "a.mp3") == doc
+
+
+async def test_cp10_2_verwerfen_waehrend_des_kopierens_hoert_auf_und_laesst_keinen_rest(hass, integration, nas, lege_mp3, tmp_path, monkeypatch):
+    pfad, doc, auftrag, erg = await _bereit(hass, integration, nas, lege_mp3, tmp_path, "Verwirf", "s93", anzahl=3)
+    dienst = integration.boxkopie
+    kopiert, weiter, aufrufe = _haltepunkt(monkeypatch)
+    aufgabe = hass.async_create_task(dienst._lege_ab(auftrag, erg))
+    assert await hass.async_add_executor_job(kopiert.wait, 10)
+    dienst._halter["bau"] = dienst._halter["verwerfen"] = auftrag.schluessel  # ``folge_weg`` oder ``serie_weg``
+    weiter.set()
+    assert (await aufgabe).zustand == boxkopie.VERWORFEN
+    assert len(aufrufe) == 1, "nach dem Stopp wird kein weiteres Stück kopiert"
+    assert _zwischen(pfad) == [] and not (pfad / ".box" / "a.mp3").exists()
+    dienst._halter["verwerfen"] = None
+
+
+async def test_cp10_2_serie_waehrend_des_kopierens_umbenannt_ist_verworfen_kein_fehler(hass, integration, nas, lege_mp3, tmp_path, monkeypatch):
+    pfad, doc, auftrag, erg = await _bereit(hass, integration, nas, lege_mp3, tmp_path, "Papierkorb", "s94")
+    kopiert, weiter, _ = _haltepunkt(monkeypatch)
+    aufgabe = hass.async_create_task(integration.boxkopie._lege_ab(auftrag, erg))
+    assert await hass.async_add_executor_job(kopiert.wait, 10)
+    os.rename(pfad, pfad.parent / "weg-im-papierkorb")  # der Serien-Ordner wandert weg, die Serie ist noch in ``medien.serien``
+    weiter.set()
+    assert (await aufgabe).zustand == boxkopie.VERWORFEN
+
+
+async def test_cp10_3_abbruch_der_integration_raeumt_den_zwischenordner_auch_nach_der_aufgabe(hass, integration, nas, lege_mp3, tmp_path, monkeypatch):
+    pfad, doc, auftrag, erg = await _bereit(hass, integration, nas, lege_mp3, tmp_path, "Abbruch", "s95", anzahl=3)
+    dienst = integration.boxkopie
+    kopiert, weiter, aufrufe = _haltepunkt(monkeypatch)
+    aufgabe = hass.async_create_task(dienst._lege_ab(auftrag, erg))
+    assert await hass.async_add_executor_job(kopiert.wait, 10)
+    dienst.abbrechen()  # Reload oder Stopp: ``abgebrochen`` und die Aufgabe weg, der Thread kopiert noch
+    aufgabe.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await aufgabe
+    weiter.set()
+    await warte_auf(hass, lambda: _zwischen(pfad) == [], block=False)
+    assert len(aufrufe) == 1
+
+
+def test_cp10_4_zweites_umbenennen_scheitert_der_alte_stand_kommt_zurueck(tmp_path, monkeypatch):
+    serie = tmp_path / "Serie"
+    serie.mkdir()
+    (serie / "a.mp3").write_bytes(b"o" * 50)
+    doc = doc_fuer(serie, "a.mp3")
+    lege_arbeit(tmp_path / "arbeit", doc)
+    assert boxkopie.lege_ab(serie, "a.mp3", tmp_path / "arbeit", doc) is None
+    vorher = boxkopie.lese_kopie(serie, "a.mp3")
+    assert vorher == doc
+    neu = boxkopie.kopiere_vor(serie, "a.mp3", tmp_path / "arbeit", doc)
+    assert isinstance(neu, Path)
+    echt = os.rename
+    aufrufe = []
+
+    def rename(a, b, *x, **kw):
+        aufrufe.append(1)
+        if len(aufrufe) == 2:
+            raise OSError(5, "Fehler")
+        return echt(a, b, *x, **kw)
+
+    monkeypatch.setattr(boxkopie.os, "rename", rename)
+    with pytest.raises(OSError):
+        boxkopie.veroeffentliche(serie, "a.mp3", neu, doc)
+    monkeypatch.undo()
+    assert boxkopie.lese_kopie(serie, "a.mp3") == doc, "die alte Kopie liegt wieder an ihrem Platz"
+    assert not [p for p in (serie / ".box").iterdir() if "@alt" in p.name]
+
+
+async def test_cp10_6_rest_wird_nach_dem_ablegen_wieder_aufgeraeumt(hass, integration, nas, lege_mp3, tmp_path):
+    pfad, doc, auftrag, erg = await _bereit(hass, integration, nas, lege_mp3, tmp_path, "Rest", "s96")
+    dienst = integration.boxkopie
+    assert (await dienst._lege_ab(auftrag, erg)).zustand == "fertig"
+    (pfad / ".box" / "a.mp3@deadbeef").mkdir()
+    await dienst._raeume_auf()
+    assert _zwischen(pfad) == [], "``_ablegend`` und die Menge der Zwischenordner sind wieder leer: das Aufräumen greift"
+    assert boxkopie.lese_kopie(pfad, "a.mp3") == doc
+

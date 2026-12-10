@@ -687,12 +687,21 @@ def baue_kopie(
         return erg
 
 
-def kopiere_vor(serie_pfad: Path, folge: str, arbeit: Path, doc: dict[str, Any]) -> Path | str:
+def kopiere_vor(
+    serie_pfad: Path,
+    folge: str,
+    arbeit: Path,
+    doc: dict[str, Any],
+    zwischen: str | None = None,
+    stop: Callable[[], str | None] | None = None,
+) -> Path | str:
     """Synchron (Executor, **ohne Serien-Sperre**; CP2-10, 4.2 Schritt 6 Teil 1): prüft Serien-Ordner und Original, legt ``.box/`` an (ohne ``parents``: ein fehlender
     Serien-Ordner wird kein Geister-Ordner), kopiert die Stücke nach ``.box/<folge>@<kennung>/`` und schreibt ``stuecke.json`` als **letzte** Datei. Der Ordner ist der
     Zwischenordner (``<folge>@…``: die Box liest ihn nie, das Aufräumen lässt ihn nur während des Ablegens in Ruhe). Rückgabe: dieser Pfad, sonst ``VERWORFEN`` (Serie oder
-    Original weg) oder ``VERALTET`` (das Original hat sich geändert; bei einer Ordner-Folge zählt jeder geänderte, neue oder fehlende Track). Wirft ``OSError``; ein
-    halber Zwischenordner wird vorher gelöscht."""
+    Original weg) oder ``VERALTET`` (das Original hat sich geändert; bei einer Ordner-Folge zählt jeder geänderte, neue oder fehlende Track). ``zwischen``: der Name des
+    Zwischenordners (``<folge>@<hex>``), den der Aufrufer schon vor dem Anlegen vor dem Aufräumen schützt (CR10-1). ``stop``: gibt vor jedem Stück ein Ergebnis zurück
+    (``WEG``, ``VERWORFEN``), dann hört das Kopieren auf (CR10-2, CR10-3); ein ``OSError`` bei gesetztem Stopp (Serien-Ordner inzwischen verschoben) zählt als Stopp.
+    Wirft ``OSError``; der Zwischenordner wird in jedem Fall vorher gelöscht."""
     if not serie_pfad.is_dir():
         return VERWORFEN
     fassung = lese_fassung(serie_pfad / folge)
@@ -702,17 +711,25 @@ def kopiere_vor(serie_pfad: Path, folge: str, arbeit: Path, doc: dict[str, Any])
         return VERALTET
     box = serie_pfad / BOXKOPIE_ORDNER
     box.mkdir(exist_ok=True)  # nur ``.box`` selbst, nie ``parents=True``
-    neu = box / f"{folge}@{secrets.token_hex(4)}"
+    neu = box / (zwischen or f"{folge}@{secrets.token_hex(4)}")
     neu.mkdir()
     try:
         for s in doc["stuecke"]:
+            if stop is not None and (grund := stop()):
+                shutil.rmtree(neu, ignore_errors=True)
+                return grund
             ziel = neu / s["datei"]
             shutil.copyfile(arbeit / s["datei"], ziel)
             if ziel.stat().st_size != s["bytes"]:
                 raise OSError(errno.EIO, "Stück nicht vollständig kopiert", str(ziel))
+        if stop is not None and (grund := stop()):
+            shutil.rmtree(neu, ignore_errors=True)
+            return grund
         dateien.schreibe_json_atomar(neu / BOXKOPIE_BESCHREIBUNG, doc)  # als letzte Datei
-    except BaseException:
+    except BaseException as err:
         shutil.rmtree(neu, ignore_errors=True)
+        if isinstance(err, OSError) and stop is not None and (grund := stop()):
+            return grund
         raise
     return neu
 
@@ -734,7 +751,13 @@ def veroeffentliche(serie_pfad: Path, folge: str, neu: Path, doc: dict[str, Any]
     if os.path.lexists(ziel_ordner):
         alt = box / f"{folge}@alt{secrets.token_hex(4)}"
         os.rename(ziel_ordner, alt)
-    os.rename(neu, ziel_ordner)
+    try:
+        os.rename(neu, ziel_ordner)
+    except OSError:
+        if alt is not None:
+            with contextlib.suppress(OSError):
+                os.rename(alt, ziel_ordner)  # der alte Stand kommt zurück (CR10-4)
+        raise
     if alt is not None:
         shutil.rmtree(alt, ignore_errors=True)
     return None
@@ -787,10 +810,10 @@ def loesche_kopie(pfad: Path) -> int:
     return dateien.loesche_baum(pfad)
 
 
-def raeume_serie_auf(serie_pfad: Path, folgen: set[str]) -> int:
+def raeume_serie_auf(serie_pfad: Path, folgen: set[str], geschuetzt: Callable[[str], bool] | None = None) -> int:
     """Waisen (``.box/<name>/`` ohne Folge gleichen Namens in ``serie.folgen``) und Reste (``<folge>@<8 Hex>``, ``<folge>@alt<8 Hex>``) löschen. Synchron (Executor);
     nur nach gelungener Prüfung der Freigabe. Ein Eintrag, dessen Name genau eine bestehende Folge ist, bleibt **immer**, auch mit ``@`` im Namen (CH-1); Reste sind nie
-    Folgennamen. Ob ``stuecke.json`` gültig ist, prüft hier niemand: eine kaputte Kopie einer bestehenden Folge behandelt ``_pruefe_serie`` (``erzwingen``)."""
+    Folgennamen. ``geschuetzt(name)``: Zwischenordner im Entstehen (``_lege_ab`` trägt den Namen **vor** dem Anlegen ein; sie werden erst beim Löschen geprüft, CR10-1). Ob ``stuecke.json`` gültig ist, prüft hier niemand: eine kaputte Kopie einer bestehenden Folge behandelt ``_pruefe_serie`` (``erzwingen``)."""
     box = serie_pfad / BOXKOPIE_ORDNER
     try:
         eintraege = list(os.scandir(box))
@@ -798,7 +821,7 @@ def raeume_serie_auf(serie_pfad: Path, folgen: set[str]) -> int:
         return 0
     n = 0
     for e in eintraege:
-        if e.name not in folgen:  # Reste ``<folge>@…`` sind keine Folgennamen, eine Folge ``A@B.mp3`` bleibt (CH-1)
+        if e.name not in folgen and not (geschuetzt is not None and geschuetzt(e.name)):  # Reste ``<folge>@…`` sind keine Folgennamen, eine Folge ``A@B.mp3`` bleibt (CH-1)
             with contextlib.suppress(OSError):
                 if e.is_dir(follow_symlinks=False):
                     shutil.rmtree(e.path)
@@ -872,7 +895,7 @@ class BoxkopieDienst:
         self._hintergrund: set[asyncio.Task] = set()
         #: wann ``lege_ab`` zuletzt eine Kopie abgelegt hat (``time.monotonic``): ein älterer Löschauftrag trifft dann nicht mehr die alte Kopie und tut nichts (CH-5)
         self._abgelegt: dict[tuple[str, str], float] = {}
-        self._ablegend: dict[str, int] = {}  # Serien, in die gerade ein Zwischenordner kopiert wird (CP2-10): das Aufräumen lässt sie aus
+        self._zwischen: set[tuple[str, str]] = set()  # (Serie, Name) der Zwischenordner im Entstehen (CP2-10, CR10-1): das Aufräumen löscht sie nie
         #: wie oft hintereinander das Original während des Baus ersetzt wurde (CH-10)
         self._veraltet: dict[tuple[str, str], int] = {}
         #: das Aufräumen der Waisen ist in diesem Start gelaufen oder geplant (CH-8)
@@ -1370,10 +1393,10 @@ class BoxkopieDienst:
         if self._laeuft is None:
             await hub.hass.async_add_executor_job(lambda: shutil.rmtree(self.tmp_wurzel, ignore_errors=True))
         for sid, info in list(hub.medien.serien.items()):
-            async with hub.medien.sperren(sid):  # ``_lege_ab`` hält dieselbe Sperre beim Umbenennen und trägt das Kopieren in ``_ablegend`` ein: ein ``@``-Ordner im Entstehen wird nie gelöscht
-                if sid in self._ablegend:
-                    continue
-                n = await hub.hass.async_add_executor_job(raeume_serie_auf, hub.medien.pfad_serie(info.ordner), set(info.serie.folgen))
+            async with hub.medien.sperren(sid):  # ``_lege_ab`` trägt den Namen des Zwischenordners vor dem Anlegen in ``_zwischen`` ein, ``raeume_serie_auf`` prüft ihn erst beim Löschen
+                n = await hub.hass.async_add_executor_job(
+                    raeume_serie_auf, hub.medien.pfad_serie(info.ordner), set(info.serie.folgen), lambda name, sid=sid: (sid, name) in self._zwischen
+                )
             if n:
                 _LOGGER.info("Box-Kopien aufgeräumt (%s): %s Reste", info.ordner, n)
 
@@ -1480,18 +1503,28 @@ class BoxkopieDienst:
         assert erg.arbeit is not None and erg.doc is not None
         sid = auftrag.serie_id
         neu: Path | None = None
-        self._ablegend[sid] = self._ablegend.get(sid, 0) + 1  # ``_raeume_auf`` lässt den Zwischenordner dieser Serie in Ruhe
+        name = f"{auftrag.folge}@{secrets.token_hex(4)}"
+        self._zwischen.add((sid, name))  # vor dem Anlegen: ``_raeume_auf`` lässt den Zwischenordner in Ruhe
+        halter = self._halter
+
+        def stopp() -> str | None:
+            gestoppt = _stop(halter)
+            return gestoppt.zustand if gestoppt else None
+
         try:
             info = hub.medien.serien.get(sid)
             if info is None or auftrag.folge not in info.serie.folgen:
                 return BauErgebnis(VERWORFEN)
+            serie_pfad = hub.medien.pfad_serie(info.ordner)
+            neu = serie_pfad / BOXKOPIE_ORDNER / name
             try:
-                vor = await hub.hass.async_add_executor_job(kopiere_vor, hub.medien.pfad_serie(info.ordner), auftrag.folge, erg.arbeit, erg.doc)
+                vor = await hub.hass.async_add_executor_job(kopiere_vor, serie_pfad, auftrag.folge, erg.arbeit, erg.doc, name, stopp)
             except OSError as err:
+                if not await hub.hass.async_add_executor_job(serie_pfad.is_dir):
+                    return BauErgebnis(VERWORFEN)  # der Serien-Ordner ist während des Kopierens weg (gelöscht, zusammengeführt)
                 return await self._ablege_fehler(err, erg)
             if isinstance(vor, str):
                 return BauErgebnis(vor)
-            neu = vor
             async with hub.medien.sperren(sid):
                 info = hub.medien.serien.get(sid)
                 if info is None or auftrag.folge not in info.serie.folgen:
@@ -1504,9 +1537,7 @@ class BoxkopieDienst:
                     return await self._ablege_fehler(err, erg)
             return erg if ausgang is None else BauErgebnis(ausgang)  # ``VERALTET`` oder ``VERWORFEN``
         finally:
-            self._ablegend[sid] -= 1
-            if not self._ablegend[sid]:
-                del self._ablegend[sid]
+            self._zwischen.discard((sid, name))
             weg = [erg.arbeit] + ([neu] if neu is not None else [])
             await hub.hass.async_add_executor_job(lambda: [shutil.rmtree(p, ignore_errors=True) for p in weg])
 
