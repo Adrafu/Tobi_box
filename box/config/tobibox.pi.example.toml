@@ -28,6 +28,15 @@ max = 40
 start = 20
 kopfhoerer = 30
 
+[led]
+# APA102-Ring. "sim": nichts an Hardware (Vorgabe, die Box läuft auch ohne Ring). "spi": Hardware-SPI0 (/dev/spidev0.0, GPIO 10 = MOSI = Daten,
+# GPIO 11 = SCLK = Takt, über den Pegelwandler SN74AHCT125N auf 5 V). Voraussetzung am Pi: SPI eingeschaltet (raspi-config nonint do_spi 0),
+# Paket spidev in der Python-Umgebung (pip install "tobibox[pi]"), Benutzer tobibox in der Gruppe spi. Fehlt davon etwas, steht eine
+# Warnung im Journal und die Box läuft ohne Ring weiter.
+treiber = "sim"
+# spi_takt_hz = 1000000               # 100000 bis 8000000; ein Rahmen (40 LEDs) braucht bei 1 MHz etwa 1,4 ms
+# spi_geraet = "/dev/spidev0.0"
+
 [protokoll]
 ziel = "stdout"                        # Pi: nach journald (journalctl -u tobiboxd); dauerhaft durch journald-tobibox.conf
 ebene = "INFO"
@@ -47,6 +56,11 @@ abschalt_kommando = ["sudo", "-n", "/usr/bin/systemctl", "poweroff"]
 # ladeschutz = true                   # Ladeschutz des PiSugar nach dem Soll von HA halten (Akku bis etwa 80 %); false = Notbremse: das Register wird nicht angerührt
 # tiefstand_prozent = 5
 # warnung_prozent = 10
+# HW5: Bei jedem Start prüft der Dienst diese PiSugar-Einstellungen und setzt sie, wenn sie abweichen (sie fallen nach einem Reset auf den
+# Werkswert zurück): Anti-Mistouch aus (ein kurzer Druck schaltet ein), Einschalten bei Strom an, Taste kurz und lang eingeschaltet.
+# Fehler stehen nur im Journal und halten den Start nie auf. pisugar_einstellungen = false: nichts anrühren (Notbremse).
+# pisugar_einstellungen = true
+# auto_power_on = true                # Einschalten bei Strom am Eingang (Plan 3.18, R8); false: der PiSugar startet nicht von selbst
 
 # --- Alles ab hier kommt erst in späteren Stufen. Ohne diese Abschnitte läuft der Dienst ohne Sync, ohne HA und ohne WLAN-Klassen. ---
 

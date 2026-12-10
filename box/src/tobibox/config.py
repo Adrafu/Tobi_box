@@ -253,6 +253,10 @@ class StromKonfig:
     #: Ladeschutz des PiSugar nach dem Soll von HA halten (Design ``akku-ladeschutz.md`` 4.1). ``False`` ist die Notbremse: ``power``
     #: rührt das Register nicht an, das Ist bleibt ``null``, „lädt“ wird trotzdem geschätzt.
     ladeschutz: bool = True
+    #: HW5: PiSugar-Einstellungen (Anti-Mistouch aus, Einschalten bei Strom, Taste) bei jedem Start prüfen und setzen. ``False``: nicht anrühren.
+    pisugar_einstellungen: bool = True
+    #: HW5: Soll von „Einschalten bei Strom“ des PiSugar (Plan 3.18 R8: an)
+    auto_power_on: bool = True
 
     @property
     def simulation(self) -> bool:
@@ -263,7 +267,7 @@ _MQTT_SCHLUESSEL = {"box_id", "host", "port", "benutzer", "passwort", "passwort_
 _NETZ_SCHLUESSEL = {"quelle", "heim_ssid", "hotspot_ssid", "nas_host", "nas_port", "intervall_s"}
 _STROM_SCHLUESSEL = {
     "quelle", "pisugar_host", "pisugar_port", "tiefstand_prozent", "warnung_prozent", "intervall_s", "abschalt_kommando",
-    "taste_pisugar", "leerlauf_abschalten", "ladeschutz",
+    "taste_pisugar", "leerlauf_abschalten", "ladeschutz", "pisugar_einstellungen", "auto_power_on",
     "taste_befehl", "taste_intervall_s",  # veraltet (bis 01.12.): angenommen und ignoriert, siehe ``_pruefe_strom``
 }
 _STROM_VERALTET = ("taste_befehl", "taste_intervall_s")
@@ -386,6 +390,12 @@ def _pruefe_strom(roh: dict[str, Any]) -> StromKonfig | None:
     ladeschutz = a.get("ladeschutz", True)
     if not isinstance(ladeschutz, bool):
         raise KonfigFehler("[strom] ladeschutz muss true oder false sein")
+    pisugar_einstellungen = a.get("pisugar_einstellungen", True)
+    if not isinstance(pisugar_einstellungen, bool):
+        raise KonfigFehler("[strom] pisugar_einstellungen muss true oder false sein")
+    auto_power_on = a.get("auto_power_on", True)
+    if not isinstance(auto_power_on, bool):
+        raise KonfigFehler("[strom] auto_power_on muss true oder false sein")
     return StromKonfig(
         quelle=quelle or "sim",
         pisugar_host=host,
@@ -397,6 +407,8 @@ def _pruefe_strom(roh: dict[str, Any]) -> StromKonfig | None:
         taste_pisugar=taste_pisugar,
         leerlauf_abschalten=leerlauf_abschalten,
         ladeschutz=ladeschutz,
+        pisugar_einstellungen=pisugar_einstellungen,
+        auto_power_on=auto_power_on,
     )
 # --- Ende [mqtt], [netz], [strom] ----------------------------------------------------------------------
 
@@ -438,6 +450,33 @@ class TastenKonfig:
     @property
     def simulation(self) -> bool:
         return self.quelle == "sim"
+
+
+LED_TREIBER = ("sim", "spi")
+_SPI_GERAET_MUSTER = re.compile(r"^/dev/spidev\d+\.\d+$")
+
+
+@dataclass(frozen=True, slots=True)
+class LedKonfig:
+    """``[led]``: Ausgabe des Rings. ``sim``: nichts an Hardware (Mac, Test); ``spi``: APA102 über Hardware-SPI0 (GPIO 10 MOSI, GPIO 11 SCLK)."""
+
+    treiber: str = "sim"
+    spi_geraet: str = "/dev/spidev0.0"
+    spi_takt_hz: int = 1_000_000
+
+
+_LED_SCHLUESSEL = {"treiber", "spi_geraet", "spi_takt_hz"}
+
+
+def _pruefe_led(roh: dict[str, Any]) -> LedKonfig:
+    a = _abschnitt(roh, "led")
+    treiber = _text(a, "led", "treiber", "sim")
+    if treiber not in LED_TREIBER:
+        raise KonfigFehler(f"[led] treiber muss {' oder '.join(repr(t) for t in LED_TREIBER)} sein")
+    geraet = _text(a, "led", "spi_geraet", "/dev/spidev0.0")
+    if geraet is None or not _SPI_GERAET_MUSTER.match(geraet):
+        raise KonfigFehler("[led] spi_geraet muss ein Gerät der Form /dev/spidevB.C sein")
+    return LedKonfig(treiber, geraet, _ganz(a, "led", "spi_takt_hz", 1_000_000, 100_000, 8_000_000))
 
 
 _KOPFHOERER_SCHLUESSEL = {"quelle", "gpio_pin", "aktiv_niedrig", "intervall_s"}
@@ -530,6 +569,7 @@ class BoxKonfig:
     strom: StromKonfig | None = None  # [strom]; None: keine Strom-Schnittstelle
     kopfhoerer: KopfhoererKonfig = field(default_factory=KopfhoererKonfig)  # [kopfhoerer]; Vorgabe sim
     tasten: TastenKonfig = field(default_factory=TastenKonfig)  # [tasten]; Vorgabe sim
+    led: LedKonfig = field(default_factory=LedKonfig)  # [led]; Vorgabe sim
     uhr: UhrKonfig = field(default_factory=UhrKonfig)  # [uhr]; Vorgabe: Linux braucht NTP, der Mac nicht
     sim: SimKonfig = field(default_factory=SimKonfig)  # [sim]; Vorgabe: nur Eingänge mit Quelle ``sim``
 
@@ -552,6 +592,7 @@ _BEKANNT = {
     "strom": _STROM_SCHLUESSEL,
     "kopfhoerer": _KOPFHOERER_SCHLUESSEL,
     "tasten": _TASTEN_SCHLUESSEL,
+    "led": _LED_SCHLUESSEL,
     "sim": {"erlauben"},
     "uhr": {"ntp_pflicht"},
 }
@@ -685,6 +726,7 @@ def pruefe(roh: dict[str, Any], basis: Path | None = None) -> BoxKonfig:
         strom=_pruefe_strom(roh),
         kopfhoerer=kopfhoerer,
         tasten=tasten,
+        led=_pruefe_led(roh),
         uhr=UhrKonfig(ntp_pflicht),
         sim=SimKonfig(erlauben),
     )

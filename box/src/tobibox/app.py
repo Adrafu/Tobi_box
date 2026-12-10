@@ -75,6 +75,7 @@ from .gehoert_puffer import GehoertPuffer
 from .ha import Ha
 from .headphones import Buchse, GpioKopfhoerer, SimKopfhoerer
 from .led import DECKEL_PROZENT, LedLogik
+from .led_treiber import RingAusgabe, schreiber_aus_konfig
 from .net import Netz, SimSsid, TimedatectlNtp, Zeitquelle
 from .player import Player
 from .ladeschutz import DATEI as LADESCHUTZ_DATEI
@@ -408,6 +409,7 @@ class App:
         k = self.konfig
         self._loop: asyncio.AbstractEventLoop | None = None
         self.led = LedLogik()
+        self.ring_ausgabe = RingAusgabe(schreiber_aus_konfig(k.led))  # APA102 am Pi (``[led] treiber``)
         self._ring_zustand: str | None = None
         self._ring_text = ""
         self._ring_ausgabe = ring_ausgabe if ring_ausgabe is not None else (_terminal_zeile if sys.stderr.isatty() else None)
@@ -1562,6 +1564,7 @@ class App:
         """Ein Schritt: Ring rechnen; bei Wechsel des Zustands ins Protokoll, bei geänderter Zeile ins Terminal."""
         self._led_ausblenden()
         r = self.led.ring(self.uhr.jetzt().mono)
+        self.ring_ausgabe.zeige(r)
         if r.zustand != self._ring_zustand:
             self._ring_zustand = r.zustand
             eventlog.logge("led", "INFO", "ring", r.zustand, daten={"helligkeit": round(r.helligkeit, 1)})
@@ -1869,6 +1872,7 @@ class App:
         await self._warte(self.toene.stop(), "toene")
         await self._warte(self.sim.stop(), "sim")
         await self._warte(self.leser.stop(), "leser")
+        self.ring_ausgabe.schliesse()  # dunkles Bild, SPI zu (die LED-Aufgabe ist oben beendet)
         if self.gpio_tasten is not None:
             with contextlib.suppress(Exception):
                 self.gpio_tasten.stop()

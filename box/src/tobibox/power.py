@@ -22,7 +22,7 @@ import asyncio
 import inspect
 import re
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import datetime, timezone
 from typing import Any, Literal, Protocol
 
@@ -47,6 +47,12 @@ TIEFSTAND_WIEDERHOLEN_S = 60.0
 #: 30 s, 2 min, danach alle 10 min (der letzte Wert wiederholt sich).
 LADESCHUTZ_RUECKZUG_S: tuple[float, ...] = (10.0, 30.0, 120.0, 600.0)
 LADESCHUTZ_PASST_MESSUNGEN = 3  # so viele Messungen in Folge muss das Ist zum Soll passen, bevor der Rückzug zurückgesetzt wird
+
+#: HW5 (Entscheidung 11.11., ``docs/egm/hardware-pruefung/resolve.md``): Diese PiSugar-Einstellungen fallen nach einem Reset auf den Werkswert zurück,
+#: deshalb prüft ``Power`` sie bei jedem Start und setzt sie bei Abweichung. Anti-Mistouch aus (ein kurzer Druck schaltet ein), Einschalten bei Strom
+#: an (Plan 3.18 R8; ``[strom] auto_power_on`` ändert das), Taste kurz und lang eingeschaltet (Hauptknopf, ``taste_lauf``).
+PISUGAR_SOLL: dict[str, bool] = {"anti_mistouch": False, "auto_power_on": True, "taste_kurz": True, "taste_lang": True}
+EINSTELLUNG_VERSUCHE_MAX = 10  # je Messung (10 s) einmal, Start eingeschlossen; ``pisugar-server`` lauscht beim Dienststart vielleicht noch nicht
 
 
 # --------------------------------------------------------------------------
@@ -81,6 +87,12 @@ class SimStrom:
         self._ladeschutz: bool | None = False
         self.ladeschutz_gesetzt: list[bool] = []  # die Werte, die ``power`` gesetzt hat (Tests)
         self.ladeschutz_fehler = False  # Test: der „Server“ antwortet nicht
+        # HW5: Werkszustand des PiSugar; ``None`` = Antwort nicht lesbar
+        self.einstellungen: dict[str, bool | None] = {"anti_mistouch": True, "auto_power_on": False, "taste_kurz": False, "taste_lang": False}
+        self.einstellungen_gesetzt: list[tuple[str, bool]] = []
+        self.einstellung_fehler = False  # Test: der „Server“ antwortet nicht
+        self.einstellung_ohne_wirkung = False  # Test: „done“, aber der Wert bleibt
+        self.einstellung_versuche = 0  # gezählte Lesezugriffe
 
     def setze(  # type: ignore[assignment]
         self, *, akku: int | None = ..., lader: bool | None = ..., rtc: datetime | None = ..., ladeschutz: bool | None = ...
@@ -114,6 +126,19 @@ class SimStrom:
             raise PiSugarFehler("pisugar-server nicht erreichbar (Simulation)")
         self.ladeschutz_gesetzt.append(an)
         self._ladeschutz = an
+
+    async def einstellung_lesen(self, name: str) -> bool | None:
+        self.einstellung_versuche += 1
+        if self.einstellung_fehler:
+            raise PiSugarFehler("pisugar-server nicht erreichbar (Simulation)")
+        return self.einstellungen[name]
+
+    async def einstellung_setzen(self, name: str, wert: bool) -> None:
+        if self.einstellung_fehler:
+            raise PiSugarFehler("pisugar-server nicht erreichbar (Simulation)")
+        self.einstellungen_gesetzt.append((name, wert))
+        if not self.einstellung_ohne_wirkung:
+            self.einstellungen[name] = wert
 
     async def herunterfahren(self, grund: str) -> None:
         self.heruntergefahren.append(grund)
@@ -208,6 +233,32 @@ class PiSugarStrom:
         if antwort.lower() != "done":
             raise PiSugarFehler(f"unerwartete Antwort auf '{name}': {antwort[:80]!r}")
 
+    #: HW5: Name -> (Lesebefehl, Antwortname, Setzbefehl, Argument für beide, Schreibweise des Wertes). Befehle nach README ``pisugar-power-manager-rs``;
+    #: am Pi zu prüfen (``docs/betrieb/pisugar-wecker.md``).
+    _EINSTELLUNGEN: dict[str, tuple[str, str, str, str, tuple[str, str]]] = {
+        "anti_mistouch": ("get anti_mistouch", "anti_mistouch", "set_anti_mistouch", "", ("false", "true")),
+        "auto_power_on": ("get auto_power_on", "auto_power_on", "set_auto_power_on", "", ("false", "true")),
+        "taste_kurz": ("get button_enable single", "button_enable", "set_button_enable", "single", ("0", "1")),
+        "taste_lang": ("get button_enable long", "button_enable", "set_button_enable", "long", ("0", "1")),
+    }
+
+    async def einstellung_lesen(self, name: str) -> bool | None:
+        """Ist-Wert einer PiSugar-Einstellung (``PISUGAR_SOLL``); ``None``, wenn die Antwort nicht lesbar ist. ``KeyError`` bei unbekanntem Namen."""
+        lese, antwort_name, *_ = self._EINSTELLUNGEN[name]
+        zeile = await self._frage(lese)
+        try:
+            wert = parse_antwort(zeile, antwort_name)
+        except PiSugarFehler:
+            return None
+        return {"true": True, "1": True, "false": False, "0": False}.get(wert.lower())
+
+    async def einstellung_setzen(self, name: str, wert: bool) -> None:
+        """``set_anti_mistouch false`` -> ``set_anti_mistouch: done``. Alles andere ist ein Fehler."""
+        _, _, setze, arg, (aus, an) = self._EINSTELLUNGEN[name]
+        antwort = parse_antwort(await self._frage(" ".join(p for p in (setze, arg, an if wert else aus) if p)), setze)
+        if antwort.lower() != "done":
+            raise PiSugarFehler(f"unerwartete Antwort auf '{setze}': {antwort[:80]!r}")
+
     async def oeffne_strom(self) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
         """Eine eigene, dauerhaft offene Verbindung (Tastenmeldungen, B2): der Server schickt ``single``/``double``/``long`` von selbst."""
         try:
@@ -258,8 +309,13 @@ class Power:
         ladeschutz: Ladeschutz | None = None,
         ladeschutz_aktiv: bool = True,
         wanduhr: Callable[[], tuple[float, bool]] | None = None,
+        einstellungen: Mapping[str, bool] | None = None,
     ) -> None:
         self.treiber = treiber
+        #: HW5: Soll der PiSugar-Einstellungen (``PISUGAR_SOLL``); ``None``: nichts prüfen
+        self.einstellungen: dict[str, bool] | None = dict(einstellungen) if einstellungen else None
+        self._einst_offen = self.einstellungen is not None  # noch nicht erledigt
+        self._einst_versuche = 0
         self._ausgabe = ausgabe
         self.zeit = zeit
         self.tiefstand_prozent = tiefstand_prozent
@@ -305,10 +361,12 @@ class Power:
             if konfig.simulation
             else PiSugarStrom(konfig.pisugar_host, konfig.pisugar_port, konfig.abschalt_kommando)
         )
+        soll = None if konfig.simulation or not konfig.pisugar_einstellungen else {**PISUGAR_SOLL, "auto_power_on": konfig.auto_power_on}
         return cls(
             treiber, ausgabe, zeit, tiefstand_prozent=konfig.tiefstand_prozent,
             warnung_prozent=konfig.warnung_prozent, intervall_s=konfig.intervall_s,
             taste_pisugar=konfig.taste_pisugar, ladeschutz=ladeschutz, ladeschutz_aktiv=konfig.ladeschutz, wanduhr=wanduhr,
+            einstellungen=soll,
         )
 
     async def _gib(self, e: ev.Ereignis, neu: list[ev.Ereignis]) -> None:
@@ -344,6 +402,8 @@ class Power:
 
     async def pruefe(self) -> list[ev.Ereignis]:
         """Ein Durchgang. Gibt die neuen Ereignisse zurück und sendet sie an ``ausgabe``."""
+        if self._einst_offen:  # HW5: vor der ersten Messung (unabhängig von ihr); wiederholt bis erledigt oder ``EINSTELLUNG_VERSUCHE_MAX``
+            self._einst_offen = not await self.einstellungen_pruefen()
         neu: list[ev.Ereignis] = []
         try:
             lader = await self.treiber.lader()
@@ -365,6 +425,38 @@ class Power:
             await self._gib(ev.AkkuTiefstand(notregel=self._notregel()), neu)
         await self._ladeschutz_pruefen()  # zuletzt, mit eigenem try/except: ein Fehler dort hält keine Meldung oben auf
         return neu
+
+    async def einstellungen_pruefen(self) -> bool:
+        """HW5: Ist-Werte der PiSugar-Einstellungen lesen, bei Abweichung setzen und gegenlesen. ``True``: erledigt (oder nichts zu tun).
+
+        Fehler kommen nur ins Protokoll (WARNING) und halten nie den Start auf. Nach ``EINSTELLUNG_VERSUCHE_MAX`` Versuchen gibt es
+        auf: ``True``, damit nicht ewig wiederholt wird (die Warnung steht dann im Protokoll)."""
+        if not self.einstellungen or not hasattr(self.treiber, "einstellung_lesen"):
+            return True
+        self._einst_versuche += 1
+        fertig = True
+        try:
+            for name, soll in self.einstellungen.items():
+                ist = await self.treiber.einstellung_lesen(name)  # type: ignore[attr-defined]
+                if ist == soll:
+                    continue
+                await self.treiber.einstellung_setzen(name, soll)  # type: ignore[attr-defined]
+                danach = await self.treiber.einstellung_lesen(name)  # type: ignore[attr-defined]
+                daten = {"name": name, "vorher": ist, "soll": soll}
+                if danach is not None and danach != soll:
+                    logge("power", "WARNING", "einstellung", "wirkt_nicht", daten={**daten, "danach": danach})
+                    fertig = False
+                else:
+                    logge("power", "INFO", "einstellung", "gesetzt", daten=daten)
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:  # noqa: BLE001 - nie den Start oder die Messung anhalten
+            logge("power", "WARNING", "einstellung", "fehler", daten={"detail": str(e)[:200]})
+            fertig = False
+        if not fertig and self._einst_versuche >= EINSTELLUNG_VERSUCHE_MAX:
+            logge("power", "WARNING", "einstellung", "aufgegeben", daten={"versuche": self._einst_versuche})
+            return True
+        return fertig
 
     def _notregel(self) -> bool:
         """Gilt die Ladeschutz-Notregel? Dann behandeln Warnung und Tiefstand die Box wie ohne Strom (Design 4.6, H1)."""

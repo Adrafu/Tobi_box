@@ -19,6 +19,8 @@ nur `pisugar-server`. Meldet keine Quelle einen Wert, gilt der Strom nach 60 s a
 `Hauptknopf` lang wieder startet (Messung M9 im Entwurf `docs/egm/ein-aus/design_draft.md`, 10.3). Das Hauptknopf-Verhalten und die Frist haben **keinen** neuen Befehl an den PiSugar zur Folge
 (`set_anti_mistouch` ist nicht nötig).
 
+**Nachtrag HW5 (10.12.):** Überholt durch die Hardware-Prüfung (`docs/egm/hardware-pruefung/resolve.md`, HW5): Der Dienst prüft bei jedem Start Anti-Mistouch (soll: aus), „Einschalten bei Strom“ (`auto_power_on`, soll: an, `[strom] auto_power_on`) und die Taste (`button_enable single` und `long`, soll: an) und setzt sie bei Abweichung (`get anti_mistouch`, `set_anti_mistouch false`, `set_auto_power_on true`, `set_button_enable single 1`, `set_button_enable long 1`). Fehler stehen nur im Journal (`einstellung`). Schalter `[strom] pisugar_einstellungen = false` rührt nichts an. **Am Pi zu prüfen:** Befehlsnamen und Antwortformate, z. B. `echo "get button_enable single" | nc -q 0 127.0.0.1 8423`; danach `journalctl -u tobiboxd | grep einstellung`.
+
 ## 1. Wie die Box mit dem PiSugar spricht
 
 Auf dem Pi läuft der Dienst `pisugar-server`. Das Modul `power.py` fragt ihn
