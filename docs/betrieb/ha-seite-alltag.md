@@ -325,6 +325,10 @@ Ein Tipp auf die Zeile selbst spielt die Folge weiter ab. Nicht jede Folge hat e
 
 Du hast kein „Online suchen“, keine Vorschläge und kein „Zurücknehmen“. Das ist Sache des Administrators. Anleitung dafür: `docs/betrieb/online-suche.md`.
 
+## Unterwegs
+
+Box kommt unterwegs nicht ins Handy-Netz: am iPhone Einstellungen → Persönlicher Hotspot öffnen und offen lassen, bis die Box verbunden ist.
+
 ## Wenn etwas nicht klappt
 
 Dann steht dort ein Satz, was du als Nächstes tun kannst. Hilft das nicht, sag dem Administrator Bescheid.

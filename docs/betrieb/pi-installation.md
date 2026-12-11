@@ -39,7 +39,7 @@ Das Skript darf beliebig oft laufen. Es stellt keine Fragen und überschreibt ni
 
 1. Prüft: root, Debian 12, armhf, Python 3.11.
 2. Installiert Pakete: `mpd`, `alsa-utils`, `python3-venv`, `rsync`, `minisign`, `git`, `ca-certificates`.
-3. Legt den Benutzer `tobibox` an (Gruppen `audio`, `dialout`, `spi`) und die Ordner `/opt/tobibox` (Code, Konfiguration) und
+3. Legt den Benutzer `tobibox` an (Gruppen `audio`, `dialout`, `spi`) und die Ordner `/opt/tobibox` (Stände unter `releases/`, Konfiguration unter `config/`) und
    `/var/lib/tobibox` (Zustand, `medien/`); prüft `noatime`.
 4. Baut einen **Stand** unter `/opt/tobibox/releases/<Name>/` (Python-Umgebung, Töne, `VERSION`) und legt den Verweis `/opt/tobibox/current` darauf; höchstens zwei Stände bleiben. Die alten Ordner `/opt/tobibox/venv` und `/opt/tobibox/app` (frühere Fassung) bleiben liegen und werden nach bestandener Abnahme U4 von Hand gelöscht. In `tobibox.toml` wird einmal `[toene] ordner` auf `/opt/tobibox/current/sounds/sprache` gestellt (Sicherung `tobibox.toml.vor-update`), sonst bleibt die Datei unberührt. Danach laufen Dienst, Frühdienst und `tobibox` aus `current`. Updates per Knopf in HA bauen ebenso einen Stand (`docs/designs/box-update.md`); der volle `install.sh` ist nur noch für Systemänderungen nötig (`deploy/pi/SYSTEM_REV`).
 5. Stellt die Ausgabe ein (`klinke` oder `i2s`) und sucht die ALSA-Karte. Schaltet SPI0 für den LED-Ring ein (`raspi-config nonint do_spi 0`, Neustart nötig); den Ring selbst schaltet erst `treiber = "spi"` in `tobibox.toml` ein (siehe unten).
@@ -214,12 +214,12 @@ MPD per Socket-Aktivierung startet (das ändert, wann Verbindungen angenommen we
 ## Aktualisieren
 
 ```
-cd ~/Tobi_box
-git pull
-sudo deploy/pi/install.sh
+cd ~/Tobi_box && git pull && sudo deploy/pi/install.sh
 ```
 
-Das Skript kopiert den neuen Code und startet den Dienst neu. Für den Download der Python-Pakete braucht es Netz.
+Das Skript baut einen neuen Stand unter `/opt/tobibox/releases/<Name>/` (mit `venv/`, `sounds/` und `VERSION`), legt `/opt/tobibox/current` darauf um und startet den Dienst neu. Der bisherige Stand bleibt als Rückfall liegen. Die Konfiguration unter `/opt/tobibox/config/` und die Daten unter `/var/lib/tobibox/` (Medien, Zustand) bleiben dabei unberührt. Dafür braucht es Netz, für den Download der Python-Pakete.
+
+Nur wenn keine Sync-Phase und kein Hörspiel läuft. Die Ordner `/opt/tobibox/app` und `/opt/tobibox/venv` aus der Zeit vor dem Releases-Aufbau werden nicht mehr benutzt und nicht aktualisiert; sie bleiben liegen, bis sie nach bestandener Abnahme U4 von Hand gelöscht werden. Update per Knopf in Home Assistant und Rückfall von Hand folgen nach U4.
 
 **Reihenfolge (Box-Kopien für lange Hörspiele, 07.12.):** Erst die Box aktualisieren, dann Home Assistant; eine neue Box bekommt vor ihrer Einrichtung in HA die aktuelle Software (`box-kopien.md`, Abschnitte 2 und 3).
 
