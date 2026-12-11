@@ -5,16 +5,12 @@ kanban-plugin: basic
 ## Tobias: entscheiden
 
 - [ ] **B-001** Erste Marke `box-v0.2.0` freigeben, sobald U1 bis U3 gebaut und getestet sind #box #update · S · `docs/designs/box-update.md` 2
-- [ ] **B-002** Auto-Power-On am PiSugar: an (Plan 3.18 R8, so gebaut) oder aus? Umschaltbar über `[strom] auto_power_on` #box #hardware · S · Commit 0131df6; Messung M9
 - [ ] **B-004** Töne: Platzhalter anhören, Liste und Klang festlegen (Melodie `luecke`, Ton `lader`, ggf. eigene Aufnahmen) #box · M · `docs/betrieb/toene-liste.md`, `box-software.md` Offene Fragen
 - [ ] **B-005** Lautheit: sollen künftige Dateien mit fremden Lautheits-Tags neu getaggt werden? #nas · S · `docs/egm/lautheit/design_draft.md` (Offen)
-- [ ] **B-006** Sync über den Hotspot langsam (Tailscale über fernes Relais): direkter Weg per Freigabe am Heim-Router? #nas · S · `docs/egm/auswahl-je-box/abnahme_aw5.md` B2
 - [ ] **B-007** Ein/Aus: PL-Vorschläge E3, E4, E9, E10, E13, E14 bestätigen (Akku am Sockel, Neustart am Sockel, 10-min-Frist, 120-s-Abschaltung, Startziel, Frühton) #firmware #box · S · `docs/egm/ein-aus/resolve.md`
 - [ ] **B-008** Vertragsfragen core-interface Punkte 19, 20, 24 (Speicher-Mindestfrei 500 MB, Position abgerundet, Zurück in den ersten 3 s) – Stand prüfen, sonst bestätigen #box · S · `docs/protocol/core-interface.md` Offene Punkte
-- [ ] **B-009** Lücke im Design: hinter einem fehlenden Track liegt kein vorhandener mehr (Box bleibt bei Lücke L1) – so lassen? #box · S · `box/src/tobibox/session.py` (Kommentar „offen“)
 - [ ] **B-010** Online-Suche: zusätzliche Felder in der Claude-Eingabe (einzeltitel, folgen_gesamt, folgen_gezeigt) in den Vertrag aufnehmen? #ha · S · `stueckliste-und-psp.md` Zeile OS
 - [ ] **B-011** Wartungsmodus (`leerlauf_abschalten`) in HA anzeigen? Bräuchte Vertragsänderung #box #ha · S · `stueckliste-und-psp.md` Zeile Wartungsmodus 01.12.
-- [ ] **B-012** Leser-Rückkanal Box → ESP32 (Poll-Intervall, Neustart) – brauchen wir ihn? #box #firmware · S · `box-software.md` Offene Fragen
 - [ ] **B-013** Taster gefallen nicht: Modell und Farben auswählen #hardware · S · Chat 25.11.; `bestellliste-charge1.md`
 - [ ] **B-014** Kopfhörer-Modell für die Pegelmessung festlegen #hardware · S · `docs/egm/hardware-pruefung/review.md` Frage 10
 - [ ] **B-015** Schreibbudget (höchstens 320 Zeigerschreibungen je Tag): Messmethode festlegen; danach Zähler bauen (B-055) #box · S · `docs/betrieb/pi-probelauf.md` 7.1
@@ -138,6 +134,7 @@ kanban-plugin: basic
 
 ## Ideen
 
+- [ ] **B-012** Leser-Rückkanal Box → ESP32 (Poll-Intervall, Neustart) – geparkt (Tobias 11.12.): erst, wenn sich an der Hardware zeigt, dass der Leser hängen bleibt #box #firmware · S · `box-software.md` Offene Fragen
 - [ ] **B-120** WLAN hinzufügen nur mit Handy und Box (eigenes Einrichtungs-WLAN nach Tastenfolge oder über den Handy-Hotspot; Bedienung ohne Bildschirm, Schutz, Passwörter nur auf der Box) #idee · L · Tobias 10.12.
 - [ ] **B-121** Box meldet Temperatur an HA und schiebt den Sync bei Hitze auf #idee · M · Chat 02.12.
 - [ ] **B-122** Playlists (Stufe C) #idee #ha · L · `ha-oberflaeche.md` 13
@@ -155,6 +152,9 @@ kanban-plugin: basic
 
 ## Erledigt (seit 10.12.)
 
+- [x] **B-002** Auto-Power-On am PiSugar: **an** lassen, wie gebaut (Tobias 11.12.)
+- [x] **B-006** Sync über den Hotspot: **lassen**, keine Router-Freigabe; Testtag 11.12. schnell (132 MB in gut 3 min) (Tobias 11.12.)
+- [x] **B-009** Lücke ohne Netz, kein vorhandener Track mehr dahinter: **so lassen**, Box bleibt still an der Lücke und spielt mit Netz weiter (Tobias 11.12.)
 - [x] **B-003** P4-B2 Sync-Abbruch beim Auflegen: entschieden **lassen** (Tobias 11.12.; T2: Abbruch 0,4 s, Start 4,3 s) · `testtag_11-12.md`
 - [x] **B-040** Testtag: T0 Stand 511b192 (11.12.) · `testtag_11-12.md`
 - [x] **B-041** Testtag: T1 bestanden, 1,2 s (11.12.) · `testtag_11-12.md`
