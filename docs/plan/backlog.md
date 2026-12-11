@@ -7,7 +7,6 @@ kanban-plugin: basic
 - [ ] **B-001** Erste Marke `box-v0.2.0` freigeben, sobald U1 bis U3 gebaut und getestet sind #box #update · S · `docs/designs/box-update.md` 2
 - [ ] **B-004** Töne: Platzhalter anhören, Liste und Klang festlegen (Melodie `luecke`, Ton `lader`, ggf. eigene Aufnahmen) #box · M · `docs/betrieb/toene-liste.md`, `box-software.md` Offene Fragen
 - [ ] **B-007** Ein/Aus: PL-Vorschläge E3, E4, E9, E10, E13, E14 bestätigen (Akku am Sockel, Neustart am Sockel, 10-min-Frist, 120-s-Abschaltung, Startziel, Frühton) #firmware #box · S · `docs/egm/ein-aus/resolve.md`
-- [ ] **B-008** Vertragsfragen core-interface Punkte 19, 20, 24 (Speicher-Mindestfrei 500 MB, Position abgerundet, Zurück in den ersten 3 s) – Stand prüfen, sonst bestätigen #box · S · `docs/protocol/core-interface.md` Offene Punkte
 - [ ] **B-010** Online-Suche: zusätzliche Felder in der Claude-Eingabe (einzeltitel, folgen_gesamt, folgen_gezeigt) in den Vertrag aufnehmen? #ha · S · `stueckliste-und-psp.md` Zeile OS
 - [ ] **B-013** Taster gefallen nicht: Modell und Farben auswählen #hardware · S · Chat 25.11.; `bestellliste-charge1.md`
 - [ ] **B-014** Kopfhörer-Modell für die Pegelmessung festlegen #hardware · S · `docs/egm/hardware-pruefung/review.md` Frage 10
@@ -151,6 +150,7 @@ kanban-plugin: basic
 
 ## Erledigt (seit 10.12.)
 
+- [x] **B-008** core-interface Punkte 19, 20, 24 bestätigt wie gebaut (500 MB, Netz ok nur mit Broker, Position 0,1 s, MPD-Frist, Zurück im ersten Track) (Tobias 11.12.) · `docs/protocol/core-interface.md`
 - [x] **B-017** Akku-Dauerlauf: eine lange Folge in Schleife (Tobias 11.12.) · `pi-probelauf.md` 4.2
 - [x] **B-002** Auto-Power-On am PiSugar: **an** lassen, wie gebaut (Tobias 11.12.)
 - [x] **B-006** Sync über den Hotspot: **lassen**, keine Router-Freigabe; Testtag 11.12. schnell (132 MB in gut 3 min) (Tobias 11.12.)

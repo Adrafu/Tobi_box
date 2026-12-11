@@ -1989,11 +1989,11 @@ Projektleitung (P) entschieden oder aus dem Goldfisch-Review übernommen
     **Bestätigt (05.11., T/P): `DienstEndet`** (Dienst-Ende per SIGTERM) pausiert
     und speichert den Zeiger wie `HerunterfahrenAngefordert`, löst aber **kein**
     `Herunterfahren` aus (nur der Dienst endet, das Gerät läuft weiter).
-19. **Offen: Statusaufbau (Abschnitt 12).** Quellen der Felder, Abbildung von
+19. **Bestätigt (11.12., Tobias, B-008): Statusaufbau (Abschnitt 12).** Quellen der Felder, Abbildung von
     `leser` und die Kriterien der vier Prüfpunkte sind Vorschläge der
     Umsetzung; insbesondere `SPEICHER_MIN_FREI_MB` = 500 und „Netz ok nur mit
     Broker“. Tobias entscheidet, ob die Schwellen so passen.
-20. **Offen: Position abgerundet** auf eine Nachkommastelle (3.8) und die
+20. **Bestätigt (11.12., Tobias, B-008): Position abgerundet** auf eine Nachkommastelle (3.8) und die
     Umsetzung von „MPD weg“ als Frist innerhalb des Zustands `spielt` (kein
     neuer Zustand, damit die Zustandsliste des Designs und der Status gleich
     bleiben).
@@ -2010,7 +2010,7 @@ Projektleitung (P) entschieden oder aus dem Goldfisch-Review übernommen
     neu; beim letzten Track Vor → nächste Folge (`serie`) bzw. Hinweiston
     (`folge`); in `beendet` Hauptknopf kurz und Vor: `serie` nächste Folge,
     `folge` dieselbe von vorn; Zurück: die eben beendete Folge von vorn.
-24. **Offen (05.11., Entscheidung F, P):** Zurück im ersten Track innerhalb von
+24. **Bestätigt (11.12., Tobias, B-008; Vorschlag 05.11., Entscheidung F, P):** Zurück im ersten Track innerhalb von
     3 s startet den Track neu (es gibt keinen vorigen Track, auch bei `serie`
     kein Sprung in die vorige Folge); als Hinweiston bei `Weiter` am Ende eines
     `folge`-Ziels wird der vorhandene Ton `hinweis` benutzt; ein Folgen-Tobie
