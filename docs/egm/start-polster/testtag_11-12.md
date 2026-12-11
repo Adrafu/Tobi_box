@@ -20,6 +20,10 @@ Hilfen am Pi (nach dem Einspielen in T0): `source ~/Tobi_box/box/tools/test_helf
 - **T1-B1 (Befund, B-210):** Hotspot 1 min aus und wieder an: Box kam nicht zurück, auch nicht nach zwei Neustarts der Box. Journal: Einbuchen klappt, WPA-Anmeldung läuft in die Frist („association took too long“), NetworkManager bricht mit `no-secrets` ab und versucht es danach nie mehr. Erst ein Neustart des iPhone-Hotspots half. T1 wird mit `nmcli connection down/up` an der Box wiederholt (ohne Hotspot-Neustart).
 - **T1-B1, Eingrenzung (09:04 bis 09:10):** Auch `nmcli connection down`, 60 s warten, dann `nmcli connection up` scheitert mehrfach gleich (eingebucht, „Authentication timed out“ oder `ASSOC-REJECT status_code=16`); der 4. Versuch nach gut 5 min klappte ohne Eingriff am iPhone (Kennung des Hotspots unverändert). Der Mac war die ganze Zeit verbunden, ist also nicht die Ursache. Stromsparen im Profil auf aus (`802-11-wireless.powersave 2`) für den Test; Nutzen nicht belegt. Tobias: erst WLAN fixen, dann weitertesten → B-210 WLAN-Wächter.
 
+- **WLAN-Wächter (B-210)** von Hand eingebaut (09:57, `docs/betrieb/wlan-waechter.md`). Nach Hotspot-Neustart kam die Box ohne eigenen Neustart zurück (10:09:20, 10:24:24).
+- **T1 bestanden** (10:09): `netz_klasse` `hotspot` 09:09:08,531Z, `neu_verbinden` `sofort` 3 ms später, `ha` `verbunden` 09:09:09,747Z: **1,2 s** (vorher bis 34 s).
+- **Ursache T1-B1 eingegrenzt (B-211):** Nach mehr als einigen Sekunden Trennung lässt das iPhone die Box nicht mehr herein, bis der Hotspot neu startet. Ohne Wirkung: Stromsparen aus, `brcmfmac feature_disable=0x82000` (nur bis Neustart geladen), zufällige MAC. Test-Einstellungen im Profil zurückgenommen.
+
 ## T1 P4-B1: Nach dem Netzwechsel sofort mit HA verbinden
 
 - Hotspot 1 min aus, dann wieder an.
