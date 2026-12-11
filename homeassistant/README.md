@@ -22,7 +22,7 @@ Verträge (die Integration ändert sie nicht): `docs/protocol/ha-websocket-v1.md
     stehen sie unten (Panel unter 700 px Breite), auf dem Tablet oben (700 bis unter 1100 px), ab 1100 px als Seitenleiste.
 *   **Technik:** Das runde Werkzeug-Symbol im Kopf öffnet „Technik“. Es ist nur für Administratoren da; Nicht-Administratoren
     sehen dort den Satz „Dieser Bereich ist nur für Administratoren“. Technik hat sechs Unterseiten: Boxen, Speicher und
-    Netz, Liste und Sicherung, Tobies, Meldungen, Einstellungen. Die alte Komponente läuft dort eingebettet.
+    Netz, Liste und Sicherung, Tobies, Meldungen, Einstellungen (dazu „Online-Suche“, nur mit dieser Fähigkeit). Die alte Komponente läuft dort eingebettet. Unter „Boxen“, Box öffnen, steht der Knopf „Update“ für ein Box-Update aus HA (Design `docs/designs/box-update.md`).
 *   **Abends:** Gute Nacht und Leise-Zeiten stehen unter „Geräte“, unten im Abschnitt „Abends“ (Routen `#abends` und `#mehr`
     führen auf `#geraete`).
 *   **Rechte:** Drei Stufen (Vertrag W, Abschnitt 2.1):
@@ -170,8 +170,9 @@ Voraussetzungen:
 
 Schritte:
 
-1.  Den Ordner `homeassistant/custom_components/tobibox/` nach `<HA-Konfiguration>/custom_components/tobibox/`
-    kopieren (samt `frontend/`) und HA neu starten.
+1.  Die Integration kommt direkt von GitHub, über das HA-Terminal, nicht per Kopie vom Computer. Der Befehl (mit
+    Sicherung der alten Fassung unter `/config/tobibox_sicherung/`) und die Rückfall-Variante stehen in
+    `docs/betrieb/handbuch.md`, Abschnitt 3. Danach HA neu starten.
 2.  Einstellungen → Geräte & Dienste → Integration hinzufügen → „Tobi Box“. Angaben: Pfad zum Ordner `medien`,
     die Box-Namen (wie `box_id` in `tobibox.toml`, z. B. `box1, box2`), größte Datei beim Upload (Vorgabe
     2048 MiB = 2 GiB; später in den Optionen änderbar). Die Anzeigenamen der Boxen (`box1=Box 1, box2=Box 2`) trägst
