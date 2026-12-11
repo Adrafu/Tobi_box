@@ -125,6 +125,7 @@ kanban-plugin: basic
 
 ## Erledigt (seit 10.12.)
 
+- [x] **R11-2** Wächter misst Stille mit monotoner Uhr (Review 11.12.); Nicht eingespielt · b392d15
 - [x] **B-076** AW5-W2: echtes Häkchen „Auf die Boxen“ neben jeder Zeile der Listenansicht der Bibliothek (nur Liste, nicht das Cover-Raster; Fähigkeit `auswahl`, Recht alltag wie das Menü der Serie, Befehl Nr. 67, kein neuer Vertrag). Tipp setzt es sofort, bei Fehler springt es zurück mit Meldung; die Zeile bleibt bis zum nächsten Laden stehen, so lassen sich viele schnell abwählen. Frontend-Tests 1059 grün; Nicht eingespielt, nicht am Gerät geprüft (Sicht an Box 1/HA offen) · 2b2a2b7
 - [x] **R11-7, R11-8** Review 11.12.: `pfadZuHash` lässt nur schlichte Kennungen zu; Folgengröße und Box-Kopie im Frontend rechnen MB wie `bibliothek.py` mit 1 048 576 Byte (Anzeige „46 MB“ statt „48 MB“ bei 48 210 433 Byte); Nicht eingespielt · 2b2a2b7
 - [x] **R11-1** RTC-Prüfung vergleicht nach Dienst-Neustart nicht mehr gegen die eben aus der RTC gesetzte Uhr (Review 11.12.); Nicht eingespielt · 18c9676

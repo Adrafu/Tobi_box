@@ -28,7 +28,7 @@ B-217 ist robust gebaut (ein Versuch, Fehler nur Warnung, Sim und Mac nie), hat 
 - Was falsch ist: Der erste Stand (`2478226`) nahm `time.monotonic()`; `ad7d274` wechselt zu `jetzt().timestamp()`, nur damit Tests die Zeit einfrieren können. Im Docstring steht das Risiko selbst: Ein Sprung der Uhr nach vorn über 660 s setzt gesunde Boxen auf offline. Auf einem HA-Host (VM, Pi, nach Ruhezustand, nach NTP-Schritt beim Start) kommt das vor.
 - Fall: HA läuft ohne RTC-Pufferung auf einem System, dessen Uhr beim Start um mehrere Minuten springt, oder die VM wird pausiert und fortgesetzt. Alle Boxen mit `online True` bekommen im nächsten 30-s-Lauf `online False`, `offline_wegen_stille` und je eine Technik-Zeile „offline“ in „Gehört“; erst der nächste `status` (bis 300 s) holt sie zurück und schreibt „online“. Das verfälscht die Technik-Zeitleiste und lässt die Boxen in der Oberfläche kurz ausfallen.
 - Vorschlag: Monotone Uhr zurück (`time.monotonic`) und in den Tests `time.monotonic` mit `unittest.mock.patch` setzen, oder `_uhr` im Test patchen (`monkeypatch.setattr(mqtt, "_uhr", ...)`), wie es der Docstring schon andeutet. Sonst mindestens Sprünge nach vorn größer als 660 s erkennen (zwei Uhren vergleichen) und dann nichts tun.
-- **Stand:** behoben in @@SHA2@@. `_uhr()` ist wieder `time.monotonic()` (Tests setzen sie mit `monkeypatch`); Test für den Sprung der Wanduhr.
+- **Stand:** behoben in b392d15. `_uhr()` ist wieder `time.monotonic()` (Tests setzen sie mit `monkeypatch`); Test für den Sprung der Wanduhr.
 
 ### R11-3 (niedrig): B-217 erlaubt genau einen Versuch, auch bei kurzer Störung
 
@@ -56,7 +56,7 @@ B-217 ist robust gebaut (ein Versuch, Fehler nur Warnung, Sim und Mac nie), hat 
 - Datei: `homeassistant/custom_components/tobibox/mqtt.py` (`_setze_online`, `_waechter`).
 - Fall: Die Box fällt um 10:00 aus ohne Last Will. Der Wächter setzt um 10:11 bis 10:11:30 `offline`, die Zeile „offline“ trägt diese Zeit, nicht die Zeit der letzten Nachricht (`zuletzt_gehoert`). Die Zeitleiste „Gehört“ zeigt den Ausfall bis zu 11,5 Minuten zu spät. Dazu schreibt `_on_verbindung(False)` keine Zeile (bewusst, `online None`), ein Ausfall während des Brokerabrisses fehlt daher ganz.
 - Vorschlag: Für die Wächter-Zeile `int(z.zuletzt_gehoert)` als Zeitstempel übergeben (`technik.online(..., zeit_s)`), sonst im Kommentar festhalten, dass sie die Entdeckung meldet.
-- **Stand:** behoben in @@SHA2@@, ohne Vertragsänderung: Zeit der Zeile = Wanduhr jetzt minus die monoton gemessene Stille (`_setze_online(..., zeit_s)`), also die Zeit der letzten Nachricht. Der Ausfall während eines Brokerabrisses bleibt ohne Zeile (bewusst).
+- **Stand:** behoben in b392d15, ohne Vertragsänderung: Zeit der Zeile = Wanduhr jetzt minus die monoton gemessene Stille (`_setze_online(..., zeit_s)`), also die Zeit der letzten Nachricht. Der Ausfall während eines Brokerabrisses bleibt ohne Zeile (bewusst).
 
 ### R11-7 (niedrig): `pfadZuHash` kodiert die Teile nicht wieder und trennt nicht eindeutig
 
