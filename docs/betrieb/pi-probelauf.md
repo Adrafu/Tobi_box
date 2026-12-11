@@ -247,6 +247,7 @@ Siehe Tabelle „Schon erledigt“ oben. Nicht erneut prüfen.
   die Messung, kein Grenzwert; Tobias bewertet das Ergebnis.
 - **Werkzeug:** `get battery` und `get battery_power_plugged` über den `pisugar-server` (`docs/betrieb/pisugar-wecker.md`,
   Abschnitte 1 und 2); Protokoll für das Ende (`akku_tiefstand`, siehe 4.4).
+- **Entscheidung 11.12. (Tobias, B-017):** eine lange Folge in Schleife, kein Neustart je Folge. Wie die Schleife technisch läuft (der Dienst hat keinen Schleifenbetrieb), wird vor der Messung festgelegt.
 - **Vorbereitung:** Akku voll laden, Netzteil ab, Hörspiel läuft. Offen ist, wie das Hörspiel „in Schleife“ läuft
   (siehe Befunde): Der Dienst hat keinen Schleifenbetrieb (`player.py`, Zeile 400: MPD `repeat 0`), und die Testserien sind nur 90 s lang.
 - **Methode:** Mitschreib-Kommando, in einer eigenen SSH-Sitzung starten, Ende mit `Ctrl+C` (oder es endet mit dem Herunterfahren):

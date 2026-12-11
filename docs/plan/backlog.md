@@ -6,17 +6,13 @@ kanban-plugin: basic
 
 - [ ] **B-001** Erste Marke `box-v0.2.0` freigeben, sobald U1 bis U3 gebaut und getestet sind #box #update · S · `docs/designs/box-update.md` 2
 - [ ] **B-004** Töne: Platzhalter anhören, Liste und Klang festlegen (Melodie `luecke`, Ton `lader`, ggf. eigene Aufnahmen) #box · M · `docs/betrieb/toene-liste.md`, `box-software.md` Offene Fragen
-- [ ] **B-005** Lautheit: sollen künftige Dateien mit fremden Lautheits-Tags neu getaggt werden? #nas · S · `docs/egm/lautheit/design_draft.md` (Offen)
 - [ ] **B-007** Ein/Aus: PL-Vorschläge E3, E4, E9, E10, E13, E14 bestätigen (Akku am Sockel, Neustart am Sockel, 10-min-Frist, 120-s-Abschaltung, Startziel, Frühton) #firmware #box · S · `docs/egm/ein-aus/resolve.md`
 - [ ] **B-008** Vertragsfragen core-interface Punkte 19, 20, 24 (Speicher-Mindestfrei 500 MB, Position abgerundet, Zurück in den ersten 3 s) – Stand prüfen, sonst bestätigen #box · S · `docs/protocol/core-interface.md` Offene Punkte
 - [ ] **B-010** Online-Suche: zusätzliche Felder in der Claude-Eingabe (einzeltitel, folgen_gesamt, folgen_gezeigt) in den Vertrag aufnehmen? #ha · S · `stueckliste-und-psp.md` Zeile OS
-- [ ] **B-011** Wartungsmodus (`leerlauf_abschalten`) in HA anzeigen? Bräuchte Vertragsänderung #box #ha · S · `stueckliste-und-psp.md` Zeile Wartungsmodus 01.12.
 - [ ] **B-013** Taster gefallen nicht: Modell und Farben auswählen #hardware · S · Chat 25.11.; `bestellliste-charge1.md`
 - [ ] **B-014** Kopfhörer-Modell für die Pegelmessung festlegen #hardware · S · `docs/egm/hardware-pruefung/review.md` Frage 10
 - [ ] **B-015** Schreibbudget (höchstens 320 Zeigerschreibungen je Tag): Messmethode festlegen; danach Zähler bauen (B-055) #box · S · `docs/betrieb/pi-probelauf.md` 7.1
 - [ ] **B-016** Pi-Probelauf 2.3: Soll für „Hörspiel und Ton gleichzeitig“ festlegen #box · S · `docs/betrieb/pi-probelauf.md` 2.3
-- [ ] **B-017** Akku-Dauerlauf: was läuft „in Schleife“ (eine lange Folge oder Neustart je Folge)? #box · S · `docs/betrieb/pi-probelauf.md` 4.2
-- [ ] **B-018** Bedienkonzept Kind und Identität je Kind (Aufwachton, Farbe, Startton) – noch gewünscht? #idee · S · PSP 2.2.4, 2.4
 
 
 
@@ -73,6 +69,7 @@ kanban-plugin: basic
 
 ## Bereit (Claude kann bauen oder aufräumen)
 
+- [ ] **B-005** Lautheit: neue Dateien mit fremden Lautheits-Tags neu messen und taggen (**Ja von Tobias 11.12.**); `lautheit.sh` überspringt sie heute mit `-S`; danach Docker-Image neu bauen (Tobias, zu Hause) #nas · S · `docs/egm/lautheit/design_draft.md`, `deploy/nas/lautheit.sh`
 - [ ] **B-213** Test-Helfer: `stuecke_zaehlen MUSTER` findet nur den Serienordner (`*MUSTER*/.box/*`), nicht den Namen der Folge; Muster auch hinter `.box/` zulassen und `find` nicht über alle Medien alle 2 s laufen lassen (11.12., T2) #box #test · S · `box/tools/test_helfer.sh`
 - [ ] **B-212** T3-B1: Am Abschnitts-Schnitt einer Box-Kopie (Madagascar, Stück 1→2) ein ganz leises Stocken, keine Lücke. Prüfen, ob es am Schnitt (MP3-Rahmen, Encoder-Verzögerung) oder an MPD liegt; mit `tracks`-Schnitten vergleichen (dort sauber) #box #ha · S · `docs/egm/start-polster/testtag_11-12.md`
 - [ ] **B-211** iPhone-Hotspot lässt die Box nach einer Trennung von mehr als einigen Sekunden nicht mehr herein (eingebucht, keine WPA-Anmeldung), bis der Hotspot neu startet. Ausgeschlossen 11.12.: Stromsparen, Treiber-Schalter `feature_disable=0x82000`, zufällige MAC, der Mac. Risiko fürs Auto (Tunnel). Weiter: Gegenprobe mit Android-Hotspot und anderem iPhone; iOS-Version notieren; ggf. Hinweis für Eltern #box #betrieb · M · `docs/egm/start-polster/testtag_11-12.md`
@@ -134,6 +131,8 @@ kanban-plugin: basic
 
 ## Ideen
 
+- [ ] **B-018** Bedienkonzept Kind und Identität je Kind (Aufwachton, Farbe, Startton) – geparkt (Tobias 11.12.) #idee · S · PSP 2.2.4, 2.4
+- [ ] **B-011** Wartungsmodus (`leerlauf_abschalten`) in HA anzeigen? Geparkt (Tobias 11.12.); bräuchte Vertragsänderung #box #ha · S · `stueckliste-und-psp.md` Zeile Wartungsmodus 01.12.
 - [ ] **B-012** Leser-Rückkanal Box → ESP32 (Poll-Intervall, Neustart) – geparkt (Tobias 11.12.): erst, wenn sich an der Hardware zeigt, dass der Leser hängen bleibt #box #firmware · S · `box-software.md` Offene Fragen
 - [ ] **B-120** WLAN hinzufügen nur mit Handy und Box (eigenes Einrichtungs-WLAN nach Tastenfolge oder über den Handy-Hotspot; Bedienung ohne Bildschirm, Schutz, Passwörter nur auf der Box) #idee · L · Tobias 10.12.
 - [ ] **B-121** Box meldet Temperatur an HA und schiebt den Sync bei Hitze auf #idee · M · Chat 02.12.
@@ -152,6 +151,7 @@ kanban-plugin: basic
 
 ## Erledigt (seit 10.12.)
 
+- [x] **B-017** Akku-Dauerlauf: eine lange Folge in Schleife (Tobias 11.12.) · `pi-probelauf.md` 4.2
 - [x] **B-002** Auto-Power-On am PiSugar: **an** lassen, wie gebaut (Tobias 11.12.)
 - [x] **B-006** Sync über den Hotspot: **lassen**, keine Router-Freigabe; Testtag 11.12. schnell (132 MB in gut 3 min) (Tobias 11.12.)
 - [x] **B-009** Lücke ohne Netz, kein vorhandener Track mehr dahinter: **so lassen**, Box bleibt still an der Lücke und spielt mit Netz weiter (Tobias 11.12.)
