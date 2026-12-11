@@ -64,7 +64,7 @@ FRUEHSCHRITT_FRIST_S = 10
 FEHLGESCHLAGEN_MAX = 20
 
 # Streng, nur ASCII (re.fullmatch, kein "$": ein Zeilenumbruch am Ende wäre sonst erlaubt).
-VERSION_RE = re.compile(r"[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}")
+VERSION_RE = re.compile(r"(?:0|[1-9][0-9]{0,3})\.(?:0|[1-9][0-9]{0,3})\.(?:0|[1-9][0-9]{0,3})")  # ohne führende Nullen (CU3-9)
 COMMIT_RE = re.compile(r"[0-9a-f]{40}")
 NAME_RE = re.compile(r"[0-9A-Za-z][0-9A-Za-z._+-]{0,63}")
 UUID_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
@@ -692,7 +692,7 @@ def trocken() -> int:
         for v in ("0.2.1", "1.10.0"):
             if not VERSION_RE.fullmatch(v):
                 raise RuntimeError("VERSION_RE")
-        for v in ("0.2.1\n", "0.2.１", "01234.0.0"):
+        for v in ("0.2.1\n", "0.2.１", "01234.0.0", "01.2.3", "1.02.3", "1.2.03"):
             if VERSION_RE.fullmatch(v):
                 raise RuntimeError("VERSION_RE zu weit")
         z = lese_update()

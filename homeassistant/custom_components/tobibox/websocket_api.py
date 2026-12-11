@@ -628,11 +628,11 @@ async def ws_warteschlange_abbrechen(hub: Hub, connection: Any, msg: dict[str, A
 # --------------------------------------------------------------------------
 
 
-@befehl("boxen/list", recht="lesen")
+@befehl("boxen/list", {vol.Optional("update_pruefen", default=False): bool}, recht="lesen")
 async def ws_boxen_list(hub: Hub, connection: Any, msg: dict[str, Any]) -> Any:
     ist_admin = _nutzer(connection).ist_admin
-    if ist_admin:
-        hub.update.beim_oeffnen()  # Seite Technik geöffnet: Marken von GitHub höchstens alle 5 Minuten neu abfragen (Design ``box-update.md`` 3); wartet nicht darauf
+    if ist_admin and msg["update_pruefen"]:
+        hub.update.beim_oeffnen()  # nur die Seite Technik setzt ``update_pruefen`` (CU3-7): Marken von GitHub höchstens alle 5 Minuten neu abfragen (Design ``box-update.md`` 3); wartet nicht darauf
     return {"boxen": hub.boxen_liste(mit_ereignisse=ist_admin)}  # ``ereignisse`` nur für Administratoren (2.1)
 
 

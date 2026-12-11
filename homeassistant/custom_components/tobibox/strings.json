@@ -187,6 +187,9 @@
     "keine_neuere_version": {
       "message": "Es gibt keine neuere Version, die diese Box bekommen kann. Eine Version, die schon einmal nicht geklappt hat, wird nicht noch einmal angeboten."
     },
+    "update_laeuft": {
+      "message": "Auf dieser Box läuft schon ein Update. Warte, bis es fertig ist."
+    },
     "hinweis_datei_fehlt": {
       "message": "Die Datei „{folge}“ fehlt und wurde aus der Reihenfolge genommen."
     },
@@ -240,6 +243,9 @@
     },
     "ereignis_fehler": {
       "message": "Fehler auf der Box {box} ({baustein}): {text}"
+    },
+    "ereignis_update_wachter_ausgefallen": {
+      "message": "Das Update der Box {box} hängt: Der Update-Wächter auf der Box antwortet nicht. Die Sperren des Updates sind aufgehoben, die Box spielt wieder. Starte die Box neu oder frage den Administrator."
     },
     "ereignis_unbekannt": {
       "message": "Meldung der Box {box}: {art}"

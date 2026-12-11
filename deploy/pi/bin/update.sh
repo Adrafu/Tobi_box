@@ -185,7 +185,7 @@ if [ "${1:-}" = "--stand-bauen" ]; then
     rm -rf "$BAU"
     mkdir -p "$BAU"
     case "$3" in *[!0-9A-Za-z._+-]*|""|.*) echo "ungültiger Name: $3" >&2; exit 2 ;; esac
-    [[ "$4" =~ ^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}$ ]] || { echo "ungültige Version: $4" >&2; exit 2; }
+    [[ "$4" =~ ^(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})$ ]] || { echo "ungültige Version: $4" >&2; exit 2; }
     [[ "$5" =~ ^[0-9a-f]{40}$ ]] || { echo "ungültiger Commit: $5" >&2; exit 2; }
     [[ "$6" =~ ^[0-9]{1,9}$ ]] || { echo "ungültiger Abstand: $6" >&2; exit 2; }
     case "$7" in true|false) ;; *) echo "geaendert muss true oder false sein" >&2; exit 2 ;; esac

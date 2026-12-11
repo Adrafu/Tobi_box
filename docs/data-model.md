@@ -7,6 +7,7 @@
     `guard.py`, seit 16.11. der Beobachter `gehoert`) und die HA-Integration (`media.py`, `store.py`, `mqtt.py`, seit 16.11. der Speicher für „Gehört“, seit 18.11. der Speicher der Online-Suche).
 *   Ein AP, das ein Schema einführt oder ändert, ergänzt dieses Dokument
     (siehe Umsetzungsplan).
+*   **Änderung 11.12. (B-209/B-207, Tobias 11.12.):** Klarstellungen zu `update.json` und den Update-Dateien, alles additiv, `schema_version` bleibt. (1) Abschnitt 7.3: der harte Prüfpunkt `stand` (neu eingetragen, der Code prüft ihn seit 594ab12). (2) Abschnitt 7.1: Hinweis zur Notbremse des Dienstes und dem Fehlercode `wachter_ausgefallen` (nur Meldung an HA, nichts in der Datei). (3) Abschnitt 7.2: `uptime_s` ist die **System**-Uptime (`/proc/uptime`), nicht die des Dienstes. (4) Versionen `X.Y.Z` ohne führende Nullen (Form `0` oder `1`–`9` mit bis zu 3 weiteren Ziffern je Teil; Abschnitte 7.1 und 7.2).
 *   **Änderung 11.12. (Box-Update, B-208; von Tobias freigegeben am 11.12.: „Ja, nur Rückfall sperrt“):** In `update.json` (Abschnitt 7) kommt eine Version nur nach einem Rückfall in `fehlgeschlagen`; scheitert ein Update vor dem Umlegen (Netz, Platz, Bau), darf dieselbe Version wieder versucht werden. Gilt gleich für Box (`update.sh`, Wächter, Dienst) und HA.
 *   **Änderung 10.12. (Box-Update aus HA, Paket U0; Grundlage `docs/designs/box-update.md` Rev. 3, Abschnitte 2, 4, 5, 8; von Tobias freigegeben am 10.12.: „Ja, Verträge und Bau“):**
     **Ersetzt** sind Abschnitt 6 (`manifest.json` des signierten Pakets, entfällt) und Abschnitt 7 (`update.json` neu: Zustände `laeuft`, `testing`, `zurueck`, `failed`, `ok`; Ort `/var/lib/tobibox-update/`, root-eigen) sowie die Regeln in 1.5 und 1.6 zum Rückfall (**kein Zurückspielen von Zustandsdateien mehr**; es gilt „rückwärts lesbar für einen Stand“). **Neu:** `anfrage.json` und `pruefung.json` (Abschnitt 7), `VERSION` und `SYSTEM_REV` (Abschnitt 6). Alle Verweise in diesem Dokument auf „die Rückfall-Sicherung des Updates (Abschnitt 7)“ sind damit gegenstandslos: Es gibt keine Sicherung, der Rückfall legt nur den Verweis `current` zurück. Dateien im Zustandsverzeichnis `/var/lib/tobibox` ändern sich nicht.
@@ -1051,7 +1052,7 @@ Ort `/var/lib/tobibox-update/update.json` (Ordner `root:root 0755`: nur root sch
 | `gestartet_am` | string (Zeitstempel) oder `null` | ja | Wanduhr des Beginns, nur zur Anzeige und fürs Protokoll |
 | `rueckfall` | bool | ja | `true`, wenn `failed` aus einem Rückfall (`zurueck`) kommt; `false` bei `failed` vor dem Umlegen; sonst `false` |
 | `grund` | string oder `null` | ja | bei `failed` kurzer deutscher Klartext für HA (Beispiele: „Kein Netz zu PyPI.“, „Zu wenig Platz.“, „Dieser Stand braucht einmal Handarbeit am Pi.“, „Die Prüfung ist durchgefallen: <Punkt>.“, „Die Prüfung kam nicht rechtzeitig.“, „Der neue Stand startete nicht.“); sonst `null` |
-| `grund_code` | string oder `null` | ja | maschinenlesbar zum Grund: `kein_netz_pypi`, `kein_platz`, `system_rev`, `commit_abweichend`, `bau_fehlgeschlagen`, `frist_vorwaerts`, `pruefung_durchgefallen`, `frist_pruefung`, `start_ohne_ready`, `nachpruefung`; sonst `null` |
+| `grund_code` | string oder `null` | ja | maschinenlesbar zum Grund: `kein_netz_pypi`, `kein_platz`, `system_rev`, `commit_abweichend`, `bau_fehlgeschlagen`, `frist_vorwaerts`, `pruefung_durchgefallen`, `frist_pruefung`, `start_ohne_ready`, `nachpruefung`; sonst `null`. Die Notbremse des Dienstes (11.12.: `testing` 15 min, `laeuft` 20 min ohne Änderung von `update.json`) schreibt nichts in die Datei: der Dienst hebt nur seine Sperren auf und meldet an HA `fehler` mit `baustein="update"`, `code="wachter_ausgefallen"` (`mqtt-v1.md`, 3.4) |
 | `ergebnis_id` | string (UUID) oder `null` | ja | neu bei jedem Eintritt in `failed`; der Dienst meldet damit jedes Ergebnis einmal an HA (`core-interface.md`, Abschnitt 9, Punkt 17); sonst `null` |
 | `fehlgeschlagen` | Liste von string `X.Y.Z` | ja | Versionen, deren Update mit einem **Rückfall** endete (`failed` mit `rueckfall` = `true`; ein `failed` vor dem Umlegen, z. B. kein Netz oder kein Platz, trägt nichts ein (11.12., B-208, Tobias: „Ja, nur Rückfall sperrt“)) (höchstens 20, älteste zuerst verworfen); die Box lehnt sie ab (`mqtt-v1.md`, 3.4) |
 
@@ -1087,11 +1088,11 @@ Ort `/var/lib/tobibox/update/anfrage.json` (Ordner `root:tobibox 0730`: der Dien
 | Feld | Typ | Pflicht | Bedeutung |
 |---|---|---|---|
 | `schema_version` | int | ja | `1` |
-| `version` | string | ja | Zielversion, streng `^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}$` (nur ASCII, ohne Zeilenumbruch) |
+| `version` | string | ja | Zielversion, streng `^(0\|[1-9][0-9]{0,3})\.(0\|[1-9][0-9]{0,3})\.(0\|[1-9][0-9]{0,3})$` (nur ASCII, ohne Zeilenumbruch, ohne führende Nullen; seit 11.12.) |
 | `commit` | string | ja | 40 Zeichen `0-9a-f` (aus der Marke, HA liefert ihn mit; `update.sh` vergleicht ihn nach dem Klon) |
 | `befehl_id` | string | ja | `id` des Befehls `update` |
 | `boot_id` | string | ja | `boot_id` des Boots, in dem der Dienst die Anfrage anlegte (`/proc/sys/kernel/random/boot_id`) |
-| `uptime_s` | number | ja | Uptime des Dienstes beim Anlegen; `update.sh` verwirft die Anfrage, wenn `boot_id` anders ist oder die Uptime mehr als 300 s weiter ist (nie nach der Uhr) |
+| `uptime_s` | number | ja | System-Uptime (`/proc/uptime`) beim Anlegen, nicht die des Dienstes; `update.sh` verwirft die Anfrage, wenn `boot_id` anders ist oder die Uptime mehr als 300 s weiter ist (nie nach der Uhr) |
 
 ```json
 { "schema_version": 1, "version": "0.2.1", "commit": "b7827b2c1d4e5f60718293a4b5c6d7e8f9012345", "befehl_id": "f3a8d2c1-0b64-4e8a-a5d7-2c9e1b4f6a08", "boot_id": "c0f2a8e41b7d4e39a5d6f1823b4c9e07", "uptime_s": 8040.2 }
@@ -1106,14 +1107,14 @@ Ort `/var/lib/tobibox/update/pruefung.json`. Schreiber: der Dienst nach der Upda
 | `schema_version` | int | ja | `1` |
 | `pruef_id` | string | ja | die `pruef_id` aus `update.json` |
 | `bestanden` | bool | ja | alle harten Punkte bestanden |
-| `grund` | string oder `null` | ja | bei `bestanden=false` der erste harte Punkt, der durchfiel (`mpd`, `leser`, `zustandsdateien`, `toene`); sonst `null` |
-| `hart` | object | ja | je harter Punkt `true`, `false` oder `null` (nicht geprüft, z. B. kein Leser angesteckt) |
+| `grund` | string oder `null` | ja | bei `bestanden=false` der erste harte Punkt, der durchfiel (`stand`, `mpd`, `leser`, `zustandsdateien`, `toene`; in dieser Reihenfolge); sonst `null` |
+| `hart` | object | ja | je harter Punkt (`stand`, `mpd`, `leser`, `zustandsdateien`, `toene`) `true`, `false` oder `null` (nicht geprüft, z. B. kein Leser angesteckt oder, bei `stand`, `update.json` ohne `ziel`). **`stand` (11.12.):** `true`, wenn der **laufende** Dienst das Ziel aus `update.json` ist: seine `version` (aus der `VERSION` seines eigenen Standes) ist gleich `update.json.ziel` und, wenn `ziel_commit` bekannt ist, sein Commit gleich `ziel_commit`; sonst `false` (es läuft noch der alte Stand, oder die `VERSION` des neuen ist kaputt und meldet `0.0.0`). Der Punkt wird nur einmal versucht |
 | `weich` | object | ja | je weicher Punkt (`mqtt`, `netz`, `werkzeuge`) `true` oder `false`; nur Meldung, kein Einfluss auf `bestanden` |
 | `version` | string | ja | laufende Version des Dienstes (aus `VERSION`) |
 
 ```json
 { "schema_version": 1, "pruef_id": "7d6f1b52-8a0e-4c2e-9f4d-3a1c5e7b9d02", "bestanden": true, "grund": null,
-  "hart": { "mpd": true, "leser": true, "zustandsdateien": true, "toene": true },
+  "hart": { "stand": true, "mpd": true, "leser": true, "zustandsdateien": true, "toene": true },
   "weich": { "mqtt": true, "netz": true, "werkzeuge": true }, "version": "0.2.1" }
 ```
 

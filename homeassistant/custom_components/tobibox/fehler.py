@@ -63,6 +63,7 @@ HTTP_STATUS: Final = {
     "nichts_wartet": 409,
     "github_nicht_erreichbar": 503,
     "keine_neuere_version": 409,
+    "update_laeuft": 409,
 }
 
 

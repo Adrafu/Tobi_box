@@ -117,7 +117,7 @@ def test_cu1_10_standard_toene_im_quellbaum(tmp_path):
     assert stand.standard_toene(modul, prefix=tmp_path / "nichts" / "venv") == tmp_path / "box" / "sounds"
 
 
-@pytest.mark.parametrize("v,ok", [("0.2.1", True), ("1234.0.9999", True), ("12345.0.0", False), ("0.2", False), ("0.2.1\n", False), ("0.2.1 ", False), ("a.b.c", False), ("٠.٢.١", False)])
+@pytest.mark.parametrize("v,ok", [("0.2.1", True), ("1234.0.9999", True), ("12345.0.0", False), ("0.2", False), ("0.2.1\n", False), ("0.2.1 ", False), ("a.b.c", False), ("٠.٢.١", False), ("0.0.0", True), ("01.2.3", False), ("1.02.3", False), ("1.2.03", False), ("00.0.0", False), ("0.10.0", True)])
 def test_version_form(v, ok):
     assert stand.ist_version(v) is ok
 

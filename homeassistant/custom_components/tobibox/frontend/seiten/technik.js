@@ -64,7 +64,6 @@ class TechnikSeite {
     this.korbVon = null; // Papierkorb (AC3): Stand „gesehen“ beim Betreten von „Speicher“ (ms); was danach von anderen kam, steht im Hinweis oben
     this._vorSub = null;
     this._korbAbmelden = null;
-    this._updMerk = new Map(); // Box-Update: je Box { ziel, fertig }; „Aktualisiert auf X“ weiß nur, wer den Weg `laeuft` → `testing` → `ok` gesehen hat (der Status trägt es nicht)
     this._boxAbmelden = null;
     this.verlauf = new VerlaufKarte(ctx); // Stufe B: Karte „Verlauf“ auf der Box-Seite (nur mit `gehoert`)
     this.hoerdaten = new HoerdatenKarte(ctx, this); // Stufe B: Karte „Hördaten“ in „Speicher und Netz“ (nur mit `gehoert`)
@@ -121,34 +120,22 @@ class TechnikSeite {
       const i = this.b.boxen.findIndex((x) => x.box === ev.daten.box);
       if (i < 0) { if (!this.beschaeftigt) this.ladeBasis(); return; } // eine Box, die erst jetzt auftaucht: Liste neu lesen (CU3-12)
       this.b = { ...this.b, boxen: this.b.boxen.map((x, j) => (j === i ? { ...x, ...ev.daten } : x)) };
-      this._merkeUpdate(this.b.boxen[i]);
       this.ctx.neuZeichnen();
     }) ?? null;
   }
   _boxenBeobachtenEnde() { try { this._boxAbmelden?.(); } catch { /* egal */ } this._boxAbmelden = null; }
-
-  _merkeUpdate(x) {
-    const u = x?.status?.update;
-    if (!u) return;
-    const m = this._updMerk.get(x.box) ?? { ziel: null, fertig: null };
-    if (['laeuft', 'testing', 'zurueck'].includes(u.zustand)) { m.ziel = u.ziel ?? m.ziel; m.fertig = null; }
-    else if (u.zustand === 'ok' && m.ziel && m.ziel === u.version) { m.fertig = u.version; m.ziel = null; }
-    else if (u.zustand === 'failed') { m.ziel = null; m.fertig = null; }
-    this._updMerk.set(x.box, m);
-  }
 
   /* ---- Daten */
   async ladeBasis() {
     const { ctx } = this;
     const lauf = this._lauf;
     const konfig = ctx.faehig('konfig_lesen') ? ctx.api('tobibox/konfig/get').then((r) => r.konfig) : ctx.api('tobibox/hello', { v: 1 }).then((r) => r.konfig);
-    const boxen = ctx.faehig('boxen') ? ctx.api('tobibox/boxen/list').then((r) => r.boxen || []) : Promise.resolve([]);
+    const boxen = ctx.faehig('boxen') ? ctx.api('tobibox/boxen/list', ctx.faehig('update') ? { update_pruefen: true } : {}).then((r) => r.boxen || []) : Promise.resolve([]);
     if (this.b.phase !== 'bereit') { this.b = { ...this.b, phase: 'laedt', fehlerCode: null }; ctx.neuZeichnen(); }
     const [k, bx] = await Promise.allSettled([ladeMitGrenze(konfig, ctx.grenzeMs), ladeMitGrenze(boxen, ctx.grenzeMs)]);
     if (lauf !== this._lauf) return;
     if (k.status === 'rejected' && bx.status === 'rejected') this.b = { ...this.b, phase: 'fehler', fehlerCode: bx.reason?.code || 'unknown_error' };
     else this.b = { phase: 'bereit', fehlerCode: null, konfig: k.status === 'fulfilled' ? k.value : this.b.konfig, boxen: bx.status === 'fulfilled' ? bx.value : this.b.boxen };
-    for (const x of this.b.boxen) this._merkeUpdate(x);
     ctx.neuZeichnen();
   }
 
@@ -427,8 +414,9 @@ class TechnikSeite {
       if (u.rueckfall === true) return grund ? fuellen(T.failed_zurueck, { version: u.version, grund }) : fuellen(T.failed_zurueck_ohne_grund, { version: u.version });
       return grund ? fuellen(T.failed_vorher, { grund }) : T.failed_vorher_ohne_grund;
     }
-    const m = this._updMerk.get(x.box);
-    return u.zustand === 'ok' && m?.fertig && m.fertig === (x.update_stand?.version ?? u.version) ? fuellen(T.ok, { version: m.fertig }) : null;
+    // B-207: HA merkt den Übergang `laeuft`/`testing` → `ok` (`update_stand.aktualisiert_auf`) und löscht das Feld beim Start des nächsten Updates
+    const auf = x.update_stand?.aktualisiert_auf;
+    return u.zustand === 'ok' && auf && auf === (x.update_stand?.version ?? u.version) ? fuellen(T.ok, { version: auf }) : null;
   }
 
   /* Warum der Knopf grau ist (CU3-11), in einfachen Worten. Beim Laufen steht schon der Zustandstext da. */

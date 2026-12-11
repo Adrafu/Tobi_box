@@ -109,11 +109,12 @@ test('Texte je Zustand wie in der Tabelle von Abschnitt 6', MIT_DOM, async () =>
   await sende(s, { update: { zustand: 'testing', version: '0.2.2', grund: null, ziel: '0.2.2' }, stand: { ...STAND, version: '0.2.2', commit: C2 } });
   assert.equal(q(s, 'zustand'), 'Wird geprüft …');
   assert.equal(q(s, 'version'), 'Version 0.2.2 (ccccccc)', 'die Version folgt dem Status');
-  await sende(s, { update: { zustand: 'ok', version: '0.2.2', grund: null }, stand: { ...STAND, version: '0.2.2', commit: C2, verfuegbar: '0.2.2' } });
+  const FERTIG = { ...STAND, version: '0.2.2', commit: C2, verfuegbar: '0.2.2', aktualisiert_auf: '0.2.2', aktualisiert_am: '2026-12-11T10:00:00Z' }; // HA merkt den Übergang (B-207)
+  await sende(s, { update: { zustand: 'ok', version: '0.2.2', grund: null }, stand: FERTIG });
   assert.equal(q(s, 'zustand'), 'Aktualisiert auf 0.2.2');
   assert.equal(s.q('[data-karte="update"] [data-update="zustand"]').classList.contains('warn'), false);
   // das Ergebnis bleibt, bis das nächste Update läuft
-  await sende(s, { update: { zustand: 'ok', version: '0.2.2', grund: null }, stand: { ...STAND, version: '0.2.2', commit: C2, verfuegbar: '0.2.2' } });
+  await sende(s, { update: { zustand: 'ok', version: '0.2.2', grund: null }, stand: FERTIG });
   assert.equal(q(s, 'zustand'), 'Aktualisiert auf 0.2.2');
   await sende(s, { update: { zustand: 'laeuft', version: '0.2.2', grund: null, ziel: '0.2.3' }, stand: { ...STAND, version: '0.2.2', commit: C2, verfuegbar: '0.2.3' } });
   assert.equal(q(s, 'zustand'), 'Wird geladen … (die Box spielt weiter)');
@@ -184,6 +185,55 @@ test('CU3-12: ein Ereignis einer unbekannten Box liest die Liste neu', MIT_DOM, 
   s.m.backend.boxen.push(structuredClone(neu));
   s.m.emit('boxen', 'geaendert', neu);
   await s.flush(10);
+  assert.ok(s.m.aufrufe('tobibox/boxen/list').length > n);
+  weg();
+});
+
+test('B-207: „Aktualisiert auf X“ kommt aus update_stand.aktualisiert_auf, nicht aus dem Weg dieser Seiteninstanz', MIT_DOM, async () => {
+  // die Seite hat nie laeuft/testing gesehen (neu geladen, anderes Gerät, Seite zwischendurch verlassen): das Feld genügt
+  const s = await karte({ stand: { ...STAND, aktualisiert_auf: '0.2.1', aktualisiert_am: '2026-12-11T10:00:00Z' } });
+  assert.equal(q(s, 'zustand'), 'Aktualisiert auf 0.2.1');
+  assert.equal(s.q('[data-karte="update"] [data-update="zustand"]').classList.contains('warn'), false);
+  weg();
+});
+
+test('B-207: ohne Feld, bei anderer Version, im Gang oder nach failed steht keine Erfolgsmeldung', MIT_DOM, async () => {
+  const s = await karte();
+  assert.equal(q(s, 'zustand'), null, 'kein Feld: kein Text');
+  await sende(s, { stand: { ...STAND, aktualisiert_auf: '0.2.0', aktualisiert_am: '2026-12-11T10:00:00Z' } });
+  assert.equal(q(s, 'zustand'), null, 'das Feld nennt eine andere Version als die laufende');
+  await sende(s, { stand: { ...STAND, aktualisiert_auf: null, aktualisiert_am: null }, update: { zustand: 'laeuft', version: '0.2.1', grund: null, ziel: '0.2.2' } });
+  assert.equal(q(s, 'zustand'), T.zustand.laeuft, 'HA hat das Feld beim Start des Updates gelöscht');
+  await sende(s, { stand: { ...STAND, aktualisiert_auf: '0.2.1', aktualisiert_am: '2026-12-11T10:00:00Z' }, update: { zustand: 'failed', version: '0.2.1', grund: 'x', ziel: '0.2.2', rueckfall: false } });
+  assert.notEqual(q(s, 'zustand'), 'Aktualisiert auf 0.2.1', 'bei failed zeigt die Karte das Ergebnis des Fehlschlags');
+  weg();
+});
+
+test('CU3-7: nur die Seite Technik fragt boxen/list mit update_pruefen=true', MIT_DOM, async () => {
+  const s = await seite({ faehigkeiten: ALLE, hash: '#technik-box-kueche' });
+  await s.flush(10);
+  const aufrufe = s.m.aufrufe('tobibox/boxen/list');
+  assert.ok(aufrufe.length >= 1);
+  assert.ok(aufrufe.some((a) => a.update_pruefen === true), 'Technik setzt update_pruefen');
+  weg();
+});
+
+test('CU3-7: ohne die Fähigkeit update sendet die Seite den Parameter nicht', MIT_DOM, async () => {
+  const s = await seite({ faehigkeiten: OHNE, hash: '#technik-box-kueche' });
+  await s.flush(10);
+  const aufrufe = s.m.aufrufe('tobibox/boxen/list');
+  assert.ok(aufrufe.length >= 1);
+  assert.ok(aufrufe.every((a) => !('update_pruefen' in a)));
+  weg();
+});
+
+test('CU3-8: update_laeuft in Worten, die Anzeige wird neu gelesen', MIT_DOM, async () => {
+  const s = await karte();
+  const n = s.m.aufrufe('tobibox/boxen/list').length;
+  s.m.failNext('tobibox/box/update', 'update_laeuft');
+  knopf(s).click();
+  await s.flush(10);
+  assert.ok(s.qa('dialog[open], .toast').some((e) => /läuft schon ein Update/.test(e.textContent)), 'Text in Worten');
   assert.ok(s.m.aufrufe('tobibox/boxen/list').length > n);
   weg();
 });

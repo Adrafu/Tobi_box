@@ -180,9 +180,9 @@ if git_repo rev-parse --git-dir >/dev/null 2>&1; then
     [ -z "$(git_repo status --porcelain --untracked-files=no)" ] || STAND_GEAENDERT=true
     # Version aus der nächsten Marke box-vX.Y.Z (Schema 0.MINOR.PATCH); ohne Marke 0.0.0.
     if beschreibung="$(git_repo describe --tags --long --match 'box-v[0-9]*' --abbrev=40 2>/dev/null)" \
-        && [[ "$beschreibung" =~ ^box-v([0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4})-([0-9]+)-g[0-9a-f]{40}$ ]]; then
+        && [[ "$beschreibung" =~ ^box-v((0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3}))-([0-9]+)-g[0-9a-f]{40}$ ]]; then
         STAND_VERSION="${BASH_REMATCH[1]}"
-        STAND_ABSTAND="${BASH_REMATCH[2]}"
+        STAND_ABSTAND="${BASH_REMATCH[5]}"  # Gruppen 2 bis 4 sind die Teile der Version
     else
         STAND_ABSTAND="$(git_repo rev-list --count HEAD)"
         info "keine Marke box-vX.Y.Z gefunden: Version 0.0.0"

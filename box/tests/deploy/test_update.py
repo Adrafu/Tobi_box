@@ -520,7 +520,7 @@ def test_sperre_belegt_aendert_nichts(welt):
         halter.wait()
 
 
-@pytest.mark.parametrize("v", ["0.2.0\n", "0.2.０", " 0.2.0", "0.2.0 ", "00000.2.0", "0.2", "a.b.c", ""])
+@pytest.mark.parametrize("v", ["0.2.0\n", "0.2.０", " 0.2.0", "0.2.0 ", "00000.2.0", "0.2", "a.b.c", "", "01.2.0", "0.02.0", "0.2.00"])
 def test_strenge_version_im_vergleich(welt, v):
     assert welt.waechter("--version-vergleich", v, "0.1.0").returncode == 2
 

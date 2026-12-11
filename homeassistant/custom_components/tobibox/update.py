@@ -3,11 +3,11 @@
 HA fragt die Git-Marken ``box-vX.Y.Z`` des öffentlichen Repos ab (GitHub-Schnittstelle ohne Anmeldung, mit ETag), vergleicht **numerisch**
 und nimmt die höchste samt Commit (auch bei annotierten Marken). Der Knopf und der Befehl Nr. 70 senden ``cmd`` ``update`` mit ``version`` und ``commit``.
 
-* Abfrage: beim Start (im Hintergrund), alle 6 Stunden, beim Öffnen der Seite Technik (``boxen/list`` eines Administrators) und vor dem Befehl,
+* Abfrage: beim Start (im Hintergrund), alle 6 Stunden, bei ``boxen/list`` eines Administrators mit ``update_pruefen`` (Seite Technik, CU3-7) und vor dem Befehl,
   jeweils höchstens alle 5 Minuten (``beim_oeffnen``, ``sicher_frisch``). Ein Fehlversuch zählt für die 5 Minuten mit.
 * Ohne Antwort (Netz, 403/429, kaputte Antwort): ``verfuegbar`` ist ``None`` („unbekannt“), der Befehl ist gesperrt; ``geprueft_am`` bleibt der letzte Erfolg.
 * Store ``tobibox.update`` (``.storage/``, Version 1): der Zwischenspeicher der Abfrage (ETag, Marken, aufgelöste Commits) und je Box die gemerkte
-  fehlgeschlagene Version (V-17). Nach einem Neustart gilt ``verfuegbar`` erst nach der ersten Antwort von GitHub; der Zwischenspeicher dient nur dem 304.
+  fehlgeschlagene Version (V-17) sowie ``aktualisiert_auf``/``aktualisiert_am`` (B-207: „Aktualisiert auf X“ bis zum nächsten Update). Nach einem Neustart gilt ``verfuegbar`` erst nach der ersten Antwort von GitHub; der Zwischenspeicher dient nur dem 304.
 """
 
 from __future__ import annotations
@@ -30,7 +30,7 @@ from homeassistant.helpers.storage import Store
 
 from .const import GITHUB_REPO, UPDATE_ABFRAGE_MIN_S, UPDATE_ABFRAGE_PERIODE_S, UPDATE_TTL_S
 from .fehler import TobiboxFehler
-from .util import jetzt_iso
+from .util import jetzt_iso, parse_iso
 
 if TYPE_CHECKING:
     from .hub import Hub
@@ -50,8 +50,12 @@ NACH_FEHLER_MIN_S = 30
 #: höchstens so viele ineinander verschachtelte Marken-Objekte auflösen
 TIEFE_MAX = 5
 
-_RE_MARKE = re.compile(r"^box-v([0-9]{1,4})\.([0-9]{1,4})\.([0-9]{1,4})$")
-_RE_VERSION = re.compile(r"^([0-9]{1,4})\.([0-9]{1,4})\.([0-9]{1,4})$")
+# Je Teil ``0`` oder 1 bis 4 Ziffern ohne führende Null (CU3-9, Vertrag ``mqtt-v1.md`` 3.7); die Box prüft gleich (``stand.py``).
+_TEIL = r"(0|[1-9][0-9]{0,3})"
+_RE_MARKE = re.compile(rf"^box-v{_TEIL}\.{_TEIL}\.{_TEIL}$")
+_RE_VERSION = re.compile(rf"^{_TEIL}\.{_TEIL}\.{_TEIL}$")
+#: Zustände von ``status.update.zustand``, in denen die Box gerade ein Update ausführt (CU3-8, B-207)
+ZUSTAENDE_IM_GANG = ("laeuft", "testing", "zurueck")
 _RE_COMMIT = re.compile(r"^[0-9a-f]{40}$")
 
 
@@ -112,6 +116,8 @@ class BoxUpdate:
         #: Zwischenspeicher der Abfrage: ``etag``, ``refs`` (nur ``box-v*``), ``commits`` (SHA eines Marken-Objekts -> Commit), ``geprueft_am``
         self._tags: dict[str, Any] = {"etag": None, "refs": [], "commits": {}, "geprueft_am": None}
         self._boxen: dict[str, dict[str, Any]] = {}
+        #: je Box das Ziel des laufenden Updates (nur im Speicher): so erkennt HA den Übergang zu ``ok`` mit der neuen Version (B-207)
+        self._im_gang: dict[str, str] = {}
         #: die höchste Marke: ``(version, commit)`` oder ``None`` (unbekannt)
         self.verfuegbar: tuple[str, str] | None = None
         self._zeit: Callable[[], float] = time.monotonic
@@ -139,8 +145,15 @@ class BoxUpdate:
         boxen = roh.get("boxen")
         if isinstance(boxen, dict):
             for box, e in boxen.items():
-                if isinstance(box, str) and isinstance(e, dict) and version_tupel(e.get("fehlgeschlagen")):
-                    self._boxen[box] = {"fehlgeschlagen": e["fehlgeschlagen"]}
+                if not isinstance(box, str) or not isinstance(e, dict):
+                    continue
+                eintrag: dict[str, Any] = {}
+                if version_tupel(e.get("fehlgeschlagen")):
+                    eintrag["fehlgeschlagen"] = e["fehlgeschlagen"]
+                if version_tupel(e.get("aktualisiert_auf")) and parse_iso(e.get("aktualisiert_am")) is not None:
+                    eintrag["aktualisiert_auf"], eintrag["aktualisiert_am"] = e["aktualisiert_auf"], e["aktualisiert_am"]
+                if eintrag:
+                    self._boxen[box] = eintrag
 
     def _daten(self) -> dict[str, Any]:
         return {"tags": self._tags, "boxen": self._boxen}
@@ -184,7 +197,7 @@ class BoxUpdate:
         return self._letzter_versuch is not None and self._zeit() - self._letzter_versuch < grenze_s
 
     def beim_oeffnen(self) -> bool:
-        """Seite Technik geöffnet: im Hintergrund abfragen, wenn der letzte Versuch länger als 5 Minuten her ist. ``True``, wenn eine Abfrage gestartet wurde."""
+        """Seite Technik geöffnet (``boxen/list`` mit ``update_pruefen``): im Hintergrund abfragen, wenn der letzte Versuch länger als 5 Minuten her ist. ``True``, wenn eine Abfrage gestartet wurde."""
         if self._sperre.locked() or self._frisch():
             return False
         self._aufgabe(self.abfragen())
@@ -298,12 +311,28 @@ class BoxUpdate:
 
     def fehlgeschlagen(self, box: str) -> str | None:
         e = self._boxen.get(box)
-        return e["fehlgeschlagen"] if e else None
+        return e.get("fehlgeschlagen") if e else None
+
+    def _setze(self, box: str, **felder: str) -> None:
+        self._boxen.setdefault(box, {}).update(felder)
+
+    def _entferne(self, box: str, *felder: str) -> bool:
+        """Entfernt Felder des Eintrags; ``True``, wenn etwas wegfiel. Ein leerer Eintrag fällt ganz weg."""
+        e = self._boxen.get(box)
+        if not e:
+            return False
+        weg = [f for f in felder if f in e]
+        for f in weg:
+            del e[f]
+        if not e:
+            del self._boxen[box]
+        return bool(weg)
 
     def stand(self, box: str, status: dict[str, Any] | None) -> dict[str, Any]:
         """``update_stand`` im Box-Objekt (Vertrag W, 3.7); nur Zwischenspeicher, keine Abfrage."""
         s = status or {}
         version = s.get("version")
+        e = self._boxen.get(box) or {}
         return {
             "version": version if version_tupel(version) else None,
             "commit": _commit_ok(s.get("commit")),
@@ -311,25 +340,46 @@ class BoxUpdate:
             "verfuegbar_commit": self.verfuegbar[1] if self.verfuegbar else None,
             "fehlgeschlagen": self.fehlgeschlagen(box),
             "geprueft_am": self._tags["geprueft_am"],
+            "aktualisiert_auf": e.get("aktualisiert_auf"),  # B-207: bis zum Start des nächsten Updates
+            "aktualisiert_am": e.get("aktualisiert_am"),
         }
 
     @callback
     def status_gesehen(self, box: str, status: dict[str, Any]) -> None:
-        """Ein ``status`` der Box ist da: ``failed`` mit ``rueckfall`` genau ``true`` und gültigem ``update.ziel`` wird gemerkt (ein ``failed`` vor dem Umlegen setzt nichts; nur bei Änderung: der gehaltene Status kommt bei jedem Start wieder);
-        erreicht die Box die gemerkte Version oder mehr, fällt der Merker weg."""
+        """Ein ``status`` der Box ist da.
+
+        * ``failed`` mit ``rueckfall`` genau ``true`` und gültigem ``update.ziel`` wird als fehlgeschlagene Version gemerkt (ein ``failed`` vor dem Umlegen setzt nichts;
+          nur bei Änderung: der gehaltene Status kommt bei jedem Start wieder); erreicht die Box die gemerkte Version oder mehr, fällt der Merker weg.
+        * B-207: ``laeuft``/``testing``/``zurueck`` löscht ``aktualisiert_auf``/``aktualisiert_am`` und merkt das Ziel; der Übergang zu ``ok`` mit
+          ``status.version`` = Ziel setzt sie (Version und Zeit), bis das nächste Update startet."""
         u = status.get("update")
         if not isinstance(u, dict):
             return
+        zustand = u.get("zustand")
         alt = self.fehlgeschlagen(box)
-        if u.get("zustand") == "failed" and u.get("rueckfall") is True and version_tupel(u.get("ziel")):
-            if u["ziel"] != alt:
-                self._boxen[box] = {"fehlgeschlagen": u["ziel"]}
-                self._speichern_im_hintergrund()
-        elif u.get("zustand") == "ok" and alt is not None:
+        geaendert = False
+        if zustand in ZUSTAENDE_IM_GANG:
+            if version_tupel(u.get("ziel")):
+                self._im_gang[box] = u["ziel"]
+            else:
+                self._im_gang.pop(box, None)  # ohne gültiges Ziel lässt sich „neue Version erreicht“ nicht belegen
+            geaendert = self._entferne(box, "aktualisiert_auf", "aktualisiert_am")
+        elif zustand == "failed":
+            self._im_gang.pop(box, None)
+            if u.get("rueckfall") is True and version_tupel(u.get("ziel")) and u["ziel"] != alt:
+                self._setze(box, fehlgeschlagen=u["ziel"])
+                geaendert = True
+        elif zustand == "ok":
             laufend = version_tupel(status.get("version"))
-            if laufend is not None and laufend >= (version_tupel(alt) or (0, 0, 0)):
-                del self._boxen[box]
-                self._speichern_im_hintergrund()
+            if alt is not None and laufend is not None and laufend >= (version_tupel(alt) or (0, 0, 0)):
+                geaendert = self._entferne(box, "fehlgeschlagen")
+            if box in self._im_gang:
+                ziel = self._im_gang.pop(box)
+                if laufend is not None and status["version"] == ziel:
+                    self._setze(box, aktualisiert_auf=status["version"], aktualisiert_am=jetzt_iso())
+                    geaendert = True
+        if geaendert:
+            self._speichern_im_hintergrund()
 
     async def senden(self, box: str) -> dict[str, Any]:
         """Befehl Nr. 70, der Knopf und der Dienst: ``cmd`` ``update`` mit Version und Commit der höchsten Marke (Vertrag W, Nr. 70)."""
@@ -338,6 +388,8 @@ class BoxUpdate:
             raise TobiboxFehler("box_unbekannt")
         if z.online is not True:
             raise TobiboxFehler("box_offline")
+        if ((z.status or {}).get("update") or {}).get("zustand") in ZUSTAENDE_IM_GANG:
+            raise TobiboxFehler("update_laeuft")  # CU3-8: die Box meldet schon ein laufendes Update
         await self.sicher_frisch()
         if self.verfuegbar is None:
             raise TobiboxFehler("github_nicht_erreichbar")

@@ -128,7 +128,8 @@ def github(monkeypatch: pytest.MonkeyPatch) -> FakeGitHub:
 
 def test_version_tupel_streng():
     assert version_tupel("0.2.10") == (0, 2, 10)
-    for schlecht in ("0.2", "0.2.1.1", "0.2.x", "v0.2.1", "0.2.1\n", "00000.2.1", "", None, 3, "٣.٢.١"):
+    assert version_tupel("0.0.0") == (0, 0, 0)  # eine einzelne 0 ist erlaubt (CU3-9)
+    for schlecht in ("0.2", "0.2.1.1", "0.2.x", "v0.2.1", "0.2.1\n", "00000.2.1", "", None, 3, "٣.٢.١", "01.2.3", "0.02.3", "0.2.03", "00.0.0"):
         assert version_tupel(schlecht) is None
 
 
@@ -149,6 +150,9 @@ def test_hoechste_marke_ignoriert_fremde_und_kaputte_marken():
         leicht("box-v0.2.0", C2),
     ]
     assert hoechste_marke(refs) == ("0.2.0", "commit", C2)
+    # CU3-9: führende Nullen sind keine Marke (``box-v01.2.3`` und ``box-v1.2.3`` wären sonst dieselbe Version)
+    assert hoechste_marke([leicht("box-v01.2.3", C1), leicht("box-v1.02.3", C1), leicht("box-v1.2.03", C1), leicht("box-v0.2.1", C2)]) == ("0.2.1", "commit", C2)
+    assert hoechste_marke([leicht("box-v01.2.3", C1)]) is None
     assert hoechste_marke([]) is None
     assert hoechste_marke("keine Liste") is None
 
@@ -311,9 +315,21 @@ async def test_boxen_list_eines_administrators_stoesst_die_abfrage_an(hass, gith
     n = github.listen_aufrufe
     integration.update._zeit = lambda: integration.update._letzter_versuch + 400
     api = await hass_ws_client(hass)
-    await ok(api, "boxen/list")
+    await ok(api, "boxen/list", update_pruefen=True)
     await hass.async_block_till_done()
     assert github.listen_aufrufe == n + 1
+
+
+async def test_cu3_7_boxen_list_ohne_den_parameter_fragt_github_nicht_ab(hass, github, integration, hass_ws_client):
+    await integration.update._start_task
+    n = github.listen_aufrufe
+    integration.update._zeit = lambda: integration.update._letzter_versuch + 400
+    api = await hass_ws_client(hass)
+    await ok(api, "boxen/list")
+    await ok(api, "boxen/list", update_pruefen=False)
+    await hass.async_block_till_done()
+    assert github.listen_aufrufe == n  # Vorgabe ``false``
+    assert await fehler(api, "boxen/list", update_pruefen="ja") == "invalid_format"
 
 
 async def test_boxen_list_eines_nicht_administrators_stoesst_nichts_an(hass, github, integration, hass_ws_client, hass_read_only_access_token):
@@ -321,7 +337,7 @@ async def test_boxen_list_eines_nicht_administrators_stoesst_nichts_an(hass, git
     n = github.listen_aufrufe
     integration.update._zeit = lambda: integration.update._letzter_versuch + 400
     api = await hass_ws_client(hass, hass_read_only_access_token)
-    await ok(api, "boxen/list")
+    await ok(api, "boxen/list", update_pruefen=True)
     await hass.async_block_till_done()
     assert github.listen_aufrufe == n
 
@@ -342,7 +358,8 @@ async def test_update_stand_ohne_status_und_mit_status(hass, github, integration
     await b.status(version="kaputt", commit="zu kurz")
     st = integration.box_objekt("box1")["update_stand"]
     assert (st["version"], st["commit"]) == (None, None)  # nur gültige Formen gehen durch
-    assert set(st) == {"version", "commit", "verfuegbar", "verfuegbar_commit", "fehlgeschlagen", "geprueft_am"}
+    assert set(st) == {"version", "commit", "verfuegbar", "verfuegbar_commit", "fehlgeschlagen", "geprueft_am", "aktualisiert_auf", "aktualisiert_am"}
+    assert st["aktualisiert_auf"] is None and st["aktualisiert_am"] is None
 
 
 # --------------------------------------------------------------------------
@@ -627,3 +644,223 @@ async def test_cu3_6_nach_einem_fehlschlag_versucht_der_befehl_es_schon_nach_30_
     uhr[0] += 25  # 35 s
     await integration.update.sicher_frisch()
     assert integration.update.verfuegbar == ("0.2.1", C2)
+
+
+# --------------------------------------------------------------------------
+# CU3-8: ein laufendes Update lehnt der Befehl ab
+# --------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("zustand", ["laeuft", "testing", "zurueck"])
+async def test_cu3_8_update_laeuft_wird_abgelehnt(hass, github, integration, box_fabrik, hass_ws_client, zustand):
+    await integration.update.abfragen()
+    b = await box_mit(box_fabrik)
+    await b.status(version="0.2.0", update={"zustand": zustand, "version": "0.2.0", "grund": None, "ziel": "0.2.1"})
+    api = await hass_ws_client(hass)
+    assert await fehler(api, "box/update", box="box1") == "update_laeuft"
+    assert b.befehle("update") == []
+
+
+async def test_cu3_8_nach_dem_ende_geht_der_befehl_wieder(hass, github, integration, box_fabrik, hass_ws_client):
+    await integration.update.abfragen()
+    b = await box_mit(box_fabrik)
+    api = await hass_ws_client(hass)
+    await b.status(version="0.2.0", update={"zustand": "laeuft", "version": "0.2.0", "grund": None, "ziel": "0.2.1"})
+    assert await fehler(api, "box/update", box="box1") == "update_laeuft"
+    await b.status(version="0.2.0", update=failed("0.2.1", rueckfall=False))
+    r = await ok(api, "box/update", box="box1")
+    assert r["version"] == "0.2.1"
+
+
+async def test_cu3_8_offline_hat_vorrang_vor_laeuft(hass, github, integration, box_fabrik, hass_ws_client):
+    await integration.update.abfragen()
+    b = await box_mit(box_fabrik)
+    await b.status(version="0.2.0", update={"zustand": "laeuft", "version": "0.2.0", "grund": None, "ziel": "0.2.1"})
+    await b.online(False)
+    api = await hass_ws_client(hass)
+    assert await fehler(api, "box/update", box="box1") == "box_offline"
+
+
+async def test_cu3_8_der_knopf_der_discovery_sendet_auch_nicht_in_ein_laufendes_update(hass, github, integration, box_fabrik):
+    await integration.update.abfragen()
+    b = await box_mit(box_fabrik)
+    await b.status(version="0.2.0", update={"zustand": "testing", "version": "0.2.0", "grund": None, "ziel": "0.2.1"})
+    await b.ui("update")
+    assert b.befehle("update") == []
+
+
+# --------------------------------------------------------------------------
+# B-207 / CU3-10: „Aktualisiert auf X“ bleibt bis zum nächsten Update
+# --------------------------------------------------------------------------
+
+
+def im_gang(zustand="laeuft", ziel="0.2.1", version="0.2.0"):
+    return {"zustand": zustand, "version": version, "grund": None, "ziel": ziel}
+
+
+def fertig(version="0.2.1"):
+    return {"zustand": "ok", "version": version, "grund": None, "ziel": None}
+
+
+def aktualisiert(integration, box="box1"):
+    st = integration.box_objekt(box)["update_stand"]
+    return st["aktualisiert_auf"], st["aktualisiert_am"]
+
+
+async def test_b207_uebergang_laeuft_testing_ok_merkt_version_und_zeit(hass, github, integration, box_fabrik):
+    b = await box_mit(box_fabrik)
+    await b.status(version="0.2.0", update=im_gang("laeuft"))
+    assert aktualisiert(integration) == (None, None)
+    await b.status(version="0.2.1", update=im_gang("testing", version="0.2.1"))
+    assert aktualisiert(integration) == (None, None)
+    await b.status(version="0.2.1", update=fertig())
+    auf, am = aktualisiert(integration)
+    assert auf == "0.2.1" and isinstance(am, str) and am.endswith("Z") and dt_util.parse_datetime(am) is not None
+
+
+async def test_b207_wiederholtes_ok_aendert_zeit_und_speicher_nicht(hass, github, integration, box_fabrik):
+    b = await box_mit(box_fabrik)
+    await b.status(version="0.2.0", update=im_gang("laeuft"))
+    await b.status(version="0.2.1", update=fertig())
+    await hass.async_block_till_done()
+    erst, n = aktualisiert(integration), integration.update._schreibungen
+    await b.status(version="0.2.1", update=fertig(), gespeichert=True)
+    await b.status(version="0.2.1", update=fertig())
+    await hass.async_block_till_done()
+    assert aktualisiert(integration) == erst and integration.update._schreibungen == n
+
+
+async def test_b207_ok_ohne_vorheriges_update_setzt_nichts(hass, github, integration, box_fabrik):
+    b = await box_mit(box_fabrik, version="0.2.1")  # nur „ok“ gesehen (zum Beispiel nach dem Start von HA)
+    await b.status(version="0.2.1", update=fertig())
+    assert aktualisiert(integration) == (None, None)
+
+
+async def test_b207_ok_mit_anderer_version_als_das_ziel_setzt_nichts(hass, github, integration, box_fabrik):
+    b = await box_mit(box_fabrik)
+    await b.status(version="0.2.0", update=im_gang("laeuft", ziel="0.2.1"))
+    await b.status(version="0.2.0", update=fertig("0.2.0"))  # die Box läuft noch auf dem alten Stand
+    assert aktualisiert(integration) == (None, None)
+
+
+async def test_b207_failed_setzt_nichts(hass, github, integration, box_fabrik):
+    b = await box_mit(box_fabrik)
+    await b.status(version="0.2.0", update=im_gang("laeuft"))
+    await b.status(version="0.2.0", update=im_gang("zurueck"))
+    await b.status(version="0.2.0", update=failed("0.2.1"))
+    assert aktualisiert(integration) == (None, None)
+
+
+async def test_b207_der_naechste_start_loescht_den_merker(hass, github, integration, box_fabrik):
+    b = await box_mit(box_fabrik)
+    await b.status(version="0.2.0", update=im_gang("laeuft"))
+    await b.status(version="0.2.1", update=fertig())
+    assert aktualisiert(integration)[0] == "0.2.1"
+    await b.status(version="0.2.1", update=im_gang("laeuft", ziel="0.2.2", version="0.2.1"))
+    assert aktualisiert(integration) == (None, None)
+    # und scheitert das nächste, bleibt er weg
+    await b.status(version="0.2.1", update=failed("0.2.2", version="0.2.1", rueckfall=False))
+    assert aktualisiert(integration) == (None, None)
+
+
+@pytest.mark.parametrize("zustand", ["testing", "zurueck"])
+async def test_b207_auch_testing_und_zurueck_loeschen_den_merker(hass, github, integration, box_fabrik, zustand):
+    b = await box_mit(box_fabrik)
+    await b.status(version="0.2.0", update=im_gang("laeuft"))
+    await b.status(version="0.2.1", update=fertig())
+    await b.status(version="0.2.1", update=im_gang(zustand, ziel="0.2.2", version="0.2.1"))
+    assert aktualisiert(integration) == (None, None)
+
+
+async def test_b207_der_merker_gilt_je_box(hass, github, integration, box_fabrik):
+    b1, b2 = box_fabrik("box1"), box_fabrik("box2")
+    await b1.online()
+    await b2.online()
+    await b1.status(version="0.2.0", update=im_gang("laeuft"))
+    await b1.status(version="0.2.1", update=fertig())
+    await b2.status(version="0.2.0", update=fertig("0.2.0"))
+    assert aktualisiert(integration, "box1")[0] == "0.2.1" and aktualisiert(integration, "box2") == (None, None)
+
+
+async def test_b207_uebersteht_den_neustart_von_ha(hass, github, integration, box_fabrik, hass_storage):
+    b = await box_mit(box_fabrik)
+    await b.status(version="0.2.0", update=im_gang("laeuft"))
+    await b.status(version="0.2.1", update=fertig())
+    await hass.async_block_till_done()
+    daten = hass_storage["tobibox.update"]["data"]
+    assert daten["boxen"]["box1"]["aktualisiert_auf"] == "0.2.1" and "aktualisiert_am" in daten["boxen"]["box1"]
+    am = aktualisiert(integration)[1]
+    await integration.update.async_stop()
+    from custom_components.tobibox.update import BoxUpdate
+
+    neu = BoxUpdate(integration)
+    await neu.async_laden()
+    st = neu.stand("box1", {"version": "0.2.1"})
+    assert (st["aktualisiert_auf"], st["aktualisiert_am"]) == ("0.2.1", am)
+    assert neu.stand("box2", None)["aktualisiert_auf"] is None
+
+
+async def test_b207_laden_ignoriert_kaputte_eintraege(hass, github, integration):
+    from custom_components.tobibox.update import BoxUpdate
+
+    integration.update._store._data = None
+    neu = BoxUpdate(integration)
+
+    async def laden():
+        return {"tags": {}, "boxen": {"box1": {"aktualisiert_auf": "kaputt", "aktualisiert_am": 5}, "box2": {"aktualisiert_auf": "0.3.0", "aktualisiert_am": "2026-12-11T10:00:00Z"}, "box3": "x"}}
+
+    neu._store.async_load = laden
+    await neu.async_laden()
+    assert neu.stand("box1", None)["aktualisiert_auf"] is None
+    assert neu.stand("box2", None)["aktualisiert_auf"] == "0.3.0"
+    assert neu.stand("box3", None)["aktualisiert_auf"] is None
+
+
+async def test_b207_fehlgeschlagen_und_aktualisiert_stoeren_sich_nicht(hass, github, integration, box_fabrik, hass_storage):
+    b = await box_mit(box_fabrik)
+    await b.status(version="0.2.0", update=failed("0.2.1"))
+    await b.status(version="0.2.0", update=im_gang("laeuft", ziel="0.2.2"))
+    await b.status(version="0.2.2", update=fertig("0.2.2"))  # 0.2.2 >= 0.2.1: der Merker „fehlgeschlagen“ fällt, „aktualisiert“ steht
+    st = integration.box_objekt("box1")["update_stand"]
+    assert st["fehlgeschlagen"] is None and st["aktualisiert_auf"] == "0.2.2"
+    await hass.async_block_till_done()
+    assert hass_storage["tobibox.update"]["data"]["boxen"]["box1"].get("fehlgeschlagen") is None
+
+
+async def test_b207_aenderung_meldet_die_box_der_seite(hass, github, integration, box_fabrik, ereignisse):
+    b = await box_mit(box_fabrik)
+    await b.status(version="0.2.0", update=im_gang("laeuft"))
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=3))
+    await hass.async_block_till_done()
+    ereignisse.clear()
+    await b.status(version="0.2.1", update=fertig())
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=6))
+    await hass.async_block_till_done()
+    letzte = [e for e in ereignisse if e["thema"] == "boxen" and e["art"] == "geaendert" and e["daten"]["box"] == "box1"]
+    assert letzte and letzte[-1]["daten"]["update_stand"]["aktualisiert_auf"] == "0.2.1"
+
+
+# --------------------------------------------------------------------------
+# CU1-1: Meldung „Wächter ausgefallen“ (Box) bekommt einen eigenen Text
+# --------------------------------------------------------------------------
+
+
+async def test_cu1_1_wachter_ausgefallen_hat_einen_deutschen_text_von_ha(hass, github, integration, box_fabrik):
+    b = box_fabrik("box1")
+    await b.ereignis("fehler", {"baustein": "update", "code": "wachter_ausgefallen", "text": "irgendein Text der Box"})
+    e = integration.box_objekt("box1")["ereignisse"][-1]
+    assert e["art"] == "fehler" and "Wächter" in e["text"] and "irgendein Text der Box" not in e["text"]
+    assert "Update" in e["text"]
+
+
+async def test_cu1_1_andere_fehler_behalten_den_text_der_box(hass, github, integration, box_fabrik):
+    b = box_fabrik("box1")
+    await b.ereignis("fehler", {"baustein": "update", "code": "rueckfall", "text": "Zurück auf den vorigen Stand."})
+    assert "Zurück auf den vorigen Stand." in integration.box_objekt("box1")["ereignisse"][-1]["text"]
+
+
+async def test_b207_ohne_gueltiges_ziel_im_laufenden_update_setzt_ok_nichts(hass, github, integration, box_fabrik):
+    b = await box_mit(box_fabrik)
+    await b.status(version="0.2.0", update={"zustand": "laeuft", "version": "0.2.0", "grund": None})
+    await b.status(version="0.2.1", update=fertig())
+    assert aktualisiert(integration) == (None, None)

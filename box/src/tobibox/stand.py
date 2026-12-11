@@ -19,7 +19,8 @@ STAND_DATEI = Path("/opt/tobibox/current/VERSION")
 VERSION_MAX_BYTES = 1024
 
 #: Nur ASCII-Ziffern und ``fullmatch``: ``\d`` und ``$`` ließen Unicode-Ziffern und einen Zeilenumbruch am Ende durch (Design 5.2).
-_VERSION = re.compile(r"[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}")
+_TEIL = r"(?:0|[1-9][0-9]{0,3})"  # CU3-9: ohne führende Nullen; HA prüft gleich (``update.py`` der Integration)
+_VERSION = re.compile(rf"{_TEIL}\.{_TEIL}\.{_TEIL}")
 _COMMIT = re.compile(r"[0-9a-f]{40}")
 
 

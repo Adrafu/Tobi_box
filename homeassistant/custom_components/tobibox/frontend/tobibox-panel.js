@@ -37,6 +37,7 @@ export const FEHLERTEXTE = {
   box_unbekannt: 'Diese Box ist nicht eingerichtet.',
   box_offline: 'Die Box ist nicht erreichbar.',
   github_nicht_erreichbar: 'GitHub antwortet gerade nicht, darum weiß HA nicht, welche Version es gibt. Versuche es in ein paar Minuten noch einmal.',
+  update_laeuft: 'Auf dieser Box läuft schon ein Update. Warte, bis es fertig ist.',
   keine_neuere_version: 'Es gibt keine neuere Version für diese Box.',
   kennung_ungueltig: 'Diese Kennung ist ungültig.',
   ziel_ungueltig: 'Dieses Ziel ist nicht erlaubt (zum Beispiel dieselbe Serie).',

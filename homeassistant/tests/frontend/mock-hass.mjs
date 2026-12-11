@@ -30,7 +30,7 @@ export const SCHEMA = {
   'tobibox/lernmodus/start': { req: ['box', 'ziel'], opt: ['name', 'anfrage_id'] },
   'tobibox/lernmodus/antwort': { req: ['befehl_id', 'ueberschreiben'] },
   'tobibox/lernmodus/abbrechen': { req: ['box'] },
-  'tobibox/boxen/list': {},
+  'tobibox/boxen/list': { opt: ['update_pruefen'] },
   'tobibox/box/sync': { req: ['box'], opt: ['anfrage_id'] },
   'tobibox/liste/neu_ausrollen': { req: ['bestaetigt'], opt: ['anfrage_id'] },
   'tobibox/serie/delete': { req: ['serie_id'], opt: ['tobies_bestaetigt', 'stand'], must: ['stand'] },

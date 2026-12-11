@@ -362,6 +362,8 @@ class MqttSchicht:
                 revision=d.get("revision", "?"),
                 grund=t(f"grund_{d.get('grund')}") if d.get("grund") else "?",
             )
+        if art == "fehler" and d.get("baustein") == "update" and d.get("code") == "wachter_ausgefallen":  # CU1-1 (11.12.): eigener Text, nicht der der Box
+            return t("ereignis_update_wachter_ausgefallen", box=name)
         if art == "fehler":
             return t("ereignis_fehler", box=name, baustein=d.get("baustein", "?"), text=d.get("text", ""))
         return t("ereignis_unbekannt", box=name, art=art)

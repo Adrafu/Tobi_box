@@ -71,6 +71,7 @@ export const FEHLER = {
   mqtt_nicht_verbunden: 'Die Verbindung zu den Boxen ist gerade gestört. Es wurde nichts gesendet. Versuche es gleich noch einmal.',
   box_offline: '{box} ist aus oder nicht im WLAN. Schalte sie ein und versuche es noch einmal.',
   github_nicht_erreichbar: 'GitHub antwortet gerade nicht, darum weiß HA nicht, welche Version es gibt. Versuche es in ein paar Minuten noch einmal.', // Box-Update (U3)
+  update_laeuft: 'Auf dieser Box läuft schon ein Update. Warte, bis es fertig ist.',
   keine_neuere_version: 'Es gibt keine neuere Version für diese Box. Eine Version, die schon einmal nicht geklappt hat, wird nicht noch einmal angeboten. Die Anzeige wird gleich neu geladen.', // Box-Update (U3)
   konfig_nicht_bereit: 'Änderungen sind gerade gesperrt. Bitte {verwalter_dat} Bescheid sagen.',
   unauthorized: 'Dafür fehlt dir die Berechtigung. Frag {verwalter_akk}.',
