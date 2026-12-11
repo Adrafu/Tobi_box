@@ -114,6 +114,79 @@ async def test_lesefehler_ist_warnung_und_stellt_nicht(protokoll):
     assert any(x["ebene"] == "WARNING" and x["ergebnis"] == "stellen_fehler" for x in protokoll.finde("rtc", baustein="power"))
 
 
+class GekoppelterTreiber(RtcTreiber):
+    """Wie der Pi: ``rtc_rtc2pi`` setzt die Systemuhr (hier ``uhr``) auf die RTC (R11-1)."""
+
+    def __init__(self, rtc, uhr) -> None:
+        super().__init__(rtc)
+        self.uhr = uhr
+        self.rtc2pi = 0
+
+    async def uhr_aus_rtc_setzen(self) -> None:
+        self.rtc2pi += 1
+        self.uhr[0] = self._rtc.timestamp()
+
+
+def gekoppelt(ntp_schon_da: bool):
+    uhr = [JETZT.timestamp()]  # die echte, per NTP gestellte Systemuhr
+    t = GekoppelterTreiber(JETZT - timedelta(seconds=40), uhr)
+    z = Zeitquelle()
+    z.ntp(True)  # Dienst-Neustart: NTP-Marke besteht schon
+    p = Power(t, Sammler(), z, wanduhr=lambda: (uhr[0], True), rtc_stellen=True, ntp_laeuft=lambda: ntp_schon_da)
+    return p, t
+
+
+async def test_dienst_neustart_mit_ntp_und_abweichender_rtc_stellt_die_rtc():
+    p, t = gekoppelt(True)
+    await p.start()
+    await p.pruefe()
+    assert t.rtc2pi == 0  # die gute Systemuhr bleibt, wird nicht aus der RTC gesetzt
+    assert t.gestellt == 1
+
+
+async def test_ohne_ntp_marke_setzt_start_die_uhr_aus_der_rtc():
+    p, t = gekoppelt(False)
+    await p.start()
+    assert t.rtc2pi == 1  # kalter Start: wie bisher
+
+
+async def test_lesefehler_wird_wiederholt_dann_gestellt():
+    p, t, _ = mk(datetime(2022, 12, 24, tzinfo=timezone.utc))
+    t.lese_fehler = PiSugarFehler("startet noch")
+    await p.pruefe()
+    await p.pruefe()
+    assert t.gestellt == 0 and p._rtc_offen is True
+    t.lese_fehler = None
+    await p.pruefe()
+    assert t.gestellt == 1 and p._rtc_offen is False
+
+
+async def test_lesefehler_gibt_nach_drei_versuchen_auf():
+    p, t, _ = mk(JETZT)
+    t.lese_fehler = PiSugarFehler("tot")
+    for _ in range(3):
+        await p.pruefe()
+    assert p._rtc_offen is False
+
+
+async def test_rtc_pruefung_kommt_nach_der_messung():
+    p, t, _ = mk(datetime(2022, 12, 24, tzinfo=timezone.utc))
+    reihenfolge: list[str] = []
+    akku, stellen = t.akku, t.rtc_aus_uhr_setzen
+
+    async def akku_():
+        reihenfolge.append("akku")
+        return await akku()
+
+    async def stellen_():
+        reihenfolge.append("rtc")
+        await stellen()
+
+    t.akku, t.rtc_aus_uhr_setzen = akku_, stellen_
+    await p.pruefe()
+    assert reihenfolge == ["akku", "rtc"]
+
+
 async def test_notbremse_aus_tut_nichts():
     p, t, _ = mk(datetime(2022, 12, 24, tzinfo=timezone.utc), rtc_stellen=False)
     await p.start()

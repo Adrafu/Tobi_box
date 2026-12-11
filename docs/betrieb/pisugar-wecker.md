@@ -153,7 +153,7 @@ Der Ablauf mit den Teilen, die es schon gibt:
 
 1. Die Box fährt herunter (Leerlauf nach 10 min ohne Strom, seit Ein/Aus Schritt 1; oder Hauptknopf lang). *Am Lader/Sockel gibt es keinen Leerlauf mehr.*
 2. Der PiSugar schaltet die Box zur Weckzeit ein (RTC-Alarm).
-3. Beim Start liest `power.py` die RTC und setzt die Systemuhr (`rtc_rtc2pi`).
+3. Beim Start liest `power.py` die RTC und setzt die Systemuhr (`rtc_rtc2pi`), außer die NTP-Marke von `timesyncd` besteht schon (Dienst-Neustart).
    Die Zeit gilt dann als vertrauenswürdig, wenn die RTC plausibel ist.
 4. Der Kern bekommt `Bereit` und den Lader-Zustand. `idle.py` stößt am Lader
    genau einmal den Sync an (`SyncStarten("start_lader")`). Ob er läuft,
@@ -181,6 +181,12 @@ das Setzen der Weckzeit.
   unbrauchbar ist. Höchstens einmal je Start des Dienstes; im Journal steht
   `power rtc gestellt` (mit alter RTC-Zeit und Abweichung), bei einem Fehler eine
   WARNUNG `rtc stellen_fehler`. Notbremse: `[strom] rtc_stellen = false`.
+  Ein Lesefehler der RTC (Server startet noch) wird in den nächsten Durchgängen
+  wiederholt, höchstens 3-mal; die Prüfung läuft nach der Messung von Akku und
+  Lader (R11-3, R11-5). Beim Neustart des Dienstes auf einem Pi mit laufendem
+  NTP setzt der Start die Systemuhr **nicht** aus der RTC (R11-1); sonst
+  vergliche die Prüfung die RTC mit einer Uhr, die eben aus ihr kam.
+  Am Pi bestätigt (11.12.): `rtc_pi2rtc` antwortet genau `rtc_pi2rtc: done` (R11-4).
   Am Pi zu prüfen: `journalctl -u tobiboxd | grep "power rtc"`.
 
 ### Am Gerät zu prüfen, bevor man sich darauf verlässt

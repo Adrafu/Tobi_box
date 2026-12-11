@@ -32,7 +32,7 @@ from . import uhrregel
 from .config import StromKonfig
 from .eventlog import logge
 from .ladeschutz import Ladeschutz
-from .net import Zeitquelle
+from .net import NTP_MARKE, Zeitquelle
 from .syncregel import HOTSPOT_AKKU_MIN_PROZENT, sync_erlaubt  # noqa: F401  (die eine Regel, hier nur wieder angeboten)
 
 #: Der Tiefstand gilt wieder als „nicht erreicht“, wenn der Akku um so viel über der Grenze liegt (kein Flattern).
@@ -63,6 +63,8 @@ EINSTELLUNG_VERSUCHE_MAX = 10  # mindestens so viele Versuche, je Messung einmal
 EINSTELLUNG_FENSTER_S = 100.0  # ... und über mindestens so viele Sekunden (10 Versuche im 10-s-Takt); bei kürzerem Takt mehr Versuche (B-216, 11.12.)
 #: B-217: Weicht die RTC um mehr als so viele Sekunden von der (NTP-)Systemzeit ab, stellt die Box sie (``rtc_pi2rtc``).
 RTC_ABWEICHUNG_MAX_S = 5.0
+#: R11-3: So viele Lesefehler der RTC (je Messdurchgang einer) gelten als Störung; danach gibt B-217 für diesen Start auf.
+RTC_LESE_VERSUCHE_MAX = 3
 #: Eine Störung beim Messen kommt höchstens so oft ins Protokoll (bei 2 s Takt sonst 30 Zeilen je Minute); die erste immer.
 MESSFEHLER_LOG_ABSTAND_S = 60.0
 
@@ -337,8 +339,13 @@ class Power:
         wanduhr: Callable[[], tuple[float, bool]] | None = None,
         einstellungen: Mapping[str, bool] | None = None,
         rtc_stellen: bool = False,
+        ntp_laeuft: Callable[[], bool] | None = None,
     ) -> None:
         self.treiber = treiber
+        #: R11-1: Ist die Systemuhr schon über NTP gestellt (Dienst-Neustart), setzt ``start`` sie nicht aus der RTC; sonst vergliche B-217 die RTC
+        #: mit einer Uhr, die eben aus ihr kam (Abweichung 0). ``None``: nie als gestellt behandeln (Tests, Sim).
+        self._ntp_laeuft = ntp_laeuft
+        self._rtc_lese_fehler = 0
         #: B-217: Die RTC nach sicherer NTP-Zeit stellen, höchstens einmal je Start (``_rtc_offen``); ``False``: nie
         self.rtc_stellen = rtc_stellen
         self._rtc_offen = rtc_stellen
@@ -400,6 +407,7 @@ class Power:
             warnung_prozent=konfig.warnung_prozent, intervall_s=konfig.intervall_s,
             taste_pisugar=konfig.taste_pisugar, ladeschutz=ladeschutz, ladeschutz_aktiv=konfig.ladeschutz, wanduhr=wanduhr,
             einstellungen=soll, rtc_stellen=rtc_stellen,
+            ntp_laeuft=None if konfig.simulation else NTP_MARKE.exists,
         )
 
     def _passt_noetig(self) -> int:
@@ -428,7 +436,7 @@ class Power:
             plausibel = uhrregel.rtc_plausibel(t)
             logge("power", "INFO", "rtc", "plausibel" if plausibel else "unbrauchbar",
                   daten={"rtc": t.isoformat() if t else None})
-            if plausibel and hasattr(self.treiber, "uhr_aus_rtc_setzen"):
+            if plausibel and hasattr(self.treiber, "uhr_aus_rtc_setzen") and not self._ntp_schon_da():
                 await self.treiber.uhr_aus_rtc_setzen()  # type: ignore[attr-defined]
         except PiSugarFehler as e:
             logge("power", "WARNING", "rtc", "fehler", daten={"detail": str(e)})
@@ -439,14 +447,19 @@ class Power:
         neu.extend(await self.pruefe())
         return neu
 
+    def _ntp_schon_da(self) -> bool:
+        """R11-1: Die NTP-Marke von ``timesyncd`` besteht schon (Dienst-Neustart auf laufendem Pi): die Systemuhr ist besser als die RTC."""
+        try:
+            return self._ntp_laeuft is not None and bool(self._ntp_laeuft())
+        except OSError:
+            return False
+
     # -- laufende Messung ----------------------------------------------------------
 
     async def pruefe(self) -> list[ev.Ereignis]:
         """Ein Durchgang. Gibt die neuen Ereignisse zurück und sendet sie an ``ausgabe``."""
         if self._einst_offen:  # HW5: vor der ersten Messung (unabhängig von ihr); wiederholt bis erledigt oder ``EINSTELLUNG_VERSUCHE_MAX``
             self._einst_offen = not await self.einstellungen_pruefen()
-        if self._rtc_offen:  # B-217: sobald die Zeit über NTP sicher ist, einmal je Start
-            await self._rtc_pruefen()
         neu: list[ev.Ereignis] = []
         try:
             lader = await self.treiber.lader()
@@ -471,17 +484,25 @@ class Power:
         if await self._tiefstand_pruefen():
             await self._gib(ev.AkkuTiefstand(notregel=self._notregel()), neu)
         await self._ladeschutz_pruefen()  # zuletzt, mit eigenem try/except: ein Fehler dort hält keine Meldung oben auf
+        if self._rtc_offen:  # B-217 nach der Messung (R11-5): ein hängender Server hält Akku und Lader nicht auf; einmal je Start
+            await self._rtc_pruefen()
         return neu
 
     async def _rtc_pruefen(self) -> None:
         """B-217: Ist die Systemzeit über NTP sicher (``zeit_ok``), die RTC lesen und vergleichen. Weicht sie um mehr als ``RTC_ABWEICHUNG_MAX_S`` ab
-        oder ist sie unbrauchbar, ``rtc_pi2rtc``. Genau ein Versuch je Start; Fehler nur ins Protokoll (WARNING), nie den Ablauf anhalten."""
+        oder ist sie unbrauchbar, ``rtc_pi2rtc``. Ein Versuch je Start (Lesefehler: bis ``RTC_LESE_VERSUCHE_MAX``); Fehler nur ins Protokoll (WARNING), nie den Ablauf anhalten."""
         z = self.zeit
         if z is None or z.quelle != "ntp" or not z.vertrauenswuerdig or not hasattr(self.treiber, "rtc_aus_uhr_setzen"):
             return  # noch nicht sicher (oder kein PiSugar): später wieder
-        self._rtc_offen = False
         try:
-            t = await self.treiber.rtc()
+            try:
+                t = await self.treiber.rtc()
+            except PiSugarFehler:  # R11-3: kurze Störung (Server startet noch): im nächsten Durchgang erneut, höchstens ``RTC_LESE_VERSUCHE_MAX``-mal
+                self._rtc_lese_fehler += 1
+                if self._rtc_lese_fehler >= RTC_LESE_VERSUCHE_MAX:
+                    self._rtc_offen = False
+                raise
+            self._rtc_offen = False  # gelesen: ab hier genau ein Versuch
             wall, _ = self._wanduhr()
             plausibel = uhrregel.rtc_plausibel(t)
             abweichung = abs(t.timestamp() - wall) if t is not None else None
