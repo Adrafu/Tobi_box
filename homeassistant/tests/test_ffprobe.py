@@ -10,7 +10,7 @@ import pytest
 from custom_components.tobibox import ffprobe
 from custom_components.tobibox.const import FORMAT_JE_ENDUNG
 
-from .conftest import braucht_ffmpeg, erzeuge_audio
+from .conftest import braucht_ffmpeg, braucht_libvorbis, erzeuge_audio
 
 pytestmark = braucht_ffmpeg
 
@@ -176,6 +176,7 @@ def test_tags_flac(tmp_path):
     assert ffprobe.tag(t, "datum") == "2001-05"
 
 
+@braucht_libvorbis
 def test_tags_ogg_stehen_im_strom(tmp_path):
     datei = erzeuge_audio(tmp_path / "d.ogg", album="Ogg Album", album_artist="AA", track="2")
     p = ffprobe.probe_datei(datei)

@@ -17,7 +17,8 @@
 #   zu_grenze N             Stück N ab 5 s vor seinem Ende (Übergang zu N+1)
 #   ende_folge              letztes Stück der Warteschlange, 5 s vor dem Ende
 #   grenzen MUSTER          stuecke.json einer Folge: Stücke, Quelle, Grenzen
-#   stuecke_zaehlen MUSTER  zählt die Stücke-Kopie alle 2 s (Strg+C beendet)
+#   stuecke_zaehlen MUSTER  zählt die Stücke-Kopie alle 2 s (Strg+C beendet);
+#                           MUSTER trifft Serienordner oder Folgenname
 #   journal [MIN]           tobiboxd-Journal der letzten MIN Minuten (Standard 10)
 #   journal_b5 [MIN]        wie journal, nur die Abnahme-relevanten Zeilen
 #   heim_in [MIN]           WLAN zeitversetzt wieder verbinden (Standard 1 min)
@@ -25,6 +26,8 @@
 #
 # Umgebung (optional überschreibbar):
 #   TOBIBOX_MEDIEN   Medienordner, Standard /var/lib/tobibox/medien
+#   TOBIBOX_ZAEHLEN_PAUSE / _RUNDEN  Pause (Standard 2 s) und Zahl der Runden
+#                    (Standard 0 = bis Strg+C) von stuecke_zaehlen; für Tests
 #   TOBIBOX_PY       Python, Standard /opt/tobibox/venv/bin/python
 #                    (dort liegen python-mpd2 und MPD auf localhost:6600)
 
@@ -160,20 +163,36 @@ PYEOF
 }
 
 stuecke_zaehlen() {
-    local muster="$1" n j
+    # Das Muster darf den Serienordner oder den Namen der Folge (hinter .box/)
+    # treffen. Gesucht wird nur in den .box-Ordnern (höchstens 3 Ebenen unter
+    # den Medien), nicht über alle Medien.
+    local muster="$1" n j zeile pause="${TOBIBOX_ZAEHLEN_PAUSE:-2}" runden="${TOBIBOX_ZAEHLEN_RUNDEN:-0}" lauf=0
+    local -a boxen
     if [ -z "$muster" ]; then
         echo "Aufruf: stuecke_zaehlen MUSTER (Strg+C beendet)"
         return 1
     fi
     while true; do
-        n=$(find "$TOBIBOX_MEDIEN" -ipath "*${muster}*/.box/*" -name '*.mp3' 2>/dev/null | wc -l | tr -d ' ')
-        j=$(find "$TOBIBOX_MEDIEN" -ipath "*${muster}*/.box/*" -name stuecke.json 2>/dev/null | wc -l | tr -d ' ')
+        boxen=()
+        while IFS= read -r zeile; do
+            boxen+=("$zeile")
+        done < <(find "$TOBIBOX_MEDIEN" -maxdepth 3 -type d -name .box 2>/dev/null)
+        n=0
+        j=0
+        if [ "${#boxen[@]}" -gt 0 ]; then
+            n=$(find "${boxen[@]}" -ipath "*${muster}*" -name '*.mp3' 2>/dev/null | wc -l | tr -d ' ')
+            j=$(find "${boxen[@]}" -ipath "*${muster}*" -name stuecke.json 2>/dev/null | wc -l | tr -d ' ')
+        fi
         if [ "$j" -gt 0 ]; then
             echo "$(date +%H:%M:%S)  mp3: $n  stuecke.json: ja"
         else
             echo "$(date +%H:%M:%S)  mp3: $n  stuecke.json: nein"
         fi
-        sleep 2
+        lauf=$((lauf + 1))
+        if [ "$runden" -gt 0 ] && [ "$lauf" -ge "$runden" ]; then
+            return 0
+        fi
+        sleep "$pause"
     done
 }
 

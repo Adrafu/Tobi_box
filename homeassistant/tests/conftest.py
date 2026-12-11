@@ -35,6 +35,20 @@ FFMPEG = shutil.which("ffmpeg")
 braucht_ffmpeg = pytest.mark.skipif(FFMPEG is None or shutil.which("ffprobe") is None, reason="ffmpeg/ffprobe fehlen")
 
 
+def _hat_libvorbis() -> bool:
+    """Kann das vorhandene ``ffmpeg`` Ogg Vorbis schreiben (Encoder ``libvorbis``)?"""
+    if FFMPEG is None:
+        return False
+    try:
+        r = subprocess.run([FFMPEG, "-hide_banner", "-encoders"], capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return "libvorbis" in r.stdout
+
+
+braucht_libvorbis = pytest.mark.skipif(not _hat_libvorbis(), reason="ffmpeg ohne libvorbis (kein Ogg-Vorbis-Encoder)")
+
+
 # --------------------------------------------------------------------------
 # Test-Medienordner
 # --------------------------------------------------------------------------
