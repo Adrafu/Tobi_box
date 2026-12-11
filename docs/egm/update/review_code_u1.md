@@ -41,3 +41,23 @@ Die Befunde sind Randfälle, fehlende Gegenproben und ein paar Lücken bei der V
 - Sperren: `SyncStarten` und der interne Sync-Start (auch ein schon wartender Aufruf) sind in `laeuft` und `testing` gesperrt (`SyncAbgebrochen("update")` beendet das Warten); `Abspielen` wird in `step` für alle Wege verworfen (nur `Abspielen` spielt), der Tobie bekommt `hinweis` einmal je Vorgang und startet nach dem Ende von `testing` von selbst, wenn `selbststart_erlaubt` gilt.
 - Rechte der `sudo`-Zeile: Der Dienst ruft genau `START_KOMMANDO` ohne Bestandteile aus dem Befehl; Version und Commit gehen nur in die Datei, nie in die Kommandozeile.
 - `werkzeuge` (`update-waechter --trocken`) läuft als `tobibox` ohne Schreibzugriff und ohne Nebenwirkung (auch bei abgelaufener Frist).
+
+## Stand der Behebung (Commit 594ab12)
+
+Tests: `cd box && ../.venv/bin/python -m pytest -q` → 5209 bestanden, 49 übersprungen.
+
+| Nr | Stand |
+|---|---|
+| CU1-1 | Behoben: 594ab12. Notbremse im Dienst (testing 15 min, laeuft 20 min), danach ``fehler`` ``wachter_ausgefallen`` (neuer Code, HA muss ihn kennen). |
+| CU1-2 | Behoben: 594ab12. Harter Punkt ``stand`` (Version und Commit gegen das Ziel), VERSION aus dem eigenen Stand, Versionsprüfung im Bauschritt von ``update.sh``. Nachtrag ``stand`` in data-model 7.3: Projektleitung. |
+| CU1-3 | Behoben: 594ab12 (Schonfrist 20 s für „kein Leser“). |
+| CU1-4 | Behoben: 594ab12 (Fenster „läuft schon“, 30 s). |
+| CU1-5 | Behoben: 594ab12 (``FRIST_S`` 240, feste Punkte höchstens 3 Versuche, Werkzeugfrist 5 s). |
+| CU1-6 | Behoben: 594ab12. |
+| CU1-7 | Behoben: 594ab12 (WARNING je Änderung, ``testing`` bleibt gehalten). |
+| CU1-8 | Behoben: 594ab12 (Vertragstests in ``tests/deploy``, Stand-Test umgestellt, root-Skip). |
+| CU1-9 | Behoben: 594ab12 (nur bei MQTT-Verbindung senden, Marke im Thread). |
+| CU1-10 | Behoben: 594ab12 (``stand.standard_toene``, auch ``fruehton``). |
+| CU1-11 | Behoben: 594ab12 (Dienst ohne ``boot_id`` löst nicht aus, ``update.sh`` meldet verworfene Anfrage als ``failed`` ohne Ziel). |
+| CU1-12 | Behoben: 594ab12 (Test vergleicht beide Konstanten). |
+| CU1-13 | Offen: Vertragstext ``uptime_s`` („System-Uptime“) braucht Tobias' Ja; Projektleitung. |

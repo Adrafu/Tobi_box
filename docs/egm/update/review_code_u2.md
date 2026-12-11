@@ -58,11 +58,11 @@ Tests: `cd box && ../.venv/bin/python -m pytest -q tests/deploy` → 81 bestande
 |---|---|
 | CU2-1 | Behoben: 50efd12. `update.sh` startet den Wächter und wartet bis zu 5 s, dass er läuft; vor dem Umlegen prüft es noch einmal. Sonst `failed` („Update-Wächter läuft nicht“), nichts umgelegt. Die U1-Hälfte (Sperren in `testing` nach etwa 15 min lösen) liegt in `box/src/`: Offen für U1. |
 | CU2-2 | Behoben: 50efd12 (`best-effort`, Stufe 7, `IOWeight=20`). F-U1 ist mit laufender Wiedergabe zu messen (Messung bleibt offen). |
-| CU2-3 | Offen: Vertragsfrage, wartet auf Tobias (auftragsgemäß nicht angefasst). |
+| CU2-3 | Behoben: 758b8e7 (B-208, Tobias 11.12.: nur ein Rückfall sperrt; ``update.sh``, Wächter, Tests; SYSTEM_REV 3). |
 | CU2-4 | Behoben: 50efd12. `update.sh --stand-bauen` prüft den Platz wie das Update (Exit 4). |
 | CU2-5 | Behoben: 50efd12 (Test prüft ganze Zahl ≥ 1). |
 | CU2-6 | Behoben: 50efd12. `bash -n` je Datei in CI und Test, `shellcheck` auch für `install.sh` (dort nur `-S error`, weil Warnungen am Mac nicht prüfbar waren; später auf `warning` anheben). `py_compile` ersetzt durch `compile()` (kein `__pycache__`, auch CU2-20 dritter Teil). |
-| CU2-7 | Offen: bewusst zurückgestellt (nach U1). |
+| CU2-7 | Behoben: 594ab12. Format-Rückwärtstests Dienst/Skripte für ``update.json``, ``anfrage.json``, ``pruefung.json`` mit Mustern früherer Stände (``box/tests/fixtures/update_formate``), laufen in der CI mit. |
 | CU2-8 | Behoben: 50efd12. Neu: `kill -9` vor Schritt 3, in Schritt 5 (nach `stop`, zwischen `testing` und Umlegen, nach Umlegen vor Start), `TERM` im Bau, Strom weg in `laeuft` und zwischen `testing` und Verweis (Neustart mit neuer Boot-ID, ohne Prozesse), `zurueck` aus der Schleife (mit und ohne gesetzten Verweis), Rückfall ohne `vorher` (Wächter und Frühschritt), Verweis nicht setzbar, Wächter fällt aus, Platz, Sperre und Zustand im Umstieg, Port aus der Konfiguration. `install.sh`: die echten Stücke (Schritt 4 und `[toene]`-Umstellung) laufen gegen eine Wurzel-Attrappe ohne root (Umstieg ohne `current`, zweiter Lauf, Update läuft). Hinweis: „Schritt 3“ ist als Tod an der Grenze 2/3 getestet (Aufräumen ist Python ohne Einschubstelle). Ausnahme in der Schleife und „anfrage.json bleibt bei unschreibbarem Ordner“: nicht ergänzt. |
 | CU2-9 | Behoben: 50efd12. Umgelegt, Dienst `inactive`/`failed`, keine gültige Prüfung, Update-Dienst tot: nach 60 s Rückfall (`start_ohne_ready`). |
 | CU2-10 | Behoben: 50efd12. Bei `TERM` (143) schreibt der Trap von `update.sh` kein `failed`; den Grund `frist_vorwaerts` setzt der Wächter. |
