@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import signal
 import socket
@@ -594,6 +595,13 @@ def test_system_rev_ist_eine_zahl():
     # Die CI verlangt bei jeder Änderung unter deploy/pi/ eine höhere Zahl: der Test darf nicht an einem Wert hängen.
     text = (PI / "SYSTEM_REV").read_text()
     assert text.endswith("\n") and text.strip().isdigit() and text.strip().isascii() and int(text) >= 1
+
+
+def test_update_sh_variable_vor_eckiger_klammer_in_geschweiften_klammern():
+    # shellcheck (CI, -S warning) meldet SC1087 bei "$var[...]"; gemeint ist hier Variable plus Text "[pi]".
+    for pfad in (PI / "bin" / "update.sh", PI / "install.sh", PI / "bin" / "wlan-waechter"):
+        for nr, zeile in enumerate(pfad.read_text().splitlines(), 1):
+            assert not re.search(r"\$[A-Za-z_][A-Za-z0-9_]*\[", zeile.split("#")[0]), f"{pfad.name}:{nr}: {zeile.strip()}"
 
 
 def test_einheiten_laufen_aus_current_und_haben_fruehschritt():

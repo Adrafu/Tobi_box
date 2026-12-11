@@ -148,6 +148,8 @@ ERWARTET = sorted(
         "serie-a/cd/01.flac",
         "serie-b/folge.ogg",
         "serie-b/folge.opus",
+        # B-005 (Tobias, 11.12.): neue Dateien mit fremdem Lautheits-Tag werden neu gemessen und getaggt (kein -S).
+        "serie-c/schon.mp3",
     ]
 )
 
@@ -196,26 +198,34 @@ def test_auswahl_und_ausschluesse(baum: Path, falsches_rsgain: Path, tmp_path: P
     assert r.returncode == 0, r.stdout + r.stderr
     assert dateien == ERWARTET
     args = (tmp_path / "log").read_text()
-    assert "custom -q -S -s i -l -18 -c p -I keep -O" in args
+    assert "custom -q -s i -l -18 -c p -I keep -O" in args
+    assert " -S " not in args  # B-005: fremde Tags werden überschrieben
     assert " -a " not in args
     assert "Lauf Ende: OK" in r.stdout
 
 
 @pytest.mark.skipif(BASH is None, reason="bash fehlt")
-def test_schon_getaggte_werden_vor_dem_deckel_ausgefiltert(baum: Path, falsches_rsgain: Path, tmp_path: Path) -> None:
+def test_fremd_getaggte_werden_neu_getaggt_eigene_nicht_und_verbrauchen_den_deckel_nicht(baum: Path, falsches_rsgain: Path, tmp_path: Path) -> None:
+    # B-005: ein fremder Tag ohne Zustandseintrag ist kein Merker. Das alte Verhalten (Vorab-Filter hat_tag) ist entfallen.
     r, dateien = _lauf(baum, falsches_rsgain, tmp_path / "log")
-    assert "serie-c/schon.mp3" not in dateien
-    assert f"Kandidaten={len(ERWARTET) + 1} Tagtest={len(ERWARTET) + 1} gewaehlt={len(ERWARTET)}" in r.stdout
+    assert "serie-c/schon.mp3" in dateien
+    assert f"Tagtest={len(ERWARTET)} gewaehlt={len(ERWARTET)}" in r.stdout
+    # Zweiter Lauf: der eigene Merker gilt, nichts wird noch einmal getaggt, auch die Fremd-Datei nicht.
+    time.sleep(2.1)
+    r2, d2 = _lauf(baum, falsches_rsgain, tmp_path / "log2", MAX_DATEIEN="2")
+    assert d2 == [] and f"getaggt(Merker)={len(ERWARTET)}" in r2.stdout and "gewaehlt=0" in r2.stdout
 
 
 @pytest.mark.skipif(BASH is None, reason="bash fehlt")
 def test_tag_am_ende_der_datei_wird_erkannt(tmp_path: Path, falsches_rsgain: Path) -> None:
+    # hat_tag prüft seit B-005 nur noch nach dem Schreiben und bei "fehler:3" (Heilung), nicht mehr vorab: Zugang über den Zustand.
     medien = tmp_path / "medien"
-    _datei(medien, "s/gross.m4a", inhalt=b"\0" * (2 * 1024 * 1024) + b"----:com.apple.iTunes:replaygain_track_gain")
-    _datei(medien, "s/mitte.mp3", inhalt=b"\0" * (3 * 1024 * 1024))
+    gross = _datei(medien, "s/gross.m4a", inhalt=b"\0" * (2 * 1024 * 1024) + b"----:com.apple.iTunes:replaygain_track_gain")
+    mitte = _datei(medien, "s/mitte.mp3", inhalt=b"\0" * (3 * 1024 * 1024))
+    _fehler3(tmp_path, gross, mitte)
     time.sleep(2.1)
-    _, dateien = _lauf(medien, falsches_rsgain, tmp_path / "log")
-    assert dateien == ["s/mitte.mp3"]
+    _lauf(medien, falsches_rsgain, tmp_path / "log")
+    assert _nach_lauf(tmp_path) == {"gross.m4a": "getaggt", "mitte.mp3": "fehler:3"}
 
 
 @pytest.mark.skipif(BASH is None, reason="bash fehlt")
@@ -383,10 +393,20 @@ def test_probe_traegt_nichts_als_getaggt_ein(tmp_path: Path, falsches_rsgain: Pa
     time.sleep(2.1)
     _lauf(medien, falsches_rsgain, tmp_path / "log", PROBE="1")
     zeilen = _zustand(tmp_path)
-    assert [z[0].rsplit("/", 1)[1] for z in zeilen] == ["schon.mp3"]  # nur, was wirklich schon getaggt war
+    assert zeilen == []  # B-005: ein fremder Tag ist kein Merker; die Probe schreibt nichts in den Zustand
 
 
 # --- Tag-Test: UTF-16, grosser ID3v2-Tag, Dateien nach Fehlern (08.12.) --------------------------------------------
+
+
+def _fehler3(tmp_path: Path, *dateien: Path) -> None:
+    """Trägt die Dateien als "fehler:3" ein: Sie gehen nie an rsgain, nur der Tag-Test (hat_tag) entscheidet über Heilung."""
+    for d in dateien:
+        _zustand_schreiben(tmp_path, d, "fehler:3")
+
+
+def _nach_lauf(tmp_path: Path) -> dict[str, str]:
+    return {z[0].rsplit("/", 1)[1]: z[3] for z in _zustand(tmp_path)}
 
 
 def _synchsafe(n: int) -> bytes:
@@ -408,12 +428,12 @@ def _txxx_utf16() -> bytes:
 @pytest.mark.skipif(BASH is None, reason="bash fehlt")
 def test_tag_in_utf16_wird_erkannt(tmp_path: Path, falsches_rsgain: Path) -> None:
     medien = tmp_path / "medien"
-    _datei(medien, "s/utf16.mp3", inhalt=_id3(_txxx_utf16()) + b"\xff\xfb" * 100)
-    _datei(medien, "s/ohne.mp3", inhalt=_id3(b"") + b"\xff\xfb" * 100)
+    a = _datei(medien, "s/utf16.mp3", inhalt=_id3(_txxx_utf16()) + b"\xff\xfb" * 100)
+    b = _datei(medien, "s/ohne.mp3", inhalt=_id3(b"") + b"\xff\xfb" * 100)
+    _fehler3(tmp_path, a, b)
     time.sleep(2.1)
-    _, dateien = _lauf(medien, falsches_rsgain, tmp_path / "log")
-    assert dateien == ["s/ohne.mp3"]
-    assert ["getaggt"] == [z[3] for z in _zustand(tmp_path) if z[0].endswith("utf16.mp3")]
+    _lauf(medien, falsches_rsgain, tmp_path / "log")
+    assert _nach_lauf(tmp_path) == {"utf16.mp3": "getaggt", "ohne.mp3": "fehler:3"}  # Fehlalarm heilt, kein Fehlalarm bei ohne
 
 
 @pytest.mark.skipif(BASH is None, reason="bash fehlt")
@@ -424,17 +444,17 @@ def test_tag_hinter_1_mib_in_grossem_id3v2_tag(tmp_path: Path, falsches_rsgain: 
     # Groesse im Kopf neu setzen: Fuellung + TXXX-Rahmen
     n = 1_400_000 + len(_txxx_utf16())
     gross = gross[:6] + _synchsafe(n) + gross[10:]
-    _datei(medien, "s/cover.mp3", inhalt=gross + b"\xff\xfb" * 100)
+    a = _datei(medien, "s/cover.mp3", inhalt=gross + b"\xff\xfb" * 100)
     # gleiche Grösse des Kopfes, aber kein Tag: darf nicht als getaggt gelten
     leer = _id3(b"", fuellung=1_400_000)
-    _datei(medien, "s/leer.mp3", inhalt=leer + b"\xff\xfb" * 100)
+    b = _datei(medien, "s/leer.mp3", inhalt=leer + b"\xff\xfb" * 100)
     # Kein ID3-Kopf: nach 1 MiB wird nicht mehr gesucht
-    _datei(medien, "s/roh.mp3", inhalt=b"\0" * 1_400_000 + b"replaygain_track_gain" + b"\0" * 300_000)
+    c = _datei(medien, "s/roh.mp3", inhalt=b"\0" * 1_400_000 + b"replaygain_track_gain" + b"\0" * 300_000)
+    _fehler3(tmp_path, a, b, c)
     time.sleep(2.1)
     assert gross.index(b"r\0e\0p\0l") > 1_048_576
-    _, dateien = _lauf(medien, falsches_rsgain, tmp_path / "log")
-    assert dateien == ["s/leer.mp3", "s/roh.mp3"]
-    assert ["getaggt"] == [z[3] for z in _zustand(tmp_path) if z[0].endswith("cover.mp3")]
+    _lauf(medien, falsches_rsgain, tmp_path / "log")
+    assert _nach_lauf(tmp_path) == {"cover.mp3": "getaggt", "leer.mp3": "fehler:3", "roh.mp3": "fehler:3"}
 
 
 @pytest.mark.skipif(BASH is None, reason="bash fehlt")
@@ -442,13 +462,14 @@ def test_id3v2_footer_flag_und_deckel(tmp_path: Path, falsches_rsgain: Path) -> 
     medien = tmp_path / "medien"
     # Tag-Text liegt hinter der Groesse aus dem Kopf, aber innerhalb der 10 Byte des Footers
     kopf = _id3(b"", fuellung=1_100_000, flags=0x10)
-    _datei(medien, "s/footer.mp3", inhalt=kopf + b"3DI" + b"replaygain_track_gain")
+    a = _datei(medien, "s/footer.mp3", inhalt=kopf + b"3DI" + b"replaygain_track_gain")
     # ID3-Tag ueber 16 MiB: Suche endet bei 16 MiB
     riesig = b"ID3\x03\x00\x00" + _synchsafe(20 * 1024 * 1024) + b"\0" * (17 * 1024 * 1024) + b"replaygain_track_gain" + b"\0" * (300 * 1024)
-    _datei(medien, "s/riesig.mp3", inhalt=riesig)
+    b = _datei(medien, "s/riesig.mp3", inhalt=riesig)
+    _fehler3(tmp_path, a, b)
     time.sleep(2.1)
-    _, dateien = _lauf(medien, falsches_rsgain, tmp_path / "log")
-    assert dateien == ["s/riesig.mp3"]
+    _lauf(medien, falsches_rsgain, tmp_path / "log")
+    assert _nach_lauf(tmp_path) == {"footer.mp3": "getaggt", "riesig.mp3": "fehler:3"}
 
 
 def _zustand_schreiben(tmp_path: Path, datei: Path, ergebnis: str) -> None:

@@ -137,7 +137,7 @@ stand_bauen() {   # $1 Quelle des Ordners box/ (Pfad), $2 Name, $3 Version, $4 C
     fi
     # Zuerst mit dem Extra "pi" (spidev für den LED-Ring, box/pyproject.toml). Geht das nicht (kein Wheel, kein Compiler), ohne das Extra:
     # Der Ring bleibt dann dunkel, das ist nur eine Warnung. Der zweite Lauf entscheidet über Erfolg und "kein Netz zu PyPI".
-    if ! "$ziel/venv/bin/pip" install --quiet --no-cache-dir --disable-pip-version-check "$boxdir[pi]" >>"$pip_log" 2>&1; then
+    if ! "$ziel/venv/bin/pip" install --quiet --no-cache-dir --disable-pip-version-check "${boxdir}[pi]" >>"$pip_log" 2>&1; then
         log "WARNUNG: Extra pi (spidev) ließ sich nicht installieren; baue ohne (LED-Ring bleibt aus; python3-dev und gcc fehlen?)"
         if ! "$ziel/venv/bin/pip" install --quiet --no-cache-dir --disable-pip-version-check "$boxdir" >>"$pip_log" 2>&1; then
             cat "$pip_log" >>"$PROTOKOLL" 2>/dev/null || true
