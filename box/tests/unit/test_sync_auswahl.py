@@ -1175,15 +1175,15 @@ async def test_cb8_erster_sync_wartet_auf_die_zurueckgehaltene_auswahl(rsync_dae
 async def test_cb8_kommt_nichts_gilt_nach_der_frist_nie_gesehen_und_es_wird_nur_einmal_gewartet(rsync_daemon):
     d = rsync_daemon
     schreibe(d.quelle / "x" / "a.mp3")
-    sy, aus, sp = baue(d, None, auswahl_warten_s=0.4)
+    sy, aus, sp = baue(d, None, auswahl_warten_s=2.0)  # lang genug, dass ein zweiter Lauf auch auf langsamen CI-Rechnern deutlich darunter bleibt
     t0 = time.monotonic()
     await lauf(sy)
-    assert 0.35 <= time.monotonic() - t0 < 5
+    assert 1.9 <= time.monotonic() - t0 < 8
     fertig(aus)
     assert dateien(d.box) == {"x/a.mp3"}  # P7: gespiegelt
     t1 = time.monotonic()
     await lauf(sy, "takt")  # der zweite Lauf wartet nicht mehr
-    assert time.monotonic() - t1 < 0.35
+    assert time.monotonic() - t1 < 1.5
 
 
 async def test_cb8_ohne_mqtt_und_mit_gespeicherter_auswahl_wird_nicht_gewartet(rsync_daemon):

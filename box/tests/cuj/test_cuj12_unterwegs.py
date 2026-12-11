@@ -67,6 +67,9 @@ def richte_nas_ein(quelle, box_medien) -> None:
 @pytest.fixture
 async def unterwegs(tmp_path, kurz, monkeypatch, rsync_daemon):
     """Die Box ohne Netz (kein Broker), zwei gesammelte unbekannte Tobies, ein NAS mit Neuem, eine neue Liste in HA."""
+    # CB-8: Mit [mqtt] und ohne gespeicherte Auswahl wartet der erste Sync bis zu 60 s auf die Auswahl-Nachricht (kein Broker unterwegs).
+    # Hier geht es um die Sync-Regel, nicht um die Auswahl: nicht warten ("nie gesehen", gespiegelt).
+    monkeypatch.setattr("tobibox.app.AUSWAHL_THEMA_WARTEN_S", 0.0)
     broker = TestBroker(tmp_path / "broker")  # noch nicht gestartet: die Box ist ohne Netz
     abschnitte = (
         netz_strom_abschnitt() + sync_abschnitt(rsync_daemon.port) + mqtt_abschnitt(broker.port) + mpd_abschnitt(freier_port())
