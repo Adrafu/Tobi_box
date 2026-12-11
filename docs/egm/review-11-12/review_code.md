@@ -20,7 +20,7 @@ B-217 ist robust gebaut (ein Versuch, Fehler nur Warnung, Sim und Mac nie), hat 
 - Nebenwirkung, schon vorher da: `rtc2pi` setzt auf einem Pi mit gültiger NTP-Zeit die Systemuhr kurz auf eine womöglich um Minuten bis Monate falsche RTC (plausibel heißt nur ab 2026-01-01). Das trifft laufende Dienste (Zertifikatsprüfung, Zeitstempel).
 - Test: Kein Test deckt das ab. `mk()` in `box/tests/unit/test_rtc_stellen.py` friert die Wanduhr auf `JETZT` ein und der Test-Treiber hat kein `uhr_aus_rtc_setzen`, die Kopplung „`rtc2pi` verändert die Uhr, mit der verglichen wird“ kommt nirgends vor.
 - Vorschlag: In `start()` `rtc2pi` überspringen, wenn die NTP-Marke schon besteht (`self.zeit.quelle == "ntp"` reicht dort noch nicht, besser die Marke direkt prüfen oder den Aufruf in `Zeitquelle` kapseln). Alternativ in `_rtc_pruefen` erst vergleichen, wenn `start()` kein `rtc2pi` ausgeführt hat oder mindestens 60 s seitdem vergangen sind. Einen Test mit gekoppelter Uhr ergänzen (Attrappe, in der `rtc_rtc2pi` die Wanduhr auf die RTC setzt).
-- **Stand:** behoben in @@SHA@@. `Power.start` setzt die Systemuhr nicht mehr aus der RTC, wenn die NTP-Marke von `timesyncd` schon besteht (Dienst-Neustart); die Prüfung vergleicht dann die RTC mit der echten NTP-Uhr. Beim kalten Start bleibt `rtc2pi` wie bisher. Test mit gekoppelter Uhr in `test_rtc_stellen.py`.
+- **Stand:** behoben in 18c9676. `Power.start` setzt die Systemuhr nicht mehr aus der RTC, wenn die NTP-Marke von `timesyncd` schon besteht (Dienst-Neustart); die Prüfung vergleicht dann die RTC mit der echten NTP-Uhr. Beim kalten Start bleibt `rtc2pi` wie bisher. Test mit gekoppelter Uhr in `test_rtc_stellen.py`.
 
 ### R11-2 (mittel): B-067 nimmt für die Frist die Wanduhr von HA, nicht die monotone Uhr
 
@@ -34,21 +34,21 @@ B-217 ist robust gebaut (ein Versuch, Fehler nur Warnung, Sim und Mac nie), hat 
 - Datei: `box/src/tobibox/power.py:482` (`self._rtc_offen = False` vor dem Lesen).
 - Fall: Direkt nach dem Neustart von `pisugar-server` (Update, Paketlauf) ist die erste Anfrage nicht erreichbar oder läuft in die 3-s-Frist; die WARNING steht im Journal, die RTC bleibt bis zum nächsten Dienststart falsch. Die HW5-Einstellungen derselben Klasse wiederholen dagegen bis 10-mal (`EINSTELLUNG_VERSUCHE_MAX`). Die Doku sagt „höchstens einmal je Start“, der Fall ist also bewusst, aber das Verhalten bei einem Lesefehler passt nicht zum Zweck („Fehler nur WARNING“).
 - Vorschlag: `_rtc_offen` erst nach einem erfolgreichen Lesen (stimmt oder gestellt) schließen; bei `PiSugarFehler` wenige Wiederholungen (zum Beispiel 3 im Messtakt), danach aufgeben.
-- **Stand:** behoben in @@SHA@@. Bei Lesefehler bleibt die Prüfung offen und wiederholt im nächsten Messdurchgang, höchstens 3-mal (`RTC_LESE_VERSUCHE_MAX`); nach einem Lesen bleibt es bei einem Versuch. Stellfehler werden nicht wiederholt (I2C-Fehler sind dauerhaft).
+- **Stand:** behoben in 18c9676. Bei Lesefehler bleibt die Prüfung offen und wiederholt im nächsten Messdurchgang, höchstens 3-mal (`RTC_LESE_VERSUCHE_MAX`); nach einem Lesen bleibt es bei einem Versuch. Stellfehler werden nicht wiederholt (I2C-Fehler sind dauerhaft).
 
 ### R11-4 (niedrig): Antwortformat von `rtc_pi2rtc` ist nicht am Pi bestätigt
 
 - Datei: `box/src/tobibox/power.py:245-250`, Test `box/tests/unit/test_rtc_stellen.py` (`test_pisugar_treiber_schickt_rtc_pi2rtc`), Doku `docs/betrieb/pisugar-wecker.md` Abschnitt 2 (Tabelle: nur `rtc_rtc2pi` und „Systemzeit in die RTC schreiben“, keine Antwort angegeben).
 - Was falsch ist: Erwartet wird `rtc_pi2rtc: done`. Die Attrappe im Test erfindet dieses Format nach dem Muster von `set_..._: done`. Antwortet der Server anders, ist die RTC womöglich gestellt, aber die Box loggt `WARNING stellen_fehler` mit der irreführenden Meldung „unerwartete Antwort auf 'get rtc_pi2rtc'“ (Text kommt aus `parse_antwort`, das „get“ davor schreibt).
 - Vorschlag: Am Pi einmal `echo "rtc_pi2rtc" | nc -q 1 127.0.0.1 8423` ausführen und die Antwort in die Doku und den Test übernehmen. Nach dem Stellen die RTC gegenlesen und nur dann „gestellt“ loggen, wenn die Abweichung unter 5 s liegt; das macht den Befund unabhängig vom Antworttext.
-- **Stand:** bleibt, kein Code nötig: am Pi am 11.12. von Hand bestätigt, die Antwort lautet genau `rtc_pi2rtc: done`; in `docs/betrieb/pisugar-wecker.md` vermerkt (@@SHA@@). Das Gegenlesen nach dem Stellen bleibt weg (Antwort ist bestätigt).
+- **Stand:** bleibt, kein Code nötig: am Pi am 11.12. von Hand bestätigt, die Antwort lautet genau `rtc_pi2rtc: done`; in `docs/betrieb/pisugar-wecker.md` vermerkt (18c9676). Das Gegenlesen nach dem Stellen bleibt weg (Antwort ist bestätigt).
 
 ### R11-5 (niedrig): B-217 hält den Messdurchgang bei hängendem Server bis zu 18 s auf
 
 - Datei: `box/src/tobibox/power.py:448-449` (`pruefe`: `_rtc_pruefen` vor der Messung von Lader und Akku).
 - Fall: `pisugar-server` nimmt die Verbindung an und antwortet nicht. Je Anfrage gelten drei Fristen zu 3 s (Verbinden, Schreiben, Lesen), `rtc()` also bis 9 s, danach `rtc_aus_uhr_setzen` bis 9 s. In dieser Zeit wird weder Akku noch Lader gemessen (Tiefstand-Abschaltung, Ladeschutz). Es geschieht einmal je Start und nur bei hängendem Server, in dem Fall würde die Messung gleich danach ohnehin hängen. Kein Start-Blocker.
 - Vorschlag: `_rtc_pruefen` nach der Messung im Durchgang aufrufen (wie `_ladeschutz_pruefen`, „zuletzt, mit eigenem try/except“) oder als eigene Aufgabe.
-- **Stand:** behoben in @@SHA@@. `_rtc_pruefen` läuft jetzt am Ende des Durchgangs, nach Messung, Warnung, Tiefstand und Ladeschutz; ein hängender Server hält Akku und Lader nicht mehr auf.
+- **Stand:** behoben in 18c9676. `_rtc_pruefen` läuft jetzt am Ende des Durchgangs, nach Messung, Warnung, Tiefstand und Ladeschutz; ein hängender Server hält Akku und Lader nicht mehr auf.
 
 ### R11-6 (niedrig): B-067 trägt die Technik-Zeile „offline“ mit der Zeit der Entdeckung ein
 
