@@ -72,7 +72,7 @@ UUID_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 ZUSTAENDE = ("ok", "laeuft", "testing", "zurueck", "failed")
 CODES = ("kein_netz_pypi", "kein_platz", "system_rev", "commit_abweichend", "bau_fehlgeschlagen", "frist_vorwaerts",
          "pruefung_durchgefallen", "frist_pruefung", "start_ohne_ready", "nachpruefung")
-HARTE_PUNKTE = ("mpd", "leser", "zustandsdateien", "toene")
+HARTE_PUNKTE = ("stand", "mpd", "leser", "zustandsdateien", "toene")
 
 TROCKEN = False
 

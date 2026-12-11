@@ -151,6 +151,8 @@ async def test_ausloesen_legt_anfrage_an_und_startet_genau_das_kommando(welt):
 
 async def test_anfrage_wird_atomar_ersetzt_und_der_ordner_darf_nicht_lesbar_sein(welt):
     """Der Ordner ist ``root:tobibox 0730``: der Dienst darf anlegen und umbenennen, nicht listen (Ordner-``fsync`` ist nur ein Versuch)."""
+    if os.geteuid() == 0:
+        pytest.skip("root ignoriert Verzeichnisrechte (CU1-8)")
     (welt.anf / "anfrage.json").write_text("alt")
     os.chmod(welt.anf, 0o300)
     try:
@@ -336,3 +338,152 @@ def test_takt_faengt_fehler_ab(welt):
 
 def test_system_uptime_ist_eine_zahl():
     assert update.system_uptime_s() > 0
+
+
+# --- Code-Review U1 (CU1-1 bis CU1-13) -------------------------------------------------------------------------
+
+
+class Mono:
+    def __init__(self):
+        self.t = 1000.0
+
+    def __call__(self):
+        return self.t
+
+
+def test_cu1_1_notbremse_hebt_die_sperre_in_testing_nach_15_minuten_auf_und_meldet_einmal(welt):
+    uhr = Mono()
+    welt.schreibe(zustand="testing", ziel="0.2.1", ziel_commit=COMMIT2, pruef_id="p-1")
+    d = welt.neu(mono=uhr)
+    d.anfangszustand()
+    assert d.sperrt_sync
+    uhr.t += update.NOTBREMSE_TESTING_S - 1
+    d.takt()
+    assert d.sperrt_sync and welt.meldungen == []
+    uhr.t += 2
+    welt.ereignisse.clear()
+    d.takt()
+    assert not d.sperrt_sync and d.notbremse
+    assert welt.ereignisse[0].zustand == "ok"  # der Kern gibt die Sperren frei
+    assert welt.meldungen == [("update", "wachter_ausgefallen", update.TEXT_WACHTER)]
+    d.takt()
+    assert len(welt.meldungen) == 1
+    assert d.bedingung("0.2.5", COMMIT) == update.TEXT_LAEUFT  # ein neues Update bleibt trotzdem abgelehnt
+
+
+def test_cu1_1_notbremse_in_laeuft_nach_20_minuten(welt):
+    uhr = Mono()
+    welt.schreibe(zustand="laeuft", ziel="0.2.1", ziel_commit=COMMIT2)
+    d = welt.neu(mono=uhr)
+    d.anfangszustand()
+    uhr.t += update.NOTBREMSE_TESTING_S + 5
+    d.takt()
+    assert d.sperrt_sync  # in ``laeuft`` gilt die längere Grenze
+    uhr.t += update.NOTBREMSE_LAEUFT_S
+    d.takt()
+    assert not d.sperrt_sync
+
+
+def test_cu1_1_neue_stufe_beginnt_neu_und_ende_hebt_die_notbremse_auf(welt):
+    uhr = Mono()
+    welt.schreibe(zustand="testing", ziel="0.2.1", ziel_commit=COMMIT2, pruef_id="p-1")
+    d = welt.neu(mono=uhr)
+    d.anfangszustand()
+    uhr.t += update.NOTBREMSE_TESTING_S + 1
+    d.takt()
+    assert d.notbremse
+    welt.schreibe(zustand="testing", ziel="0.2.1", ziel_commit=COMMIT2, pruef_id="p-2")  # nach einem Neustart des Wächters: neue Prüfung
+    d.takt()
+    assert not d.notbremse and d.sperrt_sync
+    welt.schreibe(zustand="ok")
+    d.takt()
+    assert not d.sperrt_sync and not d.notbremse
+
+
+def test_cu1_1_notbremse_meldung_wird_ohne_mqtt_wiederholt(welt):
+    uhr = Mono()
+    welt.schreibe(zustand="testing", ziel="0.2.1", ziel_commit=COMMIT2, pruef_id="p-1")
+    d = welt.neu(mono=uhr)
+    d.anfangszustand()
+    welt.online = False
+    uhr.t += update.NOTBREMSE_TESTING_S + 1
+    d.takt()
+    assert welt.meldungen == [] and d.notbremse
+    welt.online = True
+    d.takt()
+    assert len(welt.meldungen) == 1
+
+
+async def test_cu1_4_zweiter_befehl_im_fenster_wird_abgelehnt(welt):
+    d = welt.neu()
+    d.anfangszustand()
+    assert await d.ausloesen(ev.UpdateStarten("id-1", "0.2.1", COMMIT2)) is None
+    assert await d.ausloesen(ev.UpdateStarten("id-2", "0.2.1", COMMIT2)) == update.TEXT_LAEUFT
+    assert len(welt.starts) == 1
+    welt.schreibe(zustand="laeuft", ziel="0.2.1", ziel_commit=COMMIT2)  # update.json zeigt es: die Sperre kommt jetzt aus der Datei
+    d.takt()
+    assert await d.ausloesen(ev.UpdateStarten("id-3", "0.2.2", COMMIT2)) == update.TEXT_LAEUFT
+
+
+async def test_cu1_4_fenster_endet_nach_30_s_und_bei_gescheitertem_start(welt):
+    uhr = Mono()
+    d = welt.neu(mono=uhr)
+    d.anfangszustand()
+    assert await d.ausloesen(ev.UpdateStarten("id-1", "0.2.1", COMMIT2)) is None
+    uhr.t += update.IM_GANGE_S + 1
+    assert await d.ausloesen(ev.UpdateStarten("id-2", "0.2.1", COMMIT2)) is None
+    uhr.t += update.IM_GANGE_S + 1
+    welt.rc = 1
+    assert await d.ausloesen(ev.UpdateStarten("id-3", "0.2.1", COMMIT2)) == update.TEXT_START
+    welt.rc = 0
+    assert await d.ausloesen(ev.UpdateStarten("id-4", "0.2.1", COMMIT2)) is None
+
+
+async def test_cu1_4_altes_failed_beendet_das_fenster_nicht_aber_ein_neues(welt):
+    welt.schreibe(zustand="failed", ergebnis_id="alt", ziel="0.2.1", ziel_commit=COMMIT2, grund="x")
+    d = welt.neu()
+    d.anfangszustand()
+    assert await d.ausloesen(ev.UpdateStarten("id-1", "0.2.2", COMMIT2)) is None
+    d.takt()  # dasselbe alte failed
+    assert await d.ausloesen(ev.UpdateStarten("id-2", "0.2.2", COMMIT2)) == update.TEXT_LAEUFT
+    welt.schreibe(zustand="failed", ergebnis_id="neu", ziel="0.2.2", ziel_commit=COMMIT2, grund="y")  # schnelle Ablehnung durch update.sh
+    d.takt()
+    assert await d.ausloesen(ev.UpdateStarten("id-3", "0.2.2", COMMIT2)) is None
+
+
+def test_cu1_7_nicht_lesbare_datei_in_testing_haelt_den_zustand_und_warnt_einmal(welt, caplog):
+    welt.schreibe(zustand="testing", ziel="0.2.1", ziel_commit=COMMIT2, pruef_id="p-1")
+    d = welt.neu(mono=Mono())
+    d.anfangszustand()
+    (welt.upd / "update.json").write_text(json.dumps(update_json(zustand="testing", ziel="0.2.1", grund="x" * 400)), encoding="utf-8")  # Schreiber passt nicht zum Leser
+    d.takt()
+    d.takt()
+    assert d.sperrt_sync and d.zustand == "testing"
+    assert d.verworfene_lesungen == 1  # einmal je Änderung der Datei
+
+
+def test_cu1_7_ohne_gueltigen_vorzustand_gilt_die_kaputte_datei_weiter_als_ok(welt):
+    d = welt.neu()
+    d.anfangszustand()
+    (welt.upd / "update.json").write_text("{kaputt", encoding="utf-8")
+    d.takt()
+    assert d.zustand == "ok" and d.verworfene_lesungen == 1
+    (welt.upd / "update.json").unlink()  # eine fehlende Datei ist keine kaputte
+    d.takt()
+    assert d.zustand == "ok" and d.verworfene_lesungen == 1
+
+
+async def test_cu1_11_ohne_boot_id_wird_nicht_ausgeloest(welt):
+    d = update.UpdateDienst(
+        laufende_version="0.2.0", anfrage_ordner=welt.anf, update_ordner=welt.upd, opt_ordner=welt.opt, ausgabe=welt.ereignisse.append,
+        boot_id=lambda: None, frei=lambda p: 5000, starter=lambda argv: None, simuliert=False,
+    )
+    assert await d.ausloesen(ev.UpdateStarten("id-1", "0.2.1", COMMIT2)) == update.TEXT_START
+    assert not (welt.anf / "anfrage.json").exists()
+
+
+def test_cu1_6_loesche_pruefung_entfernt_die_datei_und_ist_still_ohne_sie(welt):
+    update.schreibe_pruefung(welt.anf, pruef_id="p", bestanden=True, grund=None, hart={}, weich={}, version="0.2.0")
+    update.loesche_pruefung(welt.anf)
+    assert not (welt.anf / "pruefung.json").exists()
+    update.loesche_pruefung(welt.anf)

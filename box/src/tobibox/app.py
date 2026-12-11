@@ -64,6 +64,7 @@ from . import session as session_modul
 from . import simzustand
 from . import sync as sync_modul
 from . import update as update_modul
+from .stand import standard_toene
 from . import updatepruefung
 from . import events as ev
 from .clock import SystemUhr, Uhr
@@ -149,7 +150,7 @@ LUECKE_NACHLESEN_S = 10.0
 TEILLADEN_WARTEN_MAX_S = 15.0
 ENV_KONFIG = "TOBIBOX_CONFIG"
 STANDARD_KONFIG = "tobibox.toml"
-STANDARD_TOENE = Path(__file__).resolve().parents[2] / "sounds"
+STANDARD_TOENE = standard_toene(__file__)  # Quellbaum: ``box/sounds``; gebauter Stand: ``<stand>/sounds`` (CU1-10)
 
 log = logging.getLogger("tobibox.app")
 
@@ -1329,6 +1330,8 @@ class App:
         """Ergebnis des Updates an HA (``fehler``). ``False``, solange die Meldung nicht hinausging (kein MQTT): ``update`` versucht es später noch einmal."""
         if self.ha is None:
             return True  # kein ``[mqtt]``: es gibt niemanden, dem etwas zu melden wäre
+        if not getattr(self.ha, "verbunden", True):
+            return False  # CU1-9: nicht alle 5 s ein WARNING ``event nicht_gesendet``; der nächste Takt versucht es noch einmal
         return self.ha.sende_event("fehler", {"baustein": baustein, "code": code, "text": text})
 
     async def _loeschreste_raeumen(self) -> None:
@@ -1537,7 +1540,7 @@ class App:
         if not u.pruef_id:
             eventlog.logge("selftest", "ERROR", "update_pruefung", "ohne_pruef_id", daten={"ziel": u.ziel})
             return
-        self._update_pruefung_aufgabe = asyncio.create_task(self._update_pruefen(u.pruef_id), name="tobibox-update-pruefung")
+        self._update_pruefung_aufgabe = asyncio.create_task(self._update_pruefen(u.pruef_id, u.ziel, u.ziel_commit), name="tobibox-update-pruefung")
         self._aufgaben.append(self._update_pruefung_aufgabe)
 
     def _pruefe_leser(self) -> bool | None:
@@ -1546,11 +1549,14 @@ class App:
             return None
         return self.status.leser(self.uhr.jetzt().mono) == "ok"
 
-    async def _update_pruefen(self, pruef_id: str) -> None:
+    async def _update_pruefen(self, pruef_id: str, ziel: str | None = None, ziel_commit: str | None = None) -> None:
         eventlog.logge("selftest", "INFO", "update_pruefung", "beginnt", daten={"pruef_id": pruef_id, "version": __version__})
         zustand = self.konfig.pfade.zustand
         toene = self.konfig.toene.ordner or STANDARD_TOENE
+        # CU1-6: eine alte ``pruefung.json`` (auch mit derselben ``pruef_id``, nach einem Neustart des Dienstes in ``testing``) gilt nicht für diesen Lauf
+        await asyncio.to_thread(update_modul.loesche_pruefung, Path(zustand) / update_modul.ANFRAGE_ORDNER_NAME)
         hart = {
+            "stand": lambda: updatepruefung.pruefe_stand(__version__, __commit__, ziel, ziel_commit),  # CU1-2
             "mpd": self.player.ausgabe_pruefen,
             "leser": self._pruefe_leser,
             "zustandsdateien": lambda: asyncio.to_thread(updatepruefung.pruefe_zustandsdateien, zustand),
@@ -1965,6 +1971,9 @@ class App:
                         t.exception()
             if offen:
                 eventlog.logge("app", "WARNING", "beende", "zeitueberschreitung", daten={"schritt": "aufgaben", "offen": len(offen)})
+        # CR-R6: Das dunkle Bild gleich nach dem Ende der LED-Aufgabe, **vor** den Schritten, die bis zu ihrer Frist dauern oder hängen können (sonst bleibt das letzte
+        # Bild stehen, bis ``TimeoutStopSec`` greift). Zweimal schließen ist harmlos.
+        self.ring_ausgabe.schliesse()
         if self.sync is not None:
             await self._warte(self.sync.beenden(), "sync", ABBRUCH_SYNC_WARTEN_S)  # rsync-Kindprozess beenden
         await self._warte(self.player.pausiere_hart(), "pause_hart")
@@ -1972,7 +1981,6 @@ class App:
         await self._warte(self.toene.stop(), "toene")
         await self._warte(self.sim.stop(), "sim")
         await self._warte(self.leser.stop(), "leser")
-        self.ring_ausgabe.schliesse()  # dunkles Bild, SPI zu (die LED-Aufgabe ist oben beendet)
         if self.gpio_tasten is not None:
             with contextlib.suppress(Exception):
                 self.gpio_tasten.stop()

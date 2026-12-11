@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
 import json
 import os
 import shutil
@@ -60,6 +61,15 @@ TEXT_FEHLGESCHLAGEN = "Diese Version ist schon einmal fehlgeschlagen."
 TEXT_UNGUELTIG = "Version oder Commit des Befehls sind ungültig."
 TEXT_LAEUFT = "Es läuft schon ein Update."
 TEXT_START = "Das Update konnte nicht gestartet werden."
+TEXT_WACHTER = "Der Update-Wächter antwortet nicht; die Sperren des Updates sind aufgehoben."
+
+#: CU1-1: Der Dienst hat eine eigene Notbremse. Bleibt dieselbe Stufe (Zustand und Prüfung/Ziel) so lange stehen, ist der Wächter ausgefallen (seine Fristen
+#: sind 6 min in ``testing`` und 9 min in ``laeuft``): die Sperren fallen, der Dienst meldet ``fehler`` (``update``, ``wachter_ausgefallen``). Die Uhr ist die
+#: Monotonuhr des Dienstes; ein Neustart des Dienstes beginnt neu zu zählen (harmlos).
+NOTBREMSE_TESTING_S = 15 * 60.0
+NOTBREMSE_LAEUFT_S = 20 * 60.0
+#: CU1-4: so lange nach dem Auslösen gilt „läuft schon“, bis ``update.json`` etwas anderes sagt
+IM_GANGE_S = 30.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -117,6 +127,22 @@ def parse_update_json(roh: bytes) -> UpdateJson | None:
 def lese_update_json(ordner: Path | str = UPDATE_ORDNER) -> UpdateJson | None:
     roh = lese_bytes(Path(ordner) / UPDATE_JSON, UPDATE_JSON_MAX)
     return parse_update_json(roh) if roh is not None else None
+
+
+def lese_update_datei(ordner: Path | str = UPDATE_ORDNER) -> tuple[UpdateJson | None, bool, str]:
+    """``(Inhalt, Datei vorhanden, Kennung der Rohdaten)``. ``Inhalt`` ist ``None``, wenn die Datei fehlt **oder nicht lesbar** ist; ``vorhanden`` unterscheidet
+    beides (CU1-7)."""
+    pfad = Path(ordner) / UPDATE_JSON
+    roh = lese_bytes(pfad, UPDATE_JSON_MAX)
+    vorhanden = roh is not None or os.path.lexists(pfad)
+    kennung = hashlib.sha1(roh).hexdigest() if roh is not None else "-"  # noqa: S324 - nur zum Wiedererkennen
+    return (parse_update_json(roh) if roh is not None else None), vorhanden, kennung
+
+
+def loesche_pruefung(ordner: Path | str) -> None:
+    """Eine alte ``pruefung.json`` vor einem neuen Lauf entfernen (CU1-6); der Ordner erlaubt Löschen ohne Auflisten."""
+    with contextlib.suppress(OSError):
+        os.unlink(Path(ordner) / PRUEFUNG)
 
 
 def schreibe_atomar(ordner: Path | str, name: str, daten: bytes) -> None:
@@ -220,6 +246,7 @@ class UpdateDienst:
         frei: Callable[[Path], int | None] = frei_mb,
         starter: Starter = starte_kommando,
         simuliert: bool = True,
+        mono: Callable[[], float] = time.monotonic,
     ) -> None:
         self.laufende_version = laufende_version
         self.anfrage_ordner = Path(anfrage_ordner)
@@ -232,20 +259,65 @@ class UpdateDienst:
         self._frei = frei
         self._starter = starter
         self.simuliert = simuliert
+        self._mono = mono
         self.aktuell: UpdateJson | None = None  # zuletzt gelesen (``None``: keine gültige Datei, Zustand ``ok``)
         self._gesehen: tuple | None = None
+        self.notbremse = False  # CU1-1: die Sperren sind abgelaufen (Wächter ausgefallen)
+        self._stufe: tuple | None = None
+        self._stufe_seit = 0.0
+        self._notbremse_gemeldet = False
+        self._im_gange: tuple[float, str | None] | None = None  # CU1-4: (Ende des Fensters, ``ergebnis_id`` beim Auslösen)
+        self.verworfene_lesungen = 0  # CU1-7: wie oft eine vorhandene, aber nicht lesbare Datei gesehen wurde (je Änderung der Datei einmal)
+        self._verworfen_kennung: str | None = None
+        self._marke_offen: str | None = None  # ``ergebnis_id``, deren Marke ``gemeldet`` noch geschrieben werden muss
         self._gemeldet: str | None = self._lese_gemeldet()
 
     # -- Zustand lesen ---------------------------------------------------------------------------------------
 
     @property
     def zustand(self) -> str:
+        """Der Zustand, nach dem sich der Kern richtet. Nach der Notbremse (CU1-1) ist es ``ok``, auch wenn die Datei noch ``laeuft``/``testing`` sagt."""
+        if self.notbremse:
+            return "ok"
+        return self.aktuell.zustand if self.aktuell is not None else "ok"
+
+    @property
+    def zustand_datei(self) -> str:
         return self.aktuell.zustand if self.aktuell is not None else "ok"
 
     @property
     def sperrt_sync(self) -> bool:
-        """``laeuft`` und ``testing``: kein neuer Sync (Punkt 17)."""
+        """``laeuft`` und ``testing``: kein neuer Sync (Punkt 17). Nicht mehr nach der Notbremse."""
         return self.zustand in ("laeuft", "testing")
+
+    def _lese_datei(self) -> UpdateJson | None:
+        """Die Datei lesen. Eine vorhandene, aber nicht lesbare Datei (CU1-7): ein WARNING je Änderung, und stand der letzte gültige Zustand auf
+        ``laeuft``/``testing``, bleibt er bis zur nächsten gültigen Datei (konservativ: die Sperren fallen nicht stumm)."""
+        u, vorhanden, kennung = lese_update_datei(self.update_ordner)
+        if u is not None or not vorhanden:
+            self._verworfen_kennung = None
+            return u
+        if kennung != self._verworfen_kennung:
+            self._verworfen_kennung = kennung
+            self.verworfene_lesungen += 1
+            logge("update", "WARNING", "lesen", "update_json_nicht_lesbar", daten={"behalten": self.zustand_datei})
+        if self.aktuell is not None and self.aktuell.zustand in ("laeuft", "testing"):
+            return self.aktuell
+        return None
+
+    def _notbremse_pruefen(self, u: UpdateJson | None) -> None:
+        if u is None or u.zustand not in ("laeuft", "testing"):
+            self._stufe, self.notbremse, self._notbremse_gemeldet = None, False, False
+            return
+        stufe = (u.zustand, u.pruef_id, u.ziel, u.ziel_commit)
+        jetzt = self._mono()
+        if stufe != self._stufe:
+            self._stufe, self._stufe_seit, self.notbremse, self._notbremse_gemeldet = stufe, jetzt, False, False
+            return
+        grenze = NOTBREMSE_LAEUFT_S if u.zustand == "laeuft" else NOTBREMSE_TESTING_S
+        if not self.notbremse and jetzt - self._stufe_seit > grenze:
+            self.notbremse = True
+            logge("update", "ERROR", "notbremse", "waechter_ausgefallen", daten={"zustand": u.zustand, "ziel": u.ziel, "seit_s": round(jetzt - self._stufe_seit)})
 
     @property
     def version(self) -> str:
@@ -255,10 +327,11 @@ class UpdateDienst:
     def lese(self) -> list[ev.Ereignis]:
         """``update.json`` neu lesen. Gibt die Ereignisse für eine **Änderung** zurück (leer, wenn alles gleich ist): ``UpdateZustand`` und beim Eintritt in
         ``laeuft`` zusätzlich ``UpdateGestartet``."""
-        u = lese_update_json(self.update_ordner)
+        u = self._lese_datei()
         self.aktuell = u
+        self._notbremse_pruefen(u)
         schluessel = (
-            (u.zustand, u.version, u.ziel, u.rueckfall, u.grund, u.fehlgeschlagen) if u is not None else ("ok", self.laufende_version, None, False, None, ())
+            (self.zustand, u.version, u.ziel, u.rueckfall, u.grund, u.fehlgeschlagen) if u is not None else ("ok", self.laufende_version, None, False, None, ())
         )
         if schluessel == self._gesehen:
             return []
@@ -278,13 +351,16 @@ class UpdateDienst:
         """Alle ``LESEN_ALLE_S`` lesen, Änderungen in den Kern geben, das Ergebnis melden."""
         while True:
             await asyncio.sleep(LESEN_ALLE_S)
-            self.takt()
+            self.takt(sofort=False)
+            if self._marke_offen is not None:  # CU1-9: ``fsync`` auf der SD-Karte nicht im Ereignisthread
+                await asyncio.to_thread(self._schreibe_marke)
 
-    def takt(self) -> None:
+    def takt(self, sofort: bool = True) -> None:
         try:
             for e in self.lese():
                 self._ausgabe(e)
-            self.melde_ergebnis()
+            self.melde_ergebnis(sofort=sofort)
+            self.melde_notbremse()
         except Exception as ex:  # noqa: BLE001 - ein Lesefehler darf die Box nie anhalten
             logge("update", "ERROR", "lesen", "fehler", daten={"detail": repr(ex)[:200]})
 
@@ -300,7 +376,16 @@ class UpdateDienst:
             return None
         return text or None
 
-    def melde_ergebnis(self) -> bool:
+    def _schreibe_marke(self) -> None:
+        ergebnis_id, self._marke_offen = self._marke_offen, None
+        if ergebnis_id is None:
+            return
+        try:
+            schreibe_atomar(self.anfrage_ordner, GEMELDET, (ergebnis_id + "\n").encode("utf-8"))
+        except OSError as ex:  # die Meldung ist raus; ohne Marke käme sie nach einem Neustart noch einmal
+            logge("update", "WARNING", "gemeldet_marke", "fehler", daten={"detail": repr(ex)[:200]})
+
+    def melde_ergebnis(self, sofort: bool = True) -> bool:
         """Steht ``update.json`` auf ``failed`` mit einer ``ergebnis_id``, die noch nicht gemeldet ist: einmal ``fehler`` an HA, danach die Merkdatei ``gemeldet``.
 
         Die Marke wird **erst nach einem erfolgreichen Senden** geschrieben: Ohne MQTT-Verbindung (zum Beispiel gleich nach einem Rückfall-Neustart) liefert der
@@ -314,10 +399,18 @@ class UpdateDienst:
             return False
         self._gemeldet = u.ergebnis_id
         logge("update", "INFO", "ergebnis_gemeldet", code, daten={"ergebnis_id": u.ergebnis_id, "ziel": u.ziel})
-        try:
-            schreibe_atomar(self.anfrage_ordner, GEMELDET, (u.ergebnis_id + "\n").encode("utf-8"))
-        except OSError as ex:  # die Meldung ist raus; ohne Marke käme sie nach einem Neustart noch einmal
-            logge("update", "WARNING", "gemeldet_marke", "fehler", daten={"detail": repr(ex)[:200]})
+        self._marke_offen = u.ergebnis_id
+        if sofort:
+            self._schreibe_marke()
+        return True
+
+    def melde_notbremse(self) -> bool:
+        """Nach der Notbremse einmal ``fehler`` an HA (``False`` ohne Verbindung: der nächste Takt versucht es noch einmal)."""
+        if not self.notbremse or self._notbremse_gemeldet:
+            return False
+        if self._melde_fehler is not None and not self._melde_fehler("update", "wachter_ausgefallen", TEXT_WACHTER):
+            return False
+        self._notbremse_gemeldet = True
         return True
 
     # -- Auslösen (UpdateStarten) --------------------------------------------------------------------------------
@@ -326,7 +419,7 @@ class UpdateDienst:
         """Die Bedingungen, die erst der Ausführer prüft (Punkt 17), **in dieser Reihenfolge** nach den fünf von ``idle``: Platz, kein Downgrade, nicht schon
         fehlgeschlagen, Form. Text für ``befehl_abgelehnt``/``detail``; ``None``: alles erfüllt. (Ist ``update.json`` schon ``laeuft`` oder ``testing``, gilt
         „Es läuft schon ein Update.“, falls ``idle`` den Zustand noch nicht kannte.)"""
-        if self.sperrt_sync:
+        if self.zustand_datei in ("laeuft", "testing") or self._im_gange_offen():
             return TEXT_LAEUFT
         if not (ist_version(version) and ist_commit(commit)):
             return TEXT_UNGUELTIG
@@ -338,6 +431,18 @@ class UpdateDienst:
         if self.aktuell is not None and version in self.aktuell.fehlgeschlagen:
             return TEXT_FEHLGESCHLAGEN
         return None
+
+    def _im_gange_offen(self) -> bool:
+        """CU1-4: zwischen dem Auslösen und dem ersten Schreiben von ``update.json`` durch ``update.sh`` gilt „läuft schon“ (höchstens ``IM_GANGE_S``). Ende, sobald
+        die Datei ``laeuft``/``testing`` sagt oder ein **neues** ``failed`` (andere ``ergebnis_id``) zeigt, zum Beispiel eine schnelle Ablehnung."""
+        if self._im_gange is None:
+            return False
+        bis, ergebnis_id = self._im_gange
+        u = self.aktuell
+        if self._mono() >= bis or (u is not None and (u.zustand in ("laeuft", "testing") or (u.zustand == "failed" and u.ergebnis_id != ergebnis_id))):
+            self._im_gange = None
+            return False
+        return True
 
     async def ausloesen(self, b: ev.UpdateStarten) -> str | None:
         """``UpdateStarten`` ausführen. Gibt ``None`` zurück (gestartet oder simuliert) oder den ``detail``-Text einer Ablehnung (``befehl_abgelehnt``)
@@ -353,16 +458,23 @@ class UpdateDienst:
                 "befehl_id": b.befehl_id, "version": b.version, "commit": b.commit, "kommando": " ".join(START_KOMMANDO),
             })
             return None
+        boot_id = self._boot_id()
+        if not boot_id:  # CU1-11: ohne Boot-ID verwirft ``update.sh`` die Anfrage still; dann gar nicht erst auslösen
+            logge("update", "ERROR", "ausloesen", "ohne_boot_id", daten={"befehl_id": b.befehl_id})
+            return TEXT_START
+        self._im_gange = (self._mono() + IM_GANGE_S, self.aktuell.ergebnis_id if self.aktuell is not None else None)
         try:
             await asyncio.to_thread(
                 schreibe_anfrage, self.anfrage_ordner, version=b.version, commit=b.commit, befehl_id=b.befehl_id,
-                boot_id=self._boot_id(), uptime_s=self._uptime(),
+                boot_id=boot_id, uptime_s=self._uptime(),
             )
         except OSError as ex:
+            self._im_gange = None
             logge("update", "ERROR", "ausloesen", "anfrage_fehler", daten={"befehl_id": b.befehl_id, "detail": repr(ex)[:200]})
             return TEXT_START
         code = await self._starter(START_KOMMANDO)
         if code != 0:
+            self._im_gange = None
             logge("update", "ERROR", "ausloesen", "start_fehler", daten={"befehl_id": b.befehl_id, "code": code})
             with contextlib.suppress(OSError):
                 os.unlink(self.anfrage_ordner / ANFRAGE)  # sonst läge sie bis zum nächsten Versuch herum (``update.sh`` verwirft sie nach 300 s ohnehin)
@@ -372,4 +484,4 @@ class UpdateDienst:
 
     def lese_still(self) -> None:
         """Den Zustand frisch lesen, ohne Ereignisse zu geben (der nächste Takt gibt sie): damit prüft ``bedingung`` mit dem Stand von jetzt."""
-        self.aktuell = lese_update_json(self.update_ordner)
+        self.aktuell = self._lese_datei()

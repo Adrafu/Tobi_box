@@ -36,6 +36,7 @@ from pathlib import Path
 
 from . import events as ev
 from . import quiet, uhrregel
+from .stand import standard_toene
 
 #: Am Pi ``/run/tobibox`` (tmpfs, von systemd angelegt); am Mac stellt ``TOBIBOX_MARKEN`` ein anderes Verzeichnis ein (Abnahme ohne Pi).
 MARKEN_VERZEICHNIS = Path(os.environ.get("TOBIBOX_MARKEN") or "/run/tobibox")
@@ -231,7 +232,7 @@ def spiele(
 
     verz = Path(marken_verzeichnis)
     try:
-        ordner = konfig.toene.ordner or Path(__file__).resolve().parents[2] / "sounds"
+        ordner = konfig.toene.ordner or standard_toene(__file__)
         datei = tondatei or Path(ordner) / "start.wav"
         if not datei.is_file() or not konfig.toene.kommando:
             return "fehler"

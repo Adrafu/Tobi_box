@@ -156,7 +156,8 @@ stand_bauen() {   # $1 Quelle des Ordners box/ (Pfad), $2 Name, $3 Version, $4 C
     fi
     cp -R "$boxdir/sounds" "$ziel/sounds"
     printf '{"version": "%s", "commit": "%s", "abstand": %d, "geaendert": %s}\n' "$version" "$commit" "$abstand" "$geaendert" >"$ziel/VERSION"
-    if ! "$ziel/venv/bin/python" -I -c "import tobibox" >>"$pip_log" 2>&1; then
+    # CU1-2: ``tobibox`` liest die VERSION des eigenen Standes (``<stand>/venv`` -> ``<stand>/VERSION``): eine kaputte Datei (Stand ``0.0.0``) fällt hier auf.
+    if ! "$ziel/venv/bin/python" -I -c "import sys, tobibox; sys.exit(0 if tobibox.__version__ == sys.argv[1] else 1)" "$version" >>"$pip_log" 2>&1; then
         cat "$pip_log" >>"$PROTOKOLL" 2>/dev/null || true
         scheitern bau_fehlgeschlagen "Der neue Stand lässt sich nicht laden (import tobibox)."
     fi
@@ -223,6 +224,10 @@ case "$zustand" in
 esac
 if ! anfrage="$("$W" --anfrage-lesen "$ANF/anfrage.json")"; then
     log "Anfrage verworfen: $anfrage"
+    # CU1-11: HA soll es erfahren (sonst „wirkt der Knopf nicht“): ein failed ohne Ziel, nichts gesperrt. Liegt gar keine Anfrage da, gab es nichts zu melden.
+    if [ -e "$ANF/anfrage.json" ] || [ -L "$ANF/anfrage.json" ]; then
+        "$W" --zustand-failed --text "Die Anfrage an die Box war ungültig oder zu alt." || true
+    fi
     rm -f -- "$ANF/anfrage.json"
     exit 0
 fi

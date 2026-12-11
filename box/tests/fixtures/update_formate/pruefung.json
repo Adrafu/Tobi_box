@@ -1,0 +1,1 @@
+{"schema_version": 1, "pruef_id": "7d6f1b52-8a0e-4c2e-9f4d-3a1c5e7b9d02", "bestanden": true, "grund": null, "hart": {"mpd": true, "leser": true, "zustandsdateien": true, "toene": true}, "weich": {"mqtt": true, "netz": true, "werkzeuge": true}, "version": "0.2.1"}

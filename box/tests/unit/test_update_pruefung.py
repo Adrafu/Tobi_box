@@ -37,12 +37,64 @@ async def lauf(hart, weich=None, **kw):
 
 async def test_alles_bestanden():
     e = await lauf(punkte())
-    assert e == up.Ergebnis(True, None, {"mpd": True, "leser": True, "zustandsdateien": True, "toene": True}, {"mqtt": True, "netz": True, "werkzeuge": True})
+    assert e == up.Ergebnis(True, None, {"stand": True, "mpd": True, "leser": True, "zustandsdateien": True, "toene": True}, {"mqtt": True, "netz": True, "werkzeuge": True})
 
 
 async def test_kein_leser_angesteckt_ist_nicht_geprueft_und_besteht():
-    e = await lauf(punkte(leser=lambda: None))
+    u = Uhr()
+    e = await up.pruefe(punkte(leser=lambda: None), WEICH_OK, mono=u, schlafe=u.schlafe)
     assert e.bestanden and e.hart["leser"] is None
+    assert u.t >= up.NONE_SCHONFRIST_S  # CU1-3: „kein Leser“ gilt erst nach der Schonfrist
+
+
+async def test_cu1_3_leser_der_erst_spaet_auftaucht_wird_noch_geprueft():
+    n = {"n": 0}
+
+    def leser():
+        n["n"] += 1
+        return None if n["n"] <= 4 else True  # die USB-Schnittstelle kommt erst nach dem vierten Messen
+
+    e = await lauf(punkte(leser=leser))
+    assert e.bestanden and e.hart["leser"] is True
+
+
+async def test_cu1_3_leser_der_nach_none_durchfaellt_laesst_die_pruefung_durchfallen():
+    n = {"n": 0}
+
+    def leser():
+        n["n"] += 1
+        return None if n["n"] <= 2 else False
+
+    e = await lauf(punkte(leser=leser), frist_s=30)
+    assert not e.bestanden and e.grund == "leser"
+
+
+async def test_cu1_5_deterministische_punkte_werden_nur_wenige_male_wiederholt():
+    n = {"toene": 0, "dateien": 0, "stand": 0}
+
+    def zaehle(name):
+        def f():
+            n[name] += 1
+            return False
+        return f
+
+    u = Uhr()
+    e = await up.pruefe(
+        punkte(toene=zaehle("toene"), zustandsdateien=zaehle("dateien"), stand=zaehle("stand")), WEICH_OK, mono=u, schlafe=u.schlafe,
+    )
+    assert not e.bestanden and e.grund == "stand"
+    assert n["toene"] == n["dateien"] == up.MAX_VERSUCHE_FEST and n["stand"] == 1
+    assert u.t < up.FRIST_S / 2  # das Ergebnis kommt nicht erst nach der vollen Frist
+
+
+def test_cu1_2_pruefe_stand():
+    c = "a" * 40
+    assert up.pruefe_stand("0.2.1", c, "0.2.1", c)
+    assert up.pruefe_stand("0.2.1", c, "0.2.1", None)
+    assert not up.pruefe_stand("0.2.0", c, "0.2.1", c)  # der alte Stand läuft noch
+    assert not up.pruefe_stand("0.0.0", None, "0.2.1", c)  # kaputte VERSION
+    assert not up.pruefe_stand("0.2.1", "b" * 40, "0.2.1", c)
+    assert up.pruefe_stand("0.2.1", c, None, None) is None  # kein Ziel bekannt: nicht geprüft
 
 
 async def test_erster_durchgefallener_harter_punkt_ist_der_grund():

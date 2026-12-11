@@ -312,3 +312,30 @@ def test_pi_beispielkonfiguration_laedt_und_bleibt_bei_sim():
     k = konfig_modul.lade(Path(__file__).resolve().parents[2] / "config" / "tobibox.pi.example.toml")
     assert k.led.treiber == "sim"
     assert k.strom.pisugar_einstellungen is True and k.strom.auto_power_on is True
+
+
+async def test_cr_r6_dunkles_ringbild_gleich_nach_dem_abbruch_der_aufgaben_vor_den_langsamen_schritten(tmp_path, kurz, monkeypatch):
+    """CR-R6: Das letzte Bild darf nicht stehen bleiben, solange ``pausiere_hart`` oder ``player.stop`` noch bis zu ihrer Frist laufen (oder hängen)."""
+    from fixtures.dienst import baue_dienst
+
+    d = baue_dienst(tmp_path, kurz, monkeypatch)
+    reihenfolge: list[str] = []
+
+    class Spion:
+        def schliesse(self):
+            reihenfolge.append("ring")
+
+    def zeichne(name):
+        async def f(*a, **k):
+            reihenfolge.append(name)
+        return f
+
+    d.app.ring_ausgabe = Spion()
+    monkeypatch.setattr(d.app.player, "pausiere_hart", zeichne("pausiere_hart"))
+    monkeypatch.setattr(d.app.player, "stop", zeichne("player.stop"))
+    monkeypatch.setattr(d.app.toene, "stop", zeichne("toene.stop"))
+    monkeypatch.setattr(d.app.sim, "stop", zeichne("sim.stop"))
+    monkeypatch.setattr(d.app.leser, "stop", zeichne("leser.stop"))
+    await d.app._raeume_auf()
+    assert reihenfolge[0] == "ring" and reihenfolge.count("ring") == 1
+    assert reihenfolge.index("ring") < reihenfolge.index("pausiere_hart") < reihenfolge.index("leser.stop")

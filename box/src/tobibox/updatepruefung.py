@@ -4,7 +4,7 @@
 Sie läuft nur im Zustand ``testing``, **nach** ``READY``, höchstens ``FRIST_S`` (5 min). Ergebnis: ``pruefung.json`` mit der ``pruef_id`` aus ``update.json`` und
 das Ereignis ``SelbsttestErgebnis``. Über ``ok`` oder ``zurueck`` entscheidet allein der Wächter.
 
-**Hart** (entscheidet über ``bestanden``): ``mpd`` (MPD antwortet und eine Ausgabe ist eingeschaltet), ``leser`` (``HELLO`` mit passendem Protokoll; ``None``, wenn
+**Hart** (entscheidet über ``bestanden``): ``stand`` (der laufende Stand ist das Ziel aus ``update.json``), ``mpd`` (MPD antwortet und eine Ausgabe ist eingeschaltet), ``leser`` (``HELLO`` mit passendem Protokoll; ``None``, wenn
 kein Leser angesteckt ist), ``zustandsdateien`` (lesbar), ``toene`` (lesbar). **Weich** (nur Meldung): ``mqtt``, ``netz``, ``werkzeuge``.
 
 Kurz nach ``READY`` ist ``HELLO`` noch nicht da und MPD vielleicht noch nicht verbunden: Die harten Punkte werden **wiederholt** (alle ``TAKT_S``), bis alle
@@ -23,13 +23,18 @@ from pathlib import Path
 
 from .stand import lese_bytes
 
-FRIST_S = 300.0  # höchstens 5 min (Design 5.6)
+FRIST_S = 240.0  # höchstens 4 min (Design 5.6: höchstens 5 min; der Wächter wartet 6 min ab READY, CU1-5)
 TAKT_S = 2.0
-HART = ("mpd", "leser", "zustandsdateien", "toene")  # Reihenfolge: der erste durchgefallene Punkt ist der ``grund``
+HART = ("stand", "mpd", "leser", "zustandsdateien", "toene")  # Reihenfolge: der erste durchgefallene Punkt ist der ``grund``
+#: CU1-5: Punkte, die nicht von selbst heilen (Dateisystem, Stand), werden nur so oft gemessen; ``stand`` ist reine Auskunft des laufenden Prozesses (einmal)
+MAX_VERSUCHE_FEST = 3
+MAX_VERSUCHE = {"stand": 1, "zustandsdateien": MAX_VERSUCHE_FEST, "toene": MAX_VERSUCHE_FEST}
+#: CU1-3: ``None`` („kein Leser angesteckt“) gilt erst, wenn der Punkt so lange ohne Unterbrechung ``None`` war; die USB-Schnittstelle kann nach ``READY`` auftauchen
+NONE_SCHONFRIST_S = 20.0
 WEICH = ("mqtt", "netz", "werkzeuge")
 JSON_MAX_BYTES = 20 * 1024 * 1024  # größere Zustandsdateien werden nicht eingelesen (``gehoert.json`` bleibt weit darunter)
 TON_PFLICHT = ("hinweis.wav", "start.wav")
-WERKZEUG_FRIST_S = 20.0
+WERKZEUG_FRIST_S = 5.0
 
 Punkt = Callable[[], "bool | None | Awaitable[bool | None]"]
 
@@ -40,6 +45,14 @@ class Ergebnis:
     grund: str | None
     hart: dict[str, bool | None]
     weich: dict[str, bool]
+
+
+def pruefe_stand(version: str, commit: str | None, ziel: str | None, ziel_commit: str | None) -> bool | None:
+    """Hart (CU1-2): Der **laufende** Stand ist das Ziel aus ``update.json`` (Version, und Commit, wenn er bekannt ist). Sonst läuft der alte Stand weiter oder die
+    ``VERSION`` des neuen ist kaputt (``0.0.0``). ``None``: ohne Ziel nicht geprüft."""
+    if ziel is None:
+        return None
+    return version == ziel and (ziel_commit is None or commit == ziel_commit)
 
 
 def pruefe_zustandsdateien(ordner: Path | str) -> bool:
@@ -141,14 +154,32 @@ async def pruefe(
     mono: Callable[[], float] = time.monotonic,
     schlafe: Callable[[float], Awaitable[None]] = asyncio.sleep,
 ) -> Ergebnis:
-    """Die harten Punkte wiederholen, bis alle bestehen (``None`` zählt als bestanden und „nicht geprüft“) oder ``frist_s`` um ist; dann die weichen einmal messen."""
+    """Die harten Punkte wiederholen, bis alle bestehen (``None`` zählt erst nach ``NONE_SCHONFRIST_S`` als bestanden und „nicht geprüft“; Punkte mit
+    ``MAX_VERSUCHE`` nur so oft) oder ``frist_s`` um ist; dann die weichen einmal messen."""
     ende = mono() + frist_s
     stand: dict[str, bool | None] = {k: False for k in HART}
+    versuche = {k: 0 for k in HART}
+    none_seit: dict[str, float] = {}
+
+    def fertig(name: str) -> bool:
+        wert = stand[name]
+        if wert is True:
+            return True
+        if wert is None:  # ``None`` zählt erst nach der Schonfrist
+            return mono() - none_seit[name] >= NONE_SCHONFRIST_S
+        return versuche[name] >= MAX_VERSUCHE.get(name, 1 << 30)
+
     while True:
         for name in HART:
-            if stand[name] is not True and stand[name] is not None:
-                stand[name] = await _wert(hart[name])
-        if all(v is not False for v in stand.values()) or mono() >= ende:
+            if stand[name] is True or (stand[name] is False and versuche[name] and fertig(name)):
+                continue
+            versuche[name] += 1
+            stand[name] = await _wert(hart[name])
+            if stand[name] is None:
+                none_seit.setdefault(name, mono())
+            else:
+                none_seit.pop(name, None)
+        if all(fertig(k) for k in HART) or mono() >= ende:
             break
         await schlafe(min(takt_s, max(0.0, ende - mono())))
     w = {k: bool(await _wert(weich[k])) for k in WEICH}

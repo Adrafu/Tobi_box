@@ -69,10 +69,52 @@ def test_lade_rueckfall(tmp_path):
     assert stand.lade(schreibe(tmp_path / "VERSION")) == ("0.2.1", COMMIT)
 
 
-def test_import_von_tobibox_ohne_current_gibt_rueckfall():
-    import tobibox
+def test_lade_ohne_pfad_hat_keinen_current_noetig(tmp_path, monkeypatch):
+    """CU1-8: gilt auch auf der Box selbst (dort gibt es ``/opt/tobibox/current``): beide Orte werden umgelenkt."""
+    monkeypatch.setattr(stand, "STAND_DATEI", tmp_path / "nichts" / "VERSION")
+    monkeypatch.setattr(stand.sys, "prefix", str(tmp_path / "kein" / "venv"))
+    assert stand.lade() == ("0.0.0", None)
 
-    assert tobibox.__version__ == "0.0.0" and tobibox.__commit__ is None  # Mac und CI: es gibt kein ``/opt/tobibox/current``
+
+def test_cu1_2_version_kommt_aus_dem_ordner_des_eigenen_standes_nicht_aus_current(tmp_path, monkeypatch):
+    eigener = tmp_path / "releases" / "0.2.2"
+    (eigener / "venv").mkdir(parents=True)
+    schreibe(eigener / "VERSION", version="0.2.2")
+    schreibe(tmp_path / "current-VERSION", version="0.2.1")  # der alte Stand hinter ``current``
+    monkeypatch.setattr(stand, "STAND_DATEI", tmp_path / "current-VERSION")
+    monkeypatch.setattr(stand.sys, "prefix", str(eigener / "venv"))
+    assert stand.lade() == ("0.2.2", COMMIT)
+
+
+def test_cu1_2_kaputte_eigene_version_faellt_nicht_auf_current_zurueck_wenn_sie_da_ist(tmp_path, monkeypatch):
+    eigener = tmp_path / "releases" / "0.2.2"
+    (eigener / "venv").mkdir(parents=True)
+    (eigener / "VERSION").write_text("{kaputt")
+    schreibe(tmp_path / "current-VERSION", version="0.2.1")
+    monkeypatch.setattr(stand, "STAND_DATEI", tmp_path / "current-VERSION")
+    monkeypatch.setattr(stand.sys, "prefix", str(eigener / "venv"))
+    assert stand.lade() == ("0.0.0", None)  # sonst gälte der alte Stand als der neue
+
+
+def test_cu1_2_ohne_eigene_version_gilt_current(tmp_path, monkeypatch):
+    schreibe(tmp_path / "current-VERSION", version="0.2.1")
+    monkeypatch.setattr(stand, "STAND_DATEI", tmp_path / "current-VERSION")
+    monkeypatch.setattr(stand.sys, "prefix", str(tmp_path / "irgendwo" / "venv"))
+    assert stand.lade() == ("0.2.1", COMMIT)
+
+
+def test_cu1_10_standard_toene_im_gebauten_stand(tmp_path):
+    modul = tmp_path / "releases" / "x" / "venv" / "lib" / "python3.11" / "site-packages" / "tobibox" / "app.py"
+    modul.parent.mkdir(parents=True)
+    (tmp_path / "releases" / "x" / "sounds").mkdir()
+    assert stand.standard_toene(modul, prefix=tmp_path / "releases" / "x" / "venv") == tmp_path / "releases" / "x" / "sounds"
+
+
+def test_cu1_10_standard_toene_im_quellbaum(tmp_path):
+    modul = tmp_path / "box" / "src" / "tobibox" / "app.py"
+    modul.parent.mkdir(parents=True)
+    (tmp_path / "box" / "sounds").mkdir()
+    assert stand.standard_toene(modul, prefix=tmp_path / "nichts" / "venv") == tmp_path / "box" / "sounds"
 
 
 @pytest.mark.parametrize("v,ok", [("0.2.1", True), ("1234.0.9999", True), ("12345.0.0", False), ("0.2", False), ("0.2.1\n", False), ("0.2.1 ", False), ("a.b.c", False), ("٠.٢.١", False)])

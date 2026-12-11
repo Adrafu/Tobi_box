@@ -11,7 +11,9 @@ import pytest
 from fixtures.dienst import BAER, BEKANNT, baue_dienst, netz_strom_abschnitt, sync_abschnitt
 
 from tobibox import events as ev
+from tobibox import app as app_modul
 from tobibox import update as update_modul
+from tobibox import updatepruefung
 
 COMMIT = "b7827b2c1d4e5f60718293a4b5c6d7e8f9012345"
 
@@ -226,7 +228,10 @@ async def test_testing_sperrt_den_sync_auch_nach_dem_start(tmp_path, kurz, monke
 
 
 async def test_update_pruefung_schreibt_pruefung_json_und_meldet_ergebnis(tmp_path, kurz, monkeypatch, protokoll):
-    schreibe_update(zustand="testing", version="0.2.1", ziel="0.2.1", pruef_id="p-42", vorher="0.2.0")
+    schreibe_update(zustand="testing", version="0.2.1", ziel="0.2.1", ziel_commit=COMMIT, pruef_id="p-42", vorher="0.2.0")
+    monkeypatch.setattr(app_modul, "__version__", "0.2.1")
+    monkeypatch.setattr(app_modul, "__commit__", COMMIT)
+    monkeypatch.setattr(updatepruefung, "NONE_SCHONFRIST_S", 0.2)  # ohne Leser (Simulation): „nicht geprüft“ gilt erst nach der Schonfrist
     d = baue_dienst(tmp_path, kurz, monkeypatch, netz_strom_abschnitt())
     d.app.ha = HaSpion()
     (d.zustand / "update").mkdir()
@@ -240,8 +245,8 @@ async def test_update_pruefung_schreibt_pruefung_json_und_meldet_ergebnis(tmp_pa
         await d.warte(lambda: (d.zustand / "update" / "pruefung.json").exists(), text="pruefung.json fehlt")
         p = json.loads((d.zustand / "update" / "pruefung.json").read_text())
         assert p["pruef_id"] == "p-42" and p["bestanden"] is True and p["grund"] is None and p["schema_version"] == 1
-        assert p["hart"] == {"mpd": True, "leser": None, "zustandsdateien": True, "toene": True}
-        assert set(p["weich"]) == {"mqtt", "netz", "werkzeuge"} and p["version"] == d.app.update.laufende_version
+        assert p["hart"] == {"stand": True, "mpd": True, "leser": None, "zustandsdateien": True, "toene": True}
+        assert set(p["weich"]) == {"mqtt", "netz", "werkzeuge"} and p["version"] == "0.2.1"
         await d.warte(lambda: "SelbsttestErgebnis" in d.app.gesehen)
         # das Ergebnis der Prüfung beendet ``testing`` nicht: das entscheidet allein der Wächter
         assert d.app.kern.teil["idle"].update_laeuft and d.app.kern.session.update_testing
@@ -252,7 +257,9 @@ async def test_update_pruefung_schreibt_pruefung_json_und_meldet_ergebnis(tmp_pa
 
 
 async def test_update_pruefung_mpd_faellt_durch(tmp_path, kurz, monkeypatch):
-    schreibe_update(zustand="testing", version="0.2.1", ziel="0.2.1", pruef_id="p-7")
+    schreibe_update(zustand="testing", version="0.2.1", ziel="0.2.1", ziel_commit=COMMIT, pruef_id="p-7")
+    monkeypatch.setattr(app_modul, "__version__", "0.2.1")
+    monkeypatch.setattr(app_modul, "__commit__", COMMIT)
     d = baue_dienst(tmp_path, kurz, monkeypatch, netz_strom_abschnitt())
     d.app.ha = HaSpion()
     (d.zustand / "update").mkdir()
@@ -310,3 +317,59 @@ def test_status_nennt_commit_aus_version():
     from tobibox.status import Statussammler
 
     assert Statussammler().als_dict(ev.Jetzt(0.0, time.time()), [], 1)["commit"] == __commit__
+
+
+async def test_cu1_2_laeuft_der_alte_stand_faellt_die_pruefung_durch(tmp_path, kurz, monkeypatch):
+    schreibe_update(zustand="testing", version="0.2.1", ziel="0.2.1", ziel_commit=COMMIT, pruef_id="p-9")
+    monkeypatch.setattr(app_modul, "__version__", "0.2.0")  # das Umlegen kam nie an: der alte Stand läuft
+    monkeypatch.setattr(app_modul, "__commit__", "d" * 40)
+    monkeypatch.setattr(updatepruefung, "NONE_SCHONFRIST_S", 0.2)
+    d = baue_dienst(tmp_path, kurz, monkeypatch, netz_strom_abschnitt())
+    d.app.ha = HaSpion()
+    (d.zustand / "update").mkdir()
+
+    async def mpd_ok():
+        return True
+
+    d.app.player.ausgabe_pruefen = mpd_ok
+    await d.app.starte()
+    try:
+        await d.warte(lambda: (d.zustand / "update" / "pruefung.json").exists())
+        p = json.loads((d.zustand / "update" / "pruefung.json").read_text())
+        assert p["bestanden"] is False and p["grund"] == "stand" and p["hart"]["stand"] is False
+    finally:
+        await d.app.beende()
+
+
+async def test_cu1_6_alte_pruefung_json_wird_vor_dem_lauf_entfernt(tmp_path, kurz, monkeypatch):
+    import asyncio
+
+    schreibe_update(zustand="testing", version="0.2.1", ziel="0.2.1", ziel_commit=COMMIT, pruef_id="p-5")
+    d = baue_dienst(tmp_path, kurz, monkeypatch, netz_strom_abschnitt())
+    d.app.ha = HaSpion()
+    anf = d.zustand / "update"
+    anf.mkdir()
+    update_modul.schreibe_pruefung(anf, pruef_id="p-5", bestanden=True, grund=None, hart={}, weich={}, version="0.2.1")  # Lauf 1
+    frei = asyncio.Event()
+
+    async def haengt(hart, weich, **kw):
+        await frei.wait()
+        raise asyncio.CancelledError
+
+    monkeypatch.setattr(updatepruefung, "pruefe", haengt)
+    await d.app.starte()
+    try:
+        await d.warte(lambda: d.app._update_pruefung_aufgabe is not None)
+        await d.warte(lambda: not (anf / "pruefung.json").exists(), text="die alte pruefung.json blieb liegen")
+    finally:
+        frei.set()
+        await d.app.beende()
+
+
+async def test_cu1_9_ohne_mqtt_wird_nicht_gesendet_und_nicht_gewarnt(tmp_path, kurz, monkeypatch):
+    d = baue_dienst(tmp_path, kurz, monkeypatch, netz_strom_abschnitt())
+    d.app.ha = HaSpion()
+    d.app.ha.verbunden = False
+    assert d.app._update_melde_fehler("update", "rueckfall", "x") is False and d.app.ha.events == []
+    d.app.ha.verbunden = True
+    assert d.app._update_melde_fehler("update", "rueckfall", "x") is True and len(d.app.ha.events) == 1

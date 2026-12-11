@@ -65,6 +65,7 @@ PIP
 cat >"$1/bin/python" <<'PY'
 #!/usr/bin/env bash
 case "$*" in *spidev*) if [ -e "$FAKE_SC/spidev_fehlt" ]; then echo "no spidev" >&2; exit 1; fi ;; esac
+case "$*" in *sys.argv*) echo "$*" >>"$FAKE_SC/versionspruefung.log"; if [ -e "$FAKE_SC/version_falsch" ]; then echo "0.0.0 statt Ziel" >&2; exit 1; fi ;; esac
 if [ -e "$FAKE_SC/import_fehler" ]; then echo "ImportError" >&2; exit 1; fi
 exit 0
 PY
@@ -298,6 +299,16 @@ def test_kein_netz_zu_pypi(welt):
     assert not (welt.opt / "releases" / "0.2.0").exists() and os.readlink(welt.opt / "current") == "releases/0.1.0"
 
 
+def test_cu1_2_bauschritt_prueft_die_version_des_neuen_standes(welt):
+    welt.marker("version_falsch")
+    welt.anfrage()
+    welt.update()
+    z = welt.zustand()
+    assert z["zustand"] == "failed" and z["grund_code"] == "bau_fehlgeschlagen" and "stop tobiboxd.service" not in welt.calls()
+    assert z["fehlgeschlagen"] == [] and os.readlink(welt.opt / "current") == "releases/0.1.0"
+    assert "0.2.0" in (welt.fake / "versionspruefung.log").read_text()  # die erwartete Version geht als Argument mit
+
+
 def test_importfehler_im_neuen_stand_bricht_vor_dem_umlegen_ab(welt):
     welt.marker("import_fehler")
     welt.anfrage()
@@ -482,7 +493,9 @@ def test_ungueltige_anfrage_wird_verworfen(welt, fall):
         (welt.anf / "anfrage.json").write_text("{")
     r = welt.update()
     assert r.returncode == 0
-    assert welt.zustand() is None and welt.calls() == [] and not (welt.fake / "pip.log").exists()
+    z = welt.zustand()  # CU1-11: HA erfährt es (failed ohne Ziel); die Version wird nicht gesperrt
+    assert z["zustand"] == "failed" and "Anfrage" in z["grund"] and z["ziel"] is None and z["fehlgeschlagen"] == [] and z["rueckfall"] is False
+    assert welt.calls() == [] and not (welt.fake / "pip.log").exists()
     assert not os.path.lexists(welt.anf / "anfrage.json")
     assert not (welt.opt / "releases" / "0.2.0").exists()
 
@@ -1001,3 +1014,139 @@ def test_install_laeuft_nicht_mitten_im_update(welt):
 def test_install_git_laesst_den_klon_des_menschen_in_ruhe():
     text = INSTALL.read_text(encoding="utf-8")
     assert "git_repo() { git --no-optional-locks " in text
+
+
+# --- Vertrag zwischen Dienst und Skripten (CU2-7, CU1-8, CU1-12; läuft in der CI mit) -------------------------------
+# Python-Seite: ``tobibox.update`` (Dienst). Skript-Seite: ``update.sh`` und ``update-waechter``. Jede Seite liest, was die andere schreibt; dazu
+# Musterdateien eines **früheren** Standes (``tests/fixtures/update_formate``): ein neuer Dienst muss sie lesen, ein neuer Wächter ebenso.
+
+FORMATE = Path(__file__).resolve().parents[1] / "fixtures" / "update_formate"
+COMMIT_X = "b7827b2c1d4e5f60718293a4b5c6d7e8f9012345"
+
+
+def _muster(name):
+    return json.loads((FORMATE / name).read_text(encoding="utf-8"))
+
+
+def test_vertrag_die_anfrage_des_dienstes_wird_von_update_sh_gelesen_und_baut_ein_update(welt):
+    from tobibox import update as dienst
+
+    dienst.schreibe_anfrage(welt.anf, version="0.2.0", commit=welt.tags["0.2.0"], befehl_id="f3a8d2c1-0b64-4e8a-a5d7-2c9e1b4f6a08",
+                            boot_id="bootA", uptime_s=990.0)
+    r = welt.waechter("--anfrage-lesen", str(welt.anf / "anfrage.json"))
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "version=0.2.0" in r.stdout and f"commit={welt.tags['0.2.0']}" in r.stdout
+    r = welt.update()
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert welt.zustand()["zustand"] == "testing"
+
+
+def test_vertrag_anfrage_felder_und_muster_stimmen_ueberein(welt, tmp_path):
+    from tobibox import update as dienst
+
+    dienst.schreibe_anfrage(tmp_path, version="0.2.1", commit=COMMIT_X, befehl_id="b", boot_id="x", uptime_s=1.0)
+    assert set(json.loads((tmp_path / "anfrage.json").read_text())) == set(_muster("anfrage.json"))  # der Schreiber hat kein Feld verloren oder dazubekommen
+    m = _muster("anfrage.json")
+    m["boot_id"] = "bootA"
+    (welt.anf / "anfrage.json").write_text(json.dumps(m))
+    welt.uptime(1000.0)
+    assert welt.waechter("--anfrage-lesen", str(welt.anf / "anfrage.json")).returncode == 0  # das Muster des früheren Standes ist lesbar
+
+
+def test_vertrag_die_pruefung_des_dienstes_wird_vom_waechter_gelesen_ok_und_durchgefallen(welt):
+    from tobibox import update as dienst
+
+    z = welt.vorwaerts()
+    welt.uptime(1100.0)
+    welt.aktiv_seit(70)
+    dienst.schreibe_pruefung(
+        welt.anf, pruef_id=z["pruef_id"], bestanden=True, grund=None, version="0.2.0",
+        hart={"stand": True, "mpd": True, "leser": None, "zustandsdateien": True, "toene": True}, weich={"mqtt": True, "netz": False, "werkzeuge": True},
+    )
+    welt.waechter("--einmal")
+    assert welt.zustand()["zustand"] == "ok"
+
+
+def test_vertrag_pruefung_durchgefallen_mit_dem_punkt_stand(welt):
+    from tobibox import update as dienst
+
+    z = welt.vorwaerts()
+    dienst.schreibe_pruefung(
+        welt.anf, pruef_id=z["pruef_id"], bestanden=False, grund="stand", version="0.1.0",
+        hart={"stand": False, "mpd": True, "leser": None, "zustandsdateien": True, "toene": True}, weich={"mqtt": True, "netz": True, "werkzeuge": True},
+    )
+    welt.waechter("--einmal")
+    f = welt.zustand()
+    assert f["zustand"] == "failed" and f["rueckfall"] is True and f["grund"] == "Die Prüfung ist durchgefallen: stand."
+    assert f["fehlgeschlagen"] == ["0.2.0"]
+
+
+def test_vertrag_pruefung_des_fruehen_standes_ohne_punkt_stand_ist_fuer_den_waechter_lesbar(welt):
+    z = welt.vorwaerts()
+    m = _muster("pruefung.json")
+    m["pruef_id"] = z["pruef_id"]
+    (welt.anf / "pruefung.json").write_text(json.dumps(m))
+    welt.uptime(1100.0)
+    welt.aktiv_seit(70)
+    welt.waechter("--einmal")
+    assert welt.zustand()["zustand"] == "ok"
+
+
+def test_vertrag_pruefung_felder_des_schreibers_sind_die_des_musters(tmp_path):
+    from tobibox import update as dienst
+
+    dienst.schreibe_pruefung(tmp_path, pruef_id="p", bestanden=True, grund=None, hart={}, weich={}, version="0.2.0")
+    assert set(json.loads((tmp_path / "pruefung.json").read_text())) == set(_muster("pruefung.json"))
+
+
+def test_vertrag_update_json_des_waechters_wird_vom_dienst_in_jedem_zustand_gelesen(welt):
+    from tobibox import update as dienst
+
+    welt.waechter("--zustand-failed", "--text", "x")
+    u = dienst.lese_update_json(welt.upd)
+    assert u is not None and u.zustand == "failed" and u.rueckfall is False and u.fehlgeschlagen == () and u.ergebnis_id
+    welt.waechter("--zustand-laeuft", "--ziel", "0.2.0", "--commit", welt.tags["0.2.0"])
+    u = dienst.lese_update_json(welt.upd)
+    assert u is not None and u.zustand == "laeuft" and u.ziel == "0.2.0" and u.ziel_commit == welt.tags["0.2.0"]
+    welt.waechter("--zustand-testing", "--ziel", "0.2.0", "--commit", welt.tags["0.2.0"], "--vorher", "0.1.0")
+    u = dienst.lese_update_json(welt.upd)
+    assert u is not None and u.zustand == "testing" and u.pruef_id and u.ziel == "0.2.0" and u.version == "0.2.0"
+    d = json.loads((welt.upd / "update.json").read_text())
+    assert set(d) == set(_muster("update_testing.json"))  # der Schreiber hat kein Feld verloren oder dazubekommen
+
+
+def test_vertrag_rueckfall_failed_vom_waechter_wird_vom_dienst_gelesen(welt):
+    from tobibox import update as dienst
+
+    z = welt.vorwaerts()
+    welt.pruefung(z["pruef_id"], bestanden=False, grund="mpd")
+    welt.waechter("--einmal")
+    u = dienst.lese_update_json(welt.upd)
+    assert u is not None and u.zustand == "failed" and u.rueckfall is True and u.fehlgeschlagen == ("0.2.0",) and u.version == "0.1.0"
+    assert set(json.loads((welt.upd / "update.json").read_text())) == set(_muster("update_failed_rueckfall.json"))
+
+
+@pytest.mark.parametrize("name", ["update_testing.json", "update_failed_rueckfall.json"])
+def test_vertrag_muster_des_fruehen_standes_liest_der_dienst(name):
+    from tobibox import update as dienst
+
+    u = dienst.parse_update_json((FORMATE / name).read_bytes())
+    assert u is not None and u.zustand in ("testing", "failed")
+
+
+def test_vertrag_muster_des_fruehen_standes_liest_der_waechter(welt):
+    (welt.upd / "update.json").write_text((FORMATE / "update_testing.json").read_text())
+    r = welt.waechter("--lies", "zustand")
+    assert r.returncode == 0 and r.stdout.strip() == "testing"
+    assert welt.waechter("--lies", "fehlgeschlagen").stdout.strip() == "0.1.9"
+
+
+def test_vertrag_platzbedarf_ist_in_dienst_und_update_sh_gleich():
+    """CU1-12: Dieselbe Zahl an beiden Stellen; sonst lehnt einmal der Dienst und einmal ``update.sh`` ab, mit verschiedenen Rückmeldungen."""
+    import re
+
+    from tobibox import update as dienst
+
+    m = re.search(r'STAND_BEDARF_MB="\$\{TOBIBOX_STAND_BEDARF_MB:-(\d+)\}"', (BIN / "update.sh").read_text())
+    assert m and int(m.group(1)) == dienst.STAND_BEDARF_MB
+    assert re.search(r"^PLATZ_RESERVE_MB=(\d+)$", (BIN / "update.sh").read_text(), re.M).group(1) == str(dienst.PLATZ_RESERVE_MB)

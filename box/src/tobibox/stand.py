@@ -10,6 +10,7 @@ import json
 import os
 import re
 import stat
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -80,9 +81,28 @@ def lese(pfad: Path | str = STAND_DATEI) -> Stand | None:
     return Stand(version, commit, abstand, geaendert)  # type: ignore[arg-type]
 
 
-def lade(pfad: Path | str = STAND_DATEI) -> tuple[str, str | None]:
-    """``(version, commit)`` des laufenden Standes; ohne gültige Datei ``("0.0.0", None)``."""
+def eigene_stand_datei(prefix: Path | str | None = None) -> Path:
+    """``VERSION`` im Ordner **dieses** Standes (``<stand>/venv`` ist ``sys.prefix``; ``data-model.md`` 6). Über ``current`` läse ein neuer Stand, der nicht
+    der laufende ist, die Datei des alten (CU1-2)."""
+    return Path(sys.prefix if prefix is None else prefix).parent / "VERSION"
+
+
+def standard_toene(modul_datei: Path | str, prefix: Path | str | None = None) -> Path:
+    """Standard-Tonordner: ``box/sounds`` im Quellbaum, im gebauten Stand ``<stand>/sounds`` (CU1-10; ``modul_datei`` liegt dort in ``site-packages``)."""
+    quelle = Path(modul_datei).resolve().parents[2] / "sounds"
+    if quelle.is_dir():
+        return quelle
+    stand = Path(sys.prefix if prefix is None else prefix).parent / "sounds"
+    return stand if stand.is_dir() else quelle
+
+
+def lade(pfad: Path | str | None = None) -> tuple[str, str | None]:
+    """``(version, commit)`` des laufenden Standes; ohne gültige Datei ``("0.0.0", None)``. Ohne ``pfad``: die ``VERSION`` im Ordner des eigenen Standes, wenn es
+    sie gibt (auch eine kaputte gilt dann, nicht die des alten Standes hinter ``current``), sonst ``STAND_DATEI``."""
     try:
+        if pfad is None:
+            eigene = eigene_stand_datei()
+            pfad = eigene if os.path.lexists(eigene) else STAND_DATEI
         s = lese(pfad)
     except Exception:  # noqa: BLE001 - der Import darf nie scheitern
         s = None
