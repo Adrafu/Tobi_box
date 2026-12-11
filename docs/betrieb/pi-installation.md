@@ -42,7 +42,7 @@ Das Skript darf beliebig oft laufen. Es stellt keine Fragen und überschreibt ni
 3. Legt den Benutzer `tobibox` an (Gruppen `audio`, `dialout`, `spi`) und die Ordner `/opt/tobibox` (Code, Konfiguration) und
    `/var/lib/tobibox` (Zustand, `medien/`); prüft `noatime`.
 4. Baut einen **Stand** unter `/opt/tobibox/releases/<Name>/` (Python-Umgebung, Töne, `VERSION`) und legt den Verweis `/opt/tobibox/current` darauf; höchstens zwei Stände bleiben. Die alten Ordner `/opt/tobibox/venv` und `/opt/tobibox/app` (frühere Fassung) bleiben liegen und werden nach bestandener Abnahme U4 von Hand gelöscht. In `tobibox.toml` wird einmal `[toene] ordner` auf `/opt/tobibox/current/sounds/sprache` gestellt (Sicherung `tobibox.toml.vor-update`), sonst bleibt die Datei unberührt. Danach laufen Dienst, Frühdienst und `tobibox` aus `current`. Updates per Knopf in HA bauen ebenso einen Stand (`docs/designs/box-update.md`); der volle `install.sh` ist nur noch für Systemänderungen nötig (`deploy/pi/SYSTEM_REV`).
-5. Stellt die Ausgabe ein (`klinke` oder `i2s`) und sucht die ALSA-Karte. Schaltet SPI0 für den LED-Ring ein (`raspi-config nonint do_spi 0`, Neustart nötig).
+5. Stellt die Ausgabe ein (`klinke` oder `i2s`) und sucht die ALSA-Karte. Schaltet SPI0 für den LED-Ring ein (`raspi-config nonint do_spi 0`, Neustart nötig); den Ring selbst schaltet erst `treiber = "spi"` in `tobibox.toml` ein (siehe unten).
 6. Schreibt `/etc/asound.conf` (aus `asound.conf` und `asound.ausgang-klinke.conf` oder `-i2s.conf`), `/etc/mpd.conf` (Sicherung `*.vor-tobibox`; MPD läuft als Benutzer `mpd`), das dauerhafte Protokoll (journald) und die Ton-Regler. Dazu legt es `/etc/sysctl.d/90-tobibox-schreibpuffer.conf` ab und wendet sie sofort an: Der Schreibpuffer des Kernels ist klein (4 MB ab, 16 MB Obergrenze), damit beim Abschalten nicht Dutzende Sekunden auf die SD-Karte geschrieben werden (Befund S3-B7). Rückweg: Datei löschen, dann `sudo sysctl --system`.
 7. Kopiert die Pi-Beispielkonfiguration, falls es noch keine gibt, und erlaubt dem Dienst das Herunterfahren
    (`/etc/sudoers.d/tobibox`, nur `systemctl poweroff` und `systemctl start --no-block tobibox-update.service`).
@@ -192,7 +192,7 @@ systemd-analyze blame | head -25                    # die längsten Einheiten
 dmesg | grep -E "Run /init|Freeing initrd|mmcblk0|EXT4-fs"   # Zeit der initramfs und des Einhängens der Wurzel
 ls /run/initramfs/fsck.log 2>/dev/null && cat /run/initramfs/fsck.log   # lief fsck in der initramfs?
 journalctl -u tobiboxd -b -o cat > /tmp/box.log
-/opt/tobibox/venv/bin/python /opt/tobibox/app/box/tools/measure_boot.py --log /tmp/box.log
+/opt/tobibox/current/venv/bin/python /opt/tobibox/current/box/tools/measure_boot.py --log /tmp/box.log
 ```
 
 `measure_boot.py` braucht `--log` (die JSON-Zeilen des Box-Dienstes; am Pi stehen sie im journald). Es rechnet die 1,25 s der ESP32-Firmware dazu
@@ -229,6 +229,8 @@ Das Skript kopiert den neuen Code und startet den Dienst neu. Für den Download 
   noch nicht entschieden; er wird im Probelauf (P.2) mit Ohr und Messung festgelegt.
 - Wer Passwörter, WLAN-Namen oder den Broker einträgt, tut das nur in `/opt/tobibox/config/tobibox.toml` auf dem Pi, nie im Repo.
 - Der Hauptknopf kommt über den `pisugar-server` (`[strom] quelle = "pisugar"`, `taste_pisugar` ist dann an).
+- Die Strom-Abfrage am PiSugar läuft alle 2 s (`[strom] intervall_s = 2`, seit 11.12.; vorher 10 s).
+- Der LED-Ring: In `tobibox.toml` unter `[led]` steht `treiber = "sim"` (Vorgabe, `install.sh` ändert das nicht). Für den echten Ring auf `treiber = "spi"` setzen (SPI0, GPIO 10 MOSI und GPIO 11 SCLK über den Pegelwandler SN74AHCT125N), dann `sudo systemctl restart tobiboxd`.
 
 ## Wartungsmodus (Einrichten ohne Netzteil)
 

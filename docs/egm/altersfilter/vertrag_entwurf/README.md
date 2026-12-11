@@ -1,5 +1,7 @@
 # Altersfilter, Paket AF0: Entwurf der Vertragsänderungen
 
+> **Überholt (Stand 11.12.):** Dieser Ordner ist eine Kopie des Vertragsentwurfs vom 23.11. vor der Übernahme. Gültig sind `docs/protocol/ha-websocket-v1.md` und `docs/data-model.md`.
+
 Stand 23.11. Grundlage: `docs/designs/altersfilter.md` (Rev. 2, Abschnitte 3 und 4) und `docs/egm/altersfilter/resolve.md`.
 **Von Tobias freigegeben am 23.11.** („Ja, freigeben“) und in `docs/protocol/ha-websocket-v1.md` und `docs/data-model.md` übernommen. Die Diffs zeigen den Stand vor der Übernahme.
 

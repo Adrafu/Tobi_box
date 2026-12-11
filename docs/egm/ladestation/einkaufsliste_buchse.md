@@ -1,5 +1,7 @@
 # Einkaufsliste: USB-C-Buchse für den Mustertest
 
+> **Überholt (Stand 11.12.):** Diese Einkaufsliste ist eine Recherche vom 10.11.; nichts davon ist bestellt, Preise nicht geprüft. Gültig sind die offenen Bestellungen im Backlog (`docs/plan/backlog.md`, Spalte „Tobias: bestellen“) und `docs/plan/bestellliste-charge1.md`.
+
 Stand: 10.11.2026. Nur Recherche, nichts bestellt.
 
 **Ziel:** 2–3 billige USB-C-Buchsen-Kandidaten, die Tobias kauft, misst und danach entscheidet.

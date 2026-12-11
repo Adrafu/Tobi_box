@@ -1,5 +1,7 @@
 # Einkaufsliste Muster Ladesockel (Rev. 3)
 
+> **Überholt (Stand 11.12.):** Diese Einkaufsliste ist eine Recherche vom 10.11.; nichts davon ist bestellt, Preise nicht geprüft. Gültig sind die offenen Bestellungen im Backlog (`docs/plan/backlog.md`, Spalte „Tobias: bestellen“) und `docs/plan/bestellliste-charge1.md`.
+
 Stand: Abrufdatum 10.11.2026. Nur Recherche, **nichts bestellt**. Grundlage ist
 `design_draft.md` Rev. 3 (Abschnitte 3, 6 T0/T1, 7). Preise sind Suchtreffen aus
 Händler- und Datenblatt-Seiten, nicht live geprüft. Lieferzeiten nach AT sind

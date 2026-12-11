@@ -1,6 +1,6 @@
 # Lautheitsangleich auf dem NAS einrichten (AP 3.9, D6)
 
-*   **Status:** Entwurf, noch nicht am NAS durchgegangen.
+*   **Status:** Stand 11.12.: gebaut und auf dem NAS in Betrieb, alle Dateien auf Box 1 getaggt, Pegel-Test am Pi bestanden (10.12.). Offen: Image-Neubau und erster Lauf mit fremden Tags (B-005), Neu-Tagging von 122 Dateien (B-092). Die Schritte unten sind die Anleitung; was davon schon gelaufen ist, steht im Backlog.
 *   **Zielgruppe:** Tobias. Die Schritte am NAS kann nur er ausführen.
 *   **Gehört zu:** `docs/designs/box-software.md` (D6, AP 3.9), `docs/egm/lautheit/design_draft.md` (Änderungen, Kosten, Fragen), `docs/egm/lautheit/fakten.md`.
 *   **Dateien:** `deploy/nas/Dockerfile`, `lautheit.sh`, `entrypoint.sh`, `compose.yaml` (mit dem Volume `lautheit_state`).

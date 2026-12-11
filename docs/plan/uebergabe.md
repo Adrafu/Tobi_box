@@ -1,5 +1,7 @@
 # Tobi Box — Übergabe für neuen Chat
 
+> **Überholt (Stand 11.12.):** Diese Übergabe stammt vom 05.11. und ist nicht mehr der Stand. Gültig sind `CLAUDE.md` (Aktueller Stand) und `docs/plan/backlog.md` (alles Offene). Angaben hier zu Hardware, Pins (zum Beispiel RC522, GPIO-Belegung) und Ablauf sind veraltet.
+
 Stand: 05.11.2026 · für Fortsetzung in einem frischen Chat (gerne neuestes Modell)
 
 Dieses Dokument ist selbsttragend: ein neuer Chat kann damit nahtlos weitermachen,

@@ -1,6 +1,6 @@
 # Tobi Box — Stückliste & Projektstrukturplan
 
-Rev. 3.23 · 23.11.2026 · Pi 3 Model A+ · eigene Box-Software auf MPD · zwei baugleiche, mobile Boxen
+Rev. 3.24 · 11.12.2026 · Pi 3 Model A+ · eigene Box-Software auf MPD · zwei baugleiche, mobile Boxen
 
 **Änderungen gegenüber Rev. 2**
 - Software-Basis: Phoniebox V3 + eigene Plugins statt Eigenbau
@@ -33,6 +33,7 @@ Rev. 3.23 · 23.11.2026 · Pi 3 Model A+ · eigene Box-Software auf MPD · zwei 
 - **Nachtrag zu Rev. 3.15 (09.11., Befund AP 3.1; keine neue Revisionsnummer):** Test-Pin von Home Assistant. Die HA-Tests laufen vorerst gegen **2026.10.4**, weil `pytest-homeassistant-custom-component` für 2026.11 noch nicht erschienen ist. Die Integration ist statisch gegen 2026.11.0 geprüft. Die Pins (`homeassistant/requirements-test.txt`, CI) werden nachgezogen, sobald das Plugin da ist.
 
 ---
+- **3.24 (11.12., Stand nachgezogen):** Ring am Pi auf SPI0 (GPIO 10 und 11) über den Pegelwandler SN74AHCT125N, Treiber gebaut (0131df6), an Box 1 bestätigt (B-063). RC522 aus dem Pinplan gestrichen. Entfallen laut R9/R10 und B-039: Pololu #5398, Pogo-Pins, Magnete 8×3, Reeds, Load-Switches (durchgestrichen). **Offen:** Laufzeit (1.5) und Preise (1.1 bis 1.3) sind nicht neu gerechnet.
 
 # Teil 0 — Review
 
@@ -305,23 +306,23 @@ Preise sind Richtwerte (AT/DE) und vor dem Bestellen zu prüfen.
 | Audio | Dichtband + Dichtmasse Audiokammer | — | 3 |
 | NFC | USB-Kabel ESP32-S3 → Pi (Leser PN5180 + ESP32-S3 siehe 1.2) | 1 | 3 |
 | Strom | PiSugar 3 Plus, 5000 mAh | 1 | 50 |
-| Strom | Pololu Power-ORing Ideal-Dioden-Paar #5398 | 1 | 7 |
+| ~~Strom~~ | ~~Pololu Power-ORing Ideal-Dioden-Paar #5398~~ entfällt (3.24, R10) | ~~1~~ | ~~7~~ |
 | Strom | Pufferelko 1000 µF am Verstärker | 1 | 1 |
 | Strom | USB-C-Breakout-Buchse mit 5,1 kΩ an CC + USB-C-Pigtail | 1 Satz | 4 |
 | Bedienung | Arcade-Button 24 mm (Haupt, Vor, Zurück) | 3 | 8 |
 | Bedienung | Rotary Encoder KY-040 + Alu-Knopf | 1 | 5 |
 | Anzeige | SparkFun LuMini LED-Ring 2″, 40× APA102-2020 | 1 | 17 |
 | Anzeige | Rückstellbare Sicherung (PTC) 1,1 A für den Ring | 1 | 1 |
-| Anzeige | Pegelwandler 74AHCT125 | 1 | 1 |
+| Anzeige | Pegelwandler SN74AHCT125N (Ring, SPI0 MOSI und SCLK) | 1 | 1 |
 | Kopfhörer | PCM5102A-DAC + 3,5-mm-Buchse mit Schaltkontakt + Widerstände | 1 Satz | 7 |
-| Laden | Pogo-Pins 2-polig, gefedert | 1 Satz | 5 |
-| Laden | Neodym-Magnete 8×3 mm (Zentrierung) | 4 | 4 |
+| ~~Laden~~ | ~~Pogo-Pins 2-polig, gefedert~~ entfällt (3.24, R10, B-039) | ~~1 Satz~~ | ~~5~~ |
+| ~~Laden~~ | ~~Neodym-Magnete 8×3 mm (Zentrierung)~~ entfällt (3.24, B-039) | ~~4~~ | ~~4~~ |
 | Gehäuse | PETG-Filament (anteilig) | — | 10 |
 | Gehäuse | TPU-Ecken + USB-C-Lasche (Druck) | — | 3 |
 | Gehäuse | M2.5 Gewindeeinsätze + Torx-Schrauben | — | 8 |
 | Verkabelung | JST-Kabel, Litze, Schrumpfschlauch | — | 10 |
 
-**Summe pro Box: ~214 €**
+**Summe pro Box: ~214 €** (vor 3.24; nicht neu gerechnet, **offen**)
 
 ## 1.2 Gemeinsam / einmalig
 
@@ -329,7 +330,7 @@ Preise sind Richtwerte (AT/DE) und vor dem Bestellen zu prüfen.
 |---|---|
 | NTAG215 Karten, 50 Stk. | 20 |
 | Dual-Ladestation (Netzteil 5 V/4 A, Buchse, Druckteil) — **3.18: wird zwei Einzelsockel, neu gerechnet nach Rev. 2 des Designs** | 22 |
-| Load-Switch + Reed-Kontakt je Ladeplatz | 8 |
+| ~~Load-Switch + Reed-Kontakt je Ladeplatz~~ entfällt (3.24, R9/R10) | ~~8~~ |
 | NFC-Leser beide Boxen: 2× PN5180 + 2× ESP32-S3 SuperMini (bestellt 12.10.) | 26 |
 | Reserveteile (Pi 3A+, SD, PN5180, ESP32-S3, MAX98357A) | 55 |
 | Verbrauchsmaterial (Lötzinn, Flussmittel, Kleber) | 15 |
@@ -342,7 +343,7 @@ Preise sind Richtwerte (AT/DE) und vor dem Bestellen zu prüfen.
 | Gemeinsam | 146 |
 | **Gesamtprojekt** | **~575** |
 
-Es bleibt bei ~575 €: Die NFC-Leser (PN5180 + ESP32-S3) sind für beide Boxen
+Preis **offen**: Die ~575 € stammen von vor 3.24 und sind nicht neu gerechnet. Die NFC-Leser (PN5180 + ESP32-S3) sind für beide Boxen
 schon da und ersetzen den RC522, je Box kommt nur ein USB-Kabel dazu.
 
 ## 1.4 Begründungen
@@ -366,8 +367,7 @@ Tastatur mehr). Deckel über der Antenne höchstens 3 mm, Antenne mit höchstens
 
 **APA102 statt WS2812.** WS2812 brauchen exaktes Timing über PWM, PCM oder SPI.
 PWM und PCM kollidieren mit I²S. APA102 laufen per Bit-Bang auf beliebigen
-GPIOs. **Nicht auf SPI0** — APA102 ignorieren Chip-Select und würden jede
-NFC-Abfrage als LED-Daten lesen.
+GPIOs oder über SPI0. **Stand 3.24: auf SPI0** (GPIO 10 und 11, `treiber = "spi"`, Treiber gebaut 0131df6, am Pi an Box 1 bestätigt 11.12.). Die frühere Begründung „nicht auf SPI0“ gilt nicht mehr: Der Leser hängt am USB, nicht an SPI0.
 
 **Load-Switch im Dock, Ideal-Diode in der Box.** Beide Seiten der Ladekontakte
 sind nur dann spannungsführend, wenn die Box tatsächlich aufsitzt.
@@ -397,6 +397,7 @@ wird am Breadboard geprüft (3.2.6).
 
 Auto-Shutdown nach ~20 min Inaktivität bleibt Pflicht — eine über Nacht
 laufende Box ist morgens leer. Werte gelten für den Pi 3A+ und sind Schätzungen,
+3.1.3 misst sie. **Offen:** Die Laufzeit ist seit 3.24 nicht neu gerechnet.
 3.1.3 misst sie. Den Prozessor herunterzutakten bringt etwas zurück. Mit dem
 PN5180-Weg kommen ~0,1–0,2 W dazu, also 30–60 min weniger.
 
@@ -414,26 +415,26 @@ Am Breadboard verifizieren, bevor gelötet wird (3.1.4).
 | Verstärker SD_MODE (Overlay-Default) | 4 | 7 |
 | Taste Vor | 5 | 29 |
 | Taste Zurück | 6 | 31 |
-| RC522 SDA/CS (SPI0 CE0) | 8 | 24 |
-| RC522 MISO | 9 | 21 |
-| RC522 MOSI | 10 | 19 |
-| RC522 SCK | 11 | 23 |
+| ~~RC522 SDA/CS (SPI0 CE0)~~ entfällt (3.24) | ~~8~~ | ~~24~~ |
+| ~~RC522 MISO~~ entfällt (3.24) | ~~9~~ | ~~21~~ |
+| APA102 Daten (MOSI, SPI0, über SN74AHCT125N) | 10 | 19 |
+| APA102 Takt (SCLK, SPI0, über SN74AHCT125N) | 11 | 23 |
 | UART TX / RX — Debug, frei halten | 14 / 15 | 8 / 10 |
 | Encoder A | 17 | 11 |
 | I²S BCLK | 18 | 12 |
 | I²S LRCLK | 19 | 35 |
 | I²S DOUT | 21 | 40 |
 | Encoder Taster | 22 | 15 |
-| APA102 Daten (über 74AHCT125) | 23 | 16 |
-| APA102 Takt (über 74AHCT125) | 24 | 18 |
-| RC522 RST | 25 | 22 |
+| ~~APA102 Daten (über 74AHCT125)~~ durch SPI0 ersetzt (3.24) | ~~23~~ | ~~16~~ |
+| ~~APA102 Takt (über 74AHCT125)~~ durch SPI0 ersetzt (3.24) | ~~24~~ | ~~18~~ |
+| ~~RC522 RST~~ entfällt (3.24) | ~~25~~ | ~~22~~ |
 | Kopfhörer: Stecker erkannt | 26 | 37 |
 | Encoder B | 27 | 13 |
 | Hauptknopf | — | am PiSugar-Taster, nicht am Pi |
 
 Der PCM5102A hängt parallel an GPIO 18 / 19 / 21.
-Frei: GPIO 7, 12, 13, 16. GPIO 20 (I²S DIN) bewusst ungenutzt lassen.
-Entschieden: Der Leser (PN5180) hängt am USB. Die oben gelisteten RC522-SPI-Pins entfallen und bleiben frei.
+Frei: GPIO 7, 8, 9, 12, 13, 16, 23, 24, 25. GPIO 20 (I²S DIN) bewusst ungenutzt lassen.
+Entschieden: Der Leser (PN5180) hängt am USB. Die RC522-Pins entfallen (3.24). Seit 3.24 liegt der APA102-Ring auf SPI0 (GPIO 10 und 11), nicht mehr auf GPIO 23/24.
 
 ---
 
@@ -517,15 +518,15 @@ Stand 3.8: Aufteilung neu. V3 entfällt, die Firmware macht den Leser, Home Assi
 - **3.2 Breadboard-Aufbau**
   - 3.2.1 Audiokette mit Overlay `max98357a`, Boot-Pop prüfen
   - 3.2.2 Leser: PN5180 + ESP32-S3 am USB
-  - 3.2.3 Taster, Encoder, APA102 über Pegelwandler
+  - 3.2.3 Taster, Encoder, APA102 über Pegelwandler (3.24: SPI0, GPIO 10 und 11)
   - 3.2.4 Hauptknopf parallel zum PiSugar-Taster; Lötpunkte, Ereignisse kurz/lang und Soft-Poweroff am Muster klären **NEU**. **Offen (Review B2, 09.11.):** Wie meldet der `pisugar-server` die Taste an die Box? In der Dokumentation ist kein Befehl belegt. Am Pi prüfen (`docs/betrieb/pisugar-wecker.md`, „Hauptknopf“), dann `[strom] taste_befehl` setzen; sonst `[tasten] pin_haupt`. **Befund am Pi (01.12.):** BTN meldet `single`/`double`/`long` über den offenen TCP-Strom (abonnieren statt abfragen), Power meldet nichts und schaltet lang hart ab; mit Soft-Poweroff ruft der Server einen Befehl etwa zweimal pro Sekunde auf, statt abzuschalten. **Tobias (01.12.): Weg B**, Arcade-Hauptknopf parallel zu **BTN**, der ESP32 liest dieselbe Leitung als Weckquelle und drückt zum Einschalten den Power-Taster; Details `docs/betrieb/pisugar-wecker.md` 3a
-  - 3.2.5 Power-Path: Pololu-Modul, Pogo und USB-C auf getrennte Eingänge **NEU**
+  - ~~3.2.5 Power-Path: Pololu-Modul, Pogo und USB-C auf getrennte Eingänge **NEU**~~ entfällt (3.24, R10)
   - 3.2.6 Kopfhörerpfad: PCM5102A passiv ohne Overlay (SCK auf GND), SD_MODE über 1 kΩ, Pegel-Deckel **NEU**
 - **3.3 Verdrahtungsplan & Kabelbaum** — inkl. Pufferelko am Verstärker
 - **3.4 Löten & Endmontage**
 - **3.5 Ladekontakte & Dock**
   - 3.5.1 Verpolschutz — **3.18:** durch die Form (Plus Mitte, Masse Ring)
-  - 3.5.2 Load-Switch mit Reed-Erkennung
+  - ~~3.5.2 Load-Switch mit Reed-Erkennung~~ entfällt (3.24, R9/R10)
   - 3.5.3 Kontakte 3–4 mm versenkt
   - 3.5.4 Kurzschlusstest mit Münze und Löffel — an Dock **und** Box
 - **3.6 Laden unterwegs: USB-C nach außen** **NEU**
@@ -673,7 +674,7 @@ Stand 3.8: Aufteilung neu. V3 entfällt, die Firmware macht den Leser, Home Assi
   - 8.4.2 Stromverlust beim Schreiben
   - 8.4.3 Unbekannte oder defekte Karte
   - 8.4.4 LED-Flackern bei NFC-Abfrage
-  - 8.4.5 Laden über USB-C und Pogo gleichzeitig **NEU**
+  - ~~8.4.5 Laden über USB-C und Pogo gleichzeitig **NEU**~~ entfällt (3.24, R10)
   - 8.4.6 Lernmodus: Kind legt währenddessen eigenen Tobie auf, Zeitablauf, Abbruch **NEU 3.5**
 - **8.5 Abnahme Box 1**
 
@@ -822,6 +823,7 @@ CAD (4.2) startet erst, wenn 3.2 auf dem Breadboard läuft.
 | **Schnellerer Bau ab A6m (3.22, 14.11., Tobias: „Ja“)** | Pakete laufen parallel, wo sich die Dateien nicht überschneiden: Python-Teil von A-2 (A3b, A4c, A4d) neben A6m. Der Player (A8b, A8e, A7c) kommt danach in **einem** Auftrag, Markup und Stil aus `docs/egm/ha-ui/prototyp.html`. Der volle Prüflauf (pytest, jsdom, Browser) läuft einmal am Ende eines Bündels, nicht nach jedem Paket. Abnahmen A16-m und A16-2 werden zusammengelegt (A8m kommt vor diese gemeinsame Abnahme) |
 | **Player gebaut (15.11.): A8b, A8e, A7c, A8m und AM1 bis AM3** | `frontend/player.js` neu. Cover-Flüge laufen als Klon in der obersten Ebene (`flipKlon`), navigierende Zeilen ohne Druckfarbe, Seitenwechsel blenden ab 0,6 statt 0. Prüfläufe grün (jsdom 695, Browser 69 Läufe). Nicht gebaut, weil A8d: Kapitelzeile, Kapitelblatt, Karte „Hörprobe wird vorbereitet“. **Offen:** (1) `serie/get` liefert die Hörstelle je Folge ohne `track`, deshalb ist der Fortschrittsbalken einer Ordner-Folge ungenau. Das ist ein Vertragspunkt, er geht in die nächste Resolve-Runde. (2) Die Browserprüfung toleriert abgebrochene Audio-Abrufe (`ERR_ABORTED`) in allen Läufen, nicht nur beim Neuladen. Ein doppeltes Laden fiele damit nicht auf. Später durch eine eigene Prüfung ersetzen (höchstens ein Abruf je neuer Signatur) |
 | **AM4 bis AM7 gebaut (15.11.)** | AM4: `track` in der Hörstelle bei Ordner-Folgen, damit ist Punkt (1) oben erledigt. AM5: Die Zeilen der Bibliothek hatten eine zu große geschätzte Höhe (`contain-intrinsic-size`), dadurch landete der Rückflug 10 px zu tief. Behoben: Der Rückflug misst das Ziel erst, wenn es in drei Bildern hintereinander gleich steht, und führt das Ende der Bahn während des Flugs nach. AM6: Die Seite merkt sich die Herkunft mit einem Stapel und hält den Scrollstand 600 ms. AM7: Das kleine Cover dient als Platzhalter, das große wird schon beim Antippen geladen und blendet über. Neue Browserprüfung `ablauf_flug_ruhe`. **Offen:** (1) Alles ist nur in Chromium geprüft, WebKit ist auf dem Mac nicht installiert. Das Wischen zurück am iPhone prüft Tobias in der Abnahme. (2) Der Rückflug startet zwei bis drei Bilder (rund 50 ms) später als der Hinflug. (3) Das große Cover hat schon `Cache-Control: private, max-age=86400`, deshalb keine Änderung an Python |
+| **Ring am Pi auf SPI0 (3.24, 11.12.)** | APA102-Ring über SPI0 (GPIO 10 MOSI, GPIO 11 SCLK), Pegelwandler SN74AHCT125N; `treiber = "spi"` (0131df6), an Box 1 bestätigt (B-063). Pinplan Teil 2 nachgezogen; RC522 gestrichen. Entfallen (R10, B-039): Pololu #5398, Pogo-Pins, Magnete 8×3, Reeds, Load-Switches. |
 
 ## Bewusst nicht enthalten
 

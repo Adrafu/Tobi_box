@@ -1,5 +1,7 @@
 # Online-Suche, Paket OS0: Entwurf der Vertragsänderungen
 
+> **Überholt (Stand 11.12.):** Dieser Ordner ist eine Kopie des Vertragsentwurfs vom 18.11. vor der Übernahme. Gültig sind `docs/protocol/ha-websocket-v1.md` und `docs/data-model.md`.
+
 Stand 18.11. Grundlage: `docs/designs/online-suche.md` (Rev. 2.3, Abschnitt 9) und `docs/egm/online-suche/resolve.md`.
 **Von Tobias freigegeben am 18.11.** („Ja, freigeben“) und in `docs/protocol/ha-websocket-v1.md` und `docs/data-model.md` übernommen. Die Diffs zeigen den Stand vor der Übernahme.
 

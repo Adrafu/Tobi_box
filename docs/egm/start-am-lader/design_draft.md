@@ -1,5 +1,7 @@
 # Start am Lader: Design-Entwurf (EGM Schritt 2)
 
+> **Überholt (Stand 11.12.):** Dieser Entwurf vom 10.11. ist nicht umgesetzt und durch das Ein- und Ausschalt-Design in `docs/egm/ein-aus/` ersetzt. Gültig ist `docs/egm/ein-aus/` mit dem Stand im Backlog (`docs/plan/backlog.md`).
+
 *   **Datum:** 10.11.2026
 *   **Status:** Entwurf zur Prüfung durch Goldfische. Nichts umgesetzt, kein Design, kein Vertrag, kein Code geändert.
 *   **Grundlage:** `docs/egm/ladestation/software_folgen.md` (Abschnitt 10 gilt vor 1 bis 9), `resolve.md` (R8, R10),
