@@ -14,6 +14,11 @@ Hilfen am Pi (nach dem Einspielen in T0): `source ~/Tobi_box/box/tools/test_helf
 - In `/opt/tobibox/config/tobibox.toml` unter `[strom]` die Zeile `pisugar_einstellungen = false` setzen und `sudo systemctl restart tobiboxd`: Die PiSugar-Einstellungen beim Start haben in `511b192` noch Fehler (CR-R1 bis CR-R4, behoben erst in 7a30995, nach dem Update-Umbau).
 - HA bleibt unverändert.
 
+## Ergebnisse 11.12.
+
+- **T0 bestanden** (08:20): Stand `511b192`, Dienst läuft, HA über Hotspot verbunden. Vor dem Eintrag `pisugar_einstellungen = false` setzte der Neustart durch `install.sh` die PiSugar-Einstellungen einmal (Antippen-Schutz aus, Einschalten bei Strom an: gewollt; `button_enable` kurz/lang: unschädlich). Meldung „Strom abgezogen“ war eine Powerbank, die abschaltete.
+- **T1-B1 (Befund, B-210):** Hotspot 1 min aus und wieder an: Box kam nicht zurück, auch nicht nach zwei Neustarts der Box. Journal: Einbuchen klappt, WPA-Anmeldung läuft in die Frist („association took too long“), NetworkManager bricht mit `no-secrets` ab und versucht es danach nie mehr. Erst ein Neustart des iPhone-Hotspots half. T1 wird mit `nmcli connection down/up` an der Box wiederholt (ohne Hotspot-Neustart).
+
 ## T1 P4-B1: Nach dem Netzwechsel sofort mit HA verbinden
 
 - Hotspot 1 min aus, dann wieder an.

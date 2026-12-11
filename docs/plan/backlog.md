@@ -82,6 +82,7 @@ kanban-plugin: basic
 
 ## Bereit (Claude kann bauen oder aufräumen)
 
+- [ ] **B-210** T1-B1: WLAN kommt nach Hotspot-Aus/An nicht wieder. iPhone beantwortet die WPA-Anmeldung nach dem Wiedereinschalten nicht rechtzeitig („association took too long“), NetworkManager wertet das als falsches Passwort (`no-secrets`) und sperrt das automatische Verbinden dauerhaft; `autoconnect-retries 0` hilft dagegen nicht. Auch nach Box-Neustart gleich, erst Hotspot-Neustart half. Lösung entwerfen: `auth-retries` hoch und Wächter, der ein getrenntes WLAN selbst neu anstößt #box #betrieb · M · `docs/egm/start-polster/testtag_11-12.md`
 - [ ] **B-208** Nur Rückfall sperrt: Box-Seite gebaut (758b8e7, SYSTEM_REV 3), HA-Seite läuft #update · S · `docs/data-model.md` 7
 - [ ] **B-066** S3-B12: Seite Technik zeigt „Sync läuft, N %“ statt „Sync: ok“ (auch für unterwegs am iPhone) #ha · S · `docs/egm/schneller-start/abnahme_s3.md`
 - [ ] **B-067** HA zeigt „online“, obwohl die Box nicht erreichbar ist – Ursache suchen #ha · S · Chat 10.12.
