@@ -61,6 +61,9 @@ abschalt_kommando = ["sudo", "-n", "/usr/bin/systemctl", "poweroff"]
 # Werkswert zurück): Anti-Mistouch aus (ein kurzer Druck schaltet ein), Einschalten bei Strom an, Taste kurz und lang eingeschaltet.
 # Fehler stehen nur im Journal und halten den Start nie auf. pisugar_einstellungen = false: nichts anrühren (Notbremse).
 # pisugar_einstellungen = true
+# B-217: Ist die Systemzeit über NTP sicher, vergleicht die Box die PiSugar-RTC damit und stellt sie (rtc_pi2rtc), wenn sie um mehr als 5 s abweicht
+# oder unbrauchbar ist. Höchstens einmal je Start, Fehler nur im Journal. rtc_stellen = false: die RTC nie schreiben (Notbremse).
+# rtc_stellen = true
 # auto_power_on = true                # Einschalten bei Strom am Eingang (Plan 3.18, R8); false: der PiSugar startet nicht von selbst
 
 # --- Alles ab hier kommt erst in späteren Stufen. Ohne diese Abschnitte läuft der Dienst ohne Sync, ohne HA und ohne WLAN-Klassen. ---

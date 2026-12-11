@@ -61,6 +61,8 @@ INTERVALL_VORGABE_S = 2.0
 PISUGAR_SOLL: dict[str, bool] = {"anti_mistouch": False, "auto_power_on": True}
 EINSTELLUNG_VERSUCHE_MAX = 10  # mindestens so viele Versuche, je Messung einmal, Start eingeschlossen; ``pisugar-server`` lauscht beim Dienststart vielleicht noch nicht
 EINSTELLUNG_FENSTER_S = 100.0  # ... und über mindestens so viele Sekunden (10 Versuche im 10-s-Takt); bei kürzerem Takt mehr Versuche (B-216, 11.12.)
+#: B-217: Weicht die RTC um mehr als so viele Sekunden von der (NTP-)Systemzeit ab, stellt die Box sie (``rtc_pi2rtc``).
+RTC_ABWEICHUNG_MAX_S = 5.0
 #: Eine Störung beim Messen kommt höchstens so oft ins Protokoll (bei 2 s Takt sonst 30 Zeilen je Minute); die erste immer.
 MESSFEHLER_LOG_ABSTAND_S = 60.0
 
@@ -240,6 +242,13 @@ class PiSugarStrom:
         """Lässt ``pisugar-server`` die Systemuhr aus der RTC setzen (er läuft mit den nötigen Rechten)."""
         await self._frage("rtc_rtc2pi")
 
+    async def rtc_aus_uhr_setzen(self) -> None:
+        """B-217: ``rtc_pi2rtc`` -> ``rtc_pi2rtc: done``. Der Server stellt die RTC aus der Systemuhr. Alles andere ist ein Fehler."""
+        name = "rtc_pi2rtc"
+        antwort = parse_antwort(await self._frage(name), name)
+        if antwort.lower() != "done":
+            raise PiSugarFehler(f"unerwartete Antwort auf '{name}': {antwort[:80]!r}")
+
     async def ladeschutz_lesen(self) -> bool | None:
         """``get battery_input_protect_enabled`` -> ``battery_input_protect_enabled: true|false`` (am Pi bestätigt, 02.12.)."""
         wert = await self._hole("battery_input_protect_enabled")
@@ -327,8 +336,12 @@ class Power:
         ladeschutz_aktiv: bool = True,
         wanduhr: Callable[[], tuple[float, bool]] | None = None,
         einstellungen: Mapping[str, bool] | None = None,
+        rtc_stellen: bool = False,
     ) -> None:
         self.treiber = treiber
+        #: B-217: Die RTC nach sicherer NTP-Zeit stellen, höchstens einmal je Start (``_rtc_offen``); ``False``: nie
+        self.rtc_stellen = rtc_stellen
+        self._rtc_offen = rtc_stellen
         #: HW5: Soll der PiSugar-Einstellungen (``PISUGAR_SOLL``); ``None``: nichts prüfen
         self.einstellungen: dict[str, bool] | None = dict(einstellungen) if einstellungen else None
         self._einst_offen = self.einstellungen is not None  # noch nicht erledigt
@@ -381,11 +394,12 @@ class Power:
             else PiSugarStrom(konfig.pisugar_host, konfig.pisugar_port, konfig.abschalt_kommando)
         )
         soll = None if konfig.simulation or not konfig.pisugar_einstellungen else {**PISUGAR_SOLL, "auto_power_on": konfig.auto_power_on}
+        rtc_stellen = konfig.rtc_stellen and not konfig.simulation
         return cls(
             treiber, ausgabe, zeit, tiefstand_prozent=konfig.tiefstand_prozent,
             warnung_prozent=konfig.warnung_prozent, intervall_s=konfig.intervall_s,
             taste_pisugar=konfig.taste_pisugar, ladeschutz=ladeschutz, ladeschutz_aktiv=konfig.ladeschutz, wanduhr=wanduhr,
-            einstellungen=soll,
+            einstellungen=soll, rtc_stellen=rtc_stellen,
         )
 
     def _passt_noetig(self) -> int:
@@ -431,6 +445,8 @@ class Power:
         """Ein Durchgang. Gibt die neuen Ereignisse zurück und sendet sie an ``ausgabe``."""
         if self._einst_offen:  # HW5: vor der ersten Messung (unabhängig von ihr); wiederholt bis erledigt oder ``EINSTELLUNG_VERSUCHE_MAX``
             self._einst_offen = not await self.einstellungen_pruefen()
+        if self._rtc_offen:  # B-217: sobald die Zeit über NTP sicher ist, einmal je Start
+            await self._rtc_pruefen()
         neu: list[ev.Ereignis] = []
         try:
             lader = await self.treiber.lader()
@@ -456,6 +472,29 @@ class Power:
             await self._gib(ev.AkkuTiefstand(notregel=self._notregel()), neu)
         await self._ladeschutz_pruefen()  # zuletzt, mit eigenem try/except: ein Fehler dort hält keine Meldung oben auf
         return neu
+
+    async def _rtc_pruefen(self) -> None:
+        """B-217: Ist die Systemzeit über NTP sicher (``zeit_ok``), die RTC lesen und vergleichen. Weicht sie um mehr als ``RTC_ABWEICHUNG_MAX_S`` ab
+        oder ist sie unbrauchbar, ``rtc_pi2rtc``. Genau ein Versuch je Start; Fehler nur ins Protokoll (WARNING), nie den Ablauf anhalten."""
+        z = self.zeit
+        if z is None or z.quelle != "ntp" or not z.vertrauenswuerdig or not hasattr(self.treiber, "rtc_aus_uhr_setzen"):
+            return  # noch nicht sicher (oder kein PiSugar): später wieder
+        self._rtc_offen = False
+        try:
+            t = await self.treiber.rtc()
+            wall, _ = self._wanduhr()
+            plausibel = uhrregel.rtc_plausibel(t)
+            abweichung = abs(t.timestamp() - wall) if t is not None else None
+            if plausibel and abweichung is not None and abweichung <= RTC_ABWEICHUNG_MAX_S:
+                logge("power", "INFO", "rtc", "stimmt", daten={"rtc": t.isoformat() if t else None, "abweichung_s": round(abweichung, 1)})
+                return
+            await self.treiber.rtc_aus_uhr_setzen()  # type: ignore[attr-defined]
+            logge("power", "INFO", "rtc", "gestellt",
+                  daten={"alt": t.isoformat() if t else None, "abweichung_s": None if abweichung is None else round(abweichung)})
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:  # noqa: BLE001 - nie den Start oder die Messung anhalten
+            logge("power", "WARNING", "rtc", "stellen_fehler", daten={"detail": str(e)[:200]})
 
     async def einstellungen_pruefen(self) -> bool:
         """HW5: Ist-Werte der PiSugar-Einstellungen lesen, bei Abweichung setzen und gegenlesen. ``True``: erledigt (oder nichts zu tun).

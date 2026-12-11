@@ -175,7 +175,13 @@ das Setzen der Weckzeit.
   Weckzeit setzt (`abschalt_kommando` in `[strom]`), oder ein eigener
   Dienst-Schritt. Eine Entscheidung dafür gibt es noch nicht.
 - **Uhr:** Die RTC muss stimmen. Dafür gibt es `rtc_pi2rtc`, solange die Box
-  mit NTP-Zeit läuft.
+  mit NTP-Zeit läuft. **Das macht die Box jetzt selbst (B-217):** Sobald die
+  Systemzeit über NTP sicher ist (`zeit_ok`, Quelle `ntp`), liest sie `get rtc_time`
+  und stellt die RTC mit `rtc_pi2rtc`, wenn sie um mehr als 5 s abweicht oder
+  unbrauchbar ist. Höchstens einmal je Start des Dienstes; im Journal steht
+  `power rtc gestellt` (mit alter RTC-Zeit und Abweichung), bei einem Fehler eine
+  WARNUNG `rtc stellen_fehler`. Notbremse: `[strom] rtc_stellen = false`.
+  Am Pi zu prüfen: `journalctl -u tobiboxd | grep "power rtc"`.
 
 ### Am Gerät zu prüfen, bevor man sich darauf verlässt
 

@@ -255,6 +255,8 @@ class StromKonfig:
     ladeschutz: bool = True
     #: HW5: PiSugar-Einstellungen (Anti-Mistouch aus, Einschalten bei Strom, Taste) bei jedem Start prüfen und setzen. ``False``: nicht anrühren.
     pisugar_einstellungen: bool = True
+    #: B-217: Die PiSugar-RTC nach sicherer NTP-Zeit stellen, wenn sie abweicht (höchstens einmal je Start). ``False``: nie anrühren (Notbremse).
+    rtc_stellen: bool = True
     #: HW5: Soll von „Einschalten bei Strom“ des PiSugar (Plan 3.18 R8: an)
     auto_power_on: bool = True
 
@@ -267,7 +269,7 @@ _MQTT_SCHLUESSEL = {"box_id", "host", "port", "benutzer", "passwort", "passwort_
 _NETZ_SCHLUESSEL = {"quelle", "heim_ssid", "hotspot_ssid", "nas_host", "nas_port", "intervall_s"}
 _STROM_SCHLUESSEL = {
     "quelle", "pisugar_host", "pisugar_port", "tiefstand_prozent", "warnung_prozent", "intervall_s", "abschalt_kommando",
-    "taste_pisugar", "leerlauf_abschalten", "ladeschutz", "pisugar_einstellungen", "auto_power_on",
+    "taste_pisugar", "leerlauf_abschalten", "ladeschutz", "pisugar_einstellungen", "auto_power_on", "rtc_stellen",
     "taste_befehl", "taste_intervall_s",  # veraltet (bis 01.12.): angenommen und ignoriert, siehe ``_pruefe_strom``
 }
 _STROM_VERALTET = ("taste_befehl", "taste_intervall_s")
@@ -393,6 +395,9 @@ def _pruefe_strom(roh: dict[str, Any]) -> StromKonfig | None:
     pisugar_einstellungen = a.get("pisugar_einstellungen", True)
     if not isinstance(pisugar_einstellungen, bool):
         raise KonfigFehler("[strom] pisugar_einstellungen muss true oder false sein")
+    rtc_stellen = a.get("rtc_stellen", True)
+    if not isinstance(rtc_stellen, bool):
+        raise KonfigFehler("[strom] rtc_stellen muss true oder false sein")
     auto_power_on = a.get("auto_power_on", True)
     if not isinstance(auto_power_on, bool):
         raise KonfigFehler("[strom] auto_power_on muss true oder false sein")
@@ -409,6 +414,7 @@ def _pruefe_strom(roh: dict[str, Any]) -> StromKonfig | None:
         ladeschutz=ladeschutz,
         pisugar_einstellungen=pisugar_einstellungen,
         auto_power_on=auto_power_on,
+        rtc_stellen=rtc_stellen,
     )
 # --- Ende [mqtt], [netz], [strom] ----------------------------------------------------------------------
 

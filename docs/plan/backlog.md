@@ -67,7 +67,6 @@ kanban-plugin: basic
 
 ## Bereit (Claude kann bauen oder aufräumen)
 
-- [ ] **B-217** PiSugar-RTC stellt niemand: Box 2 hatte nach der Einrichtung 24.12.2022 (`power rtc unbrauchbar`), ohne Netz keine sichere Uhr (Gute Nacht, Ruhezeiten). Am 11.12. von Hand mit `rtc_pi2rtc` gestellt. Vorschlag: Box schreibt die RTC selbst, sobald `zeit_ok` über NTP gilt und die RTC mehr als einige Sekunden abweicht (höchstens einmal je Start); alternativ Schritt in `install.sh`. Box 1 prüfen (`get rtc_time`) · power.py · S
 - [ ] **B-213** Test-Helfer: `stuecke_zaehlen MUSTER` findet nur den Serienordner (`*MUSTER*/.box/*`), nicht den Namen der Folge; Muster auch hinter `.box/` zulassen und `find` nicht über alle Medien alle 2 s laufen lassen (11.12., T2) #box #test · S · `box/tools/test_helfer.sh`
 - [ ] **B-212** T3-B1: Am Abschnitts-Schnitt einer Box-Kopie (Madagascar, Stück 1→2) ein ganz leises Stocken, keine Lücke. Prüfen, ob es am Schnitt (MP3-Rahmen, Encoder-Verzögerung) oder an MPD liegt; mit `tracks`-Schnitten vergleichen (dort sauber) #box #ha · S · `docs/egm/start-polster/testtag_11-12.md`
 - [ ] **B-211** iPhone-Hotspot lässt die Box nach einer Trennung von mehr als einigen Sekunden nicht mehr herein (eingebucht, keine WPA-Anmeldung), bis der Hotspot neu startet. Ausgeschlossen 11.12.: Stromsparen, Treiber-Schalter `feature_disable=0x82000`, zufällige MAC, der Mac. Risiko fürs Auto (Tunnel). **Befund 11.12. nachmittags (Box 2 nach Neustart):** Es reicht, am iPhone die Seite *Einstellungen → Persönlicher Hotspot* offen zu lassen, dann kommt die Box herein, ohne Neustart des Hotspots. Also schläft der iPhone-Hotspot ohne verbundene Geräte; Box-seitig vermutlich nichts zu tun. Weiter: Hinweis für Eltern (Hotspot-Seite öffnen), Gegenprobe mit Android-Hotspot und anderem iPhone; iOS-Version notieren; ggf. Hinweis für Eltern #box #betrieb · M · `docs/egm/start-polster/testtag_11-12.md`
@@ -149,6 +148,7 @@ kanban-plugin: basic
 
 ## Erledigt (seit 10.12.)
 
+- [x] **B-217** Box stellt die PiSugar-RTC selbst: sobald die Zeit über NTP sicher ist, vergleicht sie die RTC mit der Systemzeit und schickt bei mehr als 5 s Abweichung (oder unbrauchbarer RTC) `rtc_pi2rtc`; höchstens einmal je Start, Fehler nur WARNING, Notbremse `[strom] rtc_stellen`; Log `power rtc gestellt`. 13 neue Tests. Am Pi noch zu bestätigen (nächster Start, `journalctl | grep "power rtc"`) · power.py · COMMIT
 - [x] **B-216** Strom-Abfrage am PiSugar alle 2 s statt 10 s (Ring-Anzeige beim An-/Abstecken schneller; Tobias 11.12.) · power.py
 - [x] **B-215** Ring-Grün reines Grün (0, 255, 0) statt (0, 255, 70), am Ring von Box 1 ausprobiert und gewählt (Tobias 11.12.) · led.py
 - [x] **B-063** Ring/HW5 am Pi bestätigt (11.12., Box 1): SPI geöffnet 1 MHz, Lauflicht, grün atmend, Glühen nach 10 s · `docs/betrieb/ring-und-hauptknopf.md`
