@@ -6,8 +6,8 @@
  * (`serien/list`: art, filter, sortierung, limit, offset). Stufe B (B4): Sortierungen „Zuletzt gehört“ und „Meist gehört“ (Fähigkeit `gehoert`) und der Filter „Favoriten“ (Fähigkeit
  * `favoriten`), `#bibliothek?filter=favorit` vom Start. Schnittstelle zur App: siehe bausteine.js.
  */
-import { html, nothing, css, ic, listenZeile, rasterKachel, kopfAktion, segment, ladeMitGrenze, zaehle, altersKnoepfe } from '../bausteine.js';
-import { BIB, SEITE, fuellen } from '../texte.js';
+import { html, nothing, css, ic, listenZeile, listenZeileHaken, rasterKachel, kopfAktion, segment, ladeMitGrenze, zaehle, altersKnoepfe } from '../bausteine.js';
+import { BIB, SEITE, AUSWAHL, fuellen } from '../texte.js';
 import { plusKlick } from './hinzufuegen.js';
 
 export const SEITE_GROESSE = 60; // Päckchen (Design 5.2 Punkt 5, X23)
@@ -97,6 +97,30 @@ class BibliothekSeite {
       if (lauf !== this._lauf) return;
       this.z = { ...this.z, phase: 'fehler', fehlerCode: err?.code || 'unknown_error', ladeMehr: false };
     }
+    this.ctx.neuZeichnen();
+  }
+
+  /* ---- Häkchen „Auf die Boxen“ in der Liste (B-076): gleich sichtbar, dann Befehl Nr. 67; bei Fehler zurück und Meldung. Die Zeile bleibt in der Liste (auch im Filter „Auf den Boxen“), bis neu geladen wird. */
+  _haken() { return this.ctx.faehig('auswahl') && !this._raster; }
+
+  async hakenUm(s) {
+    this._hakenBusy ??= new Set();
+    if (this._hakenBusy.has(s.id)) return;
+    const an = s.auf_boxen !== true;
+    const setze = (neu) => { this.z = { ...this.z, eintraege: this.z.eintraege.map((x) => (x.id === s.id ? { ...x, ...neu } : x)) }; };
+    const vorher = { auf_boxen: s.auf_boxen === true, auswahl_grund: s.auswahl_grund, auswahl_umfang: s.auswahl_umfang };
+    this._hakenBusy.add(s.id);
+    setze({ auf_boxen: an });
+    this.ctx.neuZeichnen();
+    try {
+      const r = await this.ctx.api('tobibox/serie/auf_boxen_setzen', { serie_id: s.id, auf_boxen: an });
+      const k = r?.serie || {};
+      setze({ auf_boxen: k.auf_boxen === true, auswahl_grund: k.auswahl_grund, auswahl_umfang: k.auswahl_umfang });
+      this.ctx.melde(fuellen(an ? AUSWAHL.haekchen.gesetzt : AUSWAHL.haekchen.genommen, { titel: s.name }));
+    } catch (err) {
+      setze(vorher);
+      this.ctx.meldeFehler(this.ctx.fehlerText(err?.code || 'unknown_error'));
+    } finally { this._hakenBusy.delete(s.id); }
     this.ctx.neuZeichnen();
   }
 
@@ -223,7 +247,7 @@ class BibliothekSeite {
     const rest = z.gesamt - z.eintraege.length;
     const plakette = this.ctx.faehig('auswahl') && e.filter.auf_boxen === true; // Filter „Auf den Boxen“: der Grund steht an jedem Eintrag
     return html`${kopf}${this._leiste(aktiv)}
-      <div class=${this._raster ? 'rgrid' : 'liste'} data-liste="bibliothek" data-ansicht=${this._raster ? 'raster' : 'liste'} aria-busy=${z.ladeMehr ? 'true' : 'false'}>${z.eintraege.map((s) => (this._raster ? rasterKachel(s, { plakette }) : listenZeile(s, { plakette })))}</div>
+      <div class=${this._raster ? 'rgrid' : 'liste'} data-liste="bibliothek" data-ansicht=${this._raster ? 'raster' : 'liste'} aria-busy=${z.ladeMehr ? 'true' : 'false'}>${z.eintraege.map((s) => (this._raster ? rasterKachel(s, { plakette }) : this._haken() ? listenZeileHaken(s, { plakette, busy: this._hakenBusy?.has(s.id) === true, onUm: (x) => this.hakenUm(x) }) : listenZeile(s, { plakette })))}</div>
       ${z.weitere ? html`<div class="btns mehr"><button type="button" class="btn" data-mehr ?disabled=${z.ladeMehr} @click=${() => this.mehrLaden()}>${fuellen(BIB.mehr_laden, { anzahl: Math.max(1, Math.min(SEITE_GROESSE, rest)) })}</button></div>` : nothing}`;
   }
 

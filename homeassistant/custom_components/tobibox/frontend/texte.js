@@ -1276,6 +1276,7 @@ export const AUSWAHL = {
     menue: 'Auf die Boxen', // Punkt im Menü der Serie (Häkchen), Fähigkeit `auswahl`
     gesetzt: '„{titel}“ kommt auf die Boxen.',
     genommen: '„{titel}“ hat kein Häkchen mehr.',
+    liste: 'Auf die Boxen: {titel}', // Häkchen in der Listenansicht der Bibliothek (B-076), Name für Screenreader
   },
   grund: { tobie: 'wegen eines Tobies', haekchen: 'mit Häkchen', alter: 'wegen des Alters', neu: 'weil neu' },
   zeile: 'Auf den Boxen: {grund}', // Kopf der Serienseite und Zusatz im Menü, wenn der Eintrag aus einem Grund auf den Boxen ist

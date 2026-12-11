@@ -872,7 +872,11 @@ test('B-079: pfadZuHash macht aus Direktlinks unter /tobibox eine bekannte Hash-
   assert.equal(pfadZuHash('/tobibox/tobie/xyz'), '#tobie-xyz');
   assert.equal(pfadZuHash('/tobibox/technik/boxen'), '#technik-boxen');
   assert.equal(pfadZuHash('/tobibox/bibliothek'), '#bibliothek');
-  assert.equal(pfadZuHash('/tobibox/serie/a%20b'), '#serie-a b');
+  assert.equal(pfadZuHash('/tobibox/serie/a%20b'), null, 'R11-7: Leerzeichen gehört nicht in eine Kennung');
+  assert.equal(pfadZuHash('/tobibox/serie/a%23b'), null, 'R11-7: `#` würde den Hash zerreißen');
+  assert.equal(pfadZuHash('/tobibox/serie/a%2Fb'), null);
+  assert.equal(pfadZuHash('/tobibox/serie/a%3Fb'), null);
+  assert.equal(pfadZuHash('/tobibox/serie/ab12_c.d'), '#serie-ab12_c.d');
   assert.equal(pfadZuHash('/tobibox'), null);
   assert.equal(pfadZuHash('/tobibox/'), null);
   assert.equal(pfadZuHash('/tobibox/gibt/es/nicht'), null);

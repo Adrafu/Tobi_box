@@ -81,13 +81,13 @@ test('folgenMeta: nur, was das Backend kennt', () => {
 });
 
 test('folgenMeta (B-068): Größe in MB, nur mit groesse_bytes', () => {
-  assert.equal(folgenMeta({ dauer_s: 139, groesse_bytes: 48210433 }), '2:19 · 48 MB');
-  assert.equal(folgenMeta({ groesse_bytes: 85000000 }), '85 MB');
+  assert.equal(folgenMeta({ dauer_s: 139, groesse_bytes: 48210433 }), '2:19 · 46 MB', 'R11-8: MB = 1 048 576 Byte, wie `groesse_mb` in bibliothek.py');
+  assert.equal(folgenMeta({ groesse_bytes: 85 * 1048576 }), '85 MB');
   assert.equal(folgenMeta({ groesse_bytes: 1200 }), '1 MB', 'nie 0 MB');
-  assert.equal(folgenMeta({ groesse_bytes: 1234567890 }), '1.235 MB');
+  assert.equal(folgenMeta({ groesse_bytes: 1234567890 }), '1.177 MB');
   assert.equal(folgenMeta({ groesse_bytes: 0 }), '');
-  assert.equal(folgenMeta({ dauer_s: 34800, art: 'ordner', tracks: 14, groesse_bytes: 300e6 }), '9:40:00 · 14 Kapitel · 300 MB');
-  assert.equal(folgenMetaTeile({ groesse_bytes: 5e6 }).groesse, '5 MB');
+  assert.equal(folgenMeta({ dauer_s: 34800, art: 'ordner', tracks: 14, groesse_bytes: 300 * 1048576 }), '9:40:00 · 14 Kapitel · 300 MB');
+  assert.equal(folgenMetaTeile({ groesse_bytes: 5 * 1048576 }).groesse, '5 MB');
 });
 
 /* ------------------------------------------------------------------ Kopf */

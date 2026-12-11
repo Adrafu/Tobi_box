@@ -31,9 +31,9 @@ async function serienSeite(boxkopie, opts = {}) {
 
 const zeile = (s) => s.q('[data-folge] [data-boxkopie]');
 
-mit('Serie: „Für die Boxen vorbereitet (14 Stücke, 72 MB).“ mit Zahl der Stücke und Größe', async () => {
-  const s = await serienSeite({ zustand: 'fertig', kopie_art: 'abschnitte', stuecke: 14, bytes: 72_400_000 });
-  assert.equal(zeile(s).textContent.trim(), 'Für die Boxen vorbereitet (14 Stücke, 72 MB).');
+mit('Serie: „Für die Boxen vorbereitet (14 Stücke, 69 MB).“ mit Zahl der Stücke und Größe', async () => {
+  const s = await serienSeite({ zustand: 'fertig', kopie_art: 'abschnitte', stuecke: 14, bytes: 72_400_000 /* 69 MiB, R11-8 */ });
+  assert.equal(zeile(s).textContent.trim(), 'Für die Boxen vorbereitet (14 Stücke, 69 MB).');
   assert.equal(zeile(s).getAttribute('data-boxkopie'), 'fertig');
   assert.equal(s.qa('[data-boxkopie]').length, 1, 'nur die Folge mit Kopie');
   const eins = await serienSeite({ zustand: 'fertig', kopie_art: 'abschnitte', stuecke: 1, bytes: 1_000_000 });

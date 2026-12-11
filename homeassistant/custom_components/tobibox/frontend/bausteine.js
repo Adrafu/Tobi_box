@@ -330,6 +330,15 @@ export function listenZeile(s, { term = '', plakette = false } = {}) {
     ${eqSerie(s.id)}${tobies ? html`<span class="tbadge" role="img" aria-label=${zaehle(ZEILE.tobies, tobies)}>${ic('tag', 16)}${tobies}</span>` : nothing}</a>`;
 }
 
+/* Zeile der Bibliothek mit echtem Häkchen „Auf die Boxen“ (AW5-W2, B-076): ein Knopf neben der Zeile (kein Knopf in einem Link). `an`: Häkchen gesetzt;
+ * `busy`: die Anfrage läuft; `onUm`: Klick. Der Grund (Tobie, Alter, neu) steht weiter nur in der Plakette, das Häkchen zeigt `auf_boxen` der Serie. */
+export function listenZeileHaken(s, { term = '', plakette = false, busy = false, onUm }) {
+  const an = s.auf_boxen === true;
+  return html`<div class="lhk" data-haken-zeile=${s.id}>${listenZeile(s, { term, plakette })}
+    <button type="button" class=${`haken${an ? ' an' : ''}`} role="checkbox" aria-checked=${an ? 'true' : 'false'} aria-busy=${busy ? 'true' : 'false'} data-haken=${s.id}
+      aria-label=${fuellen(AUSWAHL.haekchen.liste, { titel: s.name })} @click=${() => onUm(s)}>${an ? ic('check', 22) : nothing}</button></div>`;
+}
+
 export function kachel(s) {
   return html`<a class="tile" href=${`#serie-${s.id}`} data-serie=${s.id}><span class="pos">${cover(s)}${marke(s)}${eqSerie(s.id)}${sternKlein(s)}</span>
     <span class="tn">${s.name}</span><span class="tm">${untertitel(s, { dauer: false })}</span></a>`;
@@ -465,6 +474,14 @@ export const bausteinStil = () => css`
   .lrow { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--divider); text-decoration: none; color: inherit; min-height: 84px;
     content-visibility: auto; contain-intrinsic-size: auto 72px; } /* AM5: die Größe gilt für den Inhalt ohne Innenabstand (10 + 10 px); mit 92 px maß eine noch nicht gezeichnete Zeile 112 statt 92 px */
   .lrow:first-child { border-top: 0; }
+  .lhk { display: flex; align-items: center; border-top: 1px solid var(--divider); }
+  .lhk:first-child { border-top: 0; }
+  .lhk .lrow { flex: 1; min-width: 0; border-top: 0; }
+  .app[data-layout="seite"] .lhk .lrow { margin: 0 0 0 -12px; }
+  .haken { flex: none; width: 48px; height: 48px; margin-left: 4px; display: grid; place-items: center; padding: 0; border: 2px solid var(--line); border-radius: 12px; background: var(--card); color: var(--on-primary); }
+  .haken.an { background: var(--primary); border-color: var(--primary-ink); }
+  .haken[aria-busy="true"] { opacity: .6; }
+  .haken svg { fill: currentColor; }
   /* Zeilen und Kacheln, die zu einer anderen Seite führen, bekommen beim Drücken keine Hintergrundfarbe (sie blitzte im Bild vor dem Seitenwechsel auf,
      iOS lässt :active hängen); nur das leichte Einziehen (--druck-zeile) bleibt. */
   .lrow .grow { flex: 1; min-width: 0; display: grid; gap: 1px; }

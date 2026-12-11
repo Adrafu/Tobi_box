@@ -19,6 +19,7 @@ import { html, nothing, css, repeat, ic, cover, coverKlasse, coverGrossUrl, lade
 import { SERIE, ZEILE, GRUENDE, TOBIE, SEITE, PLAYER, KAPITEL, STERN, ONLINE, ALTER, AUSWAHL, fuellen } from '../texte.js';
 import { knopfText, globalPos, kapitelVon, kapitelIndex, kapitelZeilen, kapitelAb, kapitelZustandText, kapitelAria } from '../player.js';
 import { animiere, kannAnimieren, reduziert } from '../bewegung.js';
+import { MIB } from './upload.js'; // 1 MB = 1 048 576 Byte überall (R11-8): wie `groesse_mb` in bibliothek.py und die Anzeige beim Hochladen
 import { coverBlatt, coverFehlerText, coverStil } from './cover.js';
 import { gespieltVonKarte, folgenChips, gebenLink } from './tobies.js';
 import { dateienInEintrag, andersEinsortieren, kannAnders } from './hinzufuegen.js';
@@ -71,7 +72,7 @@ export function folgenMetaTeile(x) {
   const dauer = typeof x.dauer_s === 'number' && x.dauer_s > 0 ? uhr(x.dauer_s) : '';
   const kap = Array.isArray(x.kapitel) && x.kapitel.length ? x.kapitel.length : (x.art === 'ordner' && x.tracks > 1 ? x.tracks : 0);
   const b = Number(x.groesse_bytes);
-  const groesse = Number.isFinite(b) && b > 0 ? fuellen(SERIE.groesse, { mb: Math.max(1, Math.round(b / 1e6)).toLocaleString('de-DE') }) : '';
+  const groesse = Number.isFinite(b) && b > 0 ? fuellen(SERIE.groesse, { mb: Math.max(1, Math.round(b / MIB)).toLocaleString('de-DE') }) : '';
   return { dauer, kapitel: kap ? fuellen(SERIE.kapitel, { anzahl: kap }) : '', groesse };
 }
 
@@ -970,7 +971,7 @@ class SerieSeite {
     if (!k || typeof k !== 'object' || !this.ctx.faehig('boxkopie')) return '';
     if (k.zustand === 'fertig') {
       if (k.grund === 'ohne_lautheit') return T.ohne_lautheit;
-      const mb = (Number(k.bytes) / 1e6).toLocaleString('de-DE', { maximumFractionDigits: 0 });
+      const mb = (Number(k.bytes) / MIB).toLocaleString('de-DE', { maximumFractionDigits: 0 });
       return fuellen(T.fertig, { stuecke: zaehle(T.stuecke, Number(k.stuecke) || 0), mb });
     }
     if (k.zustand === 'wartet') return T.wartet;

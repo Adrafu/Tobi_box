@@ -204,6 +204,7 @@ export function pfadZuHash(pfad, { basis = 'tobibox' } = {}) {
   if (teile[0] !== basis || teile.length < 2) return null;
   let rest;
   try { rest = teile.slice(1).map(decodeURIComponent); } catch { return null; }
+  if (!rest.every((x) => /^[\w.-]+$/.test(x))) return null; // R11-7: Kennungen sind schlicht; `#`, `?`, `/` oder Leerzeichen im Pfad ergäben eine mehrdeutige Adresse
   const hash = `#${rest.join('-')}`;
   const r = parseRoute(hash);
   return r.name === 'start' && !(rest.length === 1 && rest[0] === 'start') ? null : hash;

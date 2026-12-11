@@ -1017,3 +1017,52 @@ test('Auswahl: der Link `#bibliothek?filter=weggelassen` (von „Geräte“) sch
   assert.ok(!('filter' in letzte(t)), 'ohne Fähigkeit nichts gesendet');
   weg();
 });
+
+/* ------------------------------------------------------------------ Häkchen „Auf die Boxen“ in der Liste (B-076, AW5-W2) */
+
+const haken = (s, id) => s.q(`button[data-haken="${id}"]`);
+
+test('B-076: ohne Fähigkeit `auswahl` kein Häkchen in der Liste', MIT_DOM, async () => {
+  const s = await bibliothek();
+  assert.equal(s.qa('button[data-haken]').length, 0);
+  weg();
+});
+
+test('B-076: Häkchen in der Liste zeigt `auf_boxen`, ein Tipp setzt es sofort und ruft Nr. 67; die Zeile bleibt, ein zweiter Tipp nimmt es', MIT_DOM, async () => {
+  const s = await bibliothek({ faehigkeiten: MIT_AUSWAHL });
+  const [a, b] = Object.keys(s.m.backend.serien);
+  s.m.backend.serien[b].auf_boxen = true; s.m.backend.serien[b].auswahl_grund = 'haekchen'; s.m.backend.serien[b].auswahl_umfang = 'ganz';
+  await s.flush(10);
+  const d = await blattOffen(s);
+  filterKnopf(d, 'Auf den Boxen').click(); await s.flush(10);
+  assert.deepEqual(ids(s), [b]);
+  assert.equal(haken(s, b).getAttribute('aria-checked'), 'true');
+  assert.equal(haken(s, b).getAttribute('role'), 'checkbox');
+  assert.ok(haken(s, b).getAttribute('aria-label').startsWith('Auf die Boxen: '));
+  const vorher = s.m.aufrufe('tobibox/serie/auf_boxen_setzen').length;
+  haken(s, b).click(); await s.flush(10);
+  const n = s.m.aufrufe('tobibox/serie/auf_boxen_setzen');
+  assert.equal(n.length, vorher + 1);
+  assert.equal(n.at(-1).serie_id, b); assert.equal(n.at(-1).auf_boxen, false);
+  assert.deepEqual(ids(s), [b], 'die Zeile bleibt, bis neu geladen wird');
+  assert.equal(haken(s, b).getAttribute('aria-checked'), 'false');
+  assert.ok(!s.qa('.aplak').length || !s.q('.aplak').textContent.includes('Häkchen'), 'Plakette „Häkchen“ weg');
+  haken(s, b).click(); await s.flush(10);
+  assert.equal(s.m.aufrufe('tobibox/serie/auf_boxen_setzen').at(-1).auf_boxen, true);
+  assert.equal(haken(s, b).getAttribute('aria-checked'), 'true');
+  assert.equal(s.q(`.lrow[data-serie="${b}"]`).closest('.lhk') !== null, true);
+  assert.ok(a);
+  weg();
+});
+
+test('B-076: schlägt der Befehl fehl, springt das Häkchen zurück und eine Fehlermeldung erscheint', MIT_DOM, async () => {
+  const s = await bibliothek({ faehigkeiten: MIT_AUSWAHL });
+  const [a] = Object.keys(s.m.backend.serien);
+  assert.equal(haken(s, a).getAttribute('aria-checked'), 'false');
+  s.m.failNext('tobibox/serie/auf_boxen_setzen', 'unauthorized');
+  haken(s, a).click(); await s.flush(10);
+  assert.equal(haken(s, a).getAttribute('aria-checked'), 'false', 'zurückgesetzt');
+  assert.match(s.q('.toast.err .tmsg').textContent, /Berechtigung/, 'Fehlermeldung wie bei den anderen Schaltern');
+  assert.ok(!s.m.backend.serien[a].auf_boxen);
+  weg();
+});
