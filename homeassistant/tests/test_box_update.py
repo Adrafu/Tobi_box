@@ -6,6 +6,7 @@ Kein echtes Netz: GitHub antwortet über ``FakeGitHub`` (Form der Antworten wie 
 
 from __future__ import annotations
 
+import asyncio
 import json
 from datetime import timedelta
 from typing import Any
@@ -40,14 +41,21 @@ class _Antwort:
         self.status = status
         self.headers = kopf
         self._roh = koerper if isinstance(koerper, bytes) else json.dumps(koerper).encode()
+        self.warte: asyncio.Event | None = None
+        self.gelesen = 0
+        self.zaehler: Any = None
 
     async def __aenter__(self) -> _Antwort:
+        if self.warte is not None:
+            await self.warte.wait()
         return self
 
     async def __aexit__(self, *_x: Any) -> None:
         return None
 
     async def read(self) -> bytes:
+        if self.zaehler is not None:
+            self.zaehler.gelesen += 1
         return self._roh
 
 
@@ -70,8 +78,17 @@ class FakeGitHub:
         self.status: int | None = None  # erzwungener Status (403, 429, 500 …)
         self.wirft: Exception | None = None
         self.aufrufe: list[tuple[str, dict[str, str]]] = []
+        self.warte: asyncio.Event | None = None  # solange nicht gesetzt, kommt keine Antwort
+        self.kopf_antwort: dict[str, str] = {}  # zusätzliche Kopfzeilen der Antwort
+        self.gelesen = 0  # so oft wurde ein Körper gelesen
 
     def get(self, url: str, **kw: Any) -> Any:
+        a = self._get(url, **kw)
+        a.warte, a.zaehler = self.warte, self
+        a.headers = {**a.headers, **self.kopf_antwort}
+        return a
+
+    def _get(self, url: str, **kw: Any) -> Any:
         kopf = dict(kw.get("headers") or {})
         self.aufrufe.append((url, kopf))
         if self.wirft is not None:
@@ -531,3 +548,61 @@ async def test_der_merker_gilt_je_box(hass, github, integration, box_fabrik, has
     api = await hass_ws_client(hass)
     await ok(api, "box/update", box="box2")
     assert len(b2.befehle("update")) == 1 and b1.befehle("update") == []
+
+
+# --------------------------------------------------------------------------
+# Code-Review U3 (CU3-1, 2, 4, 5, 6)
+# --------------------------------------------------------------------------
+
+
+async def test_cu3_1_async_stop_schreibt_den_merker_noch_einmal(hass, github, integration, hass_storage):
+    integration.update._boxen["box1"] = {"fehlgeschlagen": "0.2.1"}  # Aufgabe zum Speichern wurde (noch) nicht ausgeführt
+    await integration.update.async_stop()
+    assert hass_storage["tobibox.update"]["data"]["boxen"] == {"box1": {"fehlgeschlagen": "0.2.1"}}
+
+
+async def test_cu3_2_abfrage_des_timers_wird_verfolgt_und_beim_stopp_abgebrochen(hass, github, integration):
+    await integration.update._start_task
+    github.warte = asyncio.Event()  # die Antwort kommt nie
+    await integration.update._timer(None)
+    await asyncio.sleep(0)
+    laufend = list(integration.update._tasks)
+    assert laufend and not any(t.done() for t in laufend)
+    await integration.update.async_stop()
+    assert all(t.done() for t in laufend)
+
+
+async def test_cu3_4_genau_hundert_marken_warnen_im_protokoll(hass, github, integration, caplog):
+    github.refs = [leicht(f"box-v0.{i}.0", C1) for i in range(100)]
+    await integration.update.abfragen()
+    assert any(r.levelname == "WARNING" and "100" in r.getMessage() for r in caplog.records)
+
+
+async def test_cu3_5_zu_grosse_antwort_wird_vor_dem_lesen_abgelehnt(hass, github, integration):
+    github.refs = list(github.refs)  # neues ETag: kein 304
+    vorher = github.gelesen
+    github.kopf_antwort = {"Content-Length": str(update_modul.ANTWORT_MAX_BYTES + 1)}
+    assert await integration.update.abfragen() is False
+    assert github.gelesen == vorher
+    assert integration.update.verfuegbar is None
+
+
+async def test_cu3_5_umleitung_steht_als_warnung_im_protokoll(hass, github, integration, caplog):
+    github.status = 301
+    assert await integration.update.abfragen() is False
+    assert any(r.levelname == "WARNING" and "301" in r.getMessage() for r in caplog.records)
+
+
+async def test_cu3_6_nach_einem_fehlschlag_versucht_der_befehl_es_schon_nach_30_s_neu(hass, github, integration):
+    uhr = [1000.0]
+    integration.update._zeit = lambda: uhr[0]
+    github.status = 500
+    await integration.update.abfragen()
+    assert integration.update.verfuegbar is None
+    github.status = None
+    uhr[0] += 10
+    await integration.update.sicher_frisch()
+    assert integration.update.verfuegbar is None, "zu früh: keine neue Anfrage"
+    uhr[0] += 25  # 35 s
+    await integration.update.sicher_frisch()
+    assert integration.update.verfuegbar == ("0.2.1", C2)

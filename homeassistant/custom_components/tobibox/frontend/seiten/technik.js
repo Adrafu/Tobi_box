@@ -119,7 +119,7 @@ class TechnikSeite {
     this._boxAbmelden ??= this.ctx.ereignis?.((ev) => {
       if (ev?.thema !== 'boxen' || ev.art !== 'geaendert' || !ev.daten?.box) return;
       const i = this.b.boxen.findIndex((x) => x.box === ev.daten.box);
-      if (i < 0) return;
+      if (i < 0) { if (!this.beschaeftigt) this.ladeBasis(); return; } // eine Box, die erst jetzt auftaucht: Liste neu lesen (CU3-12)
       this.b = { ...this.b, boxen: this.b.boxen.map((x, j) => (j === i ? { ...x, ...ev.daten } : x)) };
       this._merkeUpdate(this.b.boxen[i]);
       this.ctx.neuZeichnen();
@@ -431,6 +431,16 @@ class TechnikSeite {
     return u.zustand === 'ok' && m?.fertig && m.fertig === (x.update_stand?.version ?? u.version) ? fuellen(T.ok, { version: m.fertig }) : null;
   }
 
+  /* Warum der Knopf grau ist (CU3-11), in einfachen Worten. Beim Laufen steht schon der Zustandstext da. */
+  _updateHinweis(x, st, neuer) {
+    const H = TECHNIK.box.update.hinweis;
+    if (x.online !== true) return H.offline;
+    if (!st.verfuegbar) return H.github_unbekannt;
+    if (neuer) return null;
+    if (st.fehlgeschlagen != null && versionVergleich(st.verfuegbar, st.fehlgeschlagen) !== 1 && (st.version == null || versionVergleich(st.verfuegbar, st.version) === 1)) return fuellen(H.fehlgeschlagen, { version: st.verfuegbar });
+    return H.aktuell;
+  }
+
   _updateKarte(x) {
     const T = TECHNIK.box.update;
     const st = x.update_stand || {};
@@ -442,11 +452,13 @@ class TechnikSeite {
     const imGang = ['laeuft', 'testing', 'zurueck'].includes(u?.zustand);
     const gesperrt = !!this.beschaeftigt || x.online !== true || !neuer || imGang;
     const text = this._updateText(x);
+    const hinweis = gesperrt && !imGang && !this.beschaeftigt ? this._updateHinweis(x, st, neuer) : null;
     const fehl = u?.zustand === 'failed';
     return html`<section class="tkarte" data-karte="update" data-box=${x.box} aria-labelledby="t-update"><h3 id="t-update">${T.titel}</h3>
       <p data-update="version">${version}</p>
       <p class="muted" data-update="verfuegbar">${verfuegbar}</p>
       ${text ? html`<p class=${fehl ? 'note warn' : 'muted'} role="status" data-update="zustand" data-zustand-update=${u?.zustand}>${text}</p>` : nothing}
+      ${hinweis ? html`<p class="muted" data-update="hinweis">${hinweis}</p>` : nothing}
       <div class="taktion"><button type="button" class="btn" data-aktion="update" ?disabled=${gesperrt} @click=${() => this.updateAnstossen(x)}>${T.knopf}</button></div></section>`;
   }
 

@@ -71,7 +71,7 @@ export const FEHLER = {
   mqtt_nicht_verbunden: 'Die Verbindung zu den Boxen ist gerade gestört. Es wurde nichts gesendet. Versuche es gleich noch einmal.',
   box_offline: '{box} ist aus oder nicht im WLAN. Schalte sie ein und versuche es noch einmal.',
   github_nicht_erreichbar: 'GitHub antwortet gerade nicht, darum weiß HA nicht, welche Version es gibt. Versuche es in ein paar Minuten noch einmal.', // Box-Update (U3)
-  keine_neuere_version: 'Es gibt keine neuere Version für diese Box. Die Anzeige wird gleich neu geladen.', // Box-Update (U3)
+  keine_neuere_version: 'Es gibt keine neuere Version für diese Box. Eine Version, die schon einmal nicht geklappt hat, wird nicht noch einmal angeboten. Die Anzeige wird gleich neu geladen.', // Box-Update (U3)
   konfig_nicht_bereit: 'Änderungen sind gerade gesperrt. Bitte {verwalter_dat} Bescheid sagen.',
   unauthorized: 'Dafür fehlt dir die Berechtigung. Frag {verwalter_akk}.',
   zuordnung_geaendert: 'Jemand hat gerade etwas anderes geändert. Die Ansicht ist neu geladen. Bitte versuche es noch einmal.',
@@ -825,6 +825,12 @@ export const TECHNIK = {
       titel: 'Aktualisierung',
       version: 'Version {version} ({commit})', version_ohne_commit: 'Version {version}', version_unbekannt: 'Version unbekannt',
       verfuegbar: 'Verfügbar: {version}', verfuegbar_unbekannt: 'Verfügbar: unbekannt',
+      hinweis: { // warum der Knopf grau ist (CU3-11)
+        offline: 'Die Box ist gerade nicht erreichbar.',
+        github_unbekannt: 'HA weiß gerade nicht, ob es eine neue Version gibt. Das wird in ein paar Minuten noch einmal geprüft.',
+        aktuell: 'Die Box hat schon die neueste Version.',
+        fehlgeschlagen: 'Die Version {version} hat auf dieser Box schon einmal nicht geklappt und wird nicht noch einmal angeboten. Sobald es eine neuere gibt, geht es wieder.',
+      },
       knopf: 'Aktualisieren', gesendet: 'Das Update wurde an die Box geschickt. Den Fortschritt siehst du hier.',
       zustand: { // Texte je Zustand (Tabelle in Abschnitt 6); `zurueck` steht dort nicht und meldet nur, was gerade passiert
         laeuft: 'Wird geladen … (die Box spielt weiter)',

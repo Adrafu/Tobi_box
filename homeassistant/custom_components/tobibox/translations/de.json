@@ -185,7 +185,7 @@
       "message": "GitHub antwortet gerade nicht. Es gibt keine Version zum Aktualisieren. Versuche es später noch einmal."
     },
     "keine_neuere_version": {
-      "message": "Es gibt keine neuere Version, die diese Box bekommen kann."
+      "message": "Es gibt keine neuere Version, die diese Box bekommen kann. Eine Version, die schon einmal nicht geklappt hat, wird nicht noch einmal angeboten."
     },
     "hinweis_datei_fehlt": {
       "message": "Die Datei „{folge}“ fehlt und wurde aus der Reihenfolge genommen."

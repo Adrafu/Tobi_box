@@ -45,6 +45,8 @@ SEITE_MAX = 100
 #: höchstens so groß darf eine Antwort sein
 ANTWORT_MAX_BYTES = 1024 * 1024
 ZEITGRENZE_S = 20
+#: nach einer Abfrage ohne Antwort versucht der Befehl (Knopf, Dienst) es schon nach so vielen Sekunden neu (60 Anfragen je Stunde reichen)
+NACH_FEHLER_MIN_S = 30
 #: höchstens so viele ineinander verschachtelte Marken-Objekte auflösen
 TIEFE_MAX = 5
 
@@ -164,7 +166,7 @@ class BoxUpdate:
         return [async_track_time_interval(self.hub.hass, self._timer, timedelta(seconds=UPDATE_ABFRAGE_PERIODE_S))]
 
     async def _timer(self, _jetzt: Any) -> None:
-        await self.abfragen()
+        self._aufgabe(self.abfragen())  # verfolgt: ``async_stop`` bricht sie ab (CU3-2)
 
     async def async_stop(self) -> None:
         tasks = [t for t in (self._start_task, *self._tasks) if t is not None and not t.done()]
@@ -173,11 +175,13 @@ class BoxUpdate:
         for t in tasks:
             with contextlib.suppress(asyncio.CancelledError, Exception):
                 await t
+        with contextlib.suppress(Exception):
+            await self._speichern()  # ein abgebrochenes Speichern nachholen: Merker „fehlgeschlagen“ und ETag gehen nicht verloren (CU3-1)
 
     # --- Abfrage ------------------------------------------------------------------------------------------
 
-    def _frisch(self) -> bool:
-        return self._letzter_versuch is not None and self._zeit() - self._letzter_versuch < UPDATE_ABFRAGE_MIN_S
+    def _frisch(self, grenze_s: float = UPDATE_ABFRAGE_MIN_S) -> bool:
+        return self._letzter_versuch is not None and self._zeit() - self._letzter_versuch < grenze_s
 
     def beim_oeffnen(self) -> bool:
         """Seite Technik geöffnet: im Hintergrund abfragen, wenn der letzte Versuch länger als 5 Minuten her ist. ``True``, wenn eine Abfrage gestartet wurde."""
@@ -191,7 +195,8 @@ class BoxUpdate:
         if self._sperre.locked():
             async with self._sperre:
                 return
-        if not self._frisch():
+        # ohne Stand (letzte Abfrage ohne Antwort) genügt eine kurze Frist: ein Klick soll nicht 5 Minuten ins Leere laufen (CU3-6)
+        if not self._frisch(NACH_FEHLER_MIN_S if self.verfuegbar is None else UPDATE_ABFRAGE_MIN_S):
             await self.abfragen()
 
     async def abfragen(self) -> bool:
@@ -227,8 +232,16 @@ class BoxUpdate:
             kopf_antwort = {str(k).lower(): str(v) for k, v in (resp.headers or {}).items()}
             if status in (304,):
                 return status, None, kopf_antwort
+            if status in (301, 302, 307, 308):
+                _LOGGER.warning("GitHub-Abfrage der Box-Marken: Status %s, das Repo wurde wohl verschoben oder umbenannt (GITHUB_REPO prüfen)", status)
             if status != 200:
                 raise _KeineAntwort(f"Status {status}")
+            try:
+                laenge = int(kopf_antwort.get("content-length", "0"))
+            except ValueError:
+                laenge = 0
+            if laenge > ANTWORT_MAX_BYTES:
+                raise _KeineAntwort("Antwort zu groß")  # vor dem Lesen (CU3-5)
             roh = await resp.read()
             if len(roh) > ANTWORT_MAX_BYTES:
                 raise _KeineAntwort("Antwort zu groß")
@@ -242,6 +255,8 @@ class BoxUpdate:
         if status == 200:
             if not isinstance(daten, list):
                 raise _KeineAntwort("keine Liste")
+            if len(daten) >= SEITE_MAX:
+                _LOGGER.warning("GitHub liefert %s Marken (eine Seite): die höchste Marke kann fehlen, Folgeseiten werden nicht gelesen", len(daten))
             refs = [
                 {"ref": e["ref"], "object": {"type": e["object"]["type"], "sha": e["object"]["sha"]}}
                 for e in daten

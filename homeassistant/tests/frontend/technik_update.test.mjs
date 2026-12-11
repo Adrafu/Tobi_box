@@ -158,3 +158,32 @@ test('Fehler des Backends in Worten: github_nicht_erreichbar und keine_neuere_ve
   assert.ok(gelesen() > m);
   weg();
 });
+
+test('CU3-11: ein grauer Knopf hat einen Grund in einfachen Worten', MIT_DOM, async () => {
+  const s = await karte({ stand: { ...STAND, verfuegbar: null, verfuegbar_commit: null } });
+  assert.equal(q(s, 'hinweis'), T.hinweis.github_unbekannt);
+  await sende(s, { stand: { ...STAND, verfuegbar: '0.2.1', verfuegbar_commit: C1 }, update: { zustand: 'ok', version: '0.2.1', grund: null } });
+  assert.equal(q(s, 'hinweis'), T.hinweis.aktuell);
+  await sende(s, { stand: { ...STAND, fehlgeschlagen: '0.2.2' }, update: { zustand: 'failed', version: '0.2.1', grund: 'x', ziel: '0.2.2', rueckfall: false } });
+  assert.equal(q(s, 'hinweis'), fuellen(T.hinweis.fehlgeschlagen, { version: '0.2.2' }));
+  await sende(s, { online: false, update: { zustand: 'ok', version: '0.2.1', grund: null } });
+  assert.equal(q(s, 'hinweis'), T.hinweis.offline);
+  // Knopf frei oder Update im Gang: kein Hinweis
+  await sende(s, { stand: STAND, update: { zustand: 'ok', version: '0.2.1', grund: null } });
+  assert.equal(q(s, 'hinweis'), null);
+  await sende(s, { update: { zustand: 'laeuft', version: '0.2.1', grund: null, ziel: '0.2.2' } });
+  assert.equal(q(s, 'hinweis'), null);
+  weg();
+});
+
+test('CU3-12: ein Ereignis einer unbekannten Box liest die Liste neu', MIT_DOM, async () => {
+  const s = await karte();
+  const n = s.m.aufrufe('tobibox/boxen/list').length;
+  const neu = { ...structuredClone(box(s)), box: 'garten' };
+  delete neu.ereignisse;
+  s.m.backend.boxen.push(structuredClone(neu));
+  s.m.emit('boxen', 'geaendert', neu);
+  await s.flush(10);
+  assert.ok(s.m.aufrufe('tobibox/boxen/list').length > n);
+  weg();
+});
