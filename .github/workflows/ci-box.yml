@@ -53,9 +53,11 @@ jobs:
           # Je Datei ein eigener Aufruf: "bash -n a b" prüft nur die erste Datei.
           bash -n deploy/pi/bin/update.sh
           bash -n deploy/pi/install.sh
+          bash -n deploy/pi/bin/wlan-waechter
           if command -v shellcheck >/dev/null; then
             shellcheck -S warning deploy/pi/bin/update.sh
             shellcheck -S error deploy/pi/install.sh
+            shellcheck -S warning deploy/pi/bin/wlan-waechter
           fi
           # Syntax des Wächters prüfen, ohne __pycache__ in den Arbeitsbaum zu schreiben.
           python3 -c "import sys; compile(open(sys.argv[1], encoding='utf-8').read(), sys.argv[1], 'exec')" deploy/pi/bin/update-waechter

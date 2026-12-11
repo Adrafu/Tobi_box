@@ -1,0 +1,15 @@
+# Tobi Box: WLAN-Wächter (Backlog B-210). Eine Prüfung pro Start, getaktet vom Timer tobibox-wlan-waechter.timer.
+# Das Skript liegt bei Installation per install.sh und per Handeinbau (docs/betrieb/wlan-waechter.md) am selben Ort.
+
+[Unit]
+Description=Tobi Box: WLAN-Wächter (verbindet nach einer Trennung neu)
+After=NetworkManager.service
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+ExecStart=/usr/local/sbin/wlan-waechter
+TimeoutStartSec=300
+StandardOutput=journal
+StandardError=journal

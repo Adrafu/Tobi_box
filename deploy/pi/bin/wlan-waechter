@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# Tobi Box: WLAN-Wächter (Backlog B-210). Eine Prüfung pro Aufruf; den Takt gibt tobibox-wlan-waechter.timer vor.
+#
+# Hintergrund: Nach einer Trennung lässt ein iPhone-Hotspot den Pi manchmal einige Minuten nicht herein. NetworkManager
+# wertet das als falsches Passwort (no-secrets) und verbindet dieses Profil danach nie mehr von selbst. Dieses Skript
+# versucht es deshalb wieder, solange das WLAN-Gerät weder verbunden ist noch gerade verbindet.
+#
+# Regeln: Profile werden nie geändert, kein "device disconnect", keine Passwörter lesen oder ausgeben.
+# Nur Standardwerkzeuge und nmcli. Journal-Kennung: tobibox-wlan.
+set -u
+
+LOCK="${TOBIBOX_WLAN_LOCK:-/run/tobibox-wlan-waechter.lock}"
+WARTE_S="${TOBIBOX_WLAN_WARTE_S:-40}"
+
+log() { logger -t tobibox-wlan -- "$*" 2>/dev/null || true; }
+
+exec 9>"$LOCK" || exit 0
+flock -n 9 || exit 0
+
+# NetworkManager läuft?
+[ "$(nmcli -t -f RUNNING general 2>/dev/null)" = "running" ] || exit 0
+
+# Zustand des WLAN-Geräts (erstes Gerät vom Typ wifi).
+zustand=""
+while IFS=: read -r _dev typ zst; do
+    if [ "$typ" = "wifi" ]; then zustand="$zst"; break; fi
+done < <(nmcli -t -f DEVICE,TYPE,STATE device 2>/dev/null)
+[ -n "$zustand" ] || exit 0
+case "$zustand" in
+    connected*|connecting*|unmanaged*|unavailable*) exit 0 ;;
+esac
+
+entesc() { sed -e 's/\\:/:/g' -e 's/\\\\/\\/g'; }
+
+# Aktuelle Scanliste (SSID je Zeile, ohne Escapes).
+sichtbar="$(nmcli -t -f SSID dev wifi list --rescan auto 2>/dev/null | entesc)"
+
+# Kandidaten: WLAN-Profile mit autoconnect yes, Priorität absteigend.
+kandidaten=""
+while IFS=: read -r uuid typ auto prio; do
+    [ "$typ" = "802-11-wireless" ] && [ "$auto" = "yes" ] || continue
+    case "$prio" in ''|*[!0-9-]*) prio=0 ;; esac
+    kandidaten+="${prio}"$'\t'"${uuid}"$'\n'
+done < <(nmcli -t -f UUID,TYPE,AUTOCONNECT,AUTOCONNECT-PRIORITY connection show 2>/dev/null)
+[ -n "$kandidaten" ] || exit 0
+
+versucht=0
+while IFS=$'\t' read -r _prio uuid; do
+    [ -n "$uuid" ] || continue
+    ssid="$(nmcli -g 802-11-wireless.ssid connection show uuid "$uuid" 2>/dev/null | entesc)"
+    [ -n "$ssid" ] || continue
+    if ! printf '%s\n' "$sichtbar" | grep -Fxq -- "$ssid"; then continue; fi
+    versucht=1
+    log "WLAN getrennt ($zustand), Profil $uuid ist in Reichweite: verbinde"
+    if nmcli --wait "$WARTE_S" connection up uuid "$uuid" >/dev/null 2>&1; then
+        log "WLAN verbunden (Profil $uuid)"
+        exit 0
+    fi
+    log "Verbinden mit Profil $uuid fehlgeschlagen"
+done < <(printf '%s' "$kandidaten" | sort -t$'\t' -k1,1nr -s)
+
+[ "$versucht" = 1 ] || log "WLAN getrennt ($zustand), aber kein Profil in Reichweite"
+exit 0

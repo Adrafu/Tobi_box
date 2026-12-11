@@ -122,6 +122,12 @@ antwortet dann `quelle_nicht_sim` (gewollt, B9). Die Testserien kennt HA nicht; 
   (Vorlage `deploy/pi/networkmanager-tobibox.conf`). Der Abschnitt `[connection]` kennt diese Eigenschaft nicht, deshalb steht sie unter `[main]`.
 - **Stromsparfunktion:** bleibt **bewusst** auf der Systemvorgabe. Das Skript fasst sie nicht an. Ob sie Probleme macht, messen wir im Dauerlauf (P.2).
 - **iPhone-Hotspot:** Er ist für den Pi am zuverlässigsten sichtbar, solange die Einstellungsseite „Persönlicher Hotspot“ auf dem iPhone offen ist.
+- **WLAN-Wächter (B-210, SYSTEM_REV 4):** Nach einer Trennung lässt ein iPhone-Hotspot den Pi manchmal einige Minuten nicht herein;
+  NetworkManager meldet `no-secrets` und verbindet das Profil danach nie mehr von selbst. `install.sh` legt deshalb
+  `/usr/local/sbin/wlan-waechter` und den Timer `tobibox-wlan-waechter.timer` an (alle 30 s eine Prüfung). Ist das WLAN-Gerät weder verbunden noch
+  im Verbinden, probiert der Wächter die Profile mit `autoconnect yes` nach Priorität durch, aber nur die, deren Netz gerade sichtbar ist
+  (`nmcli connection up`, höchstens 40 s je Versuch). Er ändert keine Profile und liest keine Passwörter. Journal: `journalctl -t tobibox-wlan`.
+  Für eine Box auf altem Stand: `wlan-waechter.md` (Handeinbau).
 
 ## Startzeit (Stand 01.12.)
 
