@@ -12,7 +12,6 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import time
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any
@@ -45,6 +44,13 @@ _LOGGER = logging.getLogger(__name__)
 MAX_NACHRICHT = 64 * 1024
 
 
+def _uhr() -> float:
+    """Sekunden für die Frist des Wächters: die Uhr von HA (``jetzt()``), damit Tests sie mit ``freezer`` vorstellen können. Ein Sprung der
+    Uhr nach hinten (``still`` < 0) macht den Wächter nur nachsichtiger; ein Sprung nach vorn über 660 s kann eine Box kurz auf offline setzen,
+    bis ihr nächster ``status`` sie wieder belebt."""
+    return jetzt().timestamp()
+
+
 @dataclass
 class BoxZustand:
     """Was HA über eine Box weiß."""
@@ -57,7 +63,7 @@ class BoxZustand:
     #: zuletzt gemeldete Abweichung (damit ``abweichung`` nur bei einer Änderung kommt)
     abweichung_gemeldet: tuple | None = None
     lern_serie: str | None = None
-    #: ``time.monotonic()`` der letzten Nachricht der Box (B-067); ``None``: seit dem Start oder seit dem Abriss von HAs Broker-Verbindung nichts gehört
+    #: ``_uhr()`` der letzten Nachricht der Box (B-067); ``None``: seit dem Start oder seit dem Abriss von HAs Broker-Verbindung nichts gehört
     zuletzt_gehoert: float | None = None
     #: ``online`` wurde vom Wächter auf ``False`` gesetzt (Stille), nicht von der Box oder vom Broker (``offline``)
     offline_wegen_stille: bool = False
@@ -155,7 +161,7 @@ class MqttSchicht:
         """B-067: Eine Box, von der länger als ``BOX_STILLE_OFFLINE_S`` nichts kam, gilt als offline, auch wenn der Last Will ausblieb
         (Broker-Neustart, halb offene Verbindung). Meldet sich die Box wieder, gilt sie wieder als online (``_lebenszeichen``, ``_on_online``).
         Geloggt wird nur der Wechsel (einmal), danach ist ``online`` ``False`` und der Wächter lässt die Box in Ruhe."""
-        jetzt_m = time.monotonic()
+        jetzt_m = _uhr()
         for z in self.boxen.values():
             if z.online is not True or z.zuletzt_gehoert is None:
                 continue
@@ -253,7 +259,7 @@ class MqttSchicht:
         das Thema ``online`` wieder auf. ``event``, ``unknown`` und ``ui`` stempeln nur die Zeit."""
         if getattr(msg, "retain", False):
             return
-        z.zuletzt_gehoert = time.monotonic()
+        z.zuletzt_gehoert = _uhr()
         if belebt and (z.online is None or z.offline_wegen_stille):
             self._setze_online(z, True)
 
@@ -279,7 +285,7 @@ class MqttSchicht:
         online = text == "online"
         if online:
             # auch das gespeicherte ``online`` beim Start von HA beginnt die Frist: kommt danach nichts, setzt der Wächter die Box auf offline
-            z.zuletzt_gehoert = time.monotonic()
+            z.zuletzt_gehoert = _uhr()
         self._setze_online(z, online)
 
     def konfig_stand_von(self, z: BoxZustand) -> str:

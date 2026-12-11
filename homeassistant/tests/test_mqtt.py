@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import time
 from datetime import timedelta
 from unittest.mock import ANY, patch
 
@@ -15,6 +14,7 @@ from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import async_fire_mqtt_message, async_fire_time_changed
 
 from custom_components.tobibox.const import BOX_STILLE_OFFLINE_S, BOX_WAECHTER_INTERVALL_S, RE_LISTE_ID
+from custom_components.tobibox.mqtt import _uhr
 from custom_components.tobibox.fehler import TobiboxFehler
 
 from .conftest import ereignis_arten, warte_auf
@@ -255,8 +255,8 @@ async def test_online_status_und_konfig_stand(hass, integration, box_fabrik, ere
 
 
 def _still_machen(integration, box: str, sekunden: float) -> None:
-    """Tut so, als hätte sich die Box zuletzt vor ``sekunden`` Sekunden gemeldet (die Uhr des Wächters ist ``time.monotonic``)."""
-    integration.mqtt.boxen[box].zuletzt_gehoert = time.monotonic() - sekunden
+    """Tut so, als hätte sich die Box zuletzt vor ``sekunden`` Sekunden gemeldet (die Uhr des Wächters ist ``_uhr``, die Uhr von HA)."""
+    integration.mqtt.boxen[box].zuletzt_gehoert = _uhr() - sekunden
 
 
 async def test_waechter_stille_ueber_grenze_setzt_offline(hass, integration, box_fabrik, ereignisse):
@@ -288,7 +288,7 @@ async def test_status_vor_ablauf_haelt_box_online(hass, integration, box_fabrik)
     await b.status()  # Lebenszeichen: die Frist beginnt neu
     integration.mqtt._waechter()
     assert integration.box_objekt("box1")["online"] is True
-    assert time.monotonic() - integration.mqtt.boxen["box1"].zuletzt_gehoert < 5
+    assert _uhr() - integration.mqtt.boxen["box1"].zuletzt_gehoert < 5
 
 
 async def test_jedes_thema_der_box_ist_ein_lebenszeichen(hass, integration, box_fabrik):
@@ -298,7 +298,7 @@ async def test_jedes_thema_der_box_ist_ein_lebenszeichen(hass, integration, box_
         _still_machen(integration, "box1", 100)
         async_fire_mqtt_message(hass, f"tobibox/box1/{thema}", nutzlast, 1, False)
         await hass.async_block_till_done()
-        assert time.monotonic() - integration.mqtt.boxen["box1"].zuletzt_gehoert < 5, thema
+        assert _uhr() - integration.mqtt.boxen["box1"].zuletzt_gehoert < 5, thema
 
 
 async def test_nach_offline_macht_status_die_box_wieder_online(hass, integration, box_fabrik):
