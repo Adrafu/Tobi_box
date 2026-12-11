@@ -34,7 +34,7 @@ from .const import (
 )
 from .fehler import TobiboxFehler
 from .store import konfig_zu_mqtt
-from .util import jetzt, jetzt_iso, neue_uuid, parse_iso
+from .util import iso, jetzt, jetzt_iso, neue_uuid, parse_iso
 
 if TYPE_CHECKING:
     from .hub import Hub
@@ -303,6 +303,18 @@ class MqttSchicht:
             return "voraus" if rev > ha["revision"] else "veraltet"
         return "veraltet"
 
+    @staticmethod
+    def _empfangszeit(msg: Any, daten: dict) -> str | None:
+        """B-233: „zuletzt gesehen“. Eine frische Nachricht trägt die Zeit des Empfangs. Eine gespeicherte (retained) Nachricht, die der Broker
+        beim Abonnieren zustellt (nach dem Neustart von HA), kann Stunden alt sein: dort gilt ihr ``ts`` (Wanduhr der Box), wenn es lesbar ist
+        und nicht in der Zukunft liegt; sonst ``None`` (lieber keine Zeit als eine falsche)."""
+        if not getattr(msg, "retain", False):
+            return jetzt_iso()
+        t = parse_iso(daten.get("ts"))
+        if t is None or t > jetzt() + timedelta(seconds=60):
+            return None
+        return iso(t)
+
     @callback
     def _on_status(self, msg: Any) -> None:
         z = self._box(msg.topic)
@@ -310,7 +322,7 @@ class MqttSchicht:
         if z is None or daten is None or not _version_ok(daten):
             return
         z.status = daten
-        z.status_empfangen_am = jetzt_iso()
+        z.status_empfangen_am = self._empfangszeit(msg, daten)
         self._lebenszeichen(z, msg, belebt=True)
         stand = daten.get("auswahl")
         if isinstance(stand, dict) and isinstance(stand.get("revision"), int) and not isinstance(stand["revision"], bool):

@@ -334,6 +334,25 @@ async def test_gespeicherte_status_nachricht_belebt_nicht(hass, integration, box
     assert integration.mqtt.boxen["box1"].zuletzt_gehoert is None
 
 
+async def test_gespeicherter_status_zeigt_die_zeit_der_box_nicht_die_des_empfangs(hass, integration, box_fabrik):
+    """B-233: Nach dem Neustart von HA stellt der Broker den alten ``status`` zu; „zuletzt gesehen“ ist dann das ``ts`` der Box."""
+    b = box_fabrik("box1")
+    await b.online(False)
+    await b.status(gespeichert=True, ts="2026-11-09T10:00:00Z")
+    assert integration.box_objekt("box1")["status_empfangen_am"] == "2026-11-09T10:00:00Z"
+    assert integration.box_objekt("box1")["online"] is False
+    await b.status(ts="2026-11-09T10:00:00Z")  # frischer status: Zeit des Empfangs
+    assert integration.box_objekt("box1")["status_empfangen_am"] != "2026-11-09T10:00:00Z"
+
+
+async def test_gespeicherter_status_ohne_brauchbares_ts_zeigt_keine_zeit(hass, integration, box_fabrik):
+    b = box_fabrik("box1")
+    await b.status(gespeichert=True, ts="kaputt")
+    assert integration.box_objekt("box1")["status_empfangen_am"] is None
+    await b.status(gespeichert=True, ts="2099-01-01T00:00:00Z")  # Zukunft: Wanduhr der Box falsch
+    assert integration.box_objekt("box1")["status_empfangen_am"] is None
+
+
 async def test_gespeichertes_online_beginnt_die_frist(hass, integration, box_fabrik):
     """Bleibt ein altes ``online`` im Broker stehen und meldet sich die Box nie, setzt der Wächter sie nach der Frist auf offline."""
     b = box_fabrik("box1")
