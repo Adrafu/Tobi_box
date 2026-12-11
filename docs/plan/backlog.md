@@ -25,6 +25,8 @@ kanban-plugin: basic
 
 - [ ] **B-207** Update in HA: „Aktualisiert auf X“ dauerhaft zeigen? Braucht ein neues Feld `aktualisiert_auf` im Vertrag (heute nur, solange die Seite offen war) #ha #update · S · Bericht U3
 
+- [ ] **B-209** Kleine Vertragsnachträge zum Update (Ja nötig): neuer Prüfpunkt `stand` (läuft die erwartete Version?) in `data-model.md` 7.3; neuer Fehlercode `wachter_ausgefallen` (Dienst-Notbremse, wenn der Wächter ausfällt); Klartext zu `uptime_s` (CU1-13); CU3-7 bis 10 (HA-Kleinigkeiten mit Vertragsbezug) #update · S · `docs/egm/update/review_code_u1.md`, `review_code_u3.md`
+
 ## Tobias: bestellen
 
 - [ ] **B-020** Conrad-Bestellung 2× Pi 3 A+ (Lieferung April 2027) stornieren; die Pi 3 A+ sind von einem anderen Händler da #bestellung · S · `bestellliste-charge1.md`
@@ -71,16 +73,16 @@ kanban-plugin: basic
 
 ## In Arbeit (Claude)
 
-- [ ] **B-060** U1 Box-Teil gebaut (4539848), Review 13 Befunde (3 mittel, keiner hoch); Fix läuft zusammen mit B-208 (Box-Seite), CU2-7 und CR-R6 #box #update · L · `docs/egm/update/review_code_u1.md`
+- [ ] **B-060** U1 gebaut (4539848), Review-Befunde CU1-1 bis 12 behoben (594ab12), CU2-7 und CR-R6 mit; offen CU1-13 (Vertragstext) → B-209 #box #update · L · `docs/egm/update/review_code_u1.md`
 - [ ] **B-061** U2 gebaut (a28281b), Review 20 Befunde (keiner hoch), behoben 50efd12; offen CU2-3 (= B-208), CU2-7 (nach U1), CU2-14 (Vertrag: Ordner root-eigen), CU2-20 Rest (Handbuch, Probelauf nachziehen). Dann Umstieg an Box 1 mit Tobias #update · L · `docs/egm/update/review_code_u2.md`
-- [ ] **B-062** U3 gebaut (ee593c5), Review 12 Befunde (11 niedrig, CU3-3 = B-208), Fix läuft #ha #update · L · `docs/egm/update/review_code_u3.md`
-- [ ] **B-063** Ring/HW5: CR-R1 bis R4 und R7 behoben (7a30995); offen CR-R6 (dunkles Bild früher beim Beenden, `app.py`), kommt mit den U1-Fixes #box · S · `docs/egm/hardware-pruefung/review_code_ring_hw5.md`
-- [ ] **B-064** Code-Reviews U1, U2, U3: alle drei fertig; U2 behoben, U1 und U3 Fix läuft #update · M · –
+- [ ] **B-062** U3 gebaut (ee593c5), CU3-1, 2, 4, 5, 6, 11, 12 behoben (99a8709); CU3-3 (B-208 HA-Seite) läuft; CU3-7 bis 10 brauchen Vertrag → B-209 #ha #update · L · `docs/egm/update/review_code_u3.md`
+- [ ] **B-063** Ring/HW5: alle Befunde behoben (7a30995, CR-R6 594ab12); am Pi mit B-065 bestätigen #box · S · `docs/egm/hardware-pruefung/review_code_ring_hw5.md`
+- [ ] **B-064** Code-Reviews U1, U2, U3 fertig und behoben bis auf Vertragsfragen (B-209) #update · M · –
 - [ ] **B-065** Anleitung Ring und Hauptknopf geschrieben (`docs/betrieb/ring-und-hauptknopf.md`); mit Tobias durchgehen #hardware · S · `docs/betrieb/ring-und-hauptknopf.md`
 
 ## Bereit (Claude kann bauen oder aufräumen)
 
-- [ ] **B-208** Nur Rückfall sperrt eine Version (Tobias 11.12.; Vertrag geändert): bauen in Box (`update.sh`, Wächter, Dienst) und HA (`update.py`), mit Tests; nach dem U1-Review und den CU3-Fixes #update · S · `docs/data-model.md` 7
+- [ ] **B-208** Nur Rückfall sperrt: Box-Seite gebaut (758b8e7, SYSTEM_REV 3), HA-Seite läuft #update · S · `docs/data-model.md` 7
 - [ ] **B-066** S3-B12: Seite Technik zeigt „Sync läuft, N %“ statt „Sync: ok“ (auch für unterwegs am iPhone) #ha · S · `docs/egm/schneller-start/abnahme_s3.md`
 - [ ] **B-067** HA zeigt „online“, obwohl die Box nicht erreichbar ist – Ursache suchen #ha · S · Chat 10.12.
 - [ ] **B-068** Größe der Folge (MB) in HA zeigen #ha · S · Chat 07.12.
