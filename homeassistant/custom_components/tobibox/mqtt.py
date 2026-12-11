@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import time
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any
@@ -45,10 +46,9 @@ MAX_NACHRICHT = 64 * 1024
 
 
 def _uhr() -> float:
-    """Sekunden für die Frist des Wächters: die Uhr von HA (``jetzt()``), damit Tests sie mit ``freezer`` vorstellen können. Ein Sprung der
-    Uhr nach hinten (``still`` < 0) macht den Wächter nur nachsichtiger; ein Sprung nach vorn über 660 s kann eine Box kurz auf offline setzen,
-    bis ihr nächster ``status`` sie wieder belebt."""
-    return jetzt().timestamp()
+    """Sekunden für die Frist des Wächters: die monotone Uhr (``time.monotonic``), unabhängig von Sprüngen der Wanduhr (NTP, Ruhezustand der VM; R11-2).
+    Tests ersetzen diese Funktion (``tests/conftest.py``: unabhängig von ``freezer``; einzelne Tests mit ``monkeypatch.setattr``)."""
+    return time.monotonic()
 
 
 @dataclass
@@ -63,7 +63,7 @@ class BoxZustand:
     #: zuletzt gemeldete Abweichung (damit ``abweichung`` nur bei einer Änderung kommt)
     abweichung_gemeldet: tuple | None = None
     lern_serie: str | None = None
-    #: ``_uhr()`` der letzten Nachricht der Box (B-067); ``None``: seit dem Start oder seit dem Abriss von HAs Broker-Verbindung nichts gehört
+    #: ``_uhr()`` (monoton) der letzten Nachricht der Box (B-067); ``None``: seit dem Start oder seit dem Abriss von HAs Broker-Verbindung nichts gehört
     zuletzt_gehoert: float | None = None
     #: ``online`` wurde vom Wächter auf ``False`` gesetzt (Stille), nicht von der Box oder vom Broker (``offline``)
     offline_wegen_stille: bool = False
@@ -144,12 +144,12 @@ class MqttSchicht:
             z.zuletzt_gehoert = None
             self._setze_online(z, None)
 
-    def _setze_online(self, z: BoxZustand, online: bool | None) -> None:
-        """Einziger Weg, ``BoxZustand.online`` zu ändern: Technik-Zeile bei echtem Wechsel, dann das Ereignis ``boxen``/``geaendert``."""
+    def _setze_online(self, z: BoxZustand, online: bool | None, zeit_s: int | None = None) -> None:
+        """Einziger Weg, ``BoxZustand.online`` zu ändern: Technik-Zeile bei echtem Wechsel (Zeit ``zeit_s``, sonst jetzt), dann das Ereignis ``boxen``/``geaendert``."""
         if z.online == online:
             return
         if online is not None and self.hub.gehoert.verfuegbar:  # der erste Stand nach dem Start von HA wird nur verglichen
-            zeilen = self.hub.gehoert.technik.online(z.online, online, int(jetzt().timestamp()))
+            zeilen = self.hub.gehoert.technik.online(z.online, online, int(jetzt().timestamp()) if zeit_s is None else zeit_s)
             if zeilen:
                 self.hass.async_create_task(self.hub.gehoert.technik_schreibe(z.box, zeilen))
         z.online = online
@@ -168,7 +168,8 @@ class MqttSchicht:
             still = jetzt_m - z.zuletzt_gehoert
             if still > BOX_STILLE_OFFLINE_S:
                 _LOGGER.info("Box %s seit %d s ohne Nachricht, gilt als offline", z.box, int(still))
-                self._setze_online(z, False)
+                # R11-6: die Zeile „offline“ trägt die Zeit der letzten Nachricht (jetzt minus die monoton gemessene Stille), nicht die der Entdeckung
+                self._setze_online(z, False, int(jetzt().timestamp() - still))
                 z.offline_wegen_stille = True
 
     @callback

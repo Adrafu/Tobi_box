@@ -12,6 +12,7 @@ import json
 import os
 import shutil
 import subprocess
+import time
 from collections.abc import AsyncGenerator, Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -392,6 +393,15 @@ def viel_freier_platz(monkeypatch: pytest.MonkeyPatch) -> None:
     from custom_components.tobibox import dateien as dateien_modul
 
     monkeypatch.setattr(dateien_modul, "freier_platz", lambda _pfad: 100 * 1024**3)
+
+
+@pytest.fixture(autouse=True)
+def waechter_uhr_ohne_freezer(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Die Stille-Uhr des Wächters (``mqtt._uhr``, R11-2) ist monoton und läuft in Tests nicht mit ``freezer`` mit: ein Test, der die Wanduhr
+    vorstellt (Fristen im Lernmodus), setzt keine Box auf offline. ``clock_gettime`` fasst freezegun nicht an."""
+    from custom_components.tobibox import mqtt as mqtt_modul
+
+    monkeypatch.setattr(mqtt_modul, "_uhr", lambda: time.clock_gettime(time.CLOCK_MONOTONIC))
 
 
 @pytest.fixture

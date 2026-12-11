@@ -14,7 +14,7 @@ from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import async_fire_mqtt_message, async_fire_time_changed
 
 from custom_components.tobibox.const import BOX_STILLE_OFFLINE_S, BOX_WAECHTER_INTERVALL_S, RE_LISTE_ID
-from custom_components.tobibox.mqtt import _uhr
+from custom_components.tobibox import mqtt as tobibox_mqtt
 from custom_components.tobibox.fehler import TobiboxFehler
 
 from .conftest import ereignis_arten, warte_auf
@@ -255,8 +255,8 @@ async def test_online_status_und_konfig_stand(hass, integration, box_fabrik, ere
 
 
 def _still_machen(integration, box: str, sekunden: float) -> None:
-    """Tut so, als hätte sich die Box zuletzt vor ``sekunden`` Sekunden gemeldet (die Uhr des Wächters ist ``_uhr``, die Uhr von HA)."""
-    integration.mqtt.boxen[box].zuletzt_gehoert = _uhr() - sekunden
+    """Tut so, als hätte sich die Box zuletzt vor ``sekunden`` Sekunden gemeldet (die Uhr des Wächters ist ``_uhr``, monoton)."""
+    integration.mqtt.boxen[box].zuletzt_gehoert = tobibox_mqtt._uhr() - sekunden
 
 
 async def test_waechter_stille_ueber_grenze_setzt_offline(hass, integration, box_fabrik, ereignisse):
@@ -271,6 +271,35 @@ async def test_waechter_stille_ueber_grenze_setzt_offline(hass, integration, box
     await hass.async_block_till_done()
     assert integration.box_objekt("box1")["online"] is False
     assert "geaendert" in ereignis_arten(ereignisse, "boxen")
+
+
+async def test_waechter_ignoriert_sprung_der_wanduhr(hass, integration, box_fabrik, monkeypatch):
+    """R11-2: Ein Sprung der Wanduhr über die Frist (NTP, Ruhezustand) setzt eine gesunde Box nicht auf offline; die monotone Uhr zählt."""
+    await box_fabrik("box1").online()
+    monkeypatch.setattr("custom_components.tobibox.mqtt.jetzt", lambda: dt_util.utcnow() + timedelta(seconds=BOX_STILLE_OFFLINE_S * 3))  # Wanduhr springt vor
+    integration.mqtt._waechter()
+    await hass.async_block_till_done()
+    assert integration.box_objekt("box1")["online"] is True
+
+
+async def test_waechter_nutzt_die_monotone_uhr(hass, integration, box_fabrik, monkeypatch):
+    await box_fabrik("box1").online()
+    start = tobibox_mqtt._uhr()
+    monkeypatch.setattr("custom_components.tobibox.mqtt._uhr", lambda: start + BOX_STILLE_OFFLINE_S + 5)
+    integration.mqtt._waechter()
+    assert integration.box_objekt("box1")["online"] is False
+
+
+async def test_waechter_offline_zeile_traegt_zeit_der_letzten_nachricht(hass, integration, box_fabrik, monkeypatch):
+    """R11-6: Die Technik-Zeile „offline“ trägt die Zeit der letzten Nachricht, nicht die der Entdeckung."""
+    await box_fabrik("box1").online()
+    letzte = int(dt_util.utcnow().timestamp())
+    _still_machen(integration, "box1", BOX_STILLE_OFFLINE_S + 5)
+    monkeypatch.setattr("custom_components.tobibox.mqtt.jetzt", lambda: dt_util.utcnow() + timedelta(seconds=BOX_STILLE_OFFLINE_S + 5))  # die Entdeckung kommt später
+    zeilen = []
+    with patch.object(integration.gehoert.technik, "online", side_effect=lambda a, n, t: zeilen.append((a, n, t)) or []):
+        integration.mqtt._waechter()
+    assert zeilen == [(True, False, letzte)]
 
 
 async def test_waechter_laeuft_ueber_den_zeitgeber(hass, integration, box_fabrik):
@@ -288,7 +317,7 @@ async def test_status_vor_ablauf_haelt_box_online(hass, integration, box_fabrik)
     await b.status()  # Lebenszeichen: die Frist beginnt neu
     integration.mqtt._waechter()
     assert integration.box_objekt("box1")["online"] is True
-    assert _uhr() - integration.mqtt.boxen["box1"].zuletzt_gehoert < 5
+    assert tobibox_mqtt._uhr() - integration.mqtt.boxen["box1"].zuletzt_gehoert < 5
 
 
 async def test_jedes_thema_der_box_ist_ein_lebenszeichen(hass, integration, box_fabrik):
@@ -298,7 +327,7 @@ async def test_jedes_thema_der_box_ist_ein_lebenszeichen(hass, integration, box_
         _still_machen(integration, "box1", 100)
         async_fire_mqtt_message(hass, f"tobibox/box1/{thema}", nutzlast, 1, False)
         await hass.async_block_till_done()
-        assert _uhr() - integration.mqtt.boxen["box1"].zuletzt_gehoert < 5, thema
+        assert tobibox_mqtt._uhr() - integration.mqtt.boxen["box1"].zuletzt_gehoert < 5, thema
 
 
 async def test_nach_offline_macht_status_die_box_wieder_online(hass, integration, box_fabrik):
