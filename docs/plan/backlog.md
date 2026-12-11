@@ -40,7 +40,7 @@ kanban-plugin: basic
 
 ## Test mit Tobias (Box 1, ohne neue Hardware)
 
-- [ ] **B-044** Testtag T4 (S3 Schritt 10): Original ersetzen, HA baut neu. 11.12.: HA löscht und baut neu (3,5 min), Box holt das Original; offen nur, ob die Box die neue Kopie holt (nach der 15-min-Bündelung) #box #ha · S · `testtag_11-12.md` T4
+- [ ] **B-044** Testtag T4 (S3 Schritt 10): Original ersetzen, HA baut neu. 11.12.: HA löscht und baut neu (3,5 min), Box holt das Original; die neue Kopie erreicht die Box nicht (B-214); nach dem Fix erneut prüfen #box #ha · S · `testtag_11-12.md` T4
 - [ ] **B-045** P4-B3 gegenprüfen: Rückkehr ins Heim-WLAN von selbst (zweimal beobachtet, dass es nicht klappte) #box · S · Chat 10.12.; `abnahme_p4.md`
 - [ ] **B-046** F3b: Dauer des Bestandsbaus der Box-Kopien am Ende des Laufs nachprüfen #ha · S · `abnahme_p4.md` Schritt 11
 - [ ] **B-047** F-U1: an Box 1 messen, wie lange und wie groß ein Stand wird (Klon, pip, RAM-Spitze) #box #update · M · `box-update.md` 9
@@ -58,6 +58,7 @@ kanban-plugin: basic
 
 ## In Arbeit (Claude)
 
+- [ ] **B-214** T4-B1: Nach „Original ersetzt“ baut HA die Box-Kopie neu (11:05:33), nimmt sie aber nicht wieder in `kopien` auf; 25 min keine neue Auswahl-Revision (Design: Hinzufügen höchstens alle 15 min). Ursache suchen und beheben #ha · M · `testtag_11-12.md` T4, `schneller-start.md` 4.4, 5.1
 - [ ] **B-209** Vertragsnachträge Update, **Ja von Tobias 11.12.**, Bau läuft zusammen mit B-207: `stand` (7.3), `wachter_ausgefallen`, `uptime_s` = System-Uptime, CU3-7 (`boxen/list` fragt GitHub nur für Technik), CU3-8 (Fehler `update_laeuft`), CU3-9 (Marke ohne führende Nullen) #update · S · `review_code_u1.md`, `review_code_u3.md`
 - [ ] **B-207** „Aktualisiert auf X“ dauerhaft: Feld `aktualisiert_auf` in `update_stand`, **Ja von Tobias 11.12.**, Bau läuft mit B-209 #ha #update · S · `review_code_u3.md` CU3-10
 - [ ] **B-060** U1 gebaut (4539848), Review-Befunde CU1-1 bis 12 behoben (594ab12), CU2-7 und CR-R6 mit; offen CU1-13 (Vertragstext) → B-209 #box #update · L · `docs/egm/update/review_code_u1.md`
