@@ -59,13 +59,11 @@ kanban-plugin: basic
 ## In Arbeit (Claude)
 
 - [ ] **B-214** T4-B1: Nach „Original ersetzt“ baut HA die Box-Kopie neu (11:05:33), nimmt sie aber nicht wieder in `kopien` auf; 25 min keine neue Auswahl-Revision (Design: Hinzufügen höchstens alle 15 min). Ursache suchen und beheben #ha · M · `testtag_11-12.md` T4, `schneller-start.md` 4.4, 5.1
-- [ ] **B-209** Vertragsnachträge Update, **Ja von Tobias 11.12.**, Bau läuft zusammen mit B-207: `stand` (7.3), `wachter_ausgefallen`, `uptime_s` = System-Uptime, CU3-7 (`boxen/list` fragt GitHub nur für Technik), CU3-8 (Fehler `update_laeuft`), CU3-9 (Marke ohne führende Nullen) #update · S · `review_code_u1.md`, `review_code_u3.md`
-- [ ] **B-207** „Aktualisiert auf X“ dauerhaft: Feld `aktualisiert_auf` in `update_stand`, **Ja von Tobias 11.12.**, Bau läuft mit B-209 #ha #update · S · `review_code_u3.md` CU3-10
-- [ ] **B-060** U1 gebaut (4539848), Review-Befunde CU1-1 bis 12 behoben (594ab12), CU2-7 und CR-R6 mit; offen CU1-13 (Vertragstext) → B-209 #box #update · L · `docs/egm/update/review_code_u1.md`
+- [ ] **B-060** U1 gebaut (4539848), Review-Befunde CU1-1 bis 12 behoben (594ab12), CU2-7 und CR-R6 mit; CU1-13 (Vertragstext) mit B-209 behoben (bb7e51e) #box #update · L · `docs/egm/update/review_code_u1.md`
 - [ ] **B-061** U2 gebaut (a28281b), Review 20 Befunde (keiner hoch), behoben 50efd12; offen CU2-3 (= B-208), CU2-7 (nach U1), CU2-14 (Vertrag: Ordner root-eigen), CU2-20 Rest (Handbuch, Probelauf nachziehen). Dann Umstieg an Box 1 mit Tobias #update · L · `docs/egm/update/review_code_u2.md`
-- [ ] **B-062** U3 gebaut (ee593c5), Review-Befunde behoben (99a8709, CU3-3 8ab7e5f); CU3-7 bis 10 brauchen Vertrag → B-209 #ha #update · L · `docs/egm/update/review_code_u3.md`
+- [ ] **B-062** U3 gebaut (ee593c5), Review-Befunde behoben (99a8709, CU3-3 8ab7e5f); CU3-7 bis 10 behoben mit B-209 (bb7e51e) #ha #update · L · `docs/egm/update/review_code_u3.md`
 - [ ] **B-063** Ring/HW5: alle Befunde behoben (7a30995, CR-R6 594ab12); am Pi mit B-065 bestätigen #box · S · `docs/egm/hardware-pruefung/review_code_ring_hw5.md`
-- [ ] **B-064** Code-Reviews U1, U2, U3 fertig und behoben bis auf Vertragsfragen (B-209) #update · M · –
+- [ ] **B-064** Code-Reviews U1, U2, U3 fertig und behoben, auch die Vertragsfragen (B-209, bb7e51e) #update · M · –
 - [ ] **B-065** Anleitung Ring und Hauptknopf geschrieben (`docs/betrieb/ring-und-hauptknopf.md`); mit Tobias durchgehen #hardware · S · `docs/betrieb/ring-und-hauptknopf.md`
 
 ## Bereit (Claude kann bauen oder aufräumen)
@@ -151,6 +149,8 @@ kanban-plugin: basic
 
 ## Erledigt (seit 10.12.)
 
+- [x] **B-209** Vertragsnachträge Update (Tobias 11.12.): `stand` (7.3), `wachter_ausgefallen`, `uptime_s` = System-Uptime, `boxen/list` fragt GitHub nur mit `update_pruefen` (CU3-7), Fehler `update_laeuft` (CU3-8), Marken ohne führende Nullen (CU3-9) · bb7e51e
+- [x] **B-207** „Aktualisiert auf X“ bleibt bis zum nächsten Update: `aktualisiert_auf` und `aktualisiert_am` in `update_stand` (Tobias 11.12.) · bb7e51e
 - [x] **B-008** core-interface Punkte 19, 20, 24 bestätigt wie gebaut (500 MB, Netz ok nur mit Broker, Position 0,1 s, MPD-Frist, Zurück im ersten Track) (Tobias 11.12.) · `docs/protocol/core-interface.md`
 - [x] **B-017** Akku-Dauerlauf: eine lange Folge in Schleife (Tobias 11.12.) · `pi-probelauf.md` 4.2
 - [x] **B-002** Auto-Power-On am PiSugar: **an** lassen, wie gebaut (Tobias 11.12.)

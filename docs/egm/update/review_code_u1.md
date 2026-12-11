@@ -60,4 +60,4 @@ Tests: `cd box && ../.venv/bin/python -m pytest -q` → 5209 bestanden, 49 über
 | CU1-10 | Behoben: 594ab12 (``stand.standard_toene``, auch ``fruehton``). |
 | CU1-11 | Behoben: 594ab12 (Dienst ohne ``boot_id`` löst nicht aus, ``update.sh`` meldet verworfene Anfrage als ``failed`` ohne Ziel). |
 | CU1-12 | Behoben: 594ab12 (Test vergleicht beide Konstanten). |
-| CU1-13 | Offen: Vertragstext ``uptime_s`` („System-Uptime“) braucht Tobias' Ja; Projektleitung. |
+| CU1-13 | Behoben: bb7e51e. Vertragstext ``uptime_s`` („System-Uptime“, ``/proc/uptime``), Tobias 11.12. Ebenfalls bb7e51e: ``stand`` in data-model 7.3 (CU1-2) und ``wachter_ausgefallen`` in den Verträgen und in HA (CU1-1). |

@@ -38,9 +38,9 @@ Geprüft, ohne Befund:
 | CU3-4 | Behoben: 99a8709. Bei 100 Marken (eine volle Seite) Warnung im Protokoll; Folgeseiten werden nicht gelesen. |
 | CU3-5 | Behoben: 99a8709. `Content-Length` wird vor dem Lesen geprüft; 301/302/307/308 geben eine Warnung „Repo verschoben“. |
 | CU3-6 | Behoben: 99a8709. Ohne Stand versucht der Befehl es nach 30 s neu (statt 5 min); `beim_oeffnen` bleibt bei 5 min. |
-| CU3-7 | Offen: ohne Vertragsänderung nicht lösbar. `box_faehig` kennt keinen Wert `update`, und ein eigener Parameter oder Befehl für „Technik geöffnet“ ändert `ha-websocket-v1.md`. |
-| CU3-8 | Offen: bräuchte einen neuen Fehlercode (Vertrag, Fehlertabelle). Die Box lehnt den zweiten Befehl ab. |
-| CU3-9 | Offen: Regex muss in HA und Box gleich geändert werden (Vertrag 3.7); `box/` ist hier nicht Teil des Auftrags. |
-| CU3-10 | Offen: „Aktualisiert auf X“ über Seitenwechsel bräuchte ein neues Feld im Status oder in `update_stand` (Vertrag). |
+| CU3-7 | Behoben: bb7e51e. ``boxen/list`` bekommt ``update_pruefen`` (Vorgabe ``false``); nur die Seite Technik setzt es (mit Fähigkeit ``update``). Vertrag ha-websocket-v1 Nr. 21. |
+| CU3-8 | Behoben: bb7e51e. ``box/update`` lehnt bei ``laeuft``/``testing``/``zurueck`` mit dem neuen Code ``update_laeuft`` (409) ab; deutscher Text in HA und Seite. |
+| CU3-9 | Behoben: bb7e51e. Je Teil ``0`` oder ``1``-``9`` mit bis zu 3 weiteren Ziffern (die Grenze von 4 Ziffern bleibt), in HA (``update.py``) und Box (``stand.py``, ``update.sh``, ``update-waechter``, ``install.sh``) gleich; Vertrag mqtt-v1 3.7 und data-model 7.2. |
+| CU3-10 | Behoben: bb7e51e. HA merkt ``aktualisiert_auf``/``aktualisiert_am`` je Box im Store (Übergang ``laeuft``/``testing`` zu ``ok`` mit Ziel = Version), löscht sie beim Start des nächsten Updates; Ausgabe in ``update_stand``; die Seite zeigt den Text aus dem Feld. |
 | CU3-11 | Behoben: 99a8709. Zeile `data-update="hinweis"` unter dem Stand: Box nicht erreichbar, HA weiß nicht ob es Neues gibt, schon einmal nicht geklappt, schon die neueste Version. Texte in `texte.js`; `keine_neuere_version` in `texte.js`, `strings.json`, `de.json` gleich erweitert. |
 | CU3-12 | Behoben: 99a8709. Ein Ereignis einer unbekannten Box liest die Liste neu. |
