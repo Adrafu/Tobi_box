@@ -493,3 +493,21 @@ async def test_normales_auflegen_ohne_ton_startet_sofort_ohne_umweg(welt):
     assert dauer < 0.25, dauer  # nur die Verarbeitung, kein Warten auf eine Spur
     assert not any(t.get_name() == "tobibox-start" for t in angelegt)  # kein verzögerter Start
     assert welt.app._start is None and not welt.app.toene.beschaeftigt and welt.ton.offen == []
+
+
+async def test_ton_fehlschlag_waehrend_der_wiedergabe_stoppt_das_hoerspiel_nicht(welt):
+    """Der Starter wirft (Programm fehlt, Gerät belegt): trotzdem setzt der Player an derselben Stelle fort (B-223)."""
+
+    async def kaputt(kommando):
+        welt.journal.append("ton:kaputt")
+        raise OSError("Device or resource busy")
+
+    welt.app.toene._starter = kaputt
+    await welt.sende(welt.aufgelegt(FOLGEN_TOBIE))
+    welt.journal.clear()
+    await welt.sende(ev.Weiter())
+    await welt.warte(lambda: welt.hat("ton_pause_ende fortsetzen"), "Fortsetzen trotz Fehlschlag")
+    assert welt.journal[:3] == ["ton_pause_beginn", "ton:kaputt", "ton_pause_ende fortsetzen"]
+    await welt.ruhe(0.2)
+    assert not any(z.startswith(("abspielen", "pausieren", "zeiger")) for z in welt.journal)  # kein Start, kein Zeiger
+    assert welt.spielt()

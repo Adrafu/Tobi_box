@@ -135,11 +135,11 @@ oder das Handy (Abschnitt 4.2). Die Lautstärke-Kappung steht am Ende der Liste.
 
 - **Soll:** nicht festgelegt. Die Quelle sagt nur, dass es nicht sicher geht (`pi-installation.md`, Abschnitt „Ton“:
   „nicht sicher gleichzeitig … prüfen wir im Probelauf“). Tobias entscheidet, ob der Übergang so tragbar ist.
-- **Werkzeug:** `aplay -q -D tobi_ton <Datei>` während ein Hörspiel läuft; `journalctl ... | grep kommando_fehler`.
+- **Werkzeug:** `aplay -q -D tobi_ton <Datei>` während ein Hörspiel läuft; `journalctl ... | grep -E "kommando_fehler|geraet_belegt|geraet_frei"`.
 - **Methode:** Hörspiel starten, dann einen Ton abspielen. Notieren: Ton hörbar ja/nein, Hörspiel unterbrochen ja/nein,
   Protokollzeile ja/nein. Bei Belegung kommt `Device or resource busy`.
 - **Ergebnis:**
-- **Status:** Soll festgelegt (Tobias 11.12.): Hörspiel kurz pausieren, Ton spielen, dann weiter (Bau B-223)
+- **Status:** Soll festgelegt (Tobias 11.12.): Hörspiel kurz pausieren, Ton spielen, dann weiter. Gebaut (B-223), am Pi offen: Hörspiel starten, Ton auslösen (z. B. Weiter am letzten Track), erwartet: Ton hörbar, Hörspiel setzt an derselben Stelle fort; Journal `geraet_frei` (Wiederholung nötig) oder `geraet_belegt` (Ton verloren)
 
 ### 2.4 I²S mit MAX98357A (später, nicht jetzt)
 

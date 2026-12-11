@@ -55,6 +55,8 @@ HINWEIS_PEGEL_VORGABE = 15
 HINWEIS_PEGEL_TOENE = frozenset({"hinweis", "lader"})
 HINWEIS_MINDEST = 10  # unter „stumm“ (Lautstärke 0) bleibt der Hinweiston hörbar; wie TON_MINDEST
 TON_MAX_S = 10.0  # ein hängendes Abspielprogramm wird danach beendet; die Wiedergabe wartet nie länger auf einen Ton
+BELEGT_MAX_S = 3.0  # so lange wartet ein Ton auf ein belegtes Tongerät (Klinke ohne dmix, B-223)
+BELEGT_SCHRITT_S = 0.2  # Abstand der Versuche
 FOLGE_PAUSE_S = 0.15  # Stille zwischen zwei Tönen einer Tonfolge (in der einen Datei, kein Prozess dazwischen)
 _PRUEF_PUNKT = re.compile(r"^pruef_[a-z]+_(ok|simulation|fehler)$")
 
@@ -182,24 +184,53 @@ def baue_kommando(vorlage: Sequence[str], datei: Path, pegel_prozent: int) -> li
 Starter = Callable[[Sequence[str]], Awaitable[None]]
 
 
-async def _starte_prozess(kommando: Sequence[str]) -> None:
+def _belegt(stderr: bytes) -> bool:
+    """Meldet das Abspielprogramm, dass das Tongerät belegt ist (``Device or resource busy``, ALSA ``EBUSY``)?"""
+    text = stderr.decode("utf-8", "replace").lower()
+    return "busy" in text or "belegt" in text
+
+
+async def _starte_prozess(
+    kommando: Sequence[str], *, belegt_max_s: float = BELEGT_MAX_S, belegt_schritt_s: float = BELEGT_SCHRITT_S
+) -> None:
     """Abspielprogramm starten und bis zu seinem Ende warten. Die Zeitgrenze setzt der Aufrufer.
 
     Wird die Aufgabe abgebrochen (Zeitgrenze, Beenden), wird auch das Programm beendet.
+
+    Gerät belegt (B-223): Auf der Klinke gibt es kein dmix; ``app.py`` hat MPD für den Ton angehalten, aber MPD gibt das
+    Gerät erst kurz danach frei. Meldet das Programm ``Device or resource busy``, versuchen wir es alle
+    ``belegt_schritt_s`` noch einmal, höchstens ``belegt_max_s`` lang. Bleibt das Gerät belegt, geht der Ton
+    verloren (WARNING ``geraet_belegt``); die Wiedergabe setzt der Haken ``nach`` trotzdem fort. Mit dmix (I²S) kommt
+    ``busy`` nicht vor, dort ändert sich nichts. Jeder andere Fehler wird nicht wiederholt.
     """
-    proc = await asyncio.create_subprocess_exec(
-        *kommando, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL
-    )
-    try:
-        rc = await proc.wait()
-    except BaseException:
-        with contextlib.suppress(ProcessLookupError):
-            proc.kill()
-        with contextlib.suppress(Exception):
-            await asyncio.shield(proc.wait())
-        raise
-    if rc != 0:
+    ende = time.monotonic() + belegt_max_s
+    versuche = 0
+    while True:
+        versuche += 1
+        proc = await asyncio.create_subprocess_exec(
+            *kommando, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE
+        )
+        try:
+            _, fehler = await proc.communicate()
+        except BaseException:
+            with contextlib.suppress(ProcessLookupError):
+                proc.kill()
+            with contextlib.suppress(Exception):
+                await asyncio.shield(proc.wait())
+            raise
+        rc = proc.returncode
+        if rc == 0:
+            if versuche > 1:
+                logge("sounds", "INFO", "ton", "geraet_frei", daten={"versuche": versuche})
+            return
+        if _belegt(fehler or b"") and time.monotonic() + belegt_schritt_s <= ende:
+            await asyncio.sleep(belegt_schritt_s)
+            continue
+        if _belegt(fehler or b""):
+            logge("sounds", "WARNING", "ton", "geraet_belegt", daten={"kommando": kommando[0], "versuche": versuche})
+            return
         logge("sounds", "WARNING", "ton", "kommando_fehler", daten={"kommando": kommando[0], "rc": rc})
+        return
 
 
 Haken = Callable[[], Awaitable[None]]

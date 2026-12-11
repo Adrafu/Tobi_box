@@ -106,9 +106,11 @@ antwortet dann `quelle_nicht_sim` (gewollt, B9). Die Testserien kennt HA nicht; 
 ## Ton: Klinke und I2S (Stand 01.12.)
 
 - **Klinke:** Der Tonweg hat **kein dmix** (`softvol` → `plug` → `hw:Headphones,0`). dmix scheitert oder hängt auf dem Klinkentreiber des Pi (am Pi gemessen).
-  Hörspiel und Töne spielen deshalb **nicht sicher gleichzeitig**; das ist nur für den Übergang gedacht. Ob die Firmware beide
-  Ströme mischt (die Karte hat 8 Unterkanäle), prüfen wir im Probelauf. Ist die Karte belegt, scheitert `aplay` sofort mit
-  „Device or resource busy“ und die Box protokolliert `kommando_fehler`. Es blockiert nie, die Box beendet `aplay` ohnehin nach einer Zeitgrenze.
+  Hörspiel und Töne spielen deshalb **nicht gleichzeitig**: Kommt ein Ton, während ein Hörspiel läuft, hält die Box MPD kurz an
+  (ohne Zeiger, ohne Meldung), spielt den Ton und setzt das Hörspiel an derselben Stelle fort (B-223; hat das Kind unterdessen
+  pausiert, gewechselt oder abgenommen, kommt es nicht zurück). Gibt MPD das Gerät erst kurz nach dem Anhalten frei, meldet `aplay`
+  „Device or resource busy“: die Box versucht es alle 0,2 s noch einmal, höchstens 3 s. Bleibt die Karte belegt, geht der Ton
+  verloren (Protokoll `geraet_belegt`), das Hörspiel läuft trotzdem weiter. Am Pi mit Klinke noch zu prüfen (Probelauf 2.3).
 - **I2S (`--ausgabe i2s`):** bleibt mit dmix (feste 48000 Hz), beides gleichzeitig. Am Pi noch ungeprüft.
 - `install.sh` räumt alte dmix-Reste im Speicher (`ipcs`) selbst auf, wenn niemand daran hängt.
 

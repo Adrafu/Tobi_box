@@ -6,6 +6,7 @@ import array
 import asyncio
 import math
 import subprocess
+import sys
 import time
 import wave
 from pathlib import Path
@@ -727,3 +728,76 @@ def test_gute_nacht_ist_ein_normaler_ton_mit_der_grenze_entscheidung_r():
 
     assert pegel("gute_nacht", 60, 40) == 40 and pegel("gute_nacht", 60, 0) == 10
     assert pegel("gute_nacht", 25, 40) == 25 and pegel("gute_nacht", 5, 40) == 5  # „leiser“: nie über der Grenze
+
+
+# --- Gerät belegt (B-223): Klinke ohne dmix, MPD gibt das Gerät erst kurz nach dem Anhalten frei -------------------
+
+
+def _skript(tmp_path, belegt_mal: int, rc_danach: int = 0):
+    """Abspielprogramm-Ersatz: meldet die ersten ``belegt_mal`` Aufrufe ``Device or resource busy``."""
+    zaehler = tmp_path / "zaehler"
+    zaehler.write_text("0")
+    code = (
+        "import sys, pathlib\n"
+        f"z = pathlib.Path({str(zaehler)!r}); n = int(z.read_text()) + 1; z.write_text(str(n))\n"
+        f"if n <= {belegt_mal}:\n"
+        "    sys.stderr.write('aplay: main:830: audio open error: Device or resource busy\\n'); sys.exit(1)\n"
+        f"sys.exit({rc_danach})\n"
+    )
+    return [sys.executable, "-c", code], zaehler
+
+
+async def test_belegtes_geraet_wird_wiederholt_bis_es_frei_ist(tmp_path):
+    from tobibox.sounds import _starte_prozess
+
+    kommando, zaehler = _skript(tmp_path, belegt_mal=2)
+    await _starte_prozess(kommando, belegt_max_s=3.0, belegt_schritt_s=0.01)
+    assert zaehler.read_text() == "3"  # zwei Fehlversuche, der dritte gelingt
+
+
+async def test_geraet_bleibt_belegt_gibt_nach_der_frist_auf(tmp_path):
+    from tobibox.sounds import _starte_prozess
+
+    kommando, zaehler = _skript(tmp_path, belegt_mal=10_000)
+    t0 = time.monotonic()
+    await _starte_prozess(kommando, belegt_max_s=0.3, belegt_schritt_s=0.05)  # kein Fehler nach außen
+    assert time.monotonic() - t0 < 3.0
+    assert 2 <= int(zaehler.read_text()) < 40
+
+
+async def test_anderer_fehler_wird_nicht_wiederholt(tmp_path):
+    from tobibox.sounds import _starte_prozess
+
+    code = (
+        "import sys, pathlib\n"
+        f"z = pathlib.Path({str(tmp_path / 'n')!r}); z.write_text(str(int(z.read_text() if z.exists() else 0) + 1))\n"
+        "sys.stderr.write('aplay: cannot open file\\n'); sys.exit(1)\n"
+    )
+    await _starte_prozess([sys.executable, "-c", code], belegt_max_s=3.0, belegt_schritt_s=0.01)
+    assert (tmp_path / "n").read_text() == "1"
+
+
+async def test_toene_spur_laeuft_nach_belegtem_geraet_weiter(tmp_path):
+    """Die Tonspur wird durch ein dauerhaft belegtes Gerät nicht blockiert; ``nach`` kommt in jedem Fall."""
+    from tobibox.sounds import _starte_prozess
+
+    kommando, _ = _skript(tmp_path, belegt_mal=10_000)
+
+    async def starter(k):
+        await _starte_prozess(kommando, belegt_max_s=0.1, belegt_schritt_s=0.02)
+
+    ereignisse: list[str] = []
+
+    async def vor():
+        ereignisse.append("vor")
+
+    async def nach():
+        ereignisse.append("nach")
+
+    ordner = tmp_path / "toene"
+    ordner.mkdir()
+    schreibe_wav(ordner / "hinweis.wav")
+    t = Toene(ordner, ["x", "{datei}"], starter=starter, vor=vor, nach=nach)
+    assert t.spiele("hinweis", 50, 20)
+    await asyncio.wait_for(t.warte(), 5)
+    assert ereignisse == ["vor", "nach"]
