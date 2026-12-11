@@ -26,6 +26,9 @@ Hilfen am Pi (nach dem Einspielen in T0): `source ~/Tobi_box/box/tools/test_helf
 
 - **T3 bestanden** (10:43 bis 10:48): Ordner-Kopie Elmer (`tracks`, 14 Stücke): Schnitt im Track (Stück 2→3) und Track-Wechsel (3→4) sauber. Kopie mit Abschnitten Madagascar (Einzeldatei, Original nicht auf der Box, Test-Karte): Schnitt 1→2 ohne Lücke, Tobias hört ein ganz leises Stocken (T3-B1, niedrig). Nebenbei: Zu keiner `abschnitte`-Kopie liegt das Original auf der Box; Madagascar liegt auf dem NAS doppelt (Ordner und Einzeldatei).
 
+- **T2 bestanden** (10:55 bis 10:58): Safiras „Das traumhafte Tuch & Das grüne Zauberbonbon“ (Ordner, 6 Tracks, 157 MB, Kopie 15 Stücke), Test-Karte zugeordnet 10:55:44, erste Stücke ab 10:56:17. Aufgelegt 10:56:50,2 bei 6 von 15 Stücken (`teil_geladen` `fassung` `kopie`, `kopie_da` true, `original_lokal` false), spielt 10:56:54,5: **4,3 s**. Kopie vollständig 10:57:35 (45 s nach dem Auflegen, noch im ersten Stück), kein `polster_wartet`. Erster Versuch mit Disney „Buh machst du!“ verpasst: `stuecke_zaehlen` sucht nach dem **Serien**ordner, nicht nach der Folge (Muster „Buh machst“ fand nichts), die Folge kam in 1,5 min ganz.
+- **T4 bestanden bis auf den letzten Teil** (11:01 bis 11:10): `touch` auf `Madagascar.MP3` im HA-Terminal 11:01:23, `medien/pruefen` 11:01:30; HA löscht `.box/Madagascar.MP3/` zwischen 11:02:00 und 11:02:13 und baut die neue Kopie bis 11:05:33 (etwa 3,5 min). Box (Sync von HA angestoßen 11:03:57) holt das Original (132 MB, Sync fertig 11:07:02), die alte Kopie vom 8.12. bleibt. Zweiter Sync 11:08:50 holt die neue Kopie noch nicht (`neu` 0): erwartet, weil HA neue Einträge in `kopien` ohne Tobie höchstens alle 15 min veröffentlicht (`schneller-start.md` 5.1, P9). **Offen:** nach etwa 11:25 prüfen, dass die Stücke unter `.box/Madagascar.MP3/` von heute sind.
+
 ## T1 P4-B1: Nach dem Netzwechsel sofort mit HA verbinden
 
 - Hotspot 1 min aus, dann wieder an.
