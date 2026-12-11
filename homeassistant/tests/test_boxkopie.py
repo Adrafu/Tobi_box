@@ -658,7 +658,7 @@ async def test_verschieben_loescht_die_kopie_in_der_quelle_und_baut_im_ziel(hass
     assert integration.medieninfo.boxkopie("s13", "v.mp3") is None  # nie mitbewegt
     await warte_auf(hass, lambda: not (pfad / ".box" / "v.mp3").exists(), 200)
     # im Ziel entsteht eine neue Kopie (die Dauer kennt der Store nach ``uebertrage_folge``)
-    await warte_auf(hass, lambda: (m := integration.medieninfo.boxkopie("s14", "v.mp3")) is not None and m["zustand"] == "fertig", 300)
+    await warte_auf(hass, lambda: (m := integration.medieninfo.boxkopie("s14", "v.mp3")) is not None and m["zustand"] == "fertig",3000)  # bis 60 s: der Bau im Ziel dauert auf dem CI-Rechner länger als 6 s
     assert (ziel / ".box" / "v.mp3" / "stuecke.json").is_file()
 
 
@@ -674,7 +674,7 @@ async def test_zusammenfuehren_bereinigt_box_der_quelle_vor_dem_papierkorb(hass,
     inhalt = nas.papierkorb / r["eintrag"]["id"] / "inhalt"
     assert not list(inhalt.rglob(".box")), "die Quelle geht ohne ``.box`` in den Papierkorb"
     assert integration.medieninfo.boxkopie("s15", "q.mp3") is None
-    await warte_auf(hass, lambda: (m := integration.medieninfo.boxkopie("s16", "q.mp3")) is not None and m["zustand"] == "fertig", 300)
+    await warte_auf(hass, lambda: (m := integration.medieninfo.boxkopie("s16", "q.mp3")) is not None and m["zustand"] == "fertig",3000)  # bis 60 s: der Bau im Ziel dauert auf dem CI-Rechner länger als 6 s
     assert (ziel / ".box" / "q.mp3" / "stuecke.json").is_file()
 
 
@@ -741,7 +741,7 @@ async def test_neu_einsortiert_und_anstossen_bauen_im_hintergrund(hass, integrat
     lege_serie(nas, "Neu", "s21", {"n.mp3": quellen["stereo"]})
     await richte_ein(integration, "s21", {"n.mp3": 600})
     integration.boxkopie.neu_einsortiert("s21", ["n.mp3"])
-    await warte_auf(hass, lambda: (m := integration.medieninfo.boxkopie("s21", "n.mp3")) is not None and m["zustand"] == "fertig", 300)
+    await warte_auf(hass, lambda: (m := integration.medieninfo.boxkopie("s21", "n.mp3")) is not None and m["zustand"] == "fertig",3000)  # bis 60 s: der Bau im Ziel dauert auf dem CI-Rechner länger als 6 s
 
 
 @braucht_ffmpeg
