@@ -89,7 +89,16 @@ pio test -e native
 
 Braucht weder `config.h` noch Hardware, aber einen C++-Compiler
 (Mac: `xcode-select --install`). Die Umgebung `native` baut nur
-`classify.cpp`, `debounce.cpp` und `protocol.cpp` (`strom.h` ist nur ein Header).
+`classify.cpp`, `debounce.cpp` und `protocol.cpp` (`strom.h`, `power_fsm.h`, `lauflicht.h` sind nur Header).
+
+* `test/test_power_fsm/`: Zustandsmaschine Ein/Aus (`power_fsm.h`, Design `docs/egm/ein-aus/design_draft.md`
+  4.1 bis 4.4): Wecken durch Tobie (LPCD), Magnet, Strom, Hauptknopf; nur bei Änderung (G1); Pad-10-Regeln
+  (ein Puls, VBUS-Prüfung, zweiter Versuch nach 10 s); `host_timeout`, `sleep_aborted`, `lpcd_noise`;
+  Tobie-Wechsel beim Herunterfahren (G4); VBUS-Prellen; Helligkeit des Lauflichts. Konstanten: `power_timing.h`.
+  Noch nicht an `main.cpp` angeschlossen (kommt mit E2-3).
+
+* `test/test_lauflicht/`: Lauflicht-Engine (`lauflicht.h`): Bild und APA102-Bytes wie `box/src/tobibox/led.py`
+  (Werte gegen Python geprüft), Deckel 25 %.
 
 * `test/test_strom/`: Entprellung von `STROM_IN` (unbekannt bis stabil, Wackler,
   kurze Einbrüche, Zeitüberlauf).
