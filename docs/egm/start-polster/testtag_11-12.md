@@ -59,3 +59,7 @@ Hilfen am Pi (nach dem Einspielen in T0): `source ~/Tobi_box/box/tools/test_helf
 
 - P4-B3 erledigt 10.12. abends (Rückkehr nach 20 s, kein Fehler).
 - Messung Abschluss Bestandsbau (F3b am Ende des Laufs nachprüfen).
+
+## Nachtrag B-211 (11.12., nachmittags, Box 2)
+
+Box 2 kam nach einem Neustart nicht in den iPhone-Hotspot. Es half, am iPhone die Seite *Einstellungen → Persönlicher Hotspot* etwa eine Minute offen zu lassen; ein Neustart des Hotspots war nicht nötig. Der Hotspot schläft offenbar, solange kein Gerät verbunden ist, und nimmt dann keine neue Anmeldung an. Folge: eher ein Hinweis für Eltern als eine Änderung an der Box.
