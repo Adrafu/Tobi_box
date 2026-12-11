@@ -419,7 +419,8 @@ def zustand_failed(code, text: str, ziel=None, commit=None, merken: bool = False
     ziel = ziel or alt["ziel"]
     ziel_commit = commit or alt["ziel_commit"]
     fehl = list(alt["fehlgeschlagen"])
-    if merken and ziel and ziel not in fehl:
+    # B-208 (data-model 7.1): nur ein Rückfall sperrt die Version; ein ``failed`` vor dem Umlegen (Netz, Platz, Bau, Frist vorwärts) trägt nichts ein.
+    if merken and rueckfall and ziel and ziel not in fehl:
         fehl.append(ziel)
     z.update(zustand="failed", version=version, commit=lcommit, ziel=ziel, ziel_commit=ziel_commit,
              vorher=alt["vorher"] if rueckfall else None, boot_id=alt["boot_id"], rueckfall=rueckfall, grund=text,
@@ -481,7 +482,7 @@ def rueckfall_ausfuehren(z: dict, code: str, text: str) -> None:
         schreibe_update(z)
     if not vorher or not stand_version(vorher):
         with Sperre():
-            zustand_failed("bau_fehlgeschlagen", "Rückfall nicht möglich: der vorige Stand fehlt.", merken=True, rueckfall=False)
+            zustand_failed("bau_fehlgeschlagen", "Rückfall nicht möglich: der vorige Stand fehlt.", rueckfall=False)
         return
     muss_starten = False
     try:
@@ -508,7 +509,7 @@ def fruehschritt_rueckfall(z: dict) -> None:
         z.update(zustand="zurueck", grund=text, grund_code=code)
         schreibe_update(z)
     else:
-        zustand_failed("start_ohne_ready", "Der neue Stand startete nicht, ein voriger Stand fehlt.", merken=True, aus=z)
+        zustand_failed("start_ohne_ready", "Der neue Stand startete nicht, ein voriger Stand fehlt.", aus=z)
 
 
 def waechter_starten() -> None:
@@ -579,7 +580,7 @@ def schritt_laeuft(z: dict) -> bool:
                 loesche_stand(aktuell["ziel"])
             if not TROCKEN:
                 shutil.rmtree(str(OPT / "bau"), ignore_errors=True)
-            zustand_failed(code, text, merken=True, aus=aktuell)
+            zustand_failed(code, text, aus=aktuell)
     except TimeoutError:
         return True
     if not dienst_lebt(DIENST):

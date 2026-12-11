@@ -221,7 +221,7 @@ def test_marke_fehlt(welt):
     welt.anfrage("0.9.9", commit=SHA0)
     welt.update()
     z = welt.zustand()
-    assert z["zustand"] == "failed" and "Marke" in z["grund"] and z["rueckfall"] is False and z["fehlgeschlagen"] == ["0.9.9"]
+    assert z["zustand"] == "failed" and "Marke" in z["grund"] and z["rueckfall"] is False and z["fehlgeschlagen"] == []
     assert os.readlink(welt.opt / "current") == "releases/0.1.0" and not (welt.opt / "releases" / "0.9.9").exists()
     assert "stop tobiboxd.service" not in welt.calls()
 
@@ -244,13 +244,31 @@ def test_system_rev_anders(welt):
 
 
 def test_version_schon_failed(welt):
-    welt.waechter("--zustand-failed", "--code", "bau_fehlgeschlagen", "--text", "x", "--ziel", "0.2.0", "--commit", welt.tags["0.2.0"], "--merken")
-    assert welt.zustand()["fehlgeschlagen"] == ["0.2.0"]
+    z = welt.vorwaerts()                                    # ein Rückfall sperrt die Version (B-208)
+    welt.pruefung(z["pruef_id"], bestanden=False, grund="mpd")
+    welt.waechter("--einmal")
+    assert welt.zustand()["rueckfall"] is True and welt.zustand()["fehlgeschlagen"] == ["0.2.0"]
+    davor = len(welt.calls())
     welt.anfrage("0.2.0")
     welt.update()
     z = welt.zustand()
     assert z["zustand"] == "failed" and "schon einmal" in z["grund"]
-    assert not (welt.fake / "pip.log").exists() and welt.calls() == []
+    assert len(welt.calls()) == davor
+
+
+def test_failed_vor_dem_umlegen_sperrt_die_version_nicht(welt):
+    """B-208: kein Netz, kein Platz, Bau, Marke fehlt: ``fehlgeschlagen`` bleibt leer, auch mit ``--merken`` (alter Aufruf)."""
+    welt.waechter("--zustand-failed", "--code", "bau_fehlgeschlagen", "--text", "x", "--ziel", "0.2.0", "--commit", welt.tags["0.2.0"], "--merken")
+    assert welt.zustand()["zustand"] == "failed" and welt.zustand()["fehlgeschlagen"] == []
+    welt.marker("pip_netz_fehler")
+    welt.anfrage()
+    welt.update()
+    z = welt.zustand()
+    assert z["grund_code"] == "kein_netz_pypi" and z["rueckfall"] is False and z["fehlgeschlagen"] == []
+    (welt.fake / "pip_netz_fehler").unlink()
+    welt.anfrage()                                           # dieselbe Version noch einmal: wird versucht, nicht abgelehnt
+    welt.update()
+    assert welt.zustand()["zustand"] == "testing"
 
 
 def test_nicht_neuer_wird_abgelehnt(welt):
@@ -309,7 +327,7 @@ def test_abbruch_in_schritt_4_der_waechter_raeumt_auf(welt):
     welt.uptime(1100.0)
     assert welt.waechter("--einmal").returncode == 0
     z = welt.zustand()
-    assert z["zustand"] == "failed" and z["rueckfall"] is False and z["fehlgeschlagen"] == ["0.2.0"]
+    assert z["zustand"] == "failed" and z["rueckfall"] is False and z["fehlgeschlagen"] == []
     assert not (welt.opt / "releases" / "0.2.0").exists() and os.readlink(welt.opt / "current") == "releases/0.1.0"
 
 
@@ -608,7 +626,7 @@ def test_kill9_vor_schritt_3(welt):
     welt.uptime(1100.0)
     assert welt.waechter("--einmal").returncode == 0
     z = welt.zustand()
-    assert z["zustand"] == "failed" and z["rueckfall"] is False and z["fehlgeschlagen"] == ["0.2.0"]
+    assert z["zustand"] == "failed" and z["rueckfall"] is False and z["fehlgeschlagen"] == []
     assert os.readlink(welt.opt / "current") == "releases/0.1.0" and "stop tobiboxd.service" not in welt.calls()
 
 
@@ -621,7 +639,7 @@ def test_kill9_in_schritt_5_nach_dem_stopp(welt):
     davor = len(welt.calls())
     welt.waechter("--einmal")
     z = welt.zustand()
-    assert z["zustand"] == "failed" and z["fehlgeschlagen"] == ["0.2.0"] and not (welt.opt / "releases" / "0.2.0").exists()
+    assert z["zustand"] == "failed" and z["fehlgeschlagen"] == [] and not (welt.opt / "releases" / "0.2.0").exists()
     assert "start --no-block tobiboxd.service" in welt.calls()[davor:]          # der gestoppte Dienst läuft wieder
 
 
@@ -688,7 +706,7 @@ def test_strom_weg_in_laeuft(welt):
     assert welt.calls() == ["start --no-block tobibox-update-waechter.service"]
     welt.waechter("--einmal")
     z = welt.zustand()
-    assert z["zustand"] == "failed" and z["fehlgeschlagen"] == ["0.2.0"] and not (welt.opt / "releases" / "0.2.0").exists()
+    assert z["zustand"] == "failed" and z["fehlgeschlagen"] == [] and not (welt.opt / "releases" / "0.2.0").exists()
     assert os.readlink(welt.opt / "current") == "releases/0.1.0"
 
 
@@ -738,7 +756,7 @@ def test_rueckfall_ohne_vorher_meldet_ehrlich_und_stoppt_nichts(welt):
     davor = len(welt.calls())
     welt.waechter("--einmal")
     f = welt.zustand()
-    assert f["zustand"] == "failed" and f["rueckfall"] is False and "vorige Stand fehlt" in f["grund"] and f["fehlgeschlagen"] == ["0.2.0"]
+    assert f["zustand"] == "failed" and f["rueckfall"] is False and "vorige Stand fehlt" in f["grund"] and f["fehlgeschlagen"] == []
     assert not any(c.startswith("stop") for c in welt.calls()[davor:])
 
 

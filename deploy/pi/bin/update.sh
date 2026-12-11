@@ -52,11 +52,12 @@ log() {
     if [ "$MODUS" = update ] && [ -d "$UPD" ]; then printf '%s\n' "$zeile" >>"$PROTOKOLL" 2>/dev/null || true; fi
 }
 
-# Fehler beim Bauen: im Update "failed" schreiben (merkt die Version), beim Umstieg nur melden.
+# Fehler beim Bauen: im Update "failed" schreiben, beim Umstieg nur melden. Die Version wird dabei **nicht** gesperrt (B-208, data-model 7.1):
+# nur ein Rückfall (nach dem Umlegen) trägt sie in "fehlgeschlagen" ein.
 scheitern() {   # $1 Code, $2 Text
     log "FEHLER ($1): $2"
     if [ "$MODUS" = update ]; then
-        "$W" --zustand-failed --code "$1" --text "$2" --ziel "$ZIEL_V" --commit "$ZIEL_C" --merken --nur-wenn laeuft || true
+        "$W" --zustand-failed --code "$1" --text "$2" --ziel "$ZIEL_V" --commit "$ZIEL_C" --nur-wenn laeuft || true
         if [ -n "$ZIEL_V" ]; then rm -rf "$OPT/releases/$ZIEL_V"; fi
         IN_LAEUFT=0
     fi
@@ -102,7 +103,7 @@ beim_ende() {
             # Abbruch (Fehler): nichts ist umgelegt, der alte Stand läuft. Ehrlich melden, aufräumen.
             # Bei TERM (143) schreibt der Trap nichts: Den Grund setzt der Wächter (bei Fristablauf "frist_vorwaerts", er stoppt uns selbst).
             "$W" --zustand-failed --code bau_fehlgeschlagen --text "Das Update brach ab." --ziel "$ZIEL_V" --commit "$ZIEL_C" \
-                --merken --nur-wenn laeuft || true
+                --nur-wenn laeuft || true
             if [ -n "$ZIEL_V" ]; then rm -rf "$OPT/releases/$ZIEL_V"; fi
         fi
         if [ "$IN_LAEUFT" = 1 ] || [ "$IN_TESTING" = 1 ]; then
@@ -236,7 +237,7 @@ $anfrage
 EOF
 log "Anfrage: Version $ZIEL_V, Commit $ZIEL_C"
 
-ablehnen() {   # $1 Code ("-" = keiner), $2 Text; nichts umgelegt, die Version wird nicht als fehlgeschlagen gemerkt
+ablehnen() {   # $1 Code ("-" = keiner), $2 Text; nichts umgelegt
     log "abgelehnt: $2"
     "$W" --zustand-failed --code "$1" --text "$2" --ziel "$ZIEL_V" --commit "$ZIEL_C"
     exit 0
