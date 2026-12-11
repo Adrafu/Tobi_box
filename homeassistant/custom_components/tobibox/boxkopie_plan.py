@@ -361,17 +361,32 @@ def dateiname(nr: int, breit: bool) -> str:
     return f"{nr:04d}.mp3" if breit else f"{nr:03d}.mp3"
 
 
-def kbit_fuer(
-    kanaele: int | None, bit_rate: int | None, kodieren_moeglich: bool, nur_schneiden_ab_kbit: int, kbit: int, mono_kbit: int, cbr: bool = True
-) -> int | None:
-    """Die Bitrate der Stücke (``None``: nur schneiden). Nur schneiden gilt **nur für CBR-Originale** (P55) mit höchstens ``nur_schneiden_ab_kbit`` (oder ohne ``libmp3lame``);
-    ein VBR-Original wird immer neu kodiert (``kbit``, Mono ``mono_kbit``, HA8.6), auch bei niedriger Bitrate. Ein VBR-Original ohne ``libmp3lame`` hat keine Bitrate:
-    der Aufrufer prüft das vorher (``vbr_ohne_lame``); hier ergibt es ``None``."""
+def kbit_fuer(kanaele: int | None, kodieren_moeglich: bool, kbit: int, mono_kbit: int) -> int | None:
+    """Die Bitrate der Stücke (``None``: nur schneiden). Seit B-212 (Entscheidung Tobias 11.12.) wird **immer neu kodiert** (``kbit``, Mono ``mono_kbit``, HA8.6, ``-reservoir 0``),
+    auch bei niedriger Bitrate: Ein Schnitt mit ``-c copy`` behält das Bit-Reservoir des Originals, der Decoder gibt am Anfang jedes Stücks ab Stück 2 rund 40 ms Stille aus
+    (das leise Stocken). Nur ohne ``libmp3lame`` (``kodieren_moeglich`` falsch) bleibt der Rückfall „nur schneiden“."""
     if not kodieren_moeglich:
         return None
-    if cbr and bit_rate is not None and bit_rate <= nur_schneiden_ab_kbit * 1000:
-        return None
     return mono_kbit if kanaele == 1 else kbit
+
+
+def ist_alter_schnitt(doc: Mapping[str, Any], kodieren_moeglich: bool, kbit: int, mono_kbit: int) -> bool:
+    """B-212: ``True`` für eine Kopie, die vor der Entscheidung nur geschnitten wurde (``kbit`` ist ``null``), solange HA jetzt neu kodieren kann: sie wird neu gebaut.
+    Bei ``tracks`` ist ``kbit`` auch ``null``, wenn Mono- und Stereo-Tracks gemischt neu kodiert wurden; dann liegen alle Stücke bei ``mono_kbit`` oder ``kbit``
+    (je 5 % Spielraum) und die Kopie bleibt. Der Vertrag lässt ``kbit`` ``null`` weiter zu, es ändert sich nichts am Format."""
+    if not kodieren_moeglich or doc.get("kbit") is not None:
+        return False
+    if doc.get("kopie_art") != KOPIE_ART_TRACKS:
+        return True
+    stuecke = doc.get("stuecke") or []
+    for st in stuecke:
+        try:
+            kb = st["bytes"] * 8 / st["dauer_s"] / 1000
+        except (KeyError, TypeError, ZeroDivisionError):
+            return True
+        if not any(abs(kb - soll) <= 0.05 * soll for soll in (kbit, mono_kbit)):
+            return True
+    return not stuecke
 
 
 def ist_cbr(kopfart: str | None, geschaetzt_s: float, exakt_s: float | None, toleranz: float) -> bool:

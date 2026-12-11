@@ -367,8 +367,6 @@ KOPIE_ARTEN: Final = ("kapitel", "abschnitte", "tracks")
 BOX_FAEHIG_BOXKOPIE: Final = "boxkopie"
 BOX_FAEHIG_BOXKOPIE_TRACKS: Final = "boxkopie_tracks"
 BOXKOPIE_KBIT: Final = 128
-#: Original mit höchstens so vielen kbit/s: nur schneiden (Copy-Zweig, ``kbit: null``)
-BOXKOPIE_NUR_SCHNEIDEN_KBIT: Final = 160
 #: Mono-Originale bekommen die Hälfte (HA8.6)
 BOXKOPIE_MONO_KBIT: Final = 64
 #: Schnitte (4.2): erstes Stück etwa 2 min, die weiteren etwa 5 min; Fenster um die Marke; letztes Stück mindestens 60 s

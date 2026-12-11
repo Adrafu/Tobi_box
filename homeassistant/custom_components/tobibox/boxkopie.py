@@ -45,6 +45,7 @@ from .boxkopie_plan import (
     baue_stuecke,
     braucht_pausen,
     braucht_pausen_track,
+    ist_alter_schnitt,
     kbit_fuer,
     lese_faehigkeiten,
     lese_pausen,
@@ -70,7 +71,6 @@ from .const import (
     BOXKOPIE_LOESCH_SPAETESTENS_S,
     BOXKOPIE_MESSEN_ZEITGRENZE_S,
     BOXKOPIE_MONO_KBIT,
-    BOXKOPIE_NUR_SCHNEIDEN_KBIT,
     BOXKOPIE_ORDNER,
     BOXKOPIE_PAUSE_DB,
     BOXKOPIE_PAUSE_MIN_S,
@@ -488,7 +488,7 @@ def _messe_track(t: _Track, faehig: Faehigkeiten, medien: Path, halter: dict[str
         t.eintrag["dauer_s"] = round(dauer, 3)
     if not cbr and not faehig.kodieren:
         return BauErgebnis("fehler", VBR_OHNE_LAME, quelle)
-    t.kbit = kbit_fuer(t.probe.kanaele, t.probe.bit_rate, faehig.kodieren, BOXKOPIE_NUR_SCHNEIDEN_KBIT, BOXKOPIE_KBIT, BOXKOPIE_MONO_KBIT, cbr)
+    t.kbit = kbit_fuer(t.probe.kanaele, faehig.kodieren, BOXKOPIE_KBIT, BOXKOPIE_MONO_KBIT)
     t.geschaetzt = int(dauer * t.kbit * 125) if t.kbit is not None else t.groesse
     t.dauer = dauer
     return None
@@ -1298,6 +1298,9 @@ class BoxkopieDienst:
                 continue  # das Original ist weg: die Prüfung der Freigabe räumt die Folge auf
             store = hub.medieninfo.boxkopie(serie_id, f)
             passt = doc is not None and fassung_passt(fassung, doc["quelle"])
+            if passt and ist_alter_schnitt(doc, self.faehig.kodieren, BOXKOPIE_KBIT, BOXKOPIE_MONO_KBIT):
+                passt = False  # B-212: nur geschnittene Kopie (``kbit`` null), HA kann jetzt kodieren: neu bauen über den Bestandslauf (``folge_weg``, Schlange)
+                _LOGGER.info("Box-Kopie %s/%s: nur geschnitten (B-212), wird neu kodiert", serie_id, f)
             if passt:
                 self._entprellt.discard((serie_id, f))
                 if store is None or store["zustand"] != "fertig" or not fassung_passt(fassung, store["quelle"]) or store.get("kopie_art") != doc["kopie_art"]:

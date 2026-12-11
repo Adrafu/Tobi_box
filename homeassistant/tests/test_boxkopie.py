@@ -420,6 +420,9 @@ async def test_kapitel_schneiden_an_den_kapitelanfaengen(hass, integration, nas,
 
 @braucht_ffmpeg
 async def test_copy_zweig_schneidet_nur_und_nie_hart(hass, integration, nas, quellen, mit_box):
+    """Seit B-212 nur noch der Rückfall ohne ``libmp3lame`` (sonst wird immer neu kodiert)."""
+    d = integration.boxkopie
+    d.faehig = Faehigkeiten(d.faehig.programm, d.faehig.ffprobe, kodieren=False, segment=True, silencedetect=True)
     pfad = lege_serie(nas, "Copy", "s3", {"c.mp3": quellen["copy"], "stumm.mp3": quellen["ohne_pausen_copy"]})
     await richte_ein(integration, "s3", {"c.mp3": 600, "stumm.mp3": 600})
     await baue_alles(hass, integration)
@@ -594,7 +597,7 @@ async def test_original_veraltet_nimmt_die_folge_aus_kopien_loescht_und_baut_neu
     assert integration.medieninfo.boxkopie("s10", "a.mp3") is None or integration.medieninfo.boxkopie("s10", "a.mp3")["quelle"]["bytes"] != alt["quelle"]["bytes"]
     await warte_auf(hass, lambda: (m := integration.medieninfo.boxkopie("s10", "a.mp3")) is not None and m["zustand"] == "fertig" and m["quelle"]["bytes"] == (pfad / "a.mp3").stat().st_size, 200)
     neu = stuecke_von(pfad, "a.mp3")
-    assert neu["quelle"]["bytes"] == (pfad / "a.mp3").stat().st_size != alt["quelle"]["bytes"] and neu["kbit"] is None  # das neue Original hat 128 kbit/s: nur schneiden
+    assert neu["quelle"]["bytes"] == (pfad / "a.mp3").stat().st_size != alt["quelle"]["bytes"] and neu["kbit"] == 128  # B-212: auch ein Original mit 128 kbit/s wird neu kodiert
     assert box_pruefer()(neu) == [] and not [p for p in (pfad / ".box").iterdir() if "@" in p.name]
 
 
@@ -846,14 +849,14 @@ async def test_p55_vbr_mit_xing_kopf_wird_auch_kodiert(hass, integration, nas, q
 
 
 @braucht_ffmpeg
-async def test_p55_cbr_mit_oder_ohne_info_kopf_wird_nur_geschnitten(hass, integration, nas, quellen, mit_box):
+async def test_p55_cbr_mit_oder_ohne_info_kopf_wird_neu_kodiert(hass, integration, nas, quellen, mit_box):
     assert boxkopie.lese_kopfart(quellen["copy"]) == "cbr" and boxkopie.lese_kopfart(quellen["cbr_ohne_kopf"]) is None
     pfad = lege_serie(nas, "Cbr", "s41", {"mit.mp3": quellen["copy"], "ohne.mp3": quellen["cbr_ohne_kopf"]})
     await richte_ein(integration, "s41", {"mit.mp3": 600, "ohne.mp3": 600})
     await baue_alles(hass, integration)
     for folge in ("mit.mp3", "ohne.mp3"):  # ohne Kopf: die dekodierte Dauer weicht höchstens 1 % von der Schätzung ab
         doc = stuecke_von(pfad, folge)
-        assert doc["kbit"] is None and box_pruefer()(doc) == [] and len(doc["stuecke"]) >= 2, folge
+        assert doc["kbit"] == 128 and box_pruefer()(doc) == [] and len(doc["stuecke"]) >= 2, folge  # B-212: immer neu kodiert
 
 
 @braucht_ffmpeg
@@ -874,10 +877,7 @@ def test_p55_ist_cbr_und_kbit_fuer():
     bp = boxkopie_plan
     assert bp.ist_cbr("cbr", 100.0, 5000.0, 0.01) and not bp.ist_cbr("vbr", 100.0, 100.0, 0.01)
     assert bp.ist_cbr(None, 600.0, 600.5, 0.01) and not bp.ist_cbr(None, 1378.0, 600.0, 0.01) and not bp.ist_cbr(None, 600.0, None, 0.01)
-    assert bp.kbit_fuer(2, 128_000, True, 160, 128, 64, cbr=True) is None
-    assert bp.kbit_fuer(2, 32_000, True, 160, 128, 64, cbr=False) == 128  # VBR mit niedriger Bitrate: kodieren
-    assert bp.kbit_fuer(1, 32_000, True, 160, 128, 64, cbr=False) == 64
-    assert bp.kbit_fuer(2, 256_000, True, 160, 128, 64, cbr=True) == 128 and bp.kbit_fuer(2, 128_000, False, 160, 128, 64, cbr=False) is None
+    assert bp.kbit_fuer(2, True, 128, 64) == 128 and bp.kbit_fuer(1, True, 128, 64) == 64 and bp.kbit_fuer(2, False, 128, 64) is None
 
 
 def test_ch2_messe_dekodiert_liefert_none_bei_unlesbarer_datei(tmp_path):
@@ -1255,3 +1255,19 @@ async def test_cp10_6_rest_wird_nach_dem_ablegen_wieder_aufgeraeumt(hass, integr
     assert _zwischen(pfad) == [], "``_ablegend`` und die Menge der Zwischenordner sind wieder leer: das Aufräumen greift"
     assert boxkopie.lese_kopie(pfad, "a.mp3") == doc
 
+
+
+@braucht_ffmpeg
+async def test_b212_alte_geschnittene_kopie_wird_neu_kodiert_gebaut(hass, integration, nas, quellen, mit_box):
+    """Eine vor B-212 nur geschnittene Kopie (``kbit`` null) erkennt der Bestandslauf als veraltet und baut sie neu (128 kbit/s)."""
+    d = integration.boxkopie
+    echt = d.faehig
+    d.faehig = Faehigkeiten(echt.programm, echt.ffprobe, kodieren=False, segment=True, silencedetect=True)
+    pfad = lege_serie(nas, "Alt212", "s212", {"c.mp3": quellen["copy"]})
+    await richte_ein(integration, "s212", {"c.mp3": 600})
+    await baue_alles(hass, integration)
+    assert stuecke_von(pfad, "c.mp3")["kbit"] is None
+    d.faehig = echt  # HA kann jetzt kodieren
+    await baue_alles(hass, integration)
+    await warte_auf(hass, lambda: (m := integration.medieninfo.boxkopie("s212", "c.mp3")) is not None and m["zustand"] == "fertig" and stuecke_von(pfad, "c.mp3")["kbit"] == 128, 200)
+    assert box_pruefer()(stuecke_von(pfad, "c.mp3")) == []

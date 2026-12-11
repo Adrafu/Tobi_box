@@ -189,11 +189,21 @@ def test_ein_einzelnes_kapitel_zaehlt_nicht_als_kapitel():
 
 
 def test_bitrate_regeln():
-    assert bp.kbit_fuer(2, 256_000, True, 160, 128, 64) == 128  # neu kodieren
-    assert bp.kbit_fuer(1, 256_000, True, 160, 128, 64) == 64  # Mono
-    assert bp.kbit_fuer(2, 128_000, True, 160, 128, 64) is None  # Original höchstens 160 kbit/s: nur schneiden
-    assert bp.kbit_fuer(2, None, True, 160, 128, 64) == 128
-    assert bp.kbit_fuer(2, 256_000, False, 160, 128, 64) is None  # ohne libmp3lame nur schneiden
+    assert bp.kbit_fuer(2, True, 128, 64) == 128  # immer neu kodieren (B-212), auch bei niedriger Bitrate des Originals
+    assert bp.kbit_fuer(1, True, 128, 64) == 64  # Mono
+    assert bp.kbit_fuer(2, False, 128, 64) is None  # ohne libmp3lame nur schneiden
+
+
+def test_b212_alter_schnitt_erkennen():
+    def doc(kbit, art="einzeldatei", kb=(128,)):
+        return {"kbit": kbit, "kopie_art": art, "stuecke": [{"bytes": int(k * 125 * 100), "dauer_s": 100.0} for k in kb]}
+
+    assert bp.ist_alter_schnitt(doc(None), True, 128, 64)  # nur geschnitten: neu bauen
+    assert not bp.ist_alter_schnitt(doc(128), True, 128, 64)
+    assert not bp.ist_alter_schnitt(doc(None), False, 128, 64)  # HA kann nicht kodieren: bleibt
+    assert bp.ist_alter_schnitt(doc(None, "tracks", (160, 160)), True, 128, 64)
+    assert not bp.ist_alter_schnitt(doc(None, "tracks", (128, 64, 128)), True, 128, 64)  # gemischt Mono/Stereo neu kodiert
+    assert bp.ist_alter_schnitt(doc(None, "tracks", ()), True, 128, 64)
 
 
 def test_ffmpeg_befehl_kodieren():
