@@ -33,7 +33,7 @@ Rev. 3.24 · 11.12.2026 · Pi 3 Model A+ · eigene Box-Software auf MPD · zwei 
 - **Nachtrag zu Rev. 3.15 (09.11., Befund AP 3.1; keine neue Revisionsnummer):** Test-Pin von Home Assistant. Die HA-Tests laufen vorerst gegen **2026.10.4**, weil `pytest-homeassistant-custom-component` für 2026.11 noch nicht erschienen ist. Die Integration ist statisch gegen 2026.11.0 geprüft. Die Pins (`homeassistant/requirements-test.txt`, CI) werden nachgezogen, sobald das Plugin da ist.
 
 ---
-- **3.24 (11.12., Stand nachgezogen):** Ring am Pi auf SPI0 (GPIO 10 und 11) über den Pegelwandler SN74AHCT125N, Treiber gebaut (0131df6), an Box 1 bestätigt (B-063). RC522 aus dem Pinplan gestrichen. Entfallen laut R9/R10 und B-039: Pololu #5398, Pogo-Pins, Magnete 8×3, Reeds, Load-Switches (durchgestrichen). **Offen:** Laufzeit (1.5) und Preise (1.1 bis 1.3) sind nicht neu gerechnet.
+- **3.24 (11.12., Stand nachgezogen):** Ring am Pi auf SPI0 (GPIO 10 und 11) über den Pegelwandler SN74AHCT125N, Treiber gebaut (0131df6), an Box 1 bestätigt (B-063). RC522 aus dem Pinplan gestrichen. Entfallen laut R9/R10 und B-039: Pololu #5398, Pogo-Pins, Magnete 8×3, Reeds, Load-Switches (durchgestrichen). Laufzeit (1.5) und Preise (1.1 bis 1.3) sind seit 11.12. neu gerechnet (B-071); die Messung 3.1.3 bleibt offen (B-107).
 
 # Teil 0 — Review
 
@@ -291,66 +291,67 @@ ohne Weboberfläche und ohne Codes. Die Kinder müssen nie warten.
 
 # Teil 1 — Stückliste
 
-Preise sind Richtwerte (AT/DE) und vor dem Bestellen zu prüfen.
+Preise sind Richtwerte (AT/DE) und vor dem Bestellen zu prüfen. **Stand 11.12. (B-071):** Bestellte Teile tragen den bezahlten Preis aus `bestellliste-charge1.md` (brutto; Mouser netto plus 20 % MwSt.). Alle anderen Werte sind alte Richtwerte (Richtwert) oder „offen“. Gestrichene Teile (B-039, Rev. 3.24) sind nicht mehr gerechnet.
 
 ## 1.1 Pro Box
 
-| Gruppe | Bauteil | Stk | ca. € |
+| Gruppe | Bauteil | Stk | € (Stand 11.12.) |
 |---|---|---|---|
-| Rechner | Raspberry Pi 3 Model A+ (Header vorbestückt) | 1 | 31 |
-| Rechner | Kühlkörper, selbstklebend | 1 | 2 |
-| Speicher | microSD 64 GB, A1 High Endurance | 1 | 12 |
-| Audio | MAX98357A I²S-Verstärker, 3 W mono | 1 | 6 |
-| Audio | Visaton FRS 8, 4 Ω, 80 mm Breitbänder | 1 | 12 |
-| Audio | Akustikgewebe | — | 4 |
-| Audio | Dichtband + Dichtmasse Audiokammer | — | 3 |
-| NFC | USB-Kabel ESP32-S3 → Pi (Leser PN5180 + ESP32-S3 siehe 1.2) | 1 | 3 |
-| Strom | PiSugar 3 Plus, 5000 mAh | 1 | 50 |
-| ~~Strom~~ | ~~Pololu Power-ORing Ideal-Dioden-Paar #5398~~ entfällt (3.24, R10) | ~~1~~ | ~~7~~ |
-| Strom | Pufferelko 1000 µF am Verstärker | 1 | 1 |
-| Strom | USB-C-Breakout-Buchse mit 5,1 kΩ an CC + USB-C-Pigtail | 1 Satz | 4 |
-| Bedienung | Arcade-Button 24 mm (Haupt, Vor, Zurück) | 3 | 8 |
-| Bedienung | Rotary Encoder KY-040 + Alu-Knopf | 1 | 5 |
-| Anzeige | SparkFun LuMini LED-Ring 2″, 40× APA102-2020 | 1 | 17 |
-| Anzeige | Rückstellbare Sicherung (PTC) 1,1 A für den Ring | 1 | 1 |
-| Anzeige | Pegelwandler SN74AHCT125N (Ring, SPI0 MOSI und SCLK) | 1 | 1 |
-| Kopfhörer | PCM5102A-DAC + 3,5-mm-Buchse mit Schaltkontakt + Widerstände | 1 Satz | 7 |
-| ~~Laden~~ | ~~Pogo-Pins 2-polig, gefedert~~ entfällt (3.24, R10, B-039) | ~~1 Satz~~ | ~~5~~ |
-| ~~Laden~~ | ~~Neodym-Magnete 8×3 mm (Zentrierung)~~ entfällt (3.24, B-039) | ~~4~~ | ~~4~~ |
-| Gehäuse | PETG-Filament (anteilig) | — | 10 |
-| Gehäuse | TPU-Ecken + USB-C-Lasche (Druck) | — | 3 |
-| Gehäuse | M2.5 Gewindeeinsätze + Torx-Schrauben | — | 8 |
-| Verkabelung | JST-Kabel, Litze, Schrumpfschlauch | — | 10 |
+| Rechner | Raspberry Pi 3 Model A+ (Header vorbestückt) | 1 | 31 (Richtwert; Pi von LToys geliefert, Preis im Repo offen) |
+| Rechner | Kühlkörper, selbstklebend | 1 | 1,16 (bestellt, Reichelt 2,32 für 2) |
+| Speicher | microSD 64 GB, A1 High Endurance | 1 | 12 (Richtwert; bei Tobias vorhanden) |
+| Audio | MAX98357A I²S-Verstärker, 3 W mono | 1 | 6,34 (bestellt, Mouser 5,28 netto + MwSt.) |
+| Audio | Visaton FRS 8, 4 Ω, 80 mm Breitbänder | 1 | 13,73 (bestellt, Reichelt 27,45 für 2) |
+| Audio | Akustikgewebe | — | 4 (Richtwert) |
+| Audio | Dichtband + Dichtmasse Audiokammer | — | 3 (Richtwert) |
+| NFC | USB-Kabel ESP32-S3 → Pi | 1 | 3 (Richtwert; ein vorhandenes Datenkabel reicht laut Bestellliste) |
+| Strom | PiSugar 3 Plus, 5000 mAh | 1 | 51 (bestellt, Tinytronics 102 für 2; Versand 11,50 € für beide nicht eingerechnet) |
+| Strom | Pufferelko 1000 µF am Verstärker | 1 | 0,58 (bestellt, Reichelt 1,15 für 2) |
+| Strom | USB-C-Breakout-Buchse mit 5,1 kΩ an CC + USB-C-Pigtail | 1 Satz | 4 (Richtwert; noch nicht bestellt, „nach Breadboard“) |
+| Bedienung | Arcade-Taster 27,1 mm (Haupt, Vor, Zurück) | 3 | 5,65 (bestellt: weiß, gelb, grün je 3,73 bzw. 3,83 für 2). Plan nennt 24 mm, bestellt sind 27,1 mm: im CAD prüfen |
+| Bedienung | Rotary Encoder KY-040 + Alu-Knopf | 1 | 2,17 (Encoder bestellt; Alu-Knopf offen) |
+| Anzeige | SparkFun LuMini LED-Ring 2″, 40× APA102-2020 | 1 | 21,58 (bestellt, Mouser 17,98 netto + MwSt.; 1 von 3 geliefert) |
+| Anzeige | Rückstellbare Sicherung (PTC) 1,1 A für den Ring | 1 | 0,90 (bestellt, Reichelt 1,79 für 2) |
+| Anzeige | Pegelwandler SN74AHCT125N (Ring, SPI0 MOSI und SCLK) | 1 | 1,04 (bestellt, Mouser 0,87 netto + MwSt.) |
+| Kopfhörer | PCM5102A-DAC + 3,5-mm-Buchse mit Schaltkontakt + Widerstände | 1 Satz | 7 (Richtwert; nicht bestellt, Charge 2, DAC bisher nicht lieferbar gefunden) |
+| Gehäuse | PETG-Filament (anteilig) | — | 10 (Richtwert) |
+| Gehäuse | TPU-Ecken + USB-C-Lasche (Druck) | — | 3 (Richtwert) |
+| Gehäuse | M2.5 Gewindeeinsätze + Torx-Schrauben | — | 8 (Richtwert) |
+| Verkabelung | JST-Kabel, Litze, Schrumpfschlauch | — | 10 (Richtwert) |
 
-**Summe pro Box: ~214 €** (vor 3.24; nicht neu gerechnet, **offen**)
+~~Pololu Power-ORing Ideal-Dioden-Paar #5398~~ (7 €), ~~Pogo-Pins~~ (5 €), ~~Neodym-Magnete 8×3 mm~~ (4 €) sind gestrichen (3.24, B-039) und nicht mehr in der Summe.
+
+**Summe pro Box: 199 €.** Davon 104 € bestellt (Charge 1: Kühlkörper, Verstärker, Lautsprecher, PiSugar, Elko, Taster, Encoder, Ring, PTC, Pegelwandler), 95 € Richtwert oder offen. Die alte Summe 214 € enthielt die gestrichenen Teile (16 €).
 
 ## 1.2 Gemeinsam / einmalig
 
-| Posten | ca. € |
+| Posten | € (Stand 11.12.) |
 |---|---|
-| NTAG215 Karten, 50 Stk. | 20 |
-| Dual-Ladestation (Netzteil 5 V/4 A, Buchse, Druckteil) — **3.18: wird zwei Einzelsockel, neu gerechnet nach Rev. 2 des Designs** | 22 |
-| ~~Load-Switch + Reed-Kontakt je Ladeplatz~~ entfällt (3.24, R9/R10) | ~~8~~ |
-| NFC-Leser beide Boxen: 2× PN5180 + 2× ESP32-S3 SuperMini (bestellt 12.10.) | 26 |
-| Reserveteile (Pi 3A+, SD, PN5180, ESP32-S3, MAX98357A) | 55 |
-| Verbrauchsmaterial (Lötzinn, Flussmittel, Kleber) | 15 |
+| NTAG215 Karten, 50 Stk. | 20 (Richtwert alt; Charge 1 kostet 10 Stk. 4,99 €, 50 Stk. wären etwa 25 €, nicht bestellt) |
+| Ladestation: zwei Einzelsockel, je ein USB-C-Netzteil 5 V/3 A (3.18) | offen (alter Richtwert 22 für die Dual-Ladestation, nicht neu gerechnet) |
+| NFC-Leser beide Boxen: 2× PN5180 + 2× ESP32-S3 SuperMini (bestellt 12.10.) | 26 (Richtwert alt; bezahlter Betrag im Repo nicht belegt) |
+| Reserveteile (Pi 3A+, SD, PN5180, ESP32-S3, MAX98357A) | 55 (Richtwert alt; Charge 1 enthält schon Reserve-Verstärker und -Pegelwandler) |
+| Verbrauchsmaterial (Lötzinn, Flussmittel, Kleber) | 15 (Richtwert) |
+
+~~Load-Switch + Reed-Kontakt je Ladeplatz~~ (8 €) entfällt (3.24, R9/R10).
+
+**Summe 1.2: 138 €** mit den alten Richtwerten; die Ladestation ist offen. Probelauf- und Breadboard-Teile der Charge 1 (Breadboard, Pi-Netzteil, Testkarten) stehen hier nicht; die ganze Charge 1 liegt laut `bestellliste-charge1.md` bei ca. 300 €.
 
 ## 1.3 Gesamt
 
-| Posten | ca. € |
+| Posten | € (Stand 11.12.) |
 |---|---|
-| 2× Box | 428 |
-| Gemeinsam | 146 |
-| **Gesamtprojekt** | **~575** |
+| 2× Box (2 × 199) | 398 |
+| Gemeinsam (1.2, Ladestation offen) | 138 |
+| **Gesamtprojekt (Richtwert)** | **536** |
 
-Preis **offen**: Die ~575 € stammen von vor 3.24 und sind nicht neu gerechnet. Die NFC-Leser (PN5180 + ESP32-S3) sind für beide Boxen
-schon da und ersetzen den RC522, je Box kommt nur ein USB-Kabel dazu.
+Preis-Stand 11.12.: **536 € mit alten Richtwerten**, ohne die offene Ladestation. Bereits bestellt oder bezahlt sind die Box-Teile mit je 104 € (für beide Boxen ca. 208 €) und der Leser (26 €, Betrag offen). Nicht in der Summe: die Conrad-Bestellung über 2× Pi 3 Model B+ bzw. 3 A+ (2 × 31,99 €, Lieferung April 2027; laut Bestellliste ist die Stornierung noch offen), der Versand Tinytronics (11,50 €) und Versand und Zoll der Mouser-Bestellung (DDP, verzollt, schon im Preis). Die Pi-3-A+-Preise von LToys stehen nicht im Repo.
 
 ## 1.4 Begründungen
 
 **PiSugar 3 Plus statt PiSugar 3.** Die Zero-Variante hat 1200 mAh: ~4,4 Wh,
 nach Wandlerverlusten ~3,8 Wh. Bei ~1,2 W im Betrieb sind das ~3 h. Der 3 Plus
-mit 5000 mAh liefert ~15 Wh nutzbar, also 10 h und mehr. Seit 3.2 sitzt er mit
+mit 5000 mAh liefert ~15 Wh nutzbar (ohne Ladeschutz), mit 80-%-Ladeschutz ~12 Wh; die Laufzeiten stehen in 1.5. Seit 3.2 sitzt er mit
 allen vier Löchern auf dem Pi 3A+.
 
 **Pi 3 Model A+ statt Pi Zero 2 W.** Die Zero 2 W ist wegen eines Engpasses bei
@@ -389,17 +390,28 @@ wird am Breadboard geprüft (3.2.6).
 
 ## 1.5 Laufzeit
 
-| Zustand | Leistung | Laufzeit (5000 mAh) |
-|---|---|---|
-| Wiedergabe, mittlere Lautstärke | ~1,6–1,9 W | ~8–9 h |
-| Leerlauf mit WLAN | ~1,1–1,3 W | ~11–13 h |
-| Aus (PiSugar-Ruhestrom) | gering | Wochen |
+**Stand 11.12. (B-071): rechnerisch neu gerechnet, nicht gemessen.** Die Messung 3.1.3 (Strom und Laufzeit am Pi) fehlt weiter: kein USB-Messgerät (B-024, B-107).
 
-Auto-Shutdown nach ~20 min Inaktivität bleibt Pflicht — eine über Nacht
-laufende Box ist morgens leer. Werte gelten für den Pi 3A+ und sind Schätzungen,
-3.1.3 misst sie. **Offen:** Die Laufzeit ist seit 3.24 nicht neu gerechnet.
-3.1.3 misst sie. Den Prozessor herunterzutakten bringt etwas zurück. Mit dem
-PN5180-Weg kommen ~0,1–0,2 W dazu, also 30–60 min weniger.
+**Annahmen:**
+- Akku: PiSugar 3 Plus, 5000 mAh bei 3,7 V = **18,5 Wh** nominal.
+- Nutzbar bis zur Abschaltung des Pi bei 5 % Akkustand (Review H1): 95 % der Kapazität; Wandlerverluste 15 % (Faktor 0,85, wie in 1.4). Ohne Ladeschutz: 18,5 × 0,95 × 0,85 = **ca. 15 Wh** (wie bisher).
+- **Mit Ladeschutz** (PiSugar lädt nur bis etwa 80 %, Design `akku-ladeschutz.md`, M2 laut Design bestanden 02.12.): 18,5 × (0,80 − 0,05) × 0,85 = **ca. 11,8 Wh**. Der Ladeschutz kostet also etwa ein Fünftel der Laufzeit.
+- Leistung (Plan-Werte, Annahme): Wiedergabe 1,6 bis 1,9 W und Leerlauf mit WLAN 1,1 bis 1,3 W, Leser und Verstärker in den Plan-Werten enthalten (wie in der Review-Rechnung H4 gelesen).
+- LED-Ring beim Hören (Review H4, Rechnung, **nicht gemessen**): 40 LEDs bei 12 bis 25 % Helligkeit, 0,6 bis 1,1 W zusätzlich. Wiedergabe mit Ring also 2,2 bis 3,0 W. Die Entscheidung zum Ring beim Hören ist offen (H4).
+- Formel: Laufzeit = nutzbare Energie ÷ Leistung.
+
+| Zustand | Leistung | ohne Ladeschutz (15 Wh) | mit Ladeschutz 80 % (11,8 Wh) |
+|---|---|---|---|
+| Wiedergabe, Plan-Wert (ohne Ring) | 1,6–1,9 W | 8–9 h | 6–7 h |
+| Wiedergabe mit LED-Ring beim Hören | 2,2–3,0 W | 5–7 h | 4–5 h |
+| Leerlauf mit WLAN | 1,1–1,3 W | 11–14 h | 9–11 h |
+| Aus (PiSugar-Ruhestrom, Wächter) | 1–1,8 mA | Monate (Rechnung) | Monate (Rechnung) |
+
+**Ergebnis:** Mit 80-%-Ladeschutz und ohne Ring beim Hören kommt die Box rechnerisch auf 6 bis 7 h Wiedergabe, mit Ring auf 4 bis 5 h. Ohne Ladeschutz sind es 8 bis 9 h (ohne Ring), das 8-h-Ziel (8.2.1) ist dann knapp erreichbar, mit Ring nicht.
+
+**Hauptannahmen (unsicher):** Akku 18,5 Wh nominal, 85 % Wirkungsgrad, Abschaltung bei 5 %, Ladeschutz bei 80 %, Plan-Leistungswerte, Ring-Leistung ungemessen. Heruntertakten bringt etwas, ist aber nicht gerechnet. Liegt der Leser nicht in den Plan-Werten, kommen 0,1 bis 0,35 W dazu (bis etwa 1 h weniger).
+
+Auto-Shutdown nach ~20 min Inaktivität bleibt Pflicht (eine über Nacht laufende Box ist morgens leer). Die Werte gelten für den Pi 3A+ und sind Schätzungen; 3.1.3 misst sie (B-107).
 
 ---
 
@@ -697,8 +709,8 @@ Stand 3.8: Aufteilung neu. V3 entfällt, die Firmware macht den Leser, Home Assi
    (Rev. 3.23): Deckel höchstens 3 mm über der Antenne. Offen bleiben der
    Deckel-Magnet (Nachtest am Breadboard) und der Strom (Test 7, kein
    Messgerät; Laufzeit am Breadboard). Läuft parallel zu 3.1.1 und 3.1.3.
-2. **3.1.3 Laufzeit** — mit dem Pi 3A+ wird das 8-h-Ziel knapp. Reicht es nicht:
-   heruntertakten, sonst für Box 2 auf die Zero 2 W warten.
+2. **3.1.3 Laufzeit** — rechnerisch (1.5) nur 6 bis 7 h mit 80-%-Ladeschutz, 4 bis 5 h mit Ring beim Hören; das 8-h-Ziel braucht die Messung. Reicht es nicht:
+   heruntertakten, Ladeschutz oder Ring prüfen, sonst für Box 2 auf die Zero 2 W warten.
 3. **3.1.2 Leser-Reichweite** — bestimmt die Wandstärke im Kartenfeld.
 4. **3.1.4 Pinbelegung** — vor dem Löten kollisionsfrei festlegen.
 5. **2.3 / 5.4 Resume-Datenmodell** — das größte eigene Software-Stück. Seit 3.8 Kern des eigenen Dienstes, nicht eines V3-Plugins. **NEU 3.8**
