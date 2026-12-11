@@ -60,7 +60,7 @@ HA fragt die Marken `box-v*` über die öffentliche GitHub-Schnittstelle ab (ohn
 | `laeuft` | `update.sh` | alter Stand läuft; kein neuer Sync | `update.sh` legt um → `testing`; Vorwärts-Frist um oder Fehler → `failed` (nichts umgelegt) |
 | `testing` | `update.sh` | neuer Stand läuft; kein Sync, keine Wiedergabe | Wächter: bestanden und nachgeprüft → `ok`; Prüf-Frist um, Prüfung durchgefallen oder dritter Start ohne `READY` → `zurueck` |
 | `zurueck` | Wächter oder Frühschritt | Verweis auf `vorher`, Dienst neu | → `failed` |
-| `failed` | `update.sh` oder Wächter | alter Stand läuft, Grund steht fest | Knopf (andere Version) |
+| `failed` | `update.sh` oder Wächter | alter Stand läuft, Grund steht fest | Knopf (andere Version; nach `failed` vor dem Umlegen auch dieselbe, 11.12., B-208) |
 
 Alle Übergänge unter `flock` auf `/var/lib/tobibox-update/sperre`. Jedes Schreiben von `update.json`: neue Datei, `fsync`, umbenennen, `fsync` des Ordners.
 
@@ -173,7 +173,7 @@ Umstieg; Update auf `box-v0.2.1`, während die Box spielt; Marke mit Importfehle
 | U-14, V-19 | Werkzeuge in `bin/` nur per Hand; Prüfung `--trocken`, in der CI hart |
 | U-15 | Eigene Prüfung, harte und weiche Punkte |
 | U-16, V-22 | Sperren je Zustand; Tobie startet nach `ok` |
-| U-18, V-17, V-18 | Marken geschützt, Commit geprüft, kein Downgrade, fehlgeschlagene Version gemerkt |
+| U-18, V-17, V-18 | Marken geschützt, Commit geprüft, kein Downgrade, fehlgeschlagene Version gemerkt (seit 11.12. nur nach einem Rückfall; Netz- oder Platzfehler vor dem Umlegen sperren nicht, B-208, CU2-3, CU3-3) |
 | U-20, V-21 | Texttabelle (6) |
 | U-21, V-20 | Abnahme erweitert (10); Zähler nur für Starts ohne `READY` |
 | V-1 | venv am Endpfad, Marke `UNFERTIG` |

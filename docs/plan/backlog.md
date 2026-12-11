@@ -25,8 +25,6 @@ kanban-plugin: basic
 
 - [ ] **B-207** Update in HA: „Aktualisiert auf X“ dauerhaft zeigen? Braucht ein neues Feld `aktualisiert_auf` im Vertrag (heute nur, solange die Seite offen war) #ha #update · S · Bericht U3
 
-- [ ] **B-208** Update: Netzfehler oder zu wenig Platz (vor dem Umlegen) sollen eine Version **nicht** dauerhaft als „fehlgeschlagen“ sperren; heute bleibt sie bis zur nächsten Marke gesperrt. Vorschlag: sperren nur nach echtem Rückfall. Braucht kleine Vertragsänderung `data-model.md` 7, Box und HA (CU2-3, CU3-3) #update · S · `docs/egm/update/review_code_u2.md`
-
 ## Tobias: bestellen
 
 - [ ] **B-020** Conrad-Bestellung 2× Pi 3 A+ (Lieferung April 2027) stornieren; die Pi 3 A+ sind von einem anderen Händler da #bestellung · S · `bestellliste-charge1.md`
@@ -82,6 +80,7 @@ kanban-plugin: basic
 
 ## Bereit (Claude kann bauen oder aufräumen)
 
+- [ ] **B-208** Nur Rückfall sperrt eine Version (Tobias 11.12.; Vertrag geändert): bauen in Box (`update.sh`, Wächter, Dienst) und HA (`update.py`), mit Tests; nach dem U1-Review und den CU3-Fixes #update · S · `docs/data-model.md` 7
 - [ ] **B-066** S3-B12: Seite Technik zeigt „Sync läuft, N %“ statt „Sync: ok“ (auch für unterwegs am iPhone) #ha · S · `docs/egm/schneller-start/abnahme_s3.md`
 - [ ] **B-067** HA zeigt „online“, obwohl die Box nicht erreichbar ist – Ursache suchen #ha · S · Chat 10.12.
 - [ ] **B-068** Größe der Folge (MB) in HA zeigen #ha · S · Chat 07.12.

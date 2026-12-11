@@ -7,6 +7,7 @@
     `guard.py`, seit 16.11. der Beobachter `gehoert`) und die HA-Integration (`media.py`, `store.py`, `mqtt.py`, seit 16.11. der Speicher für „Gehört“, seit 18.11. der Speicher der Online-Suche).
 *   Ein AP, das ein Schema einführt oder ändert, ergänzt dieses Dokument
     (siehe Umsetzungsplan).
+*   **Änderung 11.12. (Box-Update, B-208; von Tobias freigegeben am 11.12.: „Ja, nur Rückfall sperrt“):** In `update.json` (Abschnitt 7) kommt eine Version nur nach einem Rückfall in `fehlgeschlagen`; scheitert ein Update vor dem Umlegen (Netz, Platz, Bau), darf dieselbe Version wieder versucht werden. Gilt gleich für Box (`update.sh`, Wächter, Dienst) und HA.
 *   **Änderung 10.12. (Box-Update aus HA, Paket U0; Grundlage `docs/designs/box-update.md` Rev. 3, Abschnitte 2, 4, 5, 8; von Tobias freigegeben am 10.12.: „Ja, Verträge und Bau“):**
     **Ersetzt** sind Abschnitt 6 (`manifest.json` des signierten Pakets, entfällt) und Abschnitt 7 (`update.json` neu: Zustände `laeuft`, `testing`, `zurueck`, `failed`, `ok`; Ort `/var/lib/tobibox-update/`, root-eigen) sowie die Regeln in 1.5 und 1.6 zum Rückfall (**kein Zurückspielen von Zustandsdateien mehr**; es gilt „rückwärts lesbar für einen Stand“). **Neu:** `anfrage.json` und `pruefung.json` (Abschnitt 7), `VERSION` und `SYSTEM_REV` (Abschnitt 6). Alle Verweise in diesem Dokument auf „die Rückfall-Sicherung des Updates (Abschnitt 7)“ sind damit gegenstandslos: Es gibt keine Sicherung, der Rückfall legt nur den Verweis `current` zurück. Dateien im Zustandsverzeichnis `/var/lib/tobibox` ändern sich nicht.
 *   **Änderung 09.12. (Start mit Polster, Rev. 2, Abschnitt 8; von Tobias freigegeben am 09.12.; alles additiv, `schema_version` bleibt):** Grundlage `docs/designs/start-polster.md` (Rev. 2, Abschnitte 6.2 bis 6.4 und 8).
@@ -1031,7 +1032,7 @@ Ort `/var/lib/tobibox-update/update.json` (Ordner `root:root 0755`: nur root sch
 | `laeuft` | `update.sh` | alter Stand läuft; kein neuer Sync | `update.sh` legt um → `testing`; Vorwärts-Frist (9 min) um oder Fehler → `failed` (nichts umgelegt) |
 | `testing` | `update.sh` | neuer Stand läuft; kein Sync, keine Wiedergabe | Wächter: bestanden und nachgeprüft → `ok`; Prüf-Frist (6 min ab Umlegen) um, Prüfung durchgefallen oder dritter Start ohne `READY` → `zurueck` |
 | `zurueck` | Wächter oder Frühschritt | Verweis auf `vorher`, Dienst neu | → `failed` |
-| `failed` | `update.sh` oder Wächter | alter Stand läuft, Grund steht fest | Knopf (andere Version) |
+| `failed` | `update.sh` oder Wächter | alter Stand läuft, Grund steht fest | Knopf (andere Version; nach `failed` vor dem Umlegen auch dieselbe, 11.12.) |
 
 | Feld | Typ | Pflicht | Bedeutung |
 |---|---|---|---|
@@ -1052,7 +1053,7 @@ Ort `/var/lib/tobibox-update/update.json` (Ordner `root:root 0755`: nur root sch
 | `grund` | string oder `null` | ja | bei `failed` kurzer deutscher Klartext für HA (Beispiele: „Kein Netz zu PyPI.“, „Zu wenig Platz.“, „Dieser Stand braucht einmal Handarbeit am Pi.“, „Die Prüfung ist durchgefallen: <Punkt>.“, „Die Prüfung kam nicht rechtzeitig.“, „Der neue Stand startete nicht.“); sonst `null` |
 | `grund_code` | string oder `null` | ja | maschinenlesbar zum Grund: `kein_netz_pypi`, `kein_platz`, `system_rev`, `commit_abweichend`, `bau_fehlgeschlagen`, `frist_vorwaerts`, `pruefung_durchgefallen`, `frist_pruefung`, `start_ohne_ready`, `nachpruefung`; sonst `null` |
 | `ergebnis_id` | string (UUID) oder `null` | ja | neu bei jedem Eintritt in `failed`; der Dienst meldet damit jedes Ergebnis einmal an HA (`core-interface.md`, Abschnitt 9, Punkt 17); sonst `null` |
-| `fehlgeschlagen` | Liste von string `X.Y.Z` | ja | Versionen, die schon einmal `failed` endeten (höchstens 20, älteste zuerst verworfen); die Box lehnt sie ab (`mqtt-v1.md`, 3.4) |
+| `fehlgeschlagen` | Liste von string `X.Y.Z` | ja | Versionen, deren Update mit einem **Rückfall** endete (`failed` mit `rueckfall` = `true`; ein `failed` vor dem Umlegen, z. B. kein Netz oder kein Platz, trägt nichts ein (11.12., B-208, Tobias: „Ja, nur Rückfall sperrt“)) (höchstens 20, älteste zuerst verworfen); die Box lehnt sie ab (`mqtt-v1.md`, 3.4) |
 
 Beispiel (Stand 0.2.1 ist umgelegt, die Prüfung steht aus):
 
