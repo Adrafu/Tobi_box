@@ -883,3 +883,26 @@ test('dateinamenText(): die ersten zehn Namen, „und N weitere“ aus der Liste
   const viele = Array.from({ length: 50 }, (_, i) => `${i + 1}.mp3`);
   assert.equal(panel.dateinamenText({ dateinamen: viele, dateien_weitere: 7 }), `${viele.slice(0, 10).join(', ')} und 47 weitere`);
 });
+
+/* B-066: Sync-Zeile der Box-Karte */
+test('syncText: läuft mit und ohne prozent, sonst letztes Ergebnis', () => {
+  const { syncText } = panel;
+  assert.equal(syncText({ zustand: 'laeuft', prozent: 44, ergebnis: 'ok' }), 'Sync läuft, 44 %');
+  assert.equal(syncText({ zustand: 'laeuft', prozent: 0 }), 'Sync läuft, 0 %');
+  assert.equal(syncText({ zustand: 'laeuft', prozent: null, ergebnis: 'ok' }), 'Sync läuft');
+  assert.equal(syncText({ zustand: 'laeuft' }), 'Sync läuft');
+  assert.equal(syncText({ zustand: 'laeuft', prozent: 101 }), 'Sync läuft');
+  assert.equal(syncText({ zustand: 'idle', ergebnis: 'ok' }), 'Sync: ok');
+  assert.equal(syncText({ zustand: 'idle', ergebnis: 'abgebrochen', grund: 'netz' }), 'Sync: abgebrochen (netz)');
+  assert.equal(syncText(null), '');
+});
+
+test('Darstellung: Box-Karte zeigt „Sync läuft, N %“ statt „Sync: ok“', MIT_DOM, async () => {
+  const { el, mock, flush } = await seite();
+  el.store.zeige('boxen'); await flush();
+  mock.emit('boxen', 'geaendert', { box: 'kueche', anzeigename: 'Küche', online: true, status: { speicher_frei_mb: 77, sync: { zustand: 'laeuft', ergebnis: 'ok', prozent: 44 } }, status_empfangen_am: 't', konfig_stand: 'aktuell', lernmodus: null });
+  await flush();
+  const t = el.shadowRoot.textContent;
+  assert.match(t, /Sync läuft, 44 %/);
+  assert.doesNotMatch(t, /Sync: ok/);
+});

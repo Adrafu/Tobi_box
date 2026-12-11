@@ -15,7 +15,7 @@ import { createMockHass, FAEHIGKEITEN } from './mock-hass.mjs';
 const HIER = fileURLToPath(new URL('.', import.meta.url));
 const FRONTEND = join(HIER, '../../custom_components/tobibox/frontend');
 const app = await import('../../custom_components/tobibox/frontend/tobibox-app.js');
-const { layoutFuerBreite, begruessung, parseRoute, kontrast, luminanz, berechneTokens, waehleTextfarbe, parseFarbe, AppStore } = app;
+const { pfadZuHash, layoutFuerBreite, begruessung, parseRoute, kontrast, luminanz, berechneTokens, waehleTextfarbe, parseFarbe, AppStore } = app;
 const texte = await import('../../custom_components/tobibox/frontend/texte.js');
 const { TOBIE, LEER, fuellen } = texte;
 
@@ -865,4 +865,18 @@ test('B1: Seitenwechsel auch ohne hashchange (HA: pushState und location-changed
   // nach dem Entfernen reagiert die App nicht mehr
   window.history.pushState(null, '', '/tobibox#start');
   window.dispatchEvent(new window.CustomEvent('location-changed'));
+});
+
+test('B-079: pfadZuHash macht aus Direktlinks unter /tobibox eine bekannte Hash-Route', () => {
+  assert.equal(pfadZuHash('/tobibox/serie/abc123'), '#serie-abc123');
+  assert.equal(pfadZuHash('/tobibox/tobie/xyz'), '#tobie-xyz');
+  assert.equal(pfadZuHash('/tobibox/technik/boxen'), '#technik-boxen');
+  assert.equal(pfadZuHash('/tobibox/bibliothek'), '#bibliothek');
+  assert.equal(pfadZuHash('/tobibox/serie/a%20b'), '#serie-a b');
+  assert.equal(pfadZuHash('/tobibox'), null);
+  assert.equal(pfadZuHash('/tobibox/'), null);
+  assert.equal(pfadZuHash('/tobibox/gibt/es/nicht'), null);
+  assert.equal(pfadZuHash('/anderes/serie/abc'), null);
+  assert.equal(pfadZuHash('/tobibox/serie/%E0%A4%A'), null, 'kaputte Kodierung');
+  assert.equal(pfadZuHash(null), null);
 });

@@ -197,6 +197,18 @@ export function parseRoute(hash, { faehigkeiten = null } = {}) {
   return r({ name: 'start', tab: 'start' });
 }
 
+/* B-079: Ein Direktlink wie `/tobibox/serie/<id>` lädt die Seite mit dem Pfad `/serie/<id>` hinter dem Panel (HA reicht jeden Pfad unter `/tobibox` an das Panel).
+ * Die Seite arbeitet mit dem Hash; darum wird der Pfad zu `#serie-<id>` (`/tobibox/technik/boxen` zu `#technik-boxen`). Nur, wenn die Route bekannt ist, sonst `null`. */
+export function pfadZuHash(pfad, { basis = 'tobibox' } = {}) {
+  const teile = String(pfad || '').split('/').filter(Boolean);
+  if (teile[0] !== basis || teile.length < 2) return null;
+  let rest;
+  try { rest = teile.slice(1).map(decodeURIComponent); } catch { return null; }
+  const hash = `#${rest.join('-')}`;
+  const r = parseRoute(hash);
+  return r.name === 'start' && !(rest.length === 1 && rest[0] === 'start') ? null : hash;
+}
+
 /* ------------------------------------------------------------------ Daten: hello, Abo, Listen (ohne DOM) */
 
 const GRENZE_LAEDT_MS = 10000;
@@ -1034,6 +1046,12 @@ if (lit) {
 
     _leseHash() {
       let h = window.location.hash || '';
+      if (!h) { // B-079: Direktlink `/tobibox/serie/<id>` → `/tobibox#serie-<id>`
+        const ziel = pfadZuHash(window.location.pathname);
+        if (ziel) {
+          try { window.history.replaceState(window.history.state, '', `/tobibox${window.location.search}${ziel}`); h = ziel; } catch { /* Adresse bleibt, Startseite */ }
+        }
+      }
       const r = parseRoute(h, { faehigkeiten: this.store.s.phase === 'bereit' ? this._faehigkeiten : null });
       if (r.umleitung) {
         const ziel = `#${r.umleitung}`;

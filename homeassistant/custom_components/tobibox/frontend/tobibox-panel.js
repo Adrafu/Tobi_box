@@ -175,6 +175,16 @@ const HINWEIS_TEXTE = {
   verschieben_fehlgeschlagen: 'Verschieben fehlgeschlagen', doppelt: 'Schon vorhanden (verworfen)',
   vorgabe_serie_fehlt: 'Gewählte Serie fehlt',
 };
+/* B-066: Sync-Zeile der Box-Karte. Läuft ein Sync, steht „Sync läuft“ (mit `prozent`, falls die Box es meldet,
+ * mqtt-v1.md 3.3); sonst das letzte Ergebnis wie bisher. `prozent` nur als ganze Zahl 0 bis 100. */
+export function syncText(sy) {
+  if (!sy || typeof sy !== 'object') return '';
+  if (sy.zustand === 'laeuft') {
+    const p = sy.prozent;
+    return Number.isInteger(p) && p >= 0 && p <= 100 ? `Sync läuft, ${p} %` : 'Sync läuft';
+  }
+  return `Sync: ${sy.ergebnis || sy.zustand || ''}${sy.grund ? ` (${sy.grund})` : ''}`;
+}
 export const hinweisText = (h) => (h && (h.text || HINWEIS_TEXTE[h.code] || h.code)) || '';
 
 export const LERN_ZUSTAND = {
@@ -1462,7 +1472,7 @@ if (lit) {
             ${b.status.netz != null ? html` · Netz: ${typeof b.status.netz === 'object' ? (b.status.netz.klasse || b.status.netz.name || '') : b.status.netz}` : nothing}
             ${b.status.akku_prozent != null ? html` · Akku: ${b.status.akku_prozent} %` : nothing}
             ${b.status.version ? html` · Version ${b.status.version}` : nothing}</div>
-            ${b.status.sync ? html`<div class="meta">Sync: ${b.status.sync.ergebnis || b.status.sync.zustand || ''}${b.status.sync.grund ? ` (${b.status.sync.grund})` : ''}</div>` : nothing}
+            ${b.status.sync ? html`<div class="meta" data-sync>${syncText(b.status.sync)}</div>` : nothing}
             ${b.status.letzter_fehler ? html`<div class="marke warnm blockm">${typeof b.status.letzter_fehler === 'string' ? b.status.letzter_fehler : (b.status.letzter_fehler.text || b.status.letzter_fehler.code || '')}</div>` : nothing}` : nothing}
           ${b.konfig_stand === 'voraus' ? html`<div class="marke warnm blockm">Diese Box hat einen neueren Stand als HA. Bitte „Liste neu ausrollen“.</div>` : nothing}
           ${b.ereignisse?.length ? html`<details><summary>Letzte Meldungen (${b.ereignisse.length})</summary>

@@ -1060,6 +1060,7 @@ export const SERIE = {
   weg: { satz: 'Das gibt es nicht mehr.', link: 'Zurück zur Bibliothek' }, // Prototyp (serie/get: serie_nicht_gefunden)
   tobies_unklar: 'Das geht gerade nicht. Bitte die Seite neu laden.', // neu, nicht im Design (Backend meldet Tobies, die Seite sieht keine)
   abschnitt: { hoerspiel: 'Folgen', hoerbuch: 'Hörbuch', musik: 'Lieder', geschichte: 'Geschichten' }, // Design 5.3 (ein Hörbuch aus einer Folge mit Kapiteln: KAPITEL.abschnitt)
+  groesse: '{mb} MB', // B-068: Größe der Folge (Summe der Dateien, `groesse_bytes` des Folge-Objekts)
   kapitel: '{anzahl} Kapitel', // Ordner-Folgen: „2:19 · 14 Kapitel“
   suchen: { label: 'In diesem Eintrag suchen', platzhalter: 'Hier suchen' }, // Design 5.3 (ab 20 Folgen)
   keine_treffer: 'Nichts gefunden zu „{suchwort}“.', // neu, nicht im Design
@@ -1454,7 +1455,7 @@ export const ONLINE = {
     zurueck: 'Zurück',
     uebernehmen: 'Übernehmen',
     alles_gleich: 'Hier ist schon alles so.',
-    hand: 'von Hand gesetzt',
+    hand: 'von Hand gesetzt oder zurückgenommen', // B-079: `hand` im Vertrag heißt „nicht automatisch ändern“, das gilt auch nach „Zurücknehmen“
     heute: 'heute',
     neu: 'neu',
     leer: 'leer',

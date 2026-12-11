@@ -460,7 +460,7 @@ test('Übersicht: je Feld „heute → neu“ mit Häkchen, alle gesetzt, Cover 
   const haken = (k) => s.q(`[data-feld="${k}"]`).getAttribute('aria-checked');
   assert.equal(haken('art'), 'false', 'von Hand gesetzt: kein Häkchen');
   assert.ok(s.q('[data-feldzeile="art"] [data-hand]'));
-  assert.equal(text(s.q('[data-feldzeile="art"] [data-hand]')), 'von Hand gesetzt');
+  assert.equal(text(s.q('[data-feldzeile="art"] [data-hand]')), 'von Hand gesetzt oder zurückgenommen');
   for (const k of keys.filter((x) => x !== 'art')) assert.equal(haken(k), 'true', k);
   assert.equal(text(s.q('[data-feld="nummer@folge-01.mp3"] [data-wert="nummer"]')), 'heute: 1 → neu: 2');
   assert.equal(text(s.q('[data-feld="alter_ab@folge-01.mp3"] [data-wert="alter_ab"]')), 'heute: leer → neu: ab 5');
@@ -480,7 +480,7 @@ test('Eigenes Foto: das Cover steht ohne Häkchen mit „von Hand gesetzt“ (Ab
   const s = await oeffne('s1', { vor: (m) => { m.backend.serien.s1.cover_stand = 'ab12cd34'; m.backend.serien.s1.cover_quelle = 'eigen'; } });
   await bisUebersicht(s);
   assert.equal(s.q('[data-feld="cover"]').getAttribute('aria-checked'), 'false');
-  assert.equal(text(s.q('[data-feldzeile="cover"] [data-hand]')), 'von Hand gesetzt');
+  assert.equal(text(s.q('[data-feldzeile="cover"] [data-hand]')), 'von Hand gesetzt oder zurückgenommen');
   assert.equal(s.q('[data-feld="art"]').getAttribute('aria-checked'), 'true');
   weg();
 });
@@ -1585,5 +1585,16 @@ test('GT-5: eine späte Antwort einer zugeklappten Liste überschreibt die neu g
   assert.equal(s.qa('[data-eintrag]').length, 3);
   tor(); await warte(20); await s.flush(8);
   assert.equal(s.qa('[data-eintrag]').length, 3, 'Antwort A wird verworfen');
+  weg();
+});
+
+test('B-079: Das Menü „Das stimmt nicht“ (bitte kurz ansehen) bietet für Administratoren auch „Online suchen“; Benutzer nicht', MIT_DOM, async () => {
+  const s = await oeffne('s2');
+  await klick(s, s.q('[data-stimmt-nicht]'));
+  assert.equal(text(s.q('dialog.blatt[open] [data-menue="online"]')), 'Online suchen');
+  weg();
+  const u = await oeffne('s2', { nichtAdmin: true });
+  await klick(u, u.q('[data-stimmt-nicht]'));
+  assert.equal(u.q('dialog.blatt[open] [data-menue="online"]'), null);
   weg();
 });

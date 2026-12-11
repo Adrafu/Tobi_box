@@ -80,6 +80,16 @@ test('folgenMeta: nur, was das Backend kennt', () => {
   assert.equal(SICHTBAR, 20);
 });
 
+test('folgenMeta (B-068): Größe in MB, nur mit groesse_bytes', () => {
+  assert.equal(folgenMeta({ dauer_s: 139, groesse_bytes: 48210433 }), '2:19 · 48 MB');
+  assert.equal(folgenMeta({ groesse_bytes: 85000000 }), '85 MB');
+  assert.equal(folgenMeta({ groesse_bytes: 1200 }), '1 MB', 'nie 0 MB');
+  assert.equal(folgenMeta({ groesse_bytes: 1234567890 }), '1.235 MB');
+  assert.equal(folgenMeta({ groesse_bytes: 0 }), '');
+  assert.equal(folgenMeta({ dauer_s: 34800, art: 'ordner', tracks: 14, groesse_bytes: 300e6 }), '9:40:00 · 14 Kapitel · 300 MB');
+  assert.equal(folgenMetaTeile({ groesse_bytes: 5e6 }).groesse, '5 MB');
+});
+
 /* ------------------------------------------------------------------ Kopf */
 
 test('Herkunft (AM6): der Zurück-Knopf heißt und führt nach der Herkunft; ohne Herkunft Bibliothek; Serie → Serie → zurück', MIT_DOM, async () => {
@@ -185,7 +195,7 @@ test('Folgenliste: Folgen-Nummer aus den Daten, Dauer, „· 14 Kapitel“ bei O
   await s.flush(8);
   const z = s.qa('[data-folge]');
   assert.equal(z[0].querySelector('.se-num').textContent, '7');
-  assert.equal(z[0].querySelector('.muted').textContent, '2:19');
+  assert.equal(z[0].querySelector('.muted').textContent, '2:19 · 5 MB', 'B-068: Größe in MB');
   assert.equal(z[0].querySelector('.pbar'), null, 'nicht angefangen: kein Balken');
   assert.equal(z[1].querySelector('.pbar').getAttribute('aria-valuenow'), '8');
   assert.match(z[1].textContent, /noch 9:13/);
@@ -194,7 +204,7 @@ test('Folgenliste: Folgen-Nummer aus den Daten, Dauer, „· 14 Kapitel“ bei O
   await geheZu(s, '#serie-buch');
   await s.flush(8);
   assert.equal(s.q('[data-untertitel]').textContent, 'Hörbuch · 14 Kapitel · 9 Std. 40 Min.');
-  assert.equal(s.q('[data-folge] .muted').textContent, '9:40:00 · 14 Kapitel');
+  assert.equal(s.q('[data-folge] .muted').textContent, '9:40:00 · 14 Kapitel · 5 MB');
   assert.equal(s.q('.se-abschnitt').textContent, 'Hörbuch');
   weg();
 });
@@ -1047,9 +1057,9 @@ test('Serienseite am Computer: großer Kopf mit Cover links, Titel und Menü rec
 });
 
 test('folgenMetaTeile: Dauer und Kapitel einzeln, folgenMeta setzt sie wie bisher zusammen', () => {
-  assert.deepEqual(folgenMetaTeile({ dauer_s: 139 }), { dauer: '2:19', kapitel: '' });
-  assert.deepEqual(folgenMetaTeile({ dauer_s: 60, kapitel: [{}, {}] }), { dauer: '1:00', kapitel: '2 Kapitel' });
-  assert.deepEqual(folgenMetaTeile({}), { dauer: '', kapitel: '' });
+  assert.deepEqual(folgenMetaTeile({ dauer_s: 139 }), { dauer: '2:19', kapitel: '', groesse: '' });
+  assert.deepEqual(folgenMetaTeile({ dauer_s: 60, kapitel: [{}, {}] }), { dauer: '1:00', kapitel: '2 Kapitel', groesse: '' });
+  assert.deepEqual(folgenMetaTeile({}), { dauer: '', kapitel: '', groesse: '' });
 });
 
 /* ------------------------------------------------------------------ Altersfilter (AF2, Design altersfilter.md 5.3) */

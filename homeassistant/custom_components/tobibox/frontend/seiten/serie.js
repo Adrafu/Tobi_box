@@ -70,13 +70,15 @@ export const brauchtPruefung = (s) => !!(s?.pruefen || (s?.folgen || []).some((f
 export function folgenMetaTeile(x) {
   const dauer = typeof x.dauer_s === 'number' && x.dauer_s > 0 ? uhr(x.dauer_s) : '';
   const kap = Array.isArray(x.kapitel) && x.kapitel.length ? x.kapitel.length : (x.art === 'ordner' && x.tracks > 1 ? x.tracks : 0);
-  return { dauer, kapitel: kap ? fuellen(SERIE.kapitel, { anzahl: kap }) : '' };
+  const b = Number(x.groesse_bytes);
+  const groesse = Number.isFinite(b) && b > 0 ? fuellen(SERIE.groesse, { mb: Math.max(1, Math.round(b / 1e6)).toLocaleString('de-DE') }) : '';
+  return { dauer, kapitel: kap ? fuellen(SERIE.kapitel, { anzahl: kap }) : '', groesse };
 }
 
-/* Zeile unter dem Titel einer Folge: „2:19“ und bei Ordner-Folgen „· 14 Kapitel“; fehlt beides, nichts (Daten kommen erst später). */
+/* Zeile unter dem Titel einer Folge: „2:19“, bei Ordner-Folgen „· 14 Kapitel“, dazu „· 85 MB“ (B-068); fehlt alles, nichts (Daten kommen erst später). */
 export function folgenMeta(x) {
   const t = folgenMetaTeile(x);
-  return [t.dauer, t.kapitel].filter(Boolean).join(' · ');
+  return [t.dauer, t.kapitel, t.groesse].filter(Boolean).join(' · ');
 }
 
 /* A8d, AM12: Der Abschnitt „Kapitel“ ersetzt die Folgenliste nur bei einem Hörbuch aus **einer** Folge mit Kapiteln. Mehrere Folgen: Kapitel nur im Player. */
@@ -386,6 +388,7 @@ class SerieSeite {
       ...(eintrag && kannAnders(this.ctx, eintrag) ? [{ id: 'anders', label: SERIE.menue.anders, fn: () => andersEinsortieren(this.ctx, eintrag) }] : []),
       ...(art ? [{ id: 'art', label: SERIE.menue.art, fn: () => this.artAendern(ausloeser) }] : []),
       { id: 'name', label: SERIE.menue.name, fn: () => this.serieUmbenennen(ausloeser) },
+      ...(darfSuchen(this.ctx, s) ? [{ id: 'online', label: ONLINE.menue.suchen, fn: () => this.onlineSuchen(ausloeser, s.einzeln === true && (s.folgen || []).length === 1 ? s.folgen[0] : null) }] : []), // B-079: wie im Menü der Serie
       ...(admin && s.typ === 'normal' && this.ctx.faehig('korrektur') ? [{ id: 'zusammen', label: SERIE.menue.zusammen, fn: () => this.zusammenfuehren(ausloeser) }] : []),
     ];
     const davor = html`<p class="muted">${fuellen(SERIE.stimmt_nicht.satz, { name: s.name })}</p>`;
@@ -1002,7 +1005,7 @@ class SerieSeite {
     return html`<div class="frow se-zeile" data-folge=${x.name} ?data-play=${sp}>
       ${sp ? html`<button type="button" class="se-zeilenknopf" data-abspielen aria-label=${fuellen(geladen ? PLAYER.folge.oeffnen : PLAYER.folge.abspielen, { titel })}
         @click=${tippe}></button>` : nothing}<span class="se-num">${laeuft ? eq(abspiel.spielt) : html`<span aria-hidden="true">${x.nummer ?? i + 1}</span>`}</span>
-      <div class="grow"><span class="nm">${titel}${sternKlein(x)}</span>${meta ? html`<span class="muted se-meta-voll">${meta}</span>` : nothing}${teile.kapitel ? html`<span class="muted se-meta-kap">${teile.kapitel}</span>` : nothing}${fort}${keineProbe ? html`<span class="ls se-keine-probe" data-keine-probe>${keineProbe}</span>` : nothing}${boxkopie ? html`<span class="ls se-boxkopie" data-boxkopie=${x.boxkopie.zustand}>${boxkopie}</span>` : nothing}${this._folgeOnline(x, titel)}${folgenChips(this.id, x)}</div>
+      <div class="grow"><span class="nm">${titel}${sternKlein(x)}</span>${meta ? html`<span class="muted se-meta-voll">${meta}</span>` : nothing}${teile.kapitel || teile.groesse ? html`<span class="muted se-meta-kap">${[teile.kapitel, teile.groesse].filter(Boolean).join(' · ')}</span>` : nothing}${fort}${keineProbe ? html`<span class="ls se-keine-probe" data-keine-probe>${keineProbe}</span>` : nothing}${boxkopie ? html`<span class="ls se-boxkopie" data-boxkopie=${x.boxkopie.zustand}>${boxkopie}</span>` : nothing}${this._folgeOnline(x, titel)}${folgenChips(this.id, x)}</div>
       <span class="se-dauer" aria-hidden="true">${teile.dauer}</span>
       ${ordnen
         ? html`<button type="button" class="iconbtn se-ord" data-auf ?disabled=${i === 0} aria-label=${fuellen(SERIE.reihenfolge.hoch, { titel })} @click=${() => this.bewege(i, -1)}>▲</button>

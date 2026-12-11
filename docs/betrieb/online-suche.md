@@ -100,7 +100,7 @@ Die Suche gibt es für Einträge und für einzelne Folgen. Sie kann neu suchen, 
 3. Es öffnet sich das Blatt „Online suchen“. Das Suchfeld „Suchtext“ ist vorbelegt. Ändere den Text, wenn du willst, und tippe auf „Suchen“. Mindestens 2 Zeichen: „Gib mindestens 2 Zeichen ein.“
 4. Während der Suche steht „Suche bei Apple und Tonies …“. Dann siehst du bis zu 10 Treffer mit Vorschaubild, Titel, Reihe, Nummer („Folge 3“), Quelle („Apple“ oder „Tonies“) und Zahl der Titel. Ein Treffer, den du früher abgelehnt hast, trägt „früher abgelehnt“. Ein Treffer ohne Bild trägt „ohne Bild“.
 5. Tippe auf einen Treffer. Es kommt die Übersicht „Was soll übernommen werden?“. Je Feld steht „heute“ und „neu“, jeweils mit einem Häkchen.
-   - **Alle Felder sind angehakt**, außer denen, die von Hand gesetzt wurden. Die tragen den Hinweis „von Hand gesetzt“ und sind nicht angehakt.
+   - **Alle Felder sind angehakt**, außer denen, die von Hand gesetzt wurden. Die tragen den Hinweis „von Hand gesetzt oder zurückgenommen“ und sind nicht angehakt.
    - Felder mit gleichem Wert stehen nicht darin. Ist alles gleich, steht dort „Hier ist schon alles so.“
    - Ein Namensvorschlag eines Treffers ist nie vorab angehakt.
    - „Übernehmen“ geht nur mit mindestens einem Häkchen. „Zurück“ bringt dich zur Trefferliste.

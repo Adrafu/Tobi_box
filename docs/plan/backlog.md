@@ -67,12 +67,14 @@ kanban-plugin: basic
 
 ## Bereit (Claude kann bauen oder aufräumen)
 
+- [ ] **B-230** Online-Suche Rest aus B-079: Eintrag zeigt nach Online-Cover kurz noch das alte Bild (Liste/Suche hält den alten `cover_stand`, bis neu geladen wird); ein Tipp, während ein Menü noch einblendet, geht ins Leere; „Beschreibung nach Cover-Übernahme weg“ (laut GO4-3 gewollt: Zurücknehmen nimmt alles der letzten Änderung zurück, Stand prüfen). Nur am echten Gerät/HA prüfbar #ha · S · `docs/egm/online-suche/resolve.md` 283–295
+- [ ] **B-231** Vertrag: `online/treffer` `hand` ist nur bool, die Seite kann „von Hand gesetzt“ und „zurückgenommen“ (und den Namen, der nie automatisch geändert wird) nicht trennen; die Beschriftung heißt darum „von Hand gesetzt oder zurückgenommen“. Für genaue Texte bräuchte `hand` einen Grund (Vertragsänderung, Tobias entscheiden) #ha · S · `homeassistant/custom_components/tobibox/online.py` `ist_von_hand`
+- [ ] **B-232** B-080 Befund (ohne Zugriff auf HA nicht geprüft): Der Randwisch gehört HAs eigenem Rahmen, nicht dem Panel; ein Fänger am linken Rand der Seite hinge von HA-Interna ab, bräche mit jedem HA-Update und stört das Safari-Zurückwischen. Kein sauberer Weg bekannt; Möglichkeiten: in der Seite eigene Zurück-Leiste nutzen, Wischen am iPhone gewöhnen, oder HA-Profil „Seitenleiste immer verbergen“ #ha · S · B-080
+
 - [ ] **B-213** Test-Helfer: `stuecke_zaehlen MUSTER` findet nur den Serienordner (`*MUSTER*/.box/*`), nicht den Namen der Folge; Muster auch hinter `.box/` zulassen und `find` nicht über alle Medien alle 2 s laufen lassen (11.12., T2) #box #test · S · `box/tools/test_helfer.sh`
 - [ ] **B-212** T3-B1: Am Abschnitts-Schnitt einer Box-Kopie (Madagascar, Stück 1→2) ein ganz leises Stocken, keine Lücke. Prüfen, ob es am Schnitt (MP3-Rahmen, Encoder-Verzögerung) oder an MPD liegt; mit `tracks`-Schnitten vergleichen (dort sauber) #box #ha · S · `docs/egm/start-polster/testtag_11-12.md`
 - [ ] **B-211** iPhone-Hotspot lässt die Box nach einer Trennung von mehr als einigen Sekunden nicht mehr herein (eingebucht, keine WPA-Anmeldung), bis der Hotspot neu startet. Ausgeschlossen 11.12.: Stromsparen, Treiber-Schalter `feature_disable=0x82000`, zufällige MAC, der Mac. Risiko fürs Auto (Tunnel). **Befund 11.12. nachmittags (Box 2 nach Neustart):** Es reicht, am iPhone die Seite *Einstellungen → Persönlicher Hotspot* offen zu lassen, dann kommt die Box herein, ohne Neustart des Hotspots. Also schläft der iPhone-Hotspot ohne verbundene Geräte; Box-seitig vermutlich nichts zu tun. Weiter: Hinweis für Eltern (Hotspot-Seite öffnen), Gegenprobe mit Android-Hotspot und anderem iPhone; iOS-Version notieren; ggf. Hinweis für Eltern #box #betrieb · M · `docs/egm/start-polster/testtag_11-12.md`
-- [ ] **B-066** S3-B12: Seite Technik zeigt „Sync läuft, N %“ statt „Sync: ok“ (auch für unterwegs am iPhone) #ha · S · `docs/egm/schneller-start/abnahme_s3.md`
 - [ ] **B-067** HA zeigt „online“, obwohl die Box nicht erreichbar ist – Ursache suchen #ha · S · Chat 10.12.
-- [ ] **B-068** Größe der Folge (MB) in HA zeigen #ha · S · Chat 07.12.
 - [ ] **B-069** Ü3-B12: „pausiert bei „““ ohne Serie – Stand prüfen, sonst beheben #ha · S · `docs/egm/ohne-ueberraschung/abnahme_ue3.md`
 - [ ] **B-070** Firmware: HELLO mit `caps` und `LADER` senden (Box-Seite fertig; Vorarbeit mit Schein-Quelle) #firmware · M · `docs/egm/ein-aus/design_draft.md` E1-6
 - [ ] **B-071** Plan auf Rev. 3.24 nachziehen (teilweise, 11.12., ed60c44: Pinplan, Streichungen und Rev.-Vermerk in `stueckliste-und-psp.md` und `psp-baum.html`). Offen: Laufzeit (1.5) und Preise (1.1 bis 1.3) neu rechnen, Messung 3.1.3 #plan · M · `stand_software_vor_hardware_10-12.md` A15 (im Dokument steht A1; A15 ist gemeint)
@@ -82,8 +84,7 @@ kanban-plugin: basic
 - [ ] **B-076** AW5-W2: echtes Häkchen „Auf Box“ in der Listenansicht, viele Einträge schnell abwählen #ha · M · `abnahme_aw5.md` W2; Chat 02.12.
 - [ ] **B-077** A16: Papierkorb-Mitteilung für alle Benutzer sichtbar; `Medien.pruefen()` verliert währenddessen angelegte Serien – Stand prüfen, beheben #ha · M · `stueckliste-und-psp.md` 3.22
 - [ ] **B-078** Test `test_tags_ogg_stehen_im_strom` überspringen, wenn ffmpeg ohne libvorbis #ha · S · –
-- [ ] **B-079** Online-Suche Kleinigkeiten (Beschriftung „von Hand gesetzt“, Menü ohne „Online suchen“, Direktlink, kurz altes Bild, Beschreibung nach Cover-Übernahme weg) #ha · S · `docs/egm/online-suche/resolve.md` 283–295
-- [ ] **B-080** Wischen „zurück“ öffnet in HA die Seitenleiste #ha · S · Chat 16.11.
+- [ ] **B-080** Wischen „zurück“ öffnet in HA die Seitenleiste #ha · S · Chat 16.11. · **Befund 11.12.:** im Panel nicht sauber abfangbar (siehe B-232); bleibt offen bis zur Prüfung am iPhone
 - [ ] **B-081** „2 Minuten warten nach einer Änderung“ – woher, und geht es kürzer? Stand prüfen #ha #box · S · Chat 16.11.
 - [ ] **B-082** Ansage kam auf Englisch („Warum English?“) – Ursache prüfen #box · S · Chat 04.12.
 - [ ] **B-083** Stand prüfen und schließen, falls erledigt: W1-B1 (`tobibox status` Pfad), Ü3-B6 (Pause nach Folge 1), Wechsel A→B→A, Vorladen beim Scrollen, Hörkopie ERROR bei HTTPS-Abbruch, Auto-Sync nach Einsortieren #box #ha · S · Rohliste
@@ -148,6 +149,9 @@ kanban-plugin: basic
 
 - [x] **B-072** `CLAUDE.md` „Aktueller Stand“ nachgezogen: Box-Update angenommen (10.12.), U1 bis U3 gebaut, U4 offen; Start mit Polster am 11.12. auf Box 1; Hinweis, dass das Backlog die einzige Quelle für Offenes ist · ed60c44
 - [x] **B-088** Überholte EGM-Dateien gekennzeichnet: `start-am-lader` (Entwurf), Ladestation-Einkaufslisten (2), Vertragsentwurf-Kopien `altersfilter` und `online-suche`; nichts gelöscht · ed60c44
+- [x] **B-066** Box-Karte (Technik › Boxen) zeigt während eines Syncs „Sync läuft, N %“ aus `status.sync.prozent` (0–100, Vertrag mqtt-v1 3.3); ohne Zahl „Sync läuft“, sonst wie bisher „Sync: ok“. `syncText` in `tobibox-panel.js`, 2 neue Tests. Nicht eingespielt · 1f29f02
+- [x] **B-068** Größe der Folge in MB in der Folgenzeile der Serienseite („2:19 · 14 Kapitel · 48 MB“, aus `groesse_bytes` des Folge-Objekts, mind. 1 MB). Kein Vertragsfeld neu. 1 neuer Test. Nicht eingespielt · 1f29f02
+- [x] **B-079** (Teil) Blatt „Was soll übernommen werden?“: Beschriftung „von Hand gesetzt oder zurückgenommen“; Menü „Das stimmt nicht“ bietet Administratoren „Online suchen“; Direktlink `/tobibox/serie/<id>` (auch `/tobibox/tobie/…`, `/tobibox/technik/…`) öffnet die Seite statt der Startseite (`pfadZuHash`). Rest siehe B-230, B-231. 3 neue Tests, `docs/betrieb/online-suche.md` angeglichen. Nicht eingespielt · 1f29f02
 - [x] **B-217** Box stellt die PiSugar-RTC selbst: sobald die Zeit über NTP sicher ist, vergleicht sie die RTC mit der Systemzeit und schickt bei mehr als 5 s Abweichung (oder unbrauchbarer RTC) `rtc_pi2rtc`; höchstens einmal je Start, Fehler nur WARNING, Notbremse `[strom] rtc_stellen`; Log `power rtc gestellt`. 13 neue Tests. Am Pi noch zu bestätigen (nächster Start, `journalctl | grep "power rtc"`) · ec9033e · power.py
 - [x] **B-216** Strom-Abfrage am PiSugar alle 2 s statt 10 s (Ring-Anzeige beim An-/Abstecken schneller; Tobias 11.12.) · power.py
 - [x] **B-215** Ring-Grün reines Grün (0, 255, 0) statt (0, 255, 70), am Ring von Box 1 ausprobiert und gewählt (Tobias 11.12.) · led.py
