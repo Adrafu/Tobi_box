@@ -595,7 +595,7 @@ async def test_original_veraltet_nimmt_die_folge_aus_kopien_loescht_und_baut_neu
     await integration.medien.pruefen()  # ``nach_pruefung``: ``quelle`` gegen ``stat``
     await integration.boxkopie.warte_auf_ende()
     assert integration.medieninfo.boxkopie("s10", "a.mp3") is None or integration.medieninfo.boxkopie("s10", "a.mp3")["quelle"]["bytes"] != alt["quelle"]["bytes"]
-    await warte_auf(hass, lambda: (m := integration.medieninfo.boxkopie("s10", "a.mp3")) is not None and m["zustand"] == "fertig" and m["quelle"]["bytes"] == (pfad / "a.mp3").stat().st_size, 200)
+    await warte_auf(hass, lambda: (m := integration.medieninfo.boxkopie("s10", "a.mp3")) is not None and m["zustand"] == "fertig" and m["quelle"]["bytes"] == (pfad / "a.mp3").stat().st_size, 3000)  # bis 60 s: seit B-212 wird immer neu kodiert, das dauert auf dem CI-Rechner länger
     neu = stuecke_von(pfad, "a.mp3")
     assert neu["quelle"]["bytes"] == (pfad / "a.mp3").stat().st_size != alt["quelle"]["bytes"] and neu["kbit"] == 128  # B-212: auch ein Original mit 128 kbit/s wird neu kodiert
     assert box_pruefer()(neu) == [] and not [p for p in (pfad / ".box").iterdir() if "@" in p.name]
@@ -1269,5 +1269,5 @@ async def test_b212_alte_geschnittene_kopie_wird_neu_kodiert_gebaut(hass, integr
     assert stuecke_von(pfad, "c.mp3")["kbit"] is None
     d.faehig = echt  # HA kann jetzt kodieren
     await baue_alles(hass, integration)
-    await warte_auf(hass, lambda: (m := integration.medieninfo.boxkopie("s212", "c.mp3")) is not None and m["zustand"] == "fertig" and stuecke_von(pfad, "c.mp3")["kbit"] == 128, 200)
+    await warte_auf(hass, lambda: (m := integration.medieninfo.boxkopie("s212", "c.mp3")) is not None and m["zustand"] == "fertig" and stuecke_von(pfad, "c.mp3")["kbit"] == 128, 3000)  # bis 60 s (CI-Rechner, Neukodieren)
     assert box_pruefer()(stuecke_von(pfad, "c.mp3")) == []
