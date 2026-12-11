@@ -244,7 +244,7 @@ class StromKonfig:
     pisugar_port: int = 8423
     tiefstand_prozent: int = 5
     warnung_prozent: int = 10  # Entscheidung Z, zweite Stufe (11.11.): einmal „Mein Akku wird leer“; muss größer als ``tiefstand_prozent`` sein
-    intervall_s: int = 10
+    intervall_s: int = 2  # B-216 (11.12.): vorher 10; ganze Sekunden, 1 bis 3600
     abschalt_kommando: tuple[str, ...] = STANDARD_ABSCHALT_KOMMANDO
     #: Hauptknopf über den Tastenstrom des ``pisugar-server`` (B2, Weg B), siehe ``power.taste_lauf``. Vorgabe: an bei ``quelle = "pisugar"``.
     taste_pisugar: bool = False
@@ -402,7 +402,7 @@ def _pruefe_strom(roh: dict[str, Any]) -> StromKonfig | None:
         pisugar_port=_ganz(a, "strom", "pisugar_port", 8423, 1, 65535),
         tiefstand_prozent=tiefstand,
         warnung_prozent=warnung,
-        intervall_s=_ganz(a, "strom", "intervall_s", 10, 1, 3600),
+        intervall_s=_ganz(a, "strom", "intervall_s", 2, 1, 3600),
         abschalt_kommando=tuple(kommando),
         taste_pisugar=taste_pisugar,
         leerlauf_abschalten=leerlauf_abschalten,

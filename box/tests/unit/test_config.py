@@ -257,6 +257,15 @@ def test_netz_vorgaben_sind_simulation(tmp_path):
     assert (k.netz.nas_port, k.netz.intervall_s) == (873, 10)
 
 
+def test_strom_intervall_vorgabe_2s_und_grenzen(tmp_path):
+    """B-216 (11.12.): Vorgabe 2 s; 1 bis 3600 ganze Sekunden erlaubt."""
+    assert config.lade(schreibe(tmp_path, MINIMAL + "\n[strom]\n")).strom.intervall_s == 2
+    assert config.lade(schreibe(tmp_path, MINIMAL + "\n[strom]\nintervall_s = 1\n")).strom.intervall_s == 1
+    for schlecht in ("0", "3601", "1.5"):
+        with pytest.raises(KonfigFehler, match=r"\[strom\]"):
+            config.lade(schreibe(tmp_path, MINIMAL + "\n[strom]\nintervall_s = " + schlecht + "\n"))
+
+
 @pytest.mark.parametrize(
     "netz",
     [

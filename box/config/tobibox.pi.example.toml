@@ -54,6 +54,7 @@ abschalt_kommando = ["sudo", "-n", "/usr/bin/systemctl", "poweroff"]
 # WARNUNG im Protokoll. Nach dem Einrichten wieder entfernen (Vorgabe true).
 # leerlauf_abschalten = true
 # ladeschutz = true                   # Ladeschutz des PiSugar nach dem Soll von HA halten (Akku bis etwa 80 %); false = Notbremse: das Register wird nicht angerührt
+# intervall_s = 2                     # Abfrage des PiSugar in Sekunden (ganze Zahl, 1 bis 3600; B-216, 11.12.: vorher 10)
 # tiefstand_prozent = 5
 # warnung_prozent = 10
 # HW5: Bei jedem Start prüft der Dienst diese PiSugar-Einstellungen und setzt sie, wenn sie abweichen (sie fallen nach einem Reset auf den

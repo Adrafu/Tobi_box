@@ -49,6 +49,7 @@ class Aufbau:
         self.sim.setze(ladeschutz=ist)
         self.ls = Ladeschutz(tmp_path / "vorgaben.json", zeit=lambda: (self.t.wall, self.t.ok))
         self.aus: list[ev.Ereignis] = []
+        kw.setdefault("intervall_s", 10.0)  # die Tests zählen Messungen im 10-s-Takt (Vorgabe seit B-216: 2 s, siehe die Tests am Ende)
         self.p = Power(
             self.sim, self.aus.append, Zeitquelle(), mono=lambda: self.t.mono, ladeschutz=self.ls, ladeschutz_aktiv=aktiv,
             wanduhr=lambda: (self.t.wall, self.t.ok), **kw,
@@ -511,3 +512,51 @@ async def test_neues_soll_bricht_den_rueckzug_ab_und_setzt_bei_der_naechsten_mes
     assert a.soll("aus")
     await a.schritt(1.0)
     assert len(a.sim.ladeschutz_gesetzt) == n + 1 and a.sim.ladeschutz_gesetzt[-1] is False
+
+
+# --- B-216 (11.12.): Takt 2 s, das zeitliche Verhalten des Rückzugs bleibt ---------------------------------------------------
+
+
+async def test_rueckzug_ende_dauert_im_2s_takt_gleich_lang_wie_im_10s_takt(tmp_path, log):
+    assert Power(SimStrom(50, True), lambda e: None, Zeitquelle()).intervall_s == 2.0  # neue Vorgabe
+    for takt, noetig in ((10.0, 3), (2.0, 11), (1.0, 21), (30.0, 3)):
+        a = Aufbau(tmp_path, intervall_s=takt)
+        assert a.p._passt_noetig() == noetig
+        assert (noetig - 1) * takt >= 20.0 or takt > 10.0  # mindestens 20 s Dauer (bei 30 s: wie bisher 3 Messungen)
+    wirkt = {"an": False}
+    a = Aufbau(tmp_path, intervall_s=2.0)
+
+    async def setzen(an: bool) -> None:
+        a.sim.ladeschutz_gesetzt.append(an)
+        if wirkt["an"]:
+            a.sim._ladeschutz = an
+
+    a.sim.ladeschutz_setzen = setzen  # type: ignore[method-assign]
+    await a.p.start()
+    for _ in range(5):  # 10 s im 2-s-Takt: der erste Rückzug läuft ab, dann ``gescheitert``
+        await a.schritt(2)
+    assert log.ergebnisse() == ["gesetzt", "gescheitert"]
+    wirkt["an"] = True
+    await a.schritt(30)  # Rückzug abgelaufen: setzt, Ist stimmt (1 passende Messung)
+    assert a.ls.ist is True
+    for _ in range(9):  # 2 bis 10 passende Messungen: noch nicht (erst die 11., nach 20 s)
+        await a.schritt(2)
+        assert log.ergebnisse() == ["gesetzt", "gescheitert"]
+    await a.schritt(2)
+    assert log.ergebnisse() == ["gesetzt", "gescheitert", "wieder_gut"]
+
+
+async def test_messfehler_kommt_im_2s_takt_nur_einmal_je_minute_ins_protokoll(tmp_path, log):
+    a = Aufbau(tmp_path, intervall_s=2.0)
+    await a.p.start()
+
+    async def kaputt():
+        raise PiSugarFehler("weg")
+
+    a.sim.akku = kaputt  # type: ignore[method-assign]
+    for _ in range(25):  # 50 s
+        await a.schritt(2)
+    assert log.ergebnisse("messen") == ["fehler"]
+    for _ in range(10):  # über 60 s hinaus: eine zweite Zeile
+        await a.schritt(2)
+    assert log.ergebnisse("messen") == ["fehler", "fehler"]

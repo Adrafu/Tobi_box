@@ -118,9 +118,16 @@ async def test_wiederholung_hat_eine_obergrenze():
     sim.einstellung_fehler = True
     p, _ = mk(sim)
     await p.start()
-    for _ in range(50):
+    for _ in range(200):
         await p.pruefe()
-    assert sim.einstellung_versuche <= 10  # begrenzt (EINSTELLUNG_VERSUCHE_MAX)
+    assert p.intervall_s == 2.0 and sim.einstellung_versuche == 50  # begrenzt: mindestens 100 s Versuche, im 2-s-Takt 50 (B-216)
+    sim2 = SimStrom(akku=50, lader=False)
+    sim2.einstellung_fehler = True
+    p2 = Power(sim2, Sammler(), Zeitquelle(), einstellungen=PISUGAR_SOLL, intervall_s=10.0)
+    await p2.start()
+    for _ in range(50):
+        await p2.pruefe()
+    assert sim2.einstellung_versuche == 10  # wie bisher im 10-s-Takt (EINSTELLUNG_VERSUCHE_MAX)
 
 
 # --- Konfiguration ---------------------------------------------------------------------------------------------------------

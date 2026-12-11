@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import asyncio
 import inspect
+import math
 import re
 import time
 from collections.abc import Callable, Mapping
@@ -41,12 +42,16 @@ PISUGAR_FRIST_S = 3.0
 #: So lange darf ``systemctl poweroff`` (oder das eingestellte Kommando) höchstens brauchen, bevor es als Fehler gilt (B1).
 ABSCHALT_FRIST_S = 60.0
 #: Nach einem fehlgeschlagenen Herunterfahren meldet ``power`` einen fortbestehenden Tiefstand frühestens nach so vielen Sekunden
-#: wieder (B1: ein Tiefstand darf nicht „verbraucht“ sein; kein Dauerfeuer alle 10 s).
+#: wieder (B1: ein Tiefstand darf nicht „verbraucht“ sein; kein Dauerfeuer).
 TIEFSTAND_WIEDERHOLEN_S = 60.0
 #: Rückzug beim Setzen des Ladeschutzes, wenn das Ist danach falsch bleibt (``core-interface.md`` 11, Design 4.3): erneut nach 10 s,
 #: 30 s, 2 min, danach alle 10 min (der letzte Wert wiederholt sich).
 LADESCHUTZ_RUECKZUG_S: tuple[float, ...] = (10.0, 30.0, 120.0, 600.0)
-LADESCHUTZ_PASST_MESSUNGEN = 3  # so viele Messungen in Folge muss das Ist zum Soll passen, bevor der Rückzug zurückgesetzt wird
+LADESCHUTZ_PASST_MESSUNGEN = 3  # mindestens so viele Messungen in Folge muss das Ist zum Soll passen, bevor der Rückzug zurückgesetzt wird
+#: ... und zwar über mindestens so viele Sekunden (3 Messungen im 10-s-Takt = 20 s). Bei kürzerem Takt zählt die Zeit, nicht die Zahl (B-216, 11.12.).
+LADESCHUTZ_PASST_S = 20.0
+#: Strom-Messung am PiSugar alle 2 s (B-216, 11.12.; vorher 10 s): die Anzeige am Ring folgt dem An- und Abstecken schneller.
+INTERVALL_VORGABE_S = 2.0
 
 #: HW5 (Entscheidung 11.11., ``docs/egm/hardware-pruefung/resolve.md``): Diese PiSugar-Einstellungen fallen nach einem Reset auf den Werkswert zurück,
 #: deshalb prüft ``Power`` sie bei jedem Start und setzt sie bei Abweichung. Anti-Mistouch aus (ein kurzer Druck schaltet ein), Einschalten bei Strom
@@ -54,7 +59,10 @@ LADESCHUTZ_PASST_MESSUNGEN = 3  # so viele Messungen in Folge muss das Ist zum S
 #: die Tastenereignisse kommen immer. Achtung (CR-R3): ``get`` liest die Konfigurationsdatei des Servers, nicht den Chip; ``set`` speichert zuerst dort.
 #: Mit ``auto_power_on`` lehnt der Server ``rtc_alarm_set`` ab (CR-R4).
 PISUGAR_SOLL: dict[str, bool] = {"anti_mistouch": False, "auto_power_on": True}
-EINSTELLUNG_VERSUCHE_MAX = 10  # je Messung (10 s) einmal, Start eingeschlossen; ``pisugar-server`` lauscht beim Dienststart vielleicht noch nicht
+EINSTELLUNG_VERSUCHE_MAX = 10  # mindestens so viele Versuche, je Messung einmal, Start eingeschlossen; ``pisugar-server`` lauscht beim Dienststart vielleicht noch nicht
+EINSTELLUNG_FENSTER_S = 100.0  # ... und über mindestens so viele Sekunden (10 Versuche im 10-s-Takt); bei kürzerem Takt mehr Versuche (B-216, 11.12.)
+#: Eine Störung beim Messen kommt höchstens so oft ins Protokoll (bei 2 s Takt sonst 30 Zeilen je Minute); die erste immer.
+MESSFEHLER_LOG_ABSTAND_S = 60.0
 
 
 # --------------------------------------------------------------------------
@@ -310,7 +318,7 @@ class Power:
         *,
         tiefstand_prozent: int = 5,
         warnung_prozent: int = 10,
-        intervall_s: float = 10.0,
+        intervall_s: float = INTERVALL_VORGABE_S,
         taste_pisugar: bool = False,
         taste_warte_start_s: float = 1.0,
         taste_warte_max_s: float = 30.0,
@@ -354,7 +362,8 @@ class Power:
         self._ls_episode: tuple[bool | None, str] | None = None  # (``ist_vorher``, ``grund``) der laufenden Abweichung
         self._ls_gesetzt_gemeldet = False
         self._ls_nach_ok = False  # das Lesen gleich nach dem letzten Setzen hat das Soll gezeigt
-        self._ls_passt = 0  # aufeinanderfolgende Messungen, bei denen das Ist zum Soll passt (erst bei 3 endet die Abweichung)
+        self._ls_passt = 0  # aufeinanderfolgende Messungen, bei denen das Ist zum Soll passt (erst bei ``_passt_noetig`` endet die Abweichung)
+        self._messfehler_log_ab: float | None = None  # mono; vorher kein weiterer Protokolleintrag ``messen``/``fehler``
         self._ls_gestoert = False  # ``gescheitert`` ist protokolliert, ``wieder_gut`` steht noch aus
 
     @classmethod
@@ -378,6 +387,14 @@ class Power:
             taste_pisugar=konfig.taste_pisugar, ladeschutz=ladeschutz, ladeschutz_aktiv=konfig.ladeschutz, wanduhr=wanduhr,
             einstellungen=soll,
         )
+
+    def _passt_noetig(self) -> int:
+        """So viele passende Messungen in Folge beenden die Abweichung: 3 im 10-s-Takt, im kürzeren Takt entsprechend mehr (gleiche Zeit)."""
+        zeit = math.ceil(round(LADESCHUTZ_PASST_S / max(self.intervall_s, 0.001), 6)) + 1
+        return max(LADESCHUTZ_PASST_MESSUNGEN, zeit)
+
+    def _einstellung_versuche_max(self) -> int:
+        return max(EINSTELLUNG_VERSUCHE_MAX, math.ceil(round(EINSTELLUNG_FENSTER_S / max(self.intervall_s, 0.001), 6)))
 
     async def _gib(self, e: ev.Ereignis, neu: list[ev.Ereignis]) -> None:
         neu.append(e)
@@ -419,9 +436,13 @@ class Power:
             lader = await self.treiber.lader()
             akku = await self.treiber.akku()
         except PiSugarFehler as e:
-            logge("power", "WARNING", "messen", "fehler", daten={"detail": str(e)})
+            jetzt = self._mono()
+            if self._messfehler_log_ab is None or jetzt >= self._messfehler_log_ab:  # nicht bei jeder Messung (B-216)
+                self._messfehler_log_ab = jetzt + MESSFEHLER_LOG_ABSTAND_S
+                logge("power", "WARNING", "messen", "fehler", daten={"detail": str(e)})
             self._ladeschutz_ausfall(e)
             return neu
+        self._messfehler_log_ab = None  # Messung gelungen: die nächste Störung wird wieder gleich gemeldet
         if lader is not None and lader != self.am_lader:
             self.am_lader = lader
             await self._gib(ev.LaderGeaendert(lader), neu)
@@ -439,7 +460,7 @@ class Power:
     async def einstellungen_pruefen(self) -> bool:
         """HW5: Ist-Werte der PiSugar-Einstellungen lesen, bei Abweichung setzen und gegenlesen. ``True``: erledigt (oder nichts zu tun).
 
-        Fehler kommen nur ins Protokoll (WARNING) und halten nie den Start auf. Nach ``EINSTELLUNG_VERSUCHE_MAX`` Versuchen gibt es
+        Fehler kommen nur ins Protokoll (WARNING) und halten nie den Start auf. Nach ``_einstellung_versuche_max()`` Versuchen (mindestens 100 s) gibt es
         auf: ``True``, damit nicht ewig wiederholt wird (die Warnung steht dann im Protokoll)."""
         if not self.einstellungen or not hasattr(self.treiber, "einstellung_lesen"):
             return True
@@ -465,7 +486,7 @@ class Power:
         except Exception as e:  # noqa: BLE001 - nie den Start oder die Messung anhalten
             logge("power", "WARNING", "einstellung", "fehler", daten={"detail": str(e)[:200]})
             fertig = False
-        if not fertig and self._einst_versuche >= EINSTELLUNG_VERSUCHE_MAX:
+        if not fertig and self._einst_versuche >= self._einstellung_versuche_max():
             logge("power", "WARNING", "einstellung", "aufgegeben", daten={"versuche": self._einst_versuche})
             return True
         return fertig
@@ -626,8 +647,8 @@ class Power:
             self._ls_passt += 1
             self._ls_episode = None  # eine spätere Abweichung ist eine neue
             self._ls_gesetzt_gemeldet = False
-            if self._ls_passt >= LADESCHUTZ_PASST_MESSUNGEN:
-                self._ls_gleich()  # das Ist hält seit 3 Messungen: der Rückzug endet, ``wieder_gut``
+            if self._ls_passt >= self._passt_noetig():
+                self._ls_gleich()  # das Ist hält seit ``_passt_noetig`` Messungen (20 s): der Rückzug endet, ``wieder_gut``
             self._ls_letzt_soll = soll_an
             self._ladeschutz_rueckruf()
             return
@@ -665,7 +686,7 @@ class Power:
             ls.ist_melden(nach)
             self._ls_nach_ok = nach == soll_an
             if self._ls_nach_ok:
-                # gesetzt und bestätigt: die Abweichung ist erledigt, der Rückzug aber noch nicht (erst 3 passende Messungen in Folge)
+                # gesetzt und bestätigt: die Abweichung ist erledigt, der Rückzug aber noch nicht (erst ``_passt_noetig`` passende Messungen in Folge, 20 s)
                 self._ls_episode = None
                 self._ls_gesetzt_gemeldet = False
                 self._ls_passt = 1

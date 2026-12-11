@@ -90,8 +90,8 @@ Zustandsdateien (`data-model.md` 1.3, 1.5: kaputt → `.defekt`, `.bak` versuche
 
 ### 4.3 Setzen und prüfen (`power.py`)
 
-- Beim Start und bei jeder Messung (`intervall_s`, heute 10 s): Ist lesen. Weicht es von „Schutz an?“ ab: `set_battery_input_protect` senden. Eine neue Nachricht wirkt spätestens bei der nächsten Messung (höchstens `intervall_s`); einen eigenen Sofort-Auslöser gibt es nicht (PL, 02.12.).
-- **Rückzug (G7):** Bleibt das Ist nach dem Setzen falsch, erneut nach 10 s, 30 s, 2 min, danach alle 10 min.
+- Beim Start und bei jeder Messung (`intervall_s`, heute 2 s, vorher 10 s; B-216, 11.12.): Ist lesen. Weicht es von „Schutz an?“ ab: `set_battery_input_protect` senden. Eine neue Nachricht wirkt spätestens bei der nächsten Messung (höchstens `intervall_s`); einen eigenen Sofort-Auslöser gibt es nicht (PL, 02.12.).
+- **Rückzug (G7):** Bleibt das Ist nach dem Setzen falsch, erneut nach 10 s, 30 s, 2 min, danach alle 10 min. Der Rückzug endet erst, wenn das Ist über mindestens 20 s zum Soll passt (3 Messungen im 10-s-Takt, 11 im 2-s-Takt; die Zeit bleibt gleich, nicht die Zahl; B-216, 11.12.).
 - **Protokoll nur beim Wechsel:** `power`/`ladeschutz`/`gesetzt` (mit `soll`, `ist_vorher`, `grund` = `start`, `neu`, `verloren`),
   `gescheitert` (einmal je Störung), `wieder_gut`.
 - Server antwortet nicht: Ist `null`, eine Warnung je Störung (wie `messen`).

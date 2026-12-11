@@ -223,7 +223,7 @@ Vor der Entscheidung zu klären:
 
 ## Ladeschutz (seit 02.12.)
 
-**Was er tut.** Der PiSugar 3 lädt mit Ladeschutz nur bis etwa 80 %. Gemessen an Box 1: Er hält bei etwa 3,83 V, die Anzeige springt dort zwischen 77 und 85 %. Das schont den Akku. Die Box-Software schaltet den Ladeschutz bei jedem Start ein und prüft ihn alle 10 s. Nach einem Neustart des PiSugar ist er sonst aus.
+**Was er tut.** Der PiSugar 3 lädt mit Ladeschutz nur bis etwa 80 %. Gemessen an Box 1: Er hält bei etwa 3,83 V, die Anzeige springt dort zwischen 77 und 85 %. Das schont den Akku. Die Box-Software schaltet den Ladeschutz bei jedem Start ein und prüft ihn alle 2 s (B-216, 11.12.; vorher alle 10 s; `[strom] intervall_s`). Nach einem Neustart des PiSugar ist er sonst aus.
 
 **Bedienen.** In HA auf der Box-Seite unter „Geräte“, Zeile „Ladeschutz“:
 
