@@ -27,3 +27,20 @@ Geprüft, ohne Befund:
 - **HA-Neustart mitten im Update:** der Box-Status ist gehalten (retained); `status_gesehen` merkt `failed` nur bei Änderung, `ok` löscht den Merker bei `laufend >= alt`. Nach dem Neustart gilt `verfuegbar` erst nach der ersten GitHub-Antwort (Knopf bis dahin gesperrt), das ist gewollt.
 - **Store-Migration:** Version 1, neue Datei, kein Altbestand; `async_laden` prüft jeden Eintrag und übernimmt nur Gültiges. Eine spätere Version 2 braucht `_async_migrate_func`.
 - **Zustände aus Design 6:** `laeuft`, `testing`, `zurueck`, `ok` (mit gesehenem Weg), `failed` mit und ohne `rueckfall`, mit und ohne `grund` werden richtig gezeigt (`failed` ohne `rueckfall`-Feld zählt als „vor dem Umlegen“, vertragskonform).
+
+## Stand der Behebung (11.12.)
+
+| Nr | Stand |
+|---|---|
+| CU3-1 | Behoben: 99a8709. `async_stop` schreibt nach dem Abbruch den Store noch einmal. |
+| CU3-2 | Behoben: 99a8709. Der Timer-Lauf läuft über `_aufgabe` und wird beim Stopp abgebrochen. |
+| CU3-3 | Offen: Vertragsfrage (V-17 nur bei `rueckfall`), wartet auf Tobias. Der Grund für den grauen Knopf steht jetzt in der Karte (CU3-11). |
+| CU3-4 | Behoben: 99a8709. Bei 100 Marken (eine volle Seite) Warnung im Protokoll; Folgeseiten werden nicht gelesen. |
+| CU3-5 | Behoben: 99a8709. `Content-Length` wird vor dem Lesen geprüft; 301/302/307/308 geben eine Warnung „Repo verschoben“. |
+| CU3-6 | Behoben: 99a8709. Ohne Stand versucht der Befehl es nach 30 s neu (statt 5 min); `beim_oeffnen` bleibt bei 5 min. |
+| CU3-7 | Offen: ohne Vertragsänderung nicht lösbar. `box_faehig` kennt keinen Wert `update`, und ein eigener Parameter oder Befehl für „Technik geöffnet“ ändert `ha-websocket-v1.md`. |
+| CU3-8 | Offen: bräuchte einen neuen Fehlercode (Vertrag, Fehlertabelle). Die Box lehnt den zweiten Befehl ab. |
+| CU3-9 | Offen: Regex muss in HA und Box gleich geändert werden (Vertrag 3.7); `box/` ist hier nicht Teil des Auftrags. |
+| CU3-10 | Offen: „Aktualisiert auf X“ über Seitenwechsel bräuchte ein neues Feld im Status oder in `update_stand` (Vertrag). |
+| CU3-11 | Behoben: 99a8709. Zeile `data-update="hinweis"` unter dem Stand: Box nicht erreichbar, HA weiß nicht ob es Neues gibt, schon einmal nicht geklappt, schon die neueste Version. Texte in `texte.js`; `keine_neuere_version` in `texte.js`, `strings.json`, `de.json` gleich erweitert. |
+| CU3-12 | Behoben: 99a8709. Ein Ereignis einer unbekannten Box liest die Liste neu. |
