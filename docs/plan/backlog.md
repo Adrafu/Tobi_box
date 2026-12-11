@@ -82,6 +82,7 @@ kanban-plugin: basic
 
 ## Bereit (Claude kann bauen oder aufräumen)
 
+- [ ] **B-212** T3-B1: Am Abschnitts-Schnitt einer Box-Kopie (Madagascar, Stück 1→2) ein ganz leises Stocken, keine Lücke. Prüfen, ob es am Schnitt (MP3-Rahmen, Encoder-Verzögerung) oder an MPD liegt; mit `tracks`-Schnitten vergleichen (dort sauber) #box #ha · S · `docs/egm/start-polster/testtag_11-12.md`
 - [ ] **B-211** iPhone-Hotspot lässt die Box nach einer Trennung von mehr als einigen Sekunden nicht mehr herein (eingebucht, keine WPA-Anmeldung), bis der Hotspot neu startet. Ausgeschlossen 11.12.: Stromsparen, Treiber-Schalter `feature_disable=0x82000`, zufällige MAC, der Mac. Risiko fürs Auto (Tunnel). Weiter: Gegenprobe mit Android-Hotspot und anderem iPhone; iOS-Version notieren; ggf. Hinweis für Eltern #box #betrieb · M · `docs/egm/start-polster/testtag_11-12.md`
 - [ ] **B-066** S3-B12: Seite Technik zeigt „Sync läuft, N %“ statt „Sync: ok“ (auch für unterwegs am iPhone) #ha · S · `docs/egm/schneller-start/abnahme_s3.md`
 - [ ] **B-067** HA zeigt „online“, obwohl die Box nicht erreichbar ist – Ursache suchen #ha · S · Chat 10.12.

@@ -24,6 +24,8 @@ Hilfen am Pi (nach dem Einspielen in T0): `source ~/Tobi_box/box/tools/test_helf
 - **T1 bestanden** (10:09): `netz_klasse` `hotspot` 09:09:08,531Z, `neu_verbinden` `sofort` 3 ms später, `ha` `verbunden` 09:09:09,747Z: **1,2 s** (vorher bis 34 s).
 - **Ursache T1-B1 eingegrenzt (B-211):** Nach mehr als einigen Sekunden Trennung lässt das iPhone die Box nicht mehr herein, bis der Hotspot neu startet. Ohne Wirkung: Stromsparen aus, `brcmfmac feature_disable=0x82000` (nur bis Neustart geladen), zufällige MAC. Test-Einstellungen im Profil zurückgenommen.
 
+- **T3 bestanden** (10:43 bis 10:48): Ordner-Kopie Elmer (`tracks`, 14 Stücke): Schnitt im Track (Stück 2→3) und Track-Wechsel (3→4) sauber. Kopie mit Abschnitten Madagascar (Einzeldatei, Original nicht auf der Box, Test-Karte): Schnitt 1→2 ohne Lücke, Tobias hört ein ganz leises Stocken (T3-B1, niedrig). Nebenbei: Zu keiner `abschnitte`-Kopie liegt das Original auf der Box; Madagascar liegt auf dem NAS doppelt (Ordner und Einzeldatei).
+
 ## T1 P4-B1: Nach dem Netzwechsel sofort mit HA verbinden
 
 - Hotspot 1 min aus, dann wieder an.
