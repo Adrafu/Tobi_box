@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 from datetime import timedelta
 from unittest.mock import ANY, patch
 
@@ -13,7 +14,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import async_fire_mqtt_message, async_fire_time_changed
 
-from custom_components.tobibox.const import RE_LISTE_ID
+from custom_components.tobibox.const import BOX_STILLE_OFFLINE_S, BOX_WAECHTER_INTERVALL_S, RE_LISTE_ID
 from custom_components.tobibox.fehler import TobiboxFehler
 
 from .conftest import ereignis_arten, warte_auf
@@ -248,6 +249,124 @@ async def test_online_status_und_konfig_stand(hass, integration, box_fabrik, ere
     await b.online(False)
     assert integration.box_objekt("box1")["online"] is False
     assert "geaendert" in ereignis_arten(ereignisse, "boxen")
+
+
+# --- Wächter für ``online`` (B-067) ---
+
+
+def _still_machen(integration, box: str, sekunden: float) -> None:
+    """Tut so, als hätte sich die Box zuletzt vor ``sekunden`` Sekunden gemeldet (die Uhr des Wächters ist ``time.monotonic``)."""
+    integration.mqtt.boxen[box].zuletzt_gehoert = time.monotonic() - sekunden
+
+
+async def test_waechter_stille_ueber_grenze_setzt_offline(hass, integration, box_fabrik, ereignisse):
+    b = box_fabrik("box1")
+    await b.online()
+    assert integration.box_objekt("box1")["online"] is True
+    _still_machen(integration, "box1", BOX_STILLE_OFFLINE_S - 5)
+    integration.mqtt._waechter()
+    assert integration.box_objekt("box1")["online"] is True  # noch innerhalb der Frist
+    _still_machen(integration, "box1", BOX_STILLE_OFFLINE_S + 5)
+    integration.mqtt._waechter()
+    await hass.async_block_till_done()
+    assert integration.box_objekt("box1")["online"] is False
+    assert "geaendert" in ereignis_arten(ereignisse, "boxen")
+
+
+async def test_waechter_laeuft_ueber_den_zeitgeber(hass, integration, box_fabrik):
+    await box_fabrik("box1").online()
+    _still_machen(integration, "box1", BOX_STILLE_OFFLINE_S + 5)
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=BOX_WAECHTER_INTERVALL_S + 1))
+    await hass.async_block_till_done()
+    assert integration.box_objekt("box1")["online"] is False
+
+
+async def test_status_vor_ablauf_haelt_box_online(hass, integration, box_fabrik):
+    b = box_fabrik("box1")
+    await b.online()
+    _still_machen(integration, "box1", BOX_STILLE_OFFLINE_S - 5)
+    await b.status()  # Lebenszeichen: die Frist beginnt neu
+    integration.mqtt._waechter()
+    assert integration.box_objekt("box1")["online"] is True
+    assert time.monotonic() - integration.mqtt.boxen["box1"].zuletzt_gehoert < 5
+
+
+async def test_jedes_thema_der_box_ist_ein_lebenszeichen(hass, integration, box_fabrik):
+    b = box_fabrik("box1")
+    await b.online()
+    for thema, nutzlast in (("event", json.dumps({"v": 1, "id": "e1", "art": "fehler", "ts": "2026-11-09T10:00:00Z", "daten": {}})), ("ui/lern_serie", "x")):
+        _still_machen(integration, "box1", 100)
+        async_fire_mqtt_message(hass, f"tobibox/box1/{thema}", nutzlast, 1, False)
+        await hass.async_block_till_done()
+        assert time.monotonic() - integration.mqtt.boxen["box1"].zuletzt_gehoert < 5, thema
+
+
+async def test_nach_offline_macht_status_die_box_wieder_online(hass, integration, box_fabrik):
+    b = box_fabrik("box1")
+    await b.online()
+    _still_machen(integration, "box1", BOX_STILLE_OFFLINE_S + 5)
+    integration.mqtt._waechter()
+    assert integration.box_objekt("box1")["online"] is False
+    await b.status()
+    assert integration.box_objekt("box1")["online"] is True
+    integration.mqtt._waechter()
+    assert integration.box_objekt("box1")["online"] is True
+
+
+async def test_event_allein_macht_offline_box_nicht_online_aber_online_thema_schon(hass, integration, box_fabrik):
+    b = box_fabrik("box1")
+    await b.online()
+    _still_machen(integration, "box1", BOX_STILLE_OFFLINE_S + 5)
+    integration.mqtt._waechter()
+    async_fire_mqtt_message(hass, "tobibox/box1/ui/lern_serie", "x", 1, False)
+    await hass.async_block_till_done()
+    assert integration.box_objekt("box1")["online"] is False
+    await b.online()
+    assert integration.box_objekt("box1")["online"] is True
+
+
+async def test_gespeicherte_status_nachricht_belebt_nicht(hass, integration, box_fabrik):
+    """Ein beim Abonnieren zugestellter, gespeicherter ``status`` kann Tage alt sein: kein Lebenszeichen."""
+    b = box_fabrik("box1")
+    await b.online(False)
+    await b.status(gespeichert=True)
+    assert integration.box_objekt("box1")["online"] is False
+    assert integration.mqtt.boxen["box1"].zuletzt_gehoert is None
+
+
+async def test_gespeichertes_online_beginnt_die_frist(hass, integration, box_fabrik):
+    """Bleibt ein altes ``online`` im Broker stehen und meldet sich die Box nie, setzt der Wächter sie nach der Frist auf offline."""
+    b = box_fabrik("box1")
+    await b.online(True, gespeichert=True)
+    assert integration.box_objekt("box1")["online"] is True
+    _still_machen(integration, "box1", BOX_STILLE_OFFLINE_S + 5)
+    integration.mqtt._waechter()
+    assert integration.box_objekt("box1")["online"] is False
+
+
+async def test_verbindung_zu_ha_weg_setzt_online_auf_unbekannt(hass, integration, box_fabrik):
+    await box_fabrik("box1").online()
+    await box_fabrik("box2").online()
+    async_dispatcher_send(hass, ha_mqtt.MQTT_CONNECTION_STATE, False)
+    await hass.async_block_till_done()
+    assert integration.box_objekt("box1")["online"] is None
+    assert integration.box_objekt("box2")["online"] is None
+    integration.mqtt._waechter()  # ohne Verbindung wird nichts auf offline gesetzt
+    assert integration.box_objekt("box1")["online"] is None
+    await box_fabrik("box1").online()  # nach dem Wiederverbinden kommt das gespeicherte ``online`` neu
+    assert integration.box_objekt("box1")["online"] is True
+
+
+async def test_waechter_loggt_nur_den_wechsel_einmal(hass, integration, box_fabrik, caplog):
+    await box_fabrik("box1").online()
+    _still_machen(integration, "box1", BOX_STILLE_OFFLINE_S + 5)
+    caplog.set_level("INFO", logger="custom_components.tobibox.mqtt")
+    for _ in range(5):
+        integration.mqtt._waechter()
+    zeilen = [r for r in caplog.records if "ohne Nachricht" in r.getMessage()]
+    assert len(zeilen) == 1
+    assert zeilen[0].levelname == "INFO"
+    assert "box1" in zeilen[0].getMessage()
 
 
 async def test_box_mit_neuerem_stand_meldet_abweichung(hass, integration, box_fabrik, ereignisse):

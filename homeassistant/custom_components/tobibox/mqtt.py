@@ -12,15 +12,20 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import time
 from dataclasses import dataclass
+from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.components import mqtt
 from homeassistant.core import CALLBACK_TYPE, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
+from homeassistant.helpers.event import async_track_time_interval
 
 from .const import (
+    BOX_STILLE_OFFLINE_S,
+    BOX_WAECHTER_INTERVALL_S,
     PUBACK_ZEITLIMIT_S,
     RE_UID,
     THEMA_AUSWAHL,
@@ -52,6 +57,10 @@ class BoxZustand:
     #: zuletzt gemeldete Abweichung (damit ``abweichung`` nur bei einer Änderung kommt)
     abweichung_gemeldet: tuple | None = None
     lern_serie: str | None = None
+    #: ``time.monotonic()`` der letzten Nachricht der Box (B-067); ``None``: seit dem Start oder seit dem Abriss von HAs Broker-Verbindung nichts gehört
+    zuletzt_gehoert: float | None = None
+    #: ``online`` wurde vom Wächter auf ``False`` gesetzt (Stille), nicht von der Box oder vom Broker (``offline``)
+    offline_wegen_stille: bool = False
 
 
 def _json(payload: Any) -> dict[str, Any] | None:
@@ -105,6 +114,7 @@ class MqttSchicht:
         ):
             self._abmelden.append(await mqtt.async_subscribe(h, thema, fn, 1))
         self._abmelden.append(async_dispatcher_connect(h, mqtt.MQTT_CONNECTION_STATE, self._on_verbindung))
+        self._abmelden.append(async_track_time_interval(h, self._waechter, timedelta(seconds=BOX_WAECHTER_INTERVALL_S)))
 
     def async_stop(self) -> None:
         for fn in self._abmelden:
@@ -121,6 +131,39 @@ class MqttSchicht:
     def _on_verbindung(self, verbunden: bool) -> None:
         if verbunden:
             self.hass.async_create_background_task(self.hub.nachholen(), "tobibox_nachholen")
+            return
+        # B-067: Ohne eigene Verbindung zum Broker weiß HA nichts über die Boxen („unbekannt“, nicht „offline“). Nach dem Wiederverbinden
+        # kommt das retained ``online`` jeder Box neu; ein ``status`` oder ``online`` danach setzt den Stand wieder.
+        for z in self.boxen.values():
+            z.zuletzt_gehoert = None
+            self._setze_online(z, None)
+
+    def _setze_online(self, z: BoxZustand, online: bool | None) -> None:
+        """Einziger Weg, ``BoxZustand.online`` zu ändern: Technik-Zeile bei echtem Wechsel, dann das Ereignis ``boxen``/``geaendert``."""
+        if z.online == online:
+            return
+        if online is not None and self.hub.gehoert.verfuegbar:  # der erste Stand nach dem Start von HA wird nur verglichen
+            zeilen = self.hub.gehoert.technik.online(z.online, online, int(jetzt().timestamp()))
+            if zeilen:
+                self.hass.async_create_task(self.hub.gehoert.technik_schreibe(z.box, zeilen))
+        z.online = online
+        z.offline_wegen_stille = False
+        self.hub.box_geaendert(z.box)
+
+    @callback
+    def _waechter(self, _jetzt: Any = None) -> None:
+        """B-067: Eine Box, von der länger als ``BOX_STILLE_OFFLINE_S`` nichts kam, gilt als offline, auch wenn der Last Will ausblieb
+        (Broker-Neustart, halb offene Verbindung). Meldet sich die Box wieder, gilt sie wieder als online (``_lebenszeichen``, ``_on_online``).
+        Geloggt wird nur der Wechsel (einmal), danach ist ``online`` ``False`` und der Wächter lässt die Box in Ruhe."""
+        jetzt_m = time.monotonic()
+        for z in self.boxen.values():
+            if z.online is not True or z.zuletzt_gehoert is None:
+                continue
+            still = jetzt_m - z.zuletzt_gehoert
+            if still > BOX_STILLE_OFFLINE_S:
+                _LOGGER.info("Box %s seit %d s ohne Nachricht, gilt als offline", z.box, int(still))
+                self._setze_online(z, False)
+                z.offline_wegen_stille = True
 
     @callback
     def _on_ha_status(self, msg: Any) -> None:
@@ -203,6 +246,17 @@ class MqttSchicht:
             _LOGGER.debug("Nachricht einer unbekannten Box ignoriert: %s", thema)
         return zustand
 
+    def _lebenszeichen(self, z: BoxZustand, msg: Any, belebt: bool = False) -> None:
+        """Merkt die Zeit der Nachricht (B-067). Eine gespeicherte (retained) Nachricht, die der Broker beim Abonnieren zustellt, ist kein
+        Lebenszeichen: sie kann Tage alt sein. ``belebt``: ein neuer ``status`` setzt eine Box wieder auf online, die HA nur wegen Stille (Wächter)
+        oder wegen fehlender Verbindung („unbekannt“) nicht als online führt. Ein ausdrückliches ``offline`` (Will der Box oder des Brokers) hebt nur
+        das Thema ``online`` wieder auf. ``event``, ``unknown`` und ``ui`` stempeln nur die Zeit."""
+        if getattr(msg, "retain", False):
+            return
+        z.zuletzt_gehoert = time.monotonic()
+        if belebt and (z.online is None or z.offline_wegen_stille):
+            self._setze_online(z, True)
+
     @callback
     def _on_auswahl(self, msg: Any) -> None:
         # die Nachricht kann bis 256 KiB groß sein (mehr als ``MAX_NACHRICHT``): nur ``revision`` interessiert
@@ -223,13 +277,10 @@ class MqttSchicht:
         if text not in ("online", "offline"):
             return
         online = text == "online"
-        if z.online != online:
-            if self.hub.gehoert.verfuegbar:  # Technik-Zeile bei echtem Wechsel; der erste Stand nach dem Start von HA wird nur verglichen
-                zeilen = self.hub.gehoert.technik.online(z.online, online, int(jetzt().timestamp()))
-                if zeilen:
-                    self.hass.async_create_task(self.hub.gehoert.technik_schreibe(z.box, zeilen))
-            z.online = online
-            self.hub.box_geaendert(z.box)
+        if online:
+            # auch das gespeicherte ``online`` beim Start von HA beginnt die Frist: kommt danach nichts, setzt der Wächter die Box auf offline
+            z.zuletzt_gehoert = time.monotonic()
+        self._setze_online(z, online)
 
     def konfig_stand_von(self, z: BoxZustand) -> str:
         """``status.konfig`` gegen den Stand in HA (Vertrag W, 3.7)."""
@@ -254,6 +305,7 @@ class MqttSchicht:
             return
         z.status = daten
         z.status_empfangen_am = jetzt_iso()
+        self._lebenszeichen(z, msg, belebt=True)
         stand = daten.get("auswahl")
         if isinstance(stand, dict) and isinstance(stand.get("revision"), int) and not isinstance(stand["revision"], bool):
             self.hub.auswahl.vorgeschichte_melden(stand["revision"])  # CH-1: eine Box hat schon eine Auswahl umgesetzt
@@ -315,6 +367,7 @@ class MqttSchicht:
         daten = _json(msg.payload)
         if z is None or daten is None or not _version_ok(daten):
             return
+        self._lebenszeichen(z, msg)
         eid, art, ts = daten.get("id"), daten.get("art"), daten.get("ts")
         if not isinstance(eid, str) or not isinstance(art, str):
             return
@@ -409,6 +462,7 @@ class MqttSchicht:
         daten = _json(msg.payload)  # eine leere Nachricht (Löschen durch die Box) ist keine Meldung
         if z is None or daten is None or not _version_ok(daten) or len(parts) != 4:
             return
+        self._lebenszeichen(z, msg)
         uid = parts[3]
         if not RE_UID.match(uid) or daten.get("uid") != uid:
             return
@@ -424,6 +478,7 @@ class MqttSchicht:
         z = self._box(msg.topic)
         if z is None:
             return
+        self._lebenszeichen(z, msg)
         objekt = msg.topic.split("/")[3]
         text = str(msg.payload).strip()
         if objekt == "lern_serie":

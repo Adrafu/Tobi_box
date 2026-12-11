@@ -90,6 +90,11 @@ EINGANG_PROTOKOLL_MAX: Final = 100
 DATEINAMEN_MAX: Final = 50
 INDEX_MAX: Final = 20000
 PRUEF_INTERVALL_S: Final = 600
+#: Wächter für ``online`` (B-067): so oft prüft HA, wann eine Box sich zuletzt gemeldet hat (Sekunden)
+BOX_WAECHTER_INTERVALL_S: Final = 30
+#: Stille, ab der HA eine Box als „offline“ führt, auch wenn der Last Will ausblieb (B-067). Die Box sendet mindestens alle 300 s einen
+#: ``status`` (``STATUS_ALLE_S`` in ``box/src/tobibox/ha.py``, ``mqtt-v1.md`` 3.3): 2 x 300 s (ein verlorener ``status`` ist erlaubt) + 60 s Reserve
+BOX_STILLE_OFFLINE_S: Final = 660
 #: Papierkorb (data-model 9, Vertrag W Nr. 12 „Automatik“, BB1): so viele Tage nach ``geloescht_am`` löscht die Integration einen Eintrag endgültig
 PAPIERKORB_TAGE: Final = 30
 #: Der Lauf „kurz nach dem Start“ (Sekunden nach dem Start der Integration); danach einmal am Tag
