@@ -6,7 +6,6 @@ kanban-plugin: basic
 
 - [ ] **B-001** Erste Marke `box-v0.2.0` freigeben, sobald U1 bis U3 gebaut und getestet sind #box #update · S · `docs/designs/box-update.md` 2
 - [ ] **B-002** Auto-Power-On am PiSugar: an (Plan 3.18 R8, so gebaut) oder aus? Umschaltbar über `[strom] auto_power_on` #box #hardware · S · Commit 0131df6; Messung M9
-- [ ] **B-003** P4-B2: Abbruch des Syncs `konfig_neu` kostet 3,7 s vor dem Ziel-Sync – bauen oder lassen? Testtag T2 (11.12.): Abbruch eines laufenden Syncs nur 0,4 s #box · S · `docs/egm/start-polster/abnahme_p4.md`
 - [ ] **B-004** Töne: Platzhalter anhören, Liste und Klang festlegen (Melodie `luecke`, Ton `lader`, ggf. eigene Aufnahmen) #box · M · `docs/betrieb/toene-liste.md`, `box-software.md` Offene Fragen
 - [ ] **B-005** Lautheit: sollen künftige Dateien mit fremden Lautheits-Tags neu getaggt werden? #nas · S · `docs/egm/lautheit/design_draft.md` (Offen)
 - [ ] **B-006** Sync über den Hotspot langsam (Tailscale über fernes Relais): direkter Weg per Freigabe am Heim-Router? #nas · S · `docs/egm/auswahl-je-box/abnahme_aw5.md` B2
@@ -23,9 +22,7 @@ kanban-plugin: basic
 - [ ] **B-017** Akku-Dauerlauf: was läuft „in Schleife“ (eine lange Folge oder Neustart je Folge)? #box · S · `docs/betrieb/pi-probelauf.md` 4.2
 - [ ] **B-018** Bedienkonzept Kind und Identität je Kind (Aufwachton, Farbe, Startton) – noch gewünscht? #idee · S · PSP 2.2.4, 2.4
 
-- [ ] **B-207** Update in HA: „Aktualisiert auf X“ dauerhaft zeigen? Braucht ein neues Feld `aktualisiert_auf` im Vertrag (heute nur, solange die Seite offen war) #ha #update · S · Bericht U3
 
-- [ ] **B-209** Kleine Vertragsnachträge zum Update (Ja nötig): neuer Prüfpunkt `stand` (läuft die erwartete Version?) in `data-model.md` 7.3; neuer Fehlercode `wachter_ausgefallen` (Dienst-Notbremse, wenn der Wächter ausfällt); Klartext zu `uptime_s` (CU1-13); CU3-7 bis 10 (HA-Kleinigkeiten mit Vertragsbezug) #update · S · `docs/egm/update/review_code_u1.md`, `review_code_u3.md`
 
 ## Tobias: bestellen
 
@@ -69,6 +66,8 @@ kanban-plugin: basic
 
 ## In Arbeit (Claude)
 
+- [ ] **B-209** Vertragsnachträge Update, **Ja von Tobias 11.12.**, Bau läuft zusammen mit B-207: `stand` (7.3), `wachter_ausgefallen`, `uptime_s` = System-Uptime, CU3-7 (`boxen/list` fragt GitHub nur für Technik), CU3-8 (Fehler `update_laeuft`), CU3-9 (Marke ohne führende Nullen) #update · S · `review_code_u1.md`, `review_code_u3.md`
+- [ ] **B-207** „Aktualisiert auf X“ dauerhaft: Feld `aktualisiert_auf` in `update_stand`, **Ja von Tobias 11.12.**, Bau läuft mit B-209 #ha #update · S · `review_code_u3.md` CU3-10
 - [ ] **B-060** U1 gebaut (4539848), Review-Befunde CU1-1 bis 12 behoben (594ab12), CU2-7 und CR-R6 mit; offen CU1-13 (Vertragstext) → B-209 #box #update · L · `docs/egm/update/review_code_u1.md`
 - [ ] **B-061** U2 gebaut (a28281b), Review 20 Befunde (keiner hoch), behoben 50efd12; offen CU2-3 (= B-208), CU2-7 (nach U1), CU2-14 (Vertrag: Ordner root-eigen), CU2-20 Rest (Handbuch, Probelauf nachziehen). Dann Umstieg an Box 1 mit Tobias #update · L · `docs/egm/update/review_code_u2.md`
 - [ ] **B-062** U3 gebaut (ee593c5), Review-Befunde behoben (99a8709, CU3-3 8ab7e5f); CU3-7 bis 10 brauchen Vertrag → B-209 #ha #update · L · `docs/egm/update/review_code_u3.md`
@@ -156,6 +155,7 @@ kanban-plugin: basic
 
 ## Erledigt (seit 10.12.)
 
+- [x] **B-003** P4-B2 Sync-Abbruch beim Auflegen: entschieden **lassen** (Tobias 11.12.; T2: Abbruch 0,4 s, Start 4,3 s) · `testtag_11-12.md`
 - [x] **B-040** Testtag: T0 Stand 511b192 (11.12.) · `testtag_11-12.md`
 - [x] **B-041** Testtag: T1 bestanden, 1,2 s (11.12.) · `testtag_11-12.md`
 - [x] **B-042** Testtag: T2 bestanden, 4,3 s bei halber Kopie (11.12.) · `testtag_11-12.md`
