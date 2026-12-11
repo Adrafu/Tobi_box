@@ -57,7 +57,7 @@ Vorher: einen Tag wählen, an dem die Box nicht gebraucht wird (nachts, Box am S
 
 1.  **Nur messen (Trockenlauf).** `PROBE: "1"`, `MAX_DATEIEN: "5"`. Im Protokoll: `Lauf Start: Kandidaten=… gewaehlt=5 Bytes=…` und die Messwerte von `rsgain`. Es wird **nichts** geschrieben.
     Notiere die Dauer (`Lauf Ende … (…s)`): So lange brauchen 5 Dateien. Prüfe außerdem:
-    *   Taucht keine schon getaggte Datei auf (`gewaehlt` zählt nur Dateien ohne Tag)?
+    *   Taucht keine Datei auf, die unser Lauf schon getaggt hat (`gewaehlt` zählt nur Dateien ohne Merker; Dateien mit fremdem Tag zählen mit, sie werden neu geschrieben)?
     *   Welchen Ausgangscode meldet `rsgain`, wenn alle Dateien schon Tags haben? (bitte am Gerät prüfen; nur zur Kenntnis)
     *   Freier Platz je Box in HA ablesen: eine Stufe darf höchstens so groß sein wie der freie Platz minus 200 MB.
 2.  **Umschalten auf Schreiben (erst nach dem Trockenlauf).** `PROBE: "0"`, `MAX_DATEIEN: "5"`, `MAX_BYTES` klein lassen (2 GiB). Container neu erstellen (**nur nach „Lauf Ende“**). Nach dem ersten Lauf:
@@ -74,7 +74,9 @@ Die Werte stehen in `compose.yaml` unter `environment:`. Ungültige Zahlen (leer
 
 *   Im Protokoll alle 15 Minuten: `Lauf Start: Kandidaten=… gewaehlt=…` und `Lauf Ende: OK (…s)`.
 *   `Lauf Ende: FEHLER`: ein Teil ging nicht (kaputte Datei, kein Schreibrecht) oder `FEHLER bei der Suche` (Zugriffsfehler beim Durchsuchen). Die Zeilen darüber nennen den Grund. Der Lauf macht mit den übrigen Stapeln weiter.
-*   `Zustand: getaggt(Merker)=… fehler>=3(uebersprungen)=… geheilt=…`: wie viele Dateien übersprungen werden; `geheilt` zählt Dateien, die nach Fehlern doch einen Tag haben und nun als getaggt gelten. Bei `fehler>=3` stehen darunter bis zu 5 Dateinamen; prüfe sie (kaputt oder nicht beschreibbar?). `Tagtest=…` in der Startzeile zeigt, wie viele Dateien der Lauf wirklich gelesen hat; im Dauerbetrieb sollte es klein sein.
+*   `Zustand: getaggt(Merker)=… fehler>=3(uebersprungen)=… geheilt=…`: wie viele Dateien übersprungen werden; `geheilt` zählt Dateien, die nach Fehlern doch einen Tag haben und nun als getaggt gelten. Bei `fehler>=3` stehen darunter bis zu 5 Dateinamen; prüfe sie (kaputt oder nicht beschreibbar?). `Tagtest=…` in der Startzeile zeigt, wie viele Dateien ohne Merker der Lauf geprüft hat; im Dauerbetrieb sollte es klein sein.
+*   **Fremde Tags (B-005, 11.12.):** Der Merker ist die Zustandsdatei (`/state/lautheit.state`, Docker-Volume), nicht der Tag in der Datei. Neue Dateien mit Tags aus einem fremden Programm werden daher einmal neu gemessen und auf −18 LUFS neu getaggt (kein `-S` mehr); danach steht „getaggt“ im Zustand und der Lauf lässt sie in Ruhe. „Getaggt“ gilt erst, wenn der Tag da ist und `rsgain` die Datei verändert hat. Geht das Volume verloren, werden alle Dateien einmal neu getaggt (Deckel `MAX_DATEIEN`/`MAX_BYTES` gelten weiter).
+*   **Image neu bauen (nach dieser Änderung nötig, zu Hause):** `lautheit.sh` steckt im Image. Im NAS-Terminal im Ordner mit den Dateien `docker build -t tobibox-lautheit:3.8 .` (oder in Container Station den Container mit `build: .` neu erstellen), danach Container neu starten, am besten nach „Lauf Ende“. Ersten Lauf im Protokoll prüfen: `Lauf Ende: OK`, `gewaehlt` entspricht den neuen Dateien.
 *   `Lauf uebersprungen: der vorige laeuft noch`: in Ordnung, wenn ein Stapel länger als 15 Minuten dauert.
 *   Eine Datei prüfen: `ffprobe` wie oben.
 

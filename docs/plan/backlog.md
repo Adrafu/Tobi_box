@@ -46,6 +46,7 @@ kanban-plugin: basic
 - [ ] **B-046** F3b: Dauer des Bestandsbaus der Box-Kopien am Ende des Laufs nachprüfen #ha · S · `abnahme_p4.md` Schritt 11
 - [ ] **B-047** F-U1: an Box 1 messen, wie lange und wie groß ein Stand wird (Klon, pip, RAM-Spitze) #box #update · M · `box-update.md` 9
 - [ ] **B-048** U4: Abnahme Box-Update an Box 1 (Umstieg, Update, kaputte Marke, kill -9, Strom weg, Netz weg, Ablehnungen) #box #ha #update · L · `box-update.md` 10
+- [ ] **B-005** Lautheit: Image neu bauen (NAS, zu Hause, Befehl in `docs/betrieb/lautheit.md` Abschnitt 6) und ersten Lauf prüfen: fremd getaggte neue Dateien werden neu getaggt (kein `-S`), eigene nicht noch einmal; gebaut SHA_PLATZ #nas · S · `deploy/nas/lautheit.sh`, `docs/egm/lautheit/design_draft.md`
 - [ ] **B-049** HA einspielen: Stand mit CP2-10 und CR10 (a50a204) und HA-Neustart mit deinem Ja #ha · S · `docs/egm/start-polster/review_code_cp2_10.md`
 - [ ] **B-050** LS4 Schritt 9: „M1 von unten“ – Box ohne Strom auf etwa 60 % entladen, Schwelle bei etwa 80 % prüfen #box · M · `docs/egm/akku-grenze/abnahme_ls4.md`
 - [ ] **B-051** P1A-B1: fast gleicher Ordnername „Ostwind“ auf dem NAS ansehen #nas · S · `docs/egm/start-polster/abnahme_p1a.md`
@@ -69,7 +70,6 @@ kanban-plugin: basic
 
 ## Bereit (Claude kann bauen oder aufräumen)
 
-- [ ] **B-005** Lautheit: neue Dateien mit fremden Lautheits-Tags neu messen und taggen (**Ja von Tobias 11.12.**); `lautheit.sh` überspringt sie heute mit `-S`; danach Docker-Image neu bauen (Tobias, zu Hause) #nas · S · `docs/egm/lautheit/design_draft.md`, `deploy/nas/lautheit.sh`
 - [ ] **B-213** Test-Helfer: `stuecke_zaehlen MUSTER` findet nur den Serienordner (`*MUSTER*/.box/*`), nicht den Namen der Folge; Muster auch hinter `.box/` zulassen und `find` nicht über alle Medien alle 2 s laufen lassen (11.12., T2) #box #test · S · `box/tools/test_helfer.sh`
 - [ ] **B-212** T3-B1: Am Abschnitts-Schnitt einer Box-Kopie (Madagascar, Stück 1→2) ein ganz leises Stocken, keine Lücke. Prüfen, ob es am Schnitt (MP3-Rahmen, Encoder-Verzögerung) oder an MPD liegt; mit `tracks`-Schnitten vergleichen (dort sauber) #box #ha · S · `docs/egm/start-polster/testtag_11-12.md`
 - [ ] **B-211** iPhone-Hotspot lässt die Box nach einer Trennung von mehr als einigen Sekunden nicht mehr herein (eingebucht, keine WPA-Anmeldung), bis der Hotspot neu startet. Ausgeschlossen 11.12.: Stromsparen, Treiber-Schalter `feature_disable=0x82000`, zufällige MAC, der Mac. Risiko fürs Auto (Tunnel). Weiter: Gegenprobe mit Android-Hotspot und anderem iPhone; iOS-Version notieren; ggf. Hinweis für Eltern #box #betrieb · M · `docs/egm/start-polster/testtag_11-12.md`

@@ -11,7 +11,9 @@
 #   RSGAIN         Programm (Voreinstellung rsgain)
 #   LOCKDATEI      Sperrdatei gegen zwei gleichzeitige Laeufe
 #   STATE_DIR      Zustandsordner im Container (Voreinstellung /state, ein Docker-Volume, NICHT auf der Freigabe)
-# Beide Deckel zaehlen erst NACH dem Tag-Filter (nur Dateien ohne ReplayGain-Tag).
+# Beide Deckel zaehlen nach dem Zustands-Filter (nur Dateien, die unser Lauf noch nicht getaggt hat).
+# Fremde Tags (B-005): Eine Datei zaehlt erst als getaggt, wenn UNSER Lauf sie geschrieben hat (Zustandsdatei = Merker).
+# Auch Dateien mit Tags aus einem fremden Programm werden neu gemessen und neu geschrieben (kein -S).
 set -u
 
 MEDIEN="${MEDIEN:-/medien}"
@@ -171,24 +173,22 @@ while IFS=$'\t' read -r k datei g m n; do
     fi
 done < <(grep '^X' "$TMP/klass")
 
-# 4b. Nur Dateien ohne Tag, dann die Deckel (Anzahl und Bytes). Alles in fester Reihenfolge.
+# 4b. Alle Dateien ohne Merker (auch mit fremdem Tag), dann die Deckel (Anzahl und Bytes). Alles in fester Reihenfolge.
 TAGTEST=0
 liste=()
 lg=()
+lm=()
 lnn=()
 summe=0
 while IFS=$'\t' read -r k datei g m n; do
     TAGTEST=$((TAGTEST + 1))
-    if hat_tag "$datei"; then
-        printf '%s\t%s\t%s\tgetaggt\n' "$datei" "$g" "$m" >>"$TMP/upd"
-        continue
-    fi
     if [ "${#liste[@]}" -gt 0 ]; then
         [ "$MAX_DATEIEN" -gt 0 ] && [ "${#liste[@]}" -ge "$MAX_DATEIEN" ] && break
         [ "$MAX_BYTES" -gt 0 ] && [ $((summe + g)) -gt "$MAX_BYTES" ] && break
     fi
     liste+=("$datei")
     lg+=("$g")
+    lm+=("$m")
     lnn+=("$n")
     summe=$((summe + g))
 done <"$TMP/klassP"
@@ -210,16 +210,19 @@ GESTOPPT=0
 while [ "$i" -lt "${#liste[@]}" ]; do
     if [ "$STOPP" -eq 1 ]; then GESTOPPT=1; break; fi
     stapel=("${liste[@]:$i:$STAPEL}")
-    # Track-Modus (kein -a), -S: zweite Sicherung gegen schon getaggte Dateien, Ziel -18 LUFS,
-    # Clip-Schutz nur bei positivem Gain wie im Easy-Modus, ID3v2-Version behalten.
-    ${NIEDRIG[@]+"${NIEDRIG[@]}"} "$RSGAIN" custom -q -S -s "$SCHREIBEN" -l "$ZIEL_LUFS" -c p -I keep -O "${stapel[@]}"
+    # Track-Modus (kein -a), kein -S (fremde Tags werden ueberschrieben; die Schleife stoppt ueber den Merker),
+    # Ziel -18 LUFS, Clip-Schutz nur bei positivem Gain wie im Easy-Modus, ID3v2-Version behalten.
+    ${NIEDRIG[@]+"${NIEDRIG[@]}"} "$RSGAIN" custom -q -s "$SCHREIBEN" -l "$ZIEL_LUFS" -c p -I keep -O "${stapel[@]}"
     src=$?
     [ "$src" -ne 0 ] && RC=1
     if [ "$PROBE" = "0" ]; then
         j=0
         for datei in "${stapel[@]}"; do
             mt=$(meta "$datei") && { set -- $mt; } || set -- 0 0
-            if hat_tag "$datei"; then
+            # Getaggt erst, wenn der Tag da ist UND rsgain die Datei veraendert hat (sonst koennte ein
+            # fremder Tag einen Fehlschlag verdecken). Bleibt sie unveraendert: Fehlzaehler, nach MAX_FEHLER Tag-Test.
+            vg="${lg[$((i + j))]}"; vm="${lm[$((i + j))]}"
+            if hat_tag "$datei" && { [ "$1" != "$vg" ] || [ "$2" != "$vm" ]; }; then
                 printf '%s\t%s\t%s\tgetaggt\n' "$datei" "$1" "$2" >>"$TMP/upd"
             else
                 printf '%s\t%s\t%s\tfehler:%s\n' "$datei" "$1" "$2" $(( ${lnn[$((i + j))]} + 1 )) >>"$TMP/upd"
