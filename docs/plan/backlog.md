@@ -134,7 +134,7 @@ kanban-plugin: basic
 
 ## Erledigt (seit 10.12.)
 
-- [x] **B-089** Ladestations-Entwurf auf Rev. 6 (11.12.): Auflage, Buchsen-Platine, Stecktiefe, A1/T1 und Abschnitt 6 bereinigt, T11 Wärme; Offenes in Abschnitt 9, README angeglichen. Code (SCAD auf Rev. 6) steht noch aus · COMMIT
+- [x] **B-089** Ladestations-Entwurf auf Rev. 6 (11.12.): Auflage, Buchsen-Platine, Stecktiefe, A1/T1 und Abschnitt 6 bereinigt, T11 Wärme; Offenes in Abschnitt 9, README angeglichen. Code (SCAD auf Rev. 6) steht noch aus · b1892f7
 - [x] **B-049** HA eingespielt auf den Stand der Marke `box-v0.2.0` (ad7d274) und neu gestartet (11.12., 20:31 bis 20:34, Ja von Tobias; über das HA-Terminal von GitHub, Sicherung `2026-12-11_2031.tgz`). Log ohne Fehler der Integration. Box 2 verbunden (Netz: home, das Profil `heim` greift), Detailseite zeigt „Version 0.0.0 (49983c5), Verfügbar: 0.2.0“ und den Knopf „Aktualisieren“. Damit sind B-066, B-067, B-068, B-079, U3 und CP2-10/CR10 in HA · ad7d274
 - [x] **B-001** Erste Marke `box-v0.2.0` gesetzt und gepusht (11.12., Freigabe Tobias), auf ad7d274; CI Box grün (Box-Code seit 69b1ffe unverändert), CI Home Assistant grün. Schutzregel „Box-Marken schützen“ aktiv · ad7d274
 - [x] **B-218** Mit B-001 geschlossen: neue Stände heißen jetzt `0.2.0-<Abstand>-g<Commit>`, an der Marke selbst `0.2.0`.
