@@ -17,6 +17,13 @@ Einmal nach dem Start schreibt sie `DBG inv_len=<n>` (Rahmenlänge der ersten
 gültigen Tonie-Antwort); der Box-Dienst ignoriert die Zeile.
 Alle Zeitkonstanten stehen in `include/timing.h`.
 
+`STROM_IN` (Strom am Eingang der Box): Ist in `config.h` `STROM_IN_PIN` (echter
+Eingang, HIGH = Strom) oder `STROM_IN_SCHEIN_WERT` (fester Wert 0 oder 1, zum
+Testen ohne Hardware) gesetzt, meldet das `HELLO` `caps=strom`, und die Firmware
+sendet `LADER in=0|1` (entprellt in `strom.h`: hoch 200 ms, weg 1000 ms; nach jedem
+`HELLO`, auch auf `PING`, und bei jeder Änderung). Ohne beide Zeilen sendet sie
+weder `caps` noch `LADER`. Beide zugleich bricht den Bau ab.
+
 ## Versionen (fest gepinnt)
 
 | Was | Version |
@@ -82,7 +89,10 @@ pio test -e native
 
 Braucht weder `config.h` noch Hardware, aber einen C++-Compiler
 (Mac: `xcode-select --install`). Die Umgebung `native` baut nur
-`classify.cpp`, `debounce.cpp` und `protocol.cpp`.
+`classify.cpp`, `debounce.cpp` und `protocol.cpp` (`strom.h` ist nur ein Header).
+
+* `test/test_strom/`: Entprellung von `STROM_IN` (unbekannt bis stabil, Wackler,
+  kurze Einbrüche, Zeitüberlauf).
 
 * `test/test_classify/`: Einordnung der Chip-/Tag-Antworten (`classify.h`):
   Fehlerflag des Tags = `nichts`, nur Uebertragungsfehler = `fehler`,
@@ -101,7 +111,8 @@ Braucht weder `config.h` noch Hardware, aber einen C++-Compiler
     (Felder und Ablehnungsgründe); bei `OK`-Zeilen zusätzlich der Formatierer
     byte-genau.
   * Abschnitt 2: Befehls-Parser und Antwort der Firmware.
-  * Abschnitt 3: alle Zeitabläufe durch `Protocol` (Zeilen, Zähler, `present`).
+  * Abschnitt 3: alle Zeitabläufe durch `Protocol` (Zeilen, Zähler, `present`);
+    Abläufe mit `STROM`-Zeile laufen mit `caps=strom` und vorgegebenem Pegel.
     Jede erzeugte Zeile muss außerdem vom Parser angenommen werden.
 
 ## Zykluszeit im Fehlerfall

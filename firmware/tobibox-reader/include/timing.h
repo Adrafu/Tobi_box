@@ -30,6 +30,11 @@ constexpr uint32_t PN5180_INIT_RETRY_MS = 5000;
 // Zeitgrenze je PN5180-Befehl (in tonie_test: COMMAND_TIMEOUT_MS).
 constexpr uint32_t PN5180_CMD_TIMEOUT_MS = 30;
 
+// STROM_IN (Strom am Eingang der Box): so lange muss der Pegel hoch bzw. tief
+// anliegen, bevor LADER in=1 bzw. in=0 kommt (reader-v1, Abschnitt 10).
+constexpr uint32_t STROM_ENTPRELL_HOCH_MS = 200;
+constexpr uint32_t STROM_ENTPRELL_WEG_MS = 1000;
+
 static_assert(REMOVE_AFTER_MS > 5 * POLL_PERIOD_MS,
               "REMOVE_AFTER_MS muss groesser als 5 x POLL_PERIOD_MS sein");
 static_assert(ERROR_HOLD_MS >= REMOVE_AFTER_MS,

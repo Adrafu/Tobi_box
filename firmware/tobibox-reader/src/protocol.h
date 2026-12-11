@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "debounce.h"
+#include "strom.h"
 
 namespace tobibox {
 
@@ -23,6 +24,9 @@ struct HelloInfo {
   const char* fw = "0.0.0";
   const char* build = "unknown";
   const char* pn5180 = "unknown";
+  // Fähigkeiten für das optionale Feld caps (reader-v1, Abschnitt 3), z. B. "strom".
+  // nullptr oder leer: kein Feld. "strom" heißt: die Firmware sendet LADER.
+  const char* caps = nullptr;
 };
 
 struct HbFields {
@@ -39,6 +43,8 @@ size_t formatPlaced(char* buf, size_t cap, UidType type, const uint8_t* uid, siz
                     uint32_t seq);
 size_t formatLocked(char* buf, size_t cap, uint32_t seq);
 size_t formatRemoved(char* buf, size_t cap, uint32_t seq);
+// LADER in=<0|1>: Strom am Eingang der Box (Ein/Aus, 10.11.), kein seq.
+size_t formatLader(char* buf, size_t cap, bool in);
 size_t formatHb(char* buf, size_t cap, const HbFields& hb);
 // detail wird bereinigt: unzulässige Zeichen (und '|' ';') werden '_', auf
 // 80 Zeichen gekürzt, leer wird "n/a".
@@ -119,7 +125,7 @@ class Protocol {
            const DebounceParams& params = DebounceParams());
 
   // Beim Start: HELLO, seq beginnt bei 0; die erste HB kommt
-  // HEARTBEAT_INTERVAL_MS später.
+  // nach HEARTBEAT_INTERVAL_MS.
   void start(uint32_t now_ms);
 
   // Ein abgeschlossener Abfragezyklus. t: Zeit am Ende der Arbeit des Zyklus,
@@ -137,6 +143,15 @@ class Protocol {
   // ERR bad_command (außer leerer Zeile).
   void onCommandLine(const char* line, size_t len);
   void onLineTooLong();
+
+  // Roher Pegel von STROM_IN (true = Strom), von main in jeder Schleife aufgerufen.
+  // Wirkt nur, wenn HelloInfo::caps den Namen "strom" enthält. Entprellt (hoch
+  // STROM_ENTPRELL_HOCH_MS, weg STROM_ENTPRELL_WEG_MS) und sendet LADER bei jeder
+  // Änderung. Der erste Aufruf nach start() beginnt die Entprellung.
+  void onStromLevel(bool raw, uint32_t now_ms);
+
+  // Nur für Tests: entprellten Pegel als bekannt vorgeben (vor start()).
+  void setStromStableForTest(bool in) { strom_.force(in); }
 
   // Einzelne Diagnosezeile (DBG), z. B. die Laenge der ersten Inventory-Antwort.
   void onDebug(const char* key, uint32_t value);
@@ -156,6 +171,8 @@ class Protocol {
   void emitPlacement(const Identity& id, bool locked);
   void emitErrRateLimited(size_t slot, const char* code, const char* detail, uint32_t t);
   void emitHello();
+  void emitLader();
+  void laderAfterHello();
 
   LineSink& sink_;
   HelloInfo hello_;
@@ -164,6 +181,10 @@ class Protocol {
   Counters c_;
   uint32_t last_hb_ = 0;
   bool started_ = false;
+  bool strom_enabled_ = false;  // HelloInfo::caps nennt "strom"
+  bool strom_begun_ = false;
+  bool lader_pending_ = false;  // LADER nach HELLO steht aus (Pegel noch nicht entprellt)
+  StromDebouncer strom_;
   static constexpr size_t ERR_SLOTS = CYCLE_ERROR_COUNT;
   bool err_seen_[ERR_SLOTS] = {false};
   uint32_t err_last_[ERR_SLOTS] = {0};

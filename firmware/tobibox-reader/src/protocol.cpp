@@ -37,9 +37,18 @@ bool isTonieUid(UidType type, const uint8_t* uid, size_t len) {
 }
 
 size_t formatHello(char* buf, size_t cap, const HelloInfo& h) {
+  if (h.caps && h.caps[0]) {
+    return finish(std::snprintf(buf, cap, "HELLO proto=1 fw=%s build=%s pn5180=%s caps=%s", h.fw,
+                                h.build, h.pn5180, h.caps),
+                  cap);
+  }
   return finish(std::snprintf(buf, cap, "HELLO proto=1 fw=%s build=%s pn5180=%s", h.fw, h.build,
                               h.pn5180),
                 cap);
+}
+
+size_t formatLader(char* buf, size_t cap, bool in) {
+  return finish(std::snprintf(buf, cap, "LADER in=%d", in ? 1 : 0), cap);
 }
 
 size_t formatPlaced(char* buf, size_t cap, UidType type, const uint8_t* uid, size_t len,
@@ -249,6 +258,21 @@ bool validCode(const string& s) {
   return true;
 }
 
+// caps (HELLO, optional): 1 bis 5 Namen [a-z][a-z0-9_]{0,15}, durch Komma, ohne Leerzeichen.
+bool validCaps(const string& s) {
+  size_t names = 0, i = 0;
+  while (true) {
+    size_t comma = s.find(',', i);
+    const string n = s.substr(i, comma == string::npos ? string::npos : comma - i);
+    if (n.empty() || n.size() > 16 || !isLower(n[0])) return false;
+    for (char c : n)
+      if (!(isLower(c) || isDigit(c) || c == '_')) return false;
+    if (++names > 5) return false;
+    if (comma == string::npos) return true;
+    i = comma + 1;
+  }
+}
+
 struct LineSpec {
   const char* type;
   std::vector<const char*> keys;
@@ -262,6 +286,7 @@ const LineSpec* findSpec(const string& type) {
       {"REMOVED", {"seq"}},
       {"HB", {"up", "present", "polls", "hits", "rejected", "errors", "cycle_ms"}},
       {"ERR", {"code", "detail"}},
+      {"LADER", {"in"}},
   };
   for (const auto& s : specs)
     if (type == s.type) return &s;
@@ -284,7 +309,7 @@ ParseReason checkValue(const string& type, const string& key, const string& v) {
     return validUidRegex(v) ? ParseReason::Ok : ParseReason::BadUid;
   } else if (key == "type") {
     ok = (v == "ntag" || v == "iso15693");
-  } else if (key == "tonie" || key == "present") {
+  } else if (key == "tonie" || key == "present" || key == "in") {
     ok = (v == "0" || v == "1");
   } else if (key == "cycle_ms") {
     ok = parseUint(v, nullptr, 65535);
@@ -340,8 +365,10 @@ ParseReason parseReaderLine(const std::string& raw, ParsedLine* out) {
     } else {
       value = word.substr(eq + 1);
     }
-    if (value.empty()) return ParseReason::BadSyntax;
-    kv.emplace_back(key, value);
+    // Ein leerer Wert von caps gilt wie ein fehlendes Feld (reader-v1, V9).
+    const bool leeres_caps = value.empty() && type == "HELLO" && key == "caps";
+    if (value.empty() && !leeres_caps) return ParseReason::BadSyntax;
+    if (!leeres_caps) kv.emplace_back(key, value);
     if (end == string::npos) break;
     pos = end + 1;
   }
@@ -364,7 +391,14 @@ ParseReason parseReaderLine(const std::string& raw, ParsedLine* out) {
     if (!found) return ParseReason::MissingField;
   }
 
+  if (type == "HELLO") {
+    // Optionales Feld am Ende; ein ungültiger Wert gilt wie ein fehlendes Feld (V9).
+    for (const auto& p : kv)
+      if (p.first == "caps" && validCaps(p.second)) result.fields.emplace_back(p.first, p.second);
+  }
+
   for (const auto& f : result.fields) {
+    if (f.first == "caps") continue;
     ParseReason r = checkValue(type, f.first, f.second);
     if (r != ParseReason::Ok) return r;
   }
@@ -389,7 +423,42 @@ ParseReason parseReaderLine(const std::string& raw, ParsedLine* out) {
 // ------------------------------------------------------------ Protokoll-Ausgabe
 
 Protocol::Protocol(LineSink& sink, const HelloInfo& hello, const DebounceParams& params)
-    : sink_(sink), hello_(hello), deb_(params) {}
+    : sink_(sink), hello_(hello), deb_(params) {
+  // Genau der Name "strom" in der Liste (nicht etwa "strom2").
+  if (hello.caps) {
+    const std::string c = std::string(",") + hello.caps + ",";
+    strom_enabled_ = c.find(",strom,") != std::string::npos;
+  }
+}
+
+void Protocol::emitLader() {
+  char buf[LINE_BUF_SIZE];
+  emit(buf, formatLader(buf, sizeof buf, strom_.value()));
+}
+
+// Nach jedem HELLO: LADER mit dem entprellten Wert; steht er noch nicht fest,
+// folgt die Zeile, sobald er feststeht (onStromLevel).
+void Protocol::laderAfterHello() {
+  if (!strom_enabled_) return;
+  if (strom_.known()) {
+    lader_pending_ = false;
+    emitLader();
+  } else {
+    lader_pending_ = true;
+  }
+}
+
+void Protocol::onStromLevel(bool raw, uint32_t now_ms) {
+  if (!strom_enabled_ || !started_) return;
+  if (!strom_begun_) {
+    strom_begun_ = true;
+    strom_.begin(raw, now_ms);
+  }
+  if (strom_.update(raw, now_ms)) {  // neu bekannt oder geändert
+    lader_pending_ = false;
+    emitLader();
+  }
+}
 
 void Protocol::emitHello() {
   char buf[LINE_BUF_SIZE];
@@ -401,6 +470,7 @@ void Protocol::start(uint32_t now_ms) {
   last_hb_ = now_ms;
   started_ = true;
   emitHello();
+  laderAfterHello();
 }
 
 void Protocol::emitPlacement(const Identity& id, bool locked) {
@@ -451,6 +521,7 @@ void Protocol::onInitFailure(uint32_t t, const char* detail) {
 void Protocol::onPing() {
   seq_ = 0;
   emitHello();
+  laderAfterHello();  // noch vor der erneuten Meldung der Figur
   if (deb_.present()) {
     const Identity& id = deb_.current();
     emitPlacement(id, id.locked);

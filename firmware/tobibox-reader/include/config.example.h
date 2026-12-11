@@ -20,3 +20,16 @@
 // Mit dem Platzhalter lassen sich Tonies nicht entsperren (sie melden LOCKED).
 // ---------------------------------------------------------------
 #define TONIE_PRIVACY_PASSWORD { 0x00, 0x00, 0x00, 0x00 }
+
+// ---------------------------------------------------------------
+// STROM_IN: Strom am Eingang der Box (Teiler 100 kOhm / 150 kOhm von der
+// USB-C-Eingangsspannung, HIGH = Strom). Mit einer der beiden Zeilen meldet die
+// Firmware im HELLO caps=strom und sendet LADER (reader-v1). Ohne beide Zeilen
+// sendet sie weder caps noch LADER (so verhaelt sich Firmware 1.0).
+// Die Hardware (Teiler, Pin) ist noch nicht gebaut: GPIO 15 ist der vorlaeufige
+// Pin aus docs/egm/ein-aus/design_draft.md Abschnitt 5.6; am Exemplar pruefen.
+// Nie beide setzen.
+// ---------------------------------------------------------------
+// #define STROM_IN_PIN 15
+// Schein-Quelle zum Testen ohne Hardware: fester Pegel (1 = Strom, 0 = kein Strom).
+// #define STROM_IN_SCHEIN_WERT 1

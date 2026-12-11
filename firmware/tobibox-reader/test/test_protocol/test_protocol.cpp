@@ -127,6 +127,7 @@ static string formatFrom(const ParsedLine& p) {
     h.fw = fieldOf(p, "fw");
     h.build = fieldOf(p, "build");
     h.pn5180 = fieldOf(p, "pn5180");
+    h.caps = fieldOf(p, "caps");  // leer: Feld fehlt
     n = formatHello(buf, sizeof buf, h);
   } else if (p.type == "PLACED") {
     vector<uint8_t> uid = hexBytes(fieldOf(p, "uid"));
@@ -148,18 +149,10 @@ static string formatFrom(const ParsedLine& p) {
     n = formatHb(buf, sizeof buf, hb);
   } else if (p.type == "ERR") {
     n = formatErr(buf, sizeof buf, fieldOf(p, "code"), fieldOf(p, "detail"));
+  } else if (p.type == "LADER") {
+    n = formatLader(buf, sizeof buf, string(fieldOf(p, "in")) == "1");
   }
   return string(buf, n);
-}
-
-// Ein/Aus, 10.11. (Schritt 1): Die Beispieldatei enthaelt die Zeile LADER und das optionale Feld caps
-// in HELLO. Die Firmware 1.x erzeugt beides nicht und versteht beides nicht (LADER sendet erst die Firmware
-// von Schritt 2, reader-v1.md Abschnitt 13). Das Testprogramm ueberspringt diese Zeilen und Ablaeufe
-// ausdruecklich und zaehlt sie; alle uebrigen Pruefungen bleiben unveraendert.
-static bool nurNachSchritt1(const string& zeile) {
-  if (zeile.rfind("LADER", 0) == 0 && (zeile.size() == 5 || zeile[5] == ' ')) return true;
-  if (zeile.rfind("HELLO ", 0) == 0 && zeile.find(" caps=") != string::npos) return true;
-  return false;
 }
 
 struct Failures {
@@ -182,15 +175,10 @@ struct Failures {
 
 static void runSection1(const char* kind, bool formatterCheck, const char* label) {
   Failures f;
-  int uebersprungen = 0;
   for (const string& line : loadExamples()) {
     vector<string> parts = split(line, '|');
     if (parts.size() < 2 || parts[0] != kind) continue;
     string zeile = unescape(parts[1]);
-    if (nurNachSchritt1(zeile)) {
-      uebersprungen++;
-      continue;
-    }
     f.cases++;
     ParsedLine p;
     ParseReason r = parseReaderLine(zeile, &p);
@@ -209,7 +197,6 @@ static void runSection1(const char* kind, bool formatterCheck, const char* label
       if (out != zeile) f.add("Formatierer: '" + out + "' statt '" + zeile + "'");
     }
   }
-  printf("%s: %d Zeilen von Schritt 1 uebersprungen (LADER, caps)\n", label, uebersprungen);
   f.finish(label);
 }
 
@@ -218,22 +205,16 @@ void test_section1_okn_parse() { runSection1("OKN", false, "Abschnitt 1b (OKN)")
 
 void test_section1_err_parse() {
   Failures f;
-  int uebersprungen = 0;
   for (const string& line : loadExamples()) {
     vector<string> parts = split(line, '|');
     if (parts.size() != 3 || parts[0] != "ERR") continue;
     string zeile = unescape(parts[1]);
-    if (nurNachSchritt1(zeile)) {
-      uebersprungen++;
-      continue;
-    }
     f.cases++;
     ParsedLine p;
     ParseReason r = parseReaderLine(zeile, &p);
     if (string(parseReasonName(r)) != parts[2])
       f.add("Grund " + string(parseReasonName(r)) + " statt " + parts[2] + ": " + line.substr(0, 90));
   }
-  printf("Abschnitt 1c (ERR): %d Zeilen von Schritt 1 uebersprungen (LADER, caps)\n", uebersprungen);
   f.finish("Abschnitt 1c (ERR)");
 }
 
@@ -350,11 +331,15 @@ struct Sequence {
   DebounceParams params;
   vector<vector<string>> steps;  // t, eingabe, ausgabe
   string count;
+  int strom = -1;  // -1: Firmware ohne caps; 0/1: caps=strom, entprellter Pegel
 };
 
 static string runSequence(const Sequence& s, int* stepCount) {
   VecSink sink;
-  Protocol proto(sink, testHello(), s.params);
+  HelloInfo hello = testHello();
+  if (s.strom >= 0) hello.caps = "strom";
+  Protocol proto(sink, hello, s.params);
+  if (s.strom >= 0) proto.setStromStableForTest(s.strom == 1);
   proto.start(0);
   sink.lines.clear();  // HELLO beim Start gehoert nicht zu den Schritten
   for (const auto& st : s.steps) {
@@ -428,8 +413,6 @@ void test_section3_sequences() {
   int steps = 0;
   Sequence cur;
   bool open = false;
-  bool strom = false;  // Ablauf einer Firmware mit caps=strom (Zeile STROM): erst Schritt 2
-  int uebersprungen = 0;
   for (const string& line : loadExamples()) {
     if (line.empty() || line[0] == '#') continue;
     vector<string> p = split(line, '|');
@@ -437,9 +420,8 @@ void test_section3_sequences() {
       cur = Sequence();
       cur.name = p[1];
       open = true;
-      strom = false;
     } else if (p[0] == "STROM" && open) {
-      strom = true;
+      cur.strom = p[1] == "in=1" ? 1 : 0;  // Firmware mit caps=strom, entprellter Pegel
     } else if (p[0] == "PARAM" && open) {
       // PARAM|confirm=..|remove=..|error=.. ; change = 0 heisst: gleich confirm
       cur.params = DebounceParams(u32(p[1].substr(p[1].find('=') + 1).c_str()), 0,
@@ -449,9 +431,6 @@ void test_section3_sequences() {
       cur.steps.push_back({p[1], p[2], p[3]});
     } else if (p[0] == "COUNT" && open) {
       cur.count = line;
-    } else if (p[0] == "END" && open && strom) {
-      uebersprungen++;  // die Firmware 1.x sendet kein LADER und kein caps
-      open = false;
     } else if (p[0] == "END" && open) {
       f.cases++;
       string e = runSequence(cur, &steps);
@@ -459,7 +438,7 @@ void test_section3_sequences() {
       open = false;
     }
   }
-  printf("Abschnitt 3: %d Schritte, %d Ablaeufe von Schritt 1 uebersprungen (STROM)\n", steps, uebersprungen);
+  printf("Abschnitt 3: %d Schritte\n", steps);
   f.finish("Abschnitt 3 (Ablaeufe)");
 }
 
@@ -694,6 +673,122 @@ void test_hello_after_start_retry() {
   TEST_ASSERT_EQUAL_UINT32(0, proto.counters().polls);
 }
 
+// ------------------------------------------------------------ caps und LADER (B-070)
+
+static HelloInfo stromHello() {
+  HelloInfo h = testHello();
+  h.caps = "strom";
+  return h;
+}
+
+void test_hello_without_caps_has_no_caps_and_no_lader() {
+  VecSink sink;
+  Protocol proto(sink, testHello());
+  proto.start(0);
+  proto.onStromLevel(true, 0);  // ohne caps wirkungslos
+  proto.onStromLevel(true, 5000);
+  TEST_ASSERT_EQUAL_UINT32(1, sink.lines.size());
+  TEST_ASSERT_EQUAL_STRING("HELLO proto=1 fw=1.0.0 build=a1b2c3d pn5180=4.2", sink.lines[0].c_str());
+}
+
+void test_caps_name_must_match_exactly() {
+  HelloInfo h = testHello();
+  h.caps = "strom2,zukunft";  // nennt "strom" nicht
+  VecSink sink;
+  Protocol proto(sink, h);
+  proto.start(0);
+  proto.onStromLevel(true, 0);
+  proto.onStromLevel(true, 5000);
+  TEST_ASSERT_EQUAL_UINT32(1, sink.lines.size());  // nur HELLO, kein LADER
+  TEST_ASSERT_EQUAL_STRING("HELLO proto=1 fw=1.0.0 build=a1b2c3d pn5180=4.2 caps=strom2,zukunft",
+                           sink.lines[0].c_str());
+}
+
+void test_lader_delayed_until_debounced_after_hello() {
+  VecSink sink;
+  Protocol proto(sink, stromHello());
+  proto.start(0);
+  TEST_ASSERT_EQUAL_UINT32(1, sink.lines.size());  // nur HELLO, Pegel noch nicht entprellt
+  TEST_ASSERT_EQUAL_STRING("HELLO proto=1 fw=1.0.0 build=a1b2c3d pn5180=4.2 caps=strom",
+                           sink.lines[0].c_str());
+  proto.onStromLevel(true, 0);
+  proto.onStromLevel(true, 199);
+  TEST_ASSERT_EQUAL_UINT32(1, sink.lines.size());
+  proto.onStromLevel(true, 200);
+  TEST_ASSERT_EQUAL_UINT32(2, sink.lines.size());
+  TEST_ASSERT_EQUAL_STRING("LADER in=1", sink.lines[1].c_str());
+  proto.onStromLevel(true, 5000);  // keine Wiederholung ohne Aenderung
+  TEST_ASSERT_EQUAL_UINT32(2, sink.lines.size());
+}
+
+void test_lader_low_needs_one_second_and_changes_are_debounced() {
+  VecSink sink;
+  Protocol proto(sink, stromHello());
+  proto.start(0);
+  proto.onStromLevel(false, 0);
+  proto.onStromLevel(false, 999);
+  TEST_ASSERT_EQUAL_UINT32(1, sink.lines.size());
+  proto.onStromLevel(false, 1000);
+  TEST_ASSERT_EQUAL_STRING("LADER in=0", sink.lines[1].c_str());
+  // Wackelkontakt: kurz hoch, wieder tief: keine Zeile
+  proto.onStromLevel(true, 2000);
+  proto.onStromLevel(true, 2150);
+  proto.onStromLevel(false, 2160);
+  proto.onStromLevel(false, 5000);
+  TEST_ASSERT_EQUAL_UINT32(2, sink.lines.size());
+  // echter Wechsel nach 200 ms hoch
+  proto.onStromLevel(true, 6000);
+  proto.onStromLevel(true, 6200);
+  TEST_ASSERT_EQUAL_UINT32(3, sink.lines.size());
+  TEST_ASSERT_EQUAL_STRING("LADER in=1", sink.lines[2].c_str());
+  // weg erst nach 1000 ms
+  proto.onStromLevel(false, 7000);
+  proto.onStromLevel(false, 7999);
+  TEST_ASSERT_EQUAL_UINT32(3, sink.lines.size());
+  proto.onStromLevel(false, 8000);
+  TEST_ASSERT_EQUAL_UINT32(4, sink.lines.size());
+  TEST_ASSERT_EQUAL_STRING("LADER in=0", sink.lines[3].c_str());
+}
+
+void test_ping_sends_hello_then_lader_then_figure() {
+  VecSink sink;
+  Protocol proto(sink, stromHello());
+  proto.start(0);
+  proto.onStromLevel(true, 0);
+  proto.onStromLevel(true, 200);
+  const uint8_t uid[4] = {0x04, 0xa1, 0xb2, 0xc3};
+  proto.onCycle(Reading::tag(UidType::Ntag, uid, 4), 300, 50);
+  proto.onCycle(Reading::tag(UidType::Ntag, uid, 4), 500, 50);
+  sink.lines.clear();
+  proto.onCommandLine("PING", 4);
+  TEST_ASSERT_EQUAL_UINT32(3, sink.lines.size());
+  TEST_ASSERT_EQUAL_STRING("HELLO proto=1 fw=1.0.0 build=a1b2c3d pn5180=4.2 caps=strom",
+                           sink.lines[0].c_str());
+  TEST_ASSERT_EQUAL_STRING("LADER in=1", sink.lines[1].c_str());
+  TEST_ASSERT_EQUAL_STRING("PLACED uid=04a1b2c3 type=ntag tonie=0 seq=0", sink.lines[2].c_str());
+}
+
+void test_ping_before_level_known_delays_lader_once() {
+  VecSink sink;
+  Protocol proto(sink, stromHello());
+  proto.start(0);
+  proto.onStromLevel(true, 0);
+  proto.onCommandLine("PING", 4);  // Pegel noch nicht entprellt: nur HELLO
+  TEST_ASSERT_EQUAL_UINT32(2, sink.lines.size());
+  proto.onStromLevel(true, 200);
+  TEST_ASSERT_EQUAL_UINT32(3, sink.lines.size());
+  TEST_ASSERT_EQUAL_STRING("LADER in=1", sink.lines[2].c_str());  // genau eine Zeile
+}
+
+void test_lader_lines_are_valid_and_have_no_seq() {
+  char buf[LINE_BUF_SIZE];
+  const size_t n = formatLader(buf, sizeof buf, true);
+  TEST_ASSERT_EQUAL_STRING("LADER in=1", buf);
+  TEST_ASSERT_EQUAL_UINT32(10, n);
+  TEST_ASSERT_EQUAL(ParseReason::Ok, parseReaderLine("LADER in=0", nullptr));
+  TEST_ASSERT_EQUAL(ParseReason::BadValue, parseReaderLine("LADER in=2", nullptr));
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_section1_ok_parse_and_format);
@@ -715,5 +810,12 @@ int main(int, char**) {
   RUN_TEST(test_dbg_line_is_an_unknown_type_without_effect);
   RUN_TEST(test_line_assembler_200_plus_cr);
   RUN_TEST(test_hello_after_start_retry);
+  RUN_TEST(test_hello_without_caps_has_no_caps_and_no_lader);
+  RUN_TEST(test_caps_name_must_match_exactly);
+  RUN_TEST(test_lader_delayed_until_debounced_after_hello);
+  RUN_TEST(test_lader_low_needs_one_second_and_changes_are_debounced);
+  RUN_TEST(test_ping_sends_hello_then_lader_then_figure);
+  RUN_TEST(test_ping_before_level_known_delays_lader_once);
+  RUN_TEST(test_lader_lines_are_valid_and_have_no_seq);
   return UNITY_END();
 }
