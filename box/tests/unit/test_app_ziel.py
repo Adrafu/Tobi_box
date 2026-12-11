@@ -1573,3 +1573,22 @@ async def test_anfrage_vor_der_einstufung_ziel_noch_nicht_in_der_auswahl_gilt_mi
     await d.abheben()
     await d.ruhe()
     assert d.app.ziele.offen is None
+
+
+async def test_wechsel_a_b_a_waehrend_des_abbruchs_startet_wieder_a(d):
+    """B-083 (Rohliste W1): A läuft, B wird gewünscht und der Abbruch beginnt, dann kommt wieder A. Am Ende läuft ein Neustart mit A, B bekommt ``ersetzt``.
+    Bekannt und offen (B-083): Die alte Ziel-Phase von A bekommt dabei auch ``ende``/``ersetzt`` (kurz vor dem neuen ``laeuft``); die Sitzung sieht für A kurz ein Ende."""
+    await d.app._sync_starten(anfrage(Z("x")))
+    alt = d.fs.ziel
+    d.app.ziele.bei_phase("ziel", alt)
+    await d.app._sync_starten(anfrage(Z("y")))
+    await asyncio.sleep(0.4)
+    assert d.fs.abbrueche == 1  # der Abbruch für B läuft
+    await d.app._sync_starten(anfrage(Z("x")))  # A kehrt zurück, bevor der Sync das Ende gemeldet hat
+    await d.app.ziele.bei_ziel_ende(alt, "ziel")
+    await lauf_ende(d, ev.SyncAbgebrochen("ziel"))
+    await d.warte(lambda: len(d.fs.starts) == 2, 3.0, "Neustart")
+    assert d.fs.starts[1][1].ordner == "x"
+    d.app.ziele.bei_phase("ziel", d.fs.ziel)
+    assert d.zh[-1] == ("s-x", "laeuft", None)
+    assert ("s-y", "ende", "ersetzt") in d.zh
