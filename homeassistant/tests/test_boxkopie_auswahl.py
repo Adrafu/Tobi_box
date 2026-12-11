@@ -5,6 +5,7 @@ Der Store ``boxkopie`` wird hier von Hand gefüllt (ohne ffmpeg): die Auswahl li
 
 from __future__ import annotations
 
+import asyncio
 import json
 from datetime import UTC, datetime, timedelta
 
@@ -206,3 +207,36 @@ async def test_gehaltene_alte_eintraege_behalten_nur_noch_gueltige_kopien(integr
     await integration.auswahl.neu_berechnen()
     assert veroeffentlicht(integration, "lang")[0]["kopien"] == ["a.mp3"]
     assert AUSWAHL_SERIE_JSON_BYTES > 0
+
+
+@pytest.mark.parametrize("art", ["abschnitte", "tracks"])
+async def test_t4_b1_neubau_nach_veraltet_kommt_nach_der_buendelfrist_wieder_in_kopien(art, integration, bestand, monkeypatch):
+    """Testtag T4-B1: Original angefasst, ``medien/pruefen``: HA nimmt die Folge sofort aus ``kopien``, baut neu, und danach muss sie spätestens nach der Bündelfrist
+    wieder in ``kopien`` stehen (neue Revision), auch ohne Bestandslauf und ohne weitere Änderung der Bibliothek."""
+    monkeypatch.setattr(auswahl_modul, "AUSWAHL_BUENDEL_S", 0.05)
+    monkeypatch.setattr(auswahl_modul, "AUSWAHL_KOPIEN_BUENDEL_S", 0.3)
+    await integration.medien.serie_auf_boxen_setzen("lang", True)  # Serien-Eintrag, kein Tobie
+    if art == "tracks":
+        await bestand.status(box_faehig=["boxkopie", "boxkopie_tracks"])  # Ordner-Folgen nur mit einer Box, die ``boxkopie_tracks`` meldet (Start mit Polster 6.6)
+
+    def kopie(hub, sid, folge):  # noqa: F811
+        hub.medieninfo.setze_boxkopie(sid, folge, "fertig", QUELLE, kopie_art=art, stuecke=3, bytes_=1000)
+
+    kopie(integration, "lang", "a.mp3")
+    await integration.auswahl.neu_berechnen()
+    assert veroeffentlicht(integration, "lang")[0]["kopien"] == ["a.mp3"]
+    integration.auswahl._kopien_letzte = datetime.now(UTC) - timedelta(minutes=1)  # irgendwann kam schon etwas durch
+    # Auslöser 4 „veraltet“: die Folge fliegt sofort aus ``kopien``
+    integration.boxkopie.folge_weg("lang", "a.mp3", "lang", neu_bauen=True, erzwingen=True)
+    assert await integration.auswahl.neu_berechnen()
+    assert veroeffentlicht(integration, "lang")[0].get("kopien") is None
+    rev = integration.auswahl.revision
+    # der Neubau wird fertig (Store), HA meldet ``serien_geaendert`` wie ``_merke_ergebnis``
+    kopie(integration, "lang", "a.mp3")
+    integration.emit("medien", "serien_geaendert", {"serie_ids": ["lang"]})
+    for _ in range(100):
+        await asyncio.sleep(0.05)
+        if integration.auswahl.revision > rev:
+            break
+    assert integration.auswahl.revision > rev
+    assert veroeffentlicht(integration, "lang")[0]["kopien"] == ["a.mp3"]
