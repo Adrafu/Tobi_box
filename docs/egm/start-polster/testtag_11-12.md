@@ -11,6 +11,7 @@ Hilfen am Pi (nach dem Einspielen in T0): `source ~/Tobi_box/box/tools/test_helf
 - **Fester Stand `511b192`** (mit P4-B1, Hilfen und Ring-Treiber, **ohne** das neue Update-System U2): `cd ~/Tobi_box && git fetch && git checkout --detach 511b192 && sudo deploy/pi/install.sh && tobibox status`
 - Nicht `git pull` auf den neuesten Stand: ab a28281b stellt `install.sh` die Box auf Stände unter `releases/` um (Umstieg U2); das kommt erst nach dem Code-Review, nicht über den Hotspot am Testtag (Projektleitung 10.12. nachts).
 - Stand prüfen: `git -C ~/Tobi_box log -1 --oneline` zeigt `511b192`.
+- In `/opt/tobibox/config/tobibox.toml` unter `[strom]` die Zeile `pisugar_einstellungen = false` setzen und `sudo systemctl restart tobiboxd`: Die PiSugar-Einstellungen beim Start haben in `511b192` noch Fehler (CR-R1 bis CR-R4, behoben erst in 7a30995, nach dem Update-Umbau).
 - HA bleibt unverändert.
 
 ## T1 P4-B1: Nach dem Netzwechsel sofort mit HA verbinden

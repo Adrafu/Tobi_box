@@ -76,7 +76,7 @@ kanban-plugin: basic
 - [ ] **B-062** U3 gebaut (ee593c5), Review 12 Befunde (11 niedrig, CU3-3 = B-208), Fix läuft #ha #update · L · `docs/egm/update/review_code_u3.md`
 - [ ] **B-063** Ring/HW5: CR-R1 bis R4 und R7 behoben (7a30995); offen CR-R6 (dunkles Bild früher beim Beenden, `app.py`), kommt mit den U1-Fixes #box · S · `docs/egm/hardware-pruefung/review_code_ring_hw5.md`
 - [ ] **B-064** Code-Reviews U1, U2, U3: U2 fertig und behoben, U3 fertig (Fix läuft), U1 läuft #update · M · –
-- [ ] **B-065** Anleitung für morgen: LED-Ring und Hauptknopf am Pi anschließen und prüfen #hardware · S · –
+- [ ] **B-065** Anleitung Ring und Hauptknopf geschrieben (`docs/betrieb/ring-und-hauptknopf.md`); mit Tobias durchgehen #hardware · S · `docs/betrieb/ring-und-hauptknopf.md`
 
 ## Bereit (Claude kann bauen oder aufräumen)
 
