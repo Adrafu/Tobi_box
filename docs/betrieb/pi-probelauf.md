@@ -365,7 +365,7 @@ done
 - **Vorschlag (offen):** Die Änderungszeit von `/var/lib/tobibox/resume.json` (Zustandsordner laut `tobibox.pi.example.toml`,
   Abschnitt `[pfade]`) über eine Stunde mit `stat -c %y` mitschreiben und die Änderungen zählen. Das ist eine Näherung.
 - **Ergebnis:**
-- **Status:** Methode offen (Tobias und Projektleitung entscheiden)
+- **Status:** Methode festgelegt (Tobias 11.12.): Zähler in der Box (Bau B-055)
 
 ### 7.2 Protokoll-Schreibungen
 

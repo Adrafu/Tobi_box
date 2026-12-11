@@ -8,8 +8,7 @@ kanban-plugin: basic
 - [ ] **B-218** **Entscheidung Tobias 11.12.: auf die Marke warten (B-001), kein dev-Name.** Geht mit B-001 zu. Frisch installierter Stand heißt `0.0.0-769-g49983c5` (Version 0.0.0). Ursache (11.12. geprüft): Name und Version kommen aus `git describe --match "box-v[0-9]*"` in `install.sh` (Zeile ~182); es gibt noch keine Marke `box-vX.Y.Z` (auch nicht auf GitHub), also 0.0.0 und Abstand = Zahl aller Commits. Das ist so entworfen (`box-update.md` 2: Freigabe = Marke; `data-model.md` 6: `version` = Version der Marke). **Nicht umgesetzt, weil jede Abkürzung den Vertrag ändert** (Version aus `pyproject.toml` würde „Freigabe = Marke“ aufweichen, und `0.0.0` ist der Wert, der unter jeder echten Marke liegt, damit HA ein Update anbietet). Vorschlag: B-001 (erste Marke `box-v0.2.0`, setzt die Projektleitung nach Freigabe durch Tobias; keine Marke ohne Freigabe gepusht); danach heißt ein Stand `0.2.0-<Abstand>-g<Commit>`. Wer das nicht abwarten will: Entscheidung Tobias, ob `install.sh` ohne Marke einen Namen wie `dev-<Abstand>-g<Commit>` bekommen darf (Name nur, `VERSION.version` bliebe `0.0.0`; ändert den Vertrag nicht, nur `STAND_NAME`) #box #update · S · `deploy/pi/install.sh`, `docs/designs/box-update.md`
 - [ ] **B-004** Töne: Platzhalter anhören, Liste und Klang festlegen (Melodie `luecke`, Ton `lader`, ggf. eigene Aufnahmen) #box · M · `docs/betrieb/toene-liste.md`, `box-software.md` Offene Fragen
 - [ ] **B-013** Taster gefallen nicht: Modell und Farben auswählen #hardware · S · Chat 25.11.; `bestellliste-charge1.md`
-- [ ] **B-014** Kopfhörer-Modell für die Pegelmessung festlegen #hardware · S · `docs/egm/hardware-pruefung/review.md` Frage 10
-- [ ] **B-015** Schreibbudget (höchstens 320 Zeigerschreibungen je Tag): Messmethode festlegen; danach Zähler bauen (B-055) #box · S · `docs/betrieb/pi-probelauf.md` 7.1
+- [ ] **B-014** **Tobias 11.12.: später, wenn die Kopfhörer-Erkennung am Breadboard dran ist.** Kopfhörer-Modell für die Pegelmessung festlegen #hardware · S · `docs/egm/hardware-pruefung/review.md` Frage 10
 
 
 
@@ -88,7 +87,7 @@ kanban-plugin: basic
 - [ ] **B-090** HA-Testumgebung: Pins auf 2026.11 nachziehen, sobald das Testpaket erscheint; Testpanel aufräumen #ha · S · `homeassistant/README.md`
 - [ ] **B-091** Firmware-Altlasten: `tonie_test` USB-Tastatur, HEARTBEAT „später“ #firmware · S · `firmware/`
 - [ ] **B-092** Lautheit: Neu-Tagging fremder Tags (122 Dateien) und Bestandsbau danach Stand prüfen #nas · S · `docs/egm/lautheit/`
-- [ ] **B-055** Zähler für Zeigerschreibungen (Schreibbudget) bauen, sobald die Methode feststeht (B-015) #box · S · `box-software.md` Schreibbudget
+- [ ] **B-055** Zähler für Zeigerschreibungen (Schreibbudget) bauen, Methode entschieden (Tobias 11.12., B-015): Zähler in der Box, Tageszahl ins Journal und an HA #box · S · `box-software.md` Schreibbudget
 
 ## Hardware (Breadboard, Messen, Gehäuse)
 
@@ -139,6 +138,7 @@ kanban-plugin: basic
 
 ## Erledigt (seit 10.12.)
 
+- [x] **B-015** Entscheidung Tobias 11.12.: Schreibbudget misst ein Zähler in der Box (Bau B-055).
 - [x] **B-007** Schon entschieden: R8 bis R11 (Tobias 10.11., `docs/egm/ein-aus/resolve.md` 3a), E10 und E13 von der Projektleitung wie Rev. 2, E3 durch den Ladeschutz überholt (Akku hält bei etwa 80 %). Geschlossen 11.12.
 - [x] **B-010** Schon entschieden: T5 (Tobias 19.11., `docs/designs/online-suche.md` Abschnitt Eingabe), gebaut in `online_ki.py`. Geschlossen 11.12.
 - [x] **B-231** Entscheidung Tobias 11.12.: so lassen, neutrale Beschriftung „von Hand gesetzt oder zurückgenommen“, keine Vertragsänderung.
