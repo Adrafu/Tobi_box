@@ -140,7 +140,7 @@ oder das Handy (Abschnitt 4.2). Die Lautstärke-Kappung steht am Ende der Liste.
 - **Methode:** Hörspiel starten, dann einen Ton abspielen. Notieren: Ton hörbar ja/nein, Hörspiel unterbrochen ja/nein,
   Protokollzeile ja/nein. Bei Belegung kommt `Device or resource busy`.
 - **Ergebnis:**
-- **Status:** Soll fehlt (Tobias entscheidet)
+- **Status:** Soll festgelegt (Tobias 11.12.): Hörspiel kurz pausieren, Ton spielen, dann weiter (Bau B-223)
 
 ### 2.4 I²S mit MAX98357A (später, nicht jetzt)
 
