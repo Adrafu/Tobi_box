@@ -470,7 +470,7 @@ async def test_dienst_update_anstossen_sendet_version_und_commit(hass, github, i
 # --------------------------------------------------------------------------
 
 
-def failed(ziel: str | None, version="0.2.0", rueckfall=False):
+def failed(ziel: str | None, version="0.2.0", rueckfall=True):
     return {"zustand": "failed", "version": version, "grund": "Prüfung nicht bestanden.", "ziel": ziel, "rueckfall": rueckfall}
 
 
@@ -509,6 +509,27 @@ async def test_fehlgeschlagen_ohne_gueltiges_ziel_wird_nicht_gemerkt(hass, githu
     for ziel in (None, "kaputt", 5):
         await b.status(version="0.2.0", update=failed(ziel))
     assert integration.box_objekt("box1")["update_stand"]["fehlgeschlagen"] is None
+
+
+async def test_cu3_3_failed_ohne_rueckfall_setzt_den_merker_nicht(hass, github, integration, box_fabrik, hass_ws_client):
+    await integration.update.abfragen()
+    b = await box_mit(box_fabrik)
+    await b.status(version="0.2.0", update=failed("0.2.1", rueckfall=False))
+    ohne_feld = failed("0.2.1")
+    del ohne_feld["rueckfall"]
+    await b.status(version="0.2.0", update=ohne_feld)
+    await b.status(version="0.2.0", update=failed("0.2.1", rueckfall="ja"))  # nur ein echtes true zählt
+    assert integration.box_objekt("box1")["update_stand"]["fehlgeschlagen"] is None
+    api = await hass_ws_client(hass)
+    r = await ok(api, "box/update", box="box1")  # zweiter Versuch ist möglich
+    assert r["version"] == "0.2.1"
+
+
+async def test_cu3_3_ein_rueckfall_ersetzt_nicht_den_merker_durch_ein_failed_davor(hass, github, integration, box_fabrik):
+    b = await box_mit(box_fabrik)
+    await b.status(version="0.2.0", update=failed("0.2.1"))
+    await b.status(version="0.2.0", update=failed("0.2.3", rueckfall=False))
+    assert integration.box_objekt("box1")["update_stand"]["fehlgeschlagen"] == "0.2.1"
 
 
 async def test_erneute_meldung_derselben_version_schreibt_nicht_noch_einmal(hass, github, integration, box_fabrik, hass_storage):

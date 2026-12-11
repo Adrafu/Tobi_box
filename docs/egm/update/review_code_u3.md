@@ -34,7 +34,7 @@ Geprüft, ohne Befund:
 |---|---|
 | CU3-1 | Behoben: 99a8709. `async_stop` schreibt nach dem Abbruch den Store noch einmal. |
 | CU3-2 | Behoben: 99a8709. Der Timer-Lauf läuft über `_aufgabe` und wird beim Stopp abgebrochen. |
-| CU3-3 | Offen: Vertragsfrage (V-17 nur bei `rueckfall`), wartet auf Tobias. Der Grund für den grauen Knopf steht jetzt in der Karte (CU3-11). |
+| CU3-3 | Behoben: SHA_PLATZHALTER. `status_gesehen` merkt `failed` nur bei `rueckfall` genau `true` (Vertrag a77dc2b); die Karte (CU3-11) zeigt „schon einmal nicht geklappt“ damit nur nach Rückfall. Keine Migration. |
 | CU3-4 | Behoben: 99a8709. Bei 100 Marken (eine volle Seite) Warnung im Protokoll; Folgeseiten werden nicht gelesen. |
 | CU3-5 | Behoben: 99a8709. `Content-Length` wird vor dem Lesen geprüft; 301/302/307/308 geben eine Warnung „Repo verschoben“. |
 | CU3-6 | Behoben: 99a8709. Ohne Stand versucht der Befehl es nach 30 s neu (statt 5 min); `beim_oeffnen` bleibt bei 5 min. |

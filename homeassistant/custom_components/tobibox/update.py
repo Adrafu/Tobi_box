@@ -315,13 +315,13 @@ class BoxUpdate:
 
     @callback
     def status_gesehen(self, box: str, status: dict[str, Any]) -> None:
-        """Ein ``status`` der Box ist da: ``failed`` mit gültigem ``update.ziel`` wird gemerkt (nur bei Änderung: der gehaltene Status kommt bei jedem Start wieder);
+        """Ein ``status`` der Box ist da: ``failed`` mit ``rueckfall`` genau ``true`` und gültigem ``update.ziel`` wird gemerkt (ein ``failed`` vor dem Umlegen setzt nichts; nur bei Änderung: der gehaltene Status kommt bei jedem Start wieder);
         erreicht die Box die gemerkte Version oder mehr, fällt der Merker weg."""
         u = status.get("update")
         if not isinstance(u, dict):
             return
         alt = self.fehlgeschlagen(box)
-        if u.get("zustand") == "failed" and version_tupel(u.get("ziel")):
+        if u.get("zustand") == "failed" and u.get("rueckfall") is True and version_tupel(u.get("ziel")):
             if u["ziel"] != alt:
                 self._boxen[box] = {"fehlgeschlagen": u["ziel"]}
                 self._speichern_im_hintergrund()
