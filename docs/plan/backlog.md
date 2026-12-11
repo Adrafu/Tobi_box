@@ -148,7 +148,7 @@ kanban-plugin: basic
 
 ## Erledigt (seit 10.12.)
 
-- [x] **B-217** Box stellt die PiSugar-RTC selbst: sobald die Zeit über NTP sicher ist, vergleicht sie die RTC mit der Systemzeit und schickt bei mehr als 5 s Abweichung (oder unbrauchbarer RTC) `rtc_pi2rtc`; höchstens einmal je Start, Fehler nur WARNING, Notbremse `[strom] rtc_stellen`; Log `power rtc gestellt`. 13 neue Tests. Am Pi noch zu bestätigen (nächster Start, `journalctl | grep "power rtc"`) · power.py · COMMIT
+- [x] **B-217** Box stellt die PiSugar-RTC selbst: sobald die Zeit über NTP sicher ist, vergleicht sie die RTC mit der Systemzeit und schickt bei mehr als 5 s Abweichung (oder unbrauchbarer RTC) `rtc_pi2rtc`; höchstens einmal je Start, Fehler nur WARNING, Notbremse `[strom] rtc_stellen`; Log `power rtc gestellt`. 13 neue Tests. Am Pi noch zu bestätigen (nächster Start, `journalctl | grep "power rtc"`) · ec9033e · power.py
 - [x] **B-216** Strom-Abfrage am PiSugar alle 2 s statt 10 s (Ring-Anzeige beim An-/Abstecken schneller; Tobias 11.12.) · power.py
 - [x] **B-215** Ring-Grün reines Grün (0, 255, 0) statt (0, 255, 70), am Ring von Box 1 ausprobiert und gewählt (Tobias 11.12.) · led.py
 - [x] **B-063** Ring/HW5 am Pi bestätigt (11.12., Box 1): SPI geöffnet 1 MHz, Lauflicht, grün atmend, Glühen nach 10 s · `docs/betrieb/ring-und-hauptknopf.md`
