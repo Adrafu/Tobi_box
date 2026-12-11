@@ -63,7 +63,7 @@ kanban-plugin: basic
 - [ ] **B-061** U2 gebaut (a28281b), Review 20 Befunde (keiner hoch), behoben 50efd12; offen CU2-3 (= B-208), CU2-7 (nach U1), CU2-14 (Vertrag: Ordner root-eigen), CU2-20 Rest (Handbuch, Probelauf nachziehen). Dann Umstieg an Box 1 mit Tobias #update · L · `docs/egm/update/review_code_u2.md`
 - [ ] **B-062** U3 gebaut (ee593c5), Review-Befunde behoben (99a8709, CU3-3 8ab7e5f); CU3-7 bis 10 behoben mit B-209 (bb7e51e) #ha #update · L · `docs/egm/update/review_code_u3.md`
 - [ ] **B-064** Code-Reviews U1, U2, U3 fertig und behoben, auch die Vertragsfragen (B-209, bb7e51e) #update · M · –
-- [ ] **B-065** Anleitung Ring und Hauptknopf (`docs/betrieb/ring-und-hauptknopf.md`) mit Tobias: Abschnitte 1 bis 3 (Ring) bestanden 11.12. (Breadboard, Chip Reihe 10–16, SPI an, `[led] treiber = "spi"` an Box 1, Sicherung `tobibox.toml.vor-ring`; weißes Lauflicht, beim Spielen grün atmend, nach 10 s Glühen). Offen: Abschnitt 4 Hauptknopf messen (B-096) #hardware · S · `docs/betrieb/ring-und-hauptknopf.md`
+- [ ] **B-065** Anleitung Ring und Hauptknopf (`docs/betrieb/ring-und-hauptknopf.md`) mit Tobias: Abschnitte 1 bis 3 (Ring) bestanden 11.12. (Breadboard, Chip Reihe 10–16, SPI an, `[led] treiber = "spi"` an Box 1, Sicherung `tobibox.toml.vor-ring`; weißes Lauflicht, beim Spielen grün atmend, nach 10 s Glühen; Pause bernstein, nach 10 s aus; Akku-Anzeige beim Abziehen grün, beim Anstecken blau). Offen: Abschnitt 4 Hauptknopf messen (B-096) #hardware · S · `docs/betrieb/ring-und-hauptknopf.md`
 
 ## Bereit (Claude kann bauen oder aufräumen)
 
@@ -101,7 +101,7 @@ kanban-plugin: basic
 
 ## Hardware (Breadboard, Messen, Gehäuse)
 
-- [ ] **B-095** LED-Ring am Pi über SPI0 (GPIO 10/11) und Pegelwandler anschließen, `[led] treiber = "spi"`, Ringstrom messen #hardware · S · 0131df6; `review.md` Messung 6
+- [ ] **B-095** LED-Ring am Pi über SPI0 (GPIO 10/11) und Pegelwandler: angeschlossen und `[led] treiber = "spi"` an Box 1 (11.12., B-065); offen nur Ringstrom messen (Multimeter) #hardware · S · 0131df6; `review.md` Messung 6
 - [ ] **B-096** Hauptknopf parallel zu BTN: Spannung der BTN-Leitung messen, Teiler festlegen; HW5-Einstellungen am Gerät bestätigen #hardware · S · `docs/betrieb/pisugar-wecker.md`
 - [ ] **B-097** Breadboard 3.2.1 Audiokette: MAX98357A, Overlay, Boot-Pop, Pegel, Kappung; `install.sh --ausgabe i2s` am Pi #hardware · M · PSP 3.2.1, `pi-probelauf.md` 2.4
 - [ ] **B-098** Breadboard 3.2.2/3.2.3: Taster, Drehgeber, Prellen #hardware · M · PSP 3.2.3
