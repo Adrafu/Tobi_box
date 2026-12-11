@@ -25,7 +25,7 @@ kanban-plugin: basic
 
 - [ ] **B-207** Update in HA: „Aktualisiert auf X“ dauerhaft zeigen? Braucht ein neues Feld `aktualisiert_auf` im Vertrag (heute nur, solange die Seite offen war) #ha #update · S · Bericht U3
 
-- [ ] **B-208** Update: Netzfehler (kein GitHub, kein PyPI) sollen eine Version **nicht** dauerhaft als „fehlgeschlagen“ sperren (heute sperrt der Vertrag sie bis zur nächsten Marke). Vorschlag ja; braucht kleine Vertragsänderung `data-model.md` 7 (CU2-3) #update · S · `docs/egm/update/review_code_u2.md`
+- [ ] **B-208** Update: Netzfehler oder zu wenig Platz (vor dem Umlegen) sollen eine Version **nicht** dauerhaft als „fehlgeschlagen“ sperren; heute bleibt sie bis zur nächsten Marke gesperrt. Vorschlag: sperren nur nach echtem Rückfall. Braucht kleine Vertragsänderung `data-model.md` 7, Box und HA (CU2-3, CU3-3) #update · S · `docs/egm/update/review_code_u2.md`
 
 ## Tobias: bestellen
 
@@ -73,11 +73,11 @@ kanban-plugin: basic
 
 ## In Arbeit (Claude)
 
-- [ ] **B-060** U1 Box-Update, Box-Teil (VERSION, Auslösen, Sperren, Update-Prüfung, Tobie startet nach ok) #box #update · L · `box-update.md` 9
-- [ ] **B-061** U2 gebaut (a28281b), Review: 20 Befunde, keiner hoch; Fix läuft (ohne CU2-3, CU2-7); dann Umstieg an Box 1 mit Tobias. U2 Box-Update, System (update.sh, Wächter, Einheiten, sudoers, install.sh mit Ständen und Umstieg, SYSTEM_REV, CI; dazu SPI0 für den Ring) #box #update · L · `box-update.md` 9
-- [ ] **B-062** U3 gebaut (ee593c5, 39+10 Tests), Code-Review läuft. U3 Box-Update in HA (GitHub-Abfrage, Anzeige, Knopf, fehlgeschlagene Version merken) #ha #update · L · `box-update.md` 9
-- [ ] **B-063** Ring/HW5: Review fertig (CR-R1 bis R8, Ring ohne Befund); Fix CR-R1 bis R4, R7 läuft; CR-R6 (dunkles Bild früher beim Beenden, `app.py`) erst nach U1 #box · S · `docs/egm/hardware-pruefung/review_code_ring_hw5.md`
-- [ ] **B-064** Code-Reviews U1, U2, U3 und Befunde beheben #update · M · –
+- [ ] **B-060** U1 Box-Teil gebaut (4539848), Code-Review läuft; danach CU2-7 (Format-Rückwärtstest) und CR-R6 #box #update · L · `box-update.md` 9
+- [ ] **B-061** U2 gebaut (a28281b), Review 20 Befunde (keiner hoch), behoben 50efd12; offen CU2-3 (= B-208), CU2-7 (nach U1), CU2-14 (Vertrag: Ordner root-eigen), CU2-20 Rest (Handbuch, Probelauf nachziehen). Dann Umstieg an Box 1 mit Tobias #update · L · `docs/egm/update/review_code_u2.md`
+- [ ] **B-062** U3 gebaut (ee593c5), Review 12 Befunde (11 niedrig, CU3-3 = B-208), Fix läuft #ha #update · L · `docs/egm/update/review_code_u3.md`
+- [ ] **B-063** Ring/HW5: CR-R1 bis R4 und R7 behoben (7a30995); offen CR-R6 (dunkles Bild früher beim Beenden, `app.py`), kommt mit den U1-Fixes #box · S · `docs/egm/hardware-pruefung/review_code_ring_hw5.md`
+- [ ] **B-064** Code-Reviews U1, U2, U3: U2 fertig und behoben, U3 fertig (Fix läuft), U1 läuft #update · M · –
 - [ ] **B-065** Anleitung für morgen: LED-Ring und Hauptknopf am Pi anschließen und prüfen #hardware · S · –
 
 ## Bereit (Claude kann bauen oder aufräumen)
