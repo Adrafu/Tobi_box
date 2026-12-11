@@ -75,7 +75,7 @@ kanban-plugin: basic
 
 - [ ] **B-060** U1 gebaut (4539848), Review-Befunde CU1-1 bis 12 behoben (594ab12), CU2-7 und CR-R6 mit; offen CU1-13 (Vertragstext) → B-209 #box #update · L · `docs/egm/update/review_code_u1.md`
 - [ ] **B-061** U2 gebaut (a28281b), Review 20 Befunde (keiner hoch), behoben 50efd12; offen CU2-3 (= B-208), CU2-7 (nach U1), CU2-14 (Vertrag: Ordner root-eigen), CU2-20 Rest (Handbuch, Probelauf nachziehen). Dann Umstieg an Box 1 mit Tobias #update · L · `docs/egm/update/review_code_u2.md`
-- [ ] **B-062** U3 gebaut (ee593c5), CU3-1, 2, 4, 5, 6, 11, 12 behoben (99a8709); CU3-3 (B-208 HA-Seite) läuft; CU3-7 bis 10 brauchen Vertrag → B-209 #ha #update · L · `docs/egm/update/review_code_u3.md`
+- [ ] **B-062** U3 gebaut (ee593c5), Review-Befunde behoben (99a8709, CU3-3 8ab7e5f); CU3-7 bis 10 brauchen Vertrag → B-209 #ha #update · L · `docs/egm/update/review_code_u3.md`
 - [ ] **B-063** Ring/HW5: alle Befunde behoben (7a30995, CR-R6 594ab12); am Pi mit B-065 bestätigen #box · S · `docs/egm/hardware-pruefung/review_code_ring_hw5.md`
 - [ ] **B-064** Code-Reviews U1, U2, U3 fertig und behoben bis auf Vertragsfragen (B-209) #update · M · –
 - [ ] **B-065** Anleitung Ring und Hauptknopf geschrieben (`docs/betrieb/ring-und-hauptknopf.md`); mit Tobias durchgehen #hardware · S · `docs/betrieb/ring-und-hauptknopf.md`
@@ -83,7 +83,6 @@ kanban-plugin: basic
 ## Bereit (Claude kann bauen oder aufräumen)
 
 - [ ] **B-210** T1-B1: WLAN kommt nach Hotspot-Aus/An nicht wieder. iPhone beantwortet die WPA-Anmeldung nach dem Wiedereinschalten nicht rechtzeitig („association took too long“), NetworkManager wertet das als falsches Passwort (`no-secrets`) und sperrt das automatische Verbinden dauerhaft; `autoconnect-retries 0` hilft dagegen nicht. Auch nach Box-Neustart gleich, erst Hotspot-Neustart half. Lösung entwerfen: `auth-retries` hoch und Wächter, der ein getrenntes WLAN selbst neu anstößt #box #betrieb · M · `docs/egm/start-polster/testtag_11-12.md`
-- [ ] **B-208** Nur Rückfall sperrt: Box-Seite gebaut (758b8e7, SYSTEM_REV 3), HA-Seite läuft #update · S · `docs/data-model.md` 7
 - [ ] **B-066** S3-B12: Seite Technik zeigt „Sync läuft, N %“ statt „Sync: ok“ (auch für unterwegs am iPhone) #ha · S · `docs/egm/schneller-start/abnahme_s3.md`
 - [ ] **B-067** HA zeigt „online“, obwohl die Box nicht erreichbar ist – Ursache suchen #ha · S · Chat 10.12.
 - [ ] **B-068** Größe der Folge (MB) in HA zeigen #ha · S · Chat 07.12.
@@ -159,6 +158,7 @@ kanban-plugin: basic
 
 ## Erledigt (seit 10.12.)
 
+- [x] **B-208** Nur ein Rückfall sperrt eine Version (Vertrag a77dc2b, Box 758b8e7, HA 8ab7e5f) · 8ab7e5f
 - [x] **B-200** FF-B1 entschieden: bleibt wie heute (Tobias 10.12.) · 5fb0781
 - [x] **B-201** CP2-10 und CR10-1 bis CR10-6 (Box-Kopie ohne Serien-Sperre) gebaut, HA-Tests 2890 grün · a50a204
 - [x] **B-202** Update: Design angenommen (Rev. 3), Verträge U0 · 99a18e7
