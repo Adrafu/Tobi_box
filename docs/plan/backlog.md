@@ -75,8 +75,7 @@ kanban-plugin: basic
 - [ ] **B-068** Größe der Folge (MB) in HA zeigen #ha · S · Chat 07.12.
 - [ ] **B-069** Ü3-B12: „pausiert bei „““ ohne Serie – Stand prüfen, sonst beheben #ha · S · `docs/egm/ohne-ueberraschung/abnahme_ue3.md`
 - [ ] **B-070** Firmware: HELLO mit `caps` und `LADER` senden (Box-Seite fertig; Vorarbeit mit Schein-Quelle) #firmware · M · `docs/egm/ein-aus/design_draft.md` E1-6
-- [ ] **B-071** Plan nachziehen auf Rev. 3.24: Stand ab 02.12., HW1–HW9, Pinplan (Ring auf SPI0 GPIO 10/11, RC522 streichen), Stückliste (Entfallenes streichen), Laufzeit, Preis; `psp-baum.html` ebenso #plan · M · `stand_software_vor_hardware_10-12.md` A15
-- [ ] **B-072** `CLAUDE.md` „Aktueller Stand“ nachziehen (Box-Update angenommen, Start mit Polster eingespielt, Backlog als Quelle) #plan · S · `CLAUDE.md`
+- [ ] **B-071** Plan auf Rev. 3.24 nachziehen (teilweise, 11.12., ed60c44: Pinplan, Streichungen und Rev.-Vermerk in `stueckliste-und-psp.md` und `psp-baum.html`). Offen: Laufzeit (1.5) und Preise (1.1 bis 1.3) neu rechnen, Messung 3.1.3 #plan · M · `stand_software_vor_hardware_10-12.md` A15 (im Dokument steht A1; A15 ist gemeint)
 - [ ] **B-073** Messfirmware `lpcd_probe` und Messskripte M0 bis M9 vorbereiten #firmware #hardware · M · `docs/egm/ein-aus/design_draft.md`
 - [ ] **B-074** E2-1 Firmware: power_fsm und Lauflicht nativ testbar (ohne Vertragsänderung) #firmware · L · `docs/egm/ein-aus/design_draft.md` E2-1
 - [ ] **B-075** AW5-Reste Stand prüfen und beheben: B3 Plakette, B4 Warnungen je Geschwister-Folge, B6 INFO-Zeile, B9, B11 alter Auswahl-Stand nach Neustart #ha #box · S · `docs/egm/auswahl-je-box/abnahme_aw5.md`
@@ -91,8 +90,7 @@ kanban-plugin: basic
 - [ ] **B-084** Trockenlauf-Test `install.sh --ausgabe i2s` und Test Beispielkonfiguration gegen Pinplan #box · S · `stand_software_vor_hardware_10-12.md` B
 - [ ] **B-085** install.sh: noatime, Swap später oder zram – Stand prüfen #box · S · `docs/betrieb/pi-installation.md`
 - [ ] **B-086** Handbuch: Update per Knopf und Rückfall von Hand ergänzen (nach U4), Goldfisch-Befunde einarbeiten #plan · M · `docs/betrieb/handbuch.md`, `docs/egm/handbuch/review_goldfisch.md`
-- [ ] **B-087** Doku-Abgleich: `lautheit.md`, `ha-seite-alltag.md`, `pi-installation.md`, READMEs, `uebergabe.md` (veraltet), alte Stufe-0-Notizen in den Verträgen #plan · S · Rohliste
-- [ ] **B-088** Alte EGM-Ordner als überholt kennzeichnen (start-am-lader, ladestation Einkaufslisten, Vertragsentwürfe-Kopien) #plan · S · Rohliste
+- [ ] **B-087** Doku-Abgleich: `lautheit.md`, `ha-seite-alltag.md`, `pi-installation.md`, READMEs, `uebergabe.md` (veraltet), alte Stufe-0-Notizen in den Verträgen #plan · S · Rohliste **Stand 11.12. (ed60c44):** Betriebsdateien und `uebergabe.md` korrigiert; offen: READMEs und `ha-seite-alltag.md` nur stichprobenartig geprüft, Stufe-0-Notizen in den Verträgen nicht angefasst (Verträge nur mit Freigabe).
 - [ ] **B-089** Ladestations-Entwurf auf Rev. 6 bringen (H26, Buchsen-Platine, Stecktiefe, Auflage) #hardware #plan · M · `hardware-pruefung/resolve.md` P-HW6
 - [ ] **B-090** HA-Testumgebung: Pins auf 2026.11 nachziehen, sobald das Testpaket erscheint; Testpanel aufräumen #ha · S · `homeassistant/README.md`
 - [ ] **B-091** Firmware-Altlasten: `tonie_test` USB-Tastatur, HEARTBEAT „später“ #firmware · S · `firmware/`
@@ -148,6 +146,8 @@ kanban-plugin: basic
 
 ## Erledigt (seit 10.12.)
 
+- [x] **B-072** `CLAUDE.md` „Aktueller Stand“ nachgezogen: Box-Update angenommen (10.12.), U1 bis U3 gebaut, U4 offen; Start mit Polster am 11.12. auf Box 1; Hinweis, dass das Backlog die einzige Quelle für Offenes ist · ed60c44
+- [x] **B-088** Überholte EGM-Dateien gekennzeichnet: `start-am-lader` (Entwurf), Ladestation-Einkaufslisten (2), Vertragsentwurf-Kopien `altersfilter` und `online-suche`; nichts gelöscht · ed60c44
 - [x] **B-217** Box stellt die PiSugar-RTC selbst: sobald die Zeit über NTP sicher ist, vergleicht sie die RTC mit der Systemzeit und schickt bei mehr als 5 s Abweichung (oder unbrauchbarer RTC) `rtc_pi2rtc`; höchstens einmal je Start, Fehler nur WARNING, Notbremse `[strom] rtc_stellen`; Log `power rtc gestellt`. 13 neue Tests. Am Pi noch zu bestätigen (nächster Start, `journalctl | grep "power rtc"`) · ec9033e · power.py
 - [x] **B-216** Strom-Abfrage am PiSugar alle 2 s statt 10 s (Ring-Anzeige beim An-/Abstecken schneller; Tobias 11.12.) · power.py
 - [x] **B-215** Ring-Grün reines Grün (0, 255, 0) statt (0, 255, 70), am Ring von Box 1 ausprobiert und gewählt (Tobias 11.12.) · led.py
