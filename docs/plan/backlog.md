@@ -73,6 +73,7 @@ kanban-plugin: basic
 
 ## In Arbeit (Claude)
 
+- [ ] **B-210** WLAN-Wächter (T1-B1): iPhone lässt den Pi nach einer Trennung einige Minuten nicht herein (eingebucht, keine WPA-Anmeldung, `status_code=16`); NetworkManager sperrt nach `no-secrets` für immer. Test 11.12.: Wiederholen mit `nmcli connection up` klappte nach gut 5 min ohne Eingriff am iPhone. Bau läuft: Timer alle 30 s stößt ein getrenntes WLAN neu an; Handeinbau für Box 1 auf `511b192`. Offen: Stromsparen im Profil auf aus gesetzt (Test), Nutzen nicht belegt #box #betrieb · M · `docs/egm/start-polster/testtag_11-12.md`
 - [ ] **B-060** U1 gebaut (4539848), Review-Befunde CU1-1 bis 12 behoben (594ab12), CU2-7 und CR-R6 mit; offen CU1-13 (Vertragstext) → B-209 #box #update · L · `docs/egm/update/review_code_u1.md`
 - [ ] **B-061** U2 gebaut (a28281b), Review 20 Befunde (keiner hoch), behoben 50efd12; offen CU2-3 (= B-208), CU2-7 (nach U1), CU2-14 (Vertrag: Ordner root-eigen), CU2-20 Rest (Handbuch, Probelauf nachziehen). Dann Umstieg an Box 1 mit Tobias #update · L · `docs/egm/update/review_code_u2.md`
 - [ ] **B-062** U3 gebaut (ee593c5), Review-Befunde behoben (99a8709, CU3-3 8ab7e5f); CU3-7 bis 10 brauchen Vertrag → B-209 #ha #update · L · `docs/egm/update/review_code_u3.md`
@@ -82,7 +83,6 @@ kanban-plugin: basic
 
 ## Bereit (Claude kann bauen oder aufräumen)
 
-- [ ] **B-210** T1-B1: WLAN kommt nach Hotspot-Aus/An nicht wieder. iPhone beantwortet die WPA-Anmeldung nach dem Wiedereinschalten nicht rechtzeitig („association took too long“), NetworkManager wertet das als falsches Passwort (`no-secrets`) und sperrt das automatische Verbinden dauerhaft; `autoconnect-retries 0` hilft dagegen nicht. Auch nach Box-Neustart gleich, erst Hotspot-Neustart half. Lösung entwerfen: `auth-retries` hoch und Wächter, der ein getrenntes WLAN selbst neu anstößt #box #betrieb · M · `docs/egm/start-polster/testtag_11-12.md`
 - [ ] **B-066** S3-B12: Seite Technik zeigt „Sync läuft, N %“ statt „Sync: ok“ (auch für unterwegs am iPhone) #ha · S · `docs/egm/schneller-start/abnahme_s3.md`
 - [ ] **B-067** HA zeigt „online“, obwohl die Box nicht erreichbar ist – Ursache suchen #ha · S · Chat 10.12.
 - [ ] **B-068** Größe der Folge (MB) in HA zeigen #ha · S · Chat 07.12.

@@ -18,6 +18,7 @@ Hilfen am Pi (nach dem Einspielen in T0): `source ~/Tobi_box/box/tools/test_helf
 
 - **T0 bestanden** (08:20): Stand `511b192`, Dienst läuft, HA über Hotspot verbunden. Vor dem Eintrag `pisugar_einstellungen = false` setzte der Neustart durch `install.sh` die PiSugar-Einstellungen einmal (Antippen-Schutz aus, Einschalten bei Strom an: gewollt; `button_enable` kurz/lang: unschädlich). Meldung „Strom abgezogen“ war eine Powerbank, die abschaltete.
 - **T1-B1 (Befund, B-210):** Hotspot 1 min aus und wieder an: Box kam nicht zurück, auch nicht nach zwei Neustarts der Box. Journal: Einbuchen klappt, WPA-Anmeldung läuft in die Frist („association took too long“), NetworkManager bricht mit `no-secrets` ab und versucht es danach nie mehr. Erst ein Neustart des iPhone-Hotspots half. T1 wird mit `nmcli connection down/up` an der Box wiederholt (ohne Hotspot-Neustart).
+- **T1-B1, Eingrenzung (09:04 bis 09:10):** Auch `nmcli connection down`, 60 s warten, dann `nmcli connection up` scheitert mehrfach gleich (eingebucht, „Authentication timed out“ oder `ASSOC-REJECT status_code=16`); der 4. Versuch nach gut 5 min klappte ohne Eingriff am iPhone (Kennung des Hotspots unverändert). Der Mac war die ganze Zeit verbunden, ist also nicht die Ursache. Stromsparen im Profil auf aus (`802-11-wireless.powersave 2`) für den Test; Nutzen nicht belegt. Tobias: erst WLAN fixen, dann weitertesten → B-210 WLAN-Wächter.
 
 ## T1 P4-B1: Nach dem Netzwechsel sofort mit HA verbinden
 
