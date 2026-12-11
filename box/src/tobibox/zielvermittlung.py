@@ -323,7 +323,10 @@ class ZielVermittlung:
             return
         if self.abbruch_angefordert:
             self._setze_wunsch(ziel)  # der Abbruch läuft schon; neu gestartet wird mit dem letzten Wunsch
-            self._vorgemerkt(ziel)
+            if self.ausstehend == ziel:
+                self._laeuft(ziel)  # B-220: A→B→A, A ist das Ziel der laufenden Anfrage: kein ``vorgemerkt``, die alte Ziel-Phase wird weitergeführt
+            else:
+                self._vorgemerkt(ziel)
             return
         if sy.phase == "ziel":
             if sy.ziel == ziel:  # dasselbe Ziel bricht nie ab
@@ -418,7 +421,8 @@ class ZielVermittlung:
         try:
             with contextlib.suppress(Exception):
                 await self._vor_ende()
-            if not self._vorbei_beantwortet:
+            if not self._vorbei_beantwortet and not (grund == "ersetzt" and self.wunsch == ziel):
+                # B-220: kehrt das Ziel zurück, während sein Abbruch läuft (A→B→A), bleibt die alte Anfrage offen: der Neustart führt sie weiter, kein ``ende``
                 self._ende(ziel, grund)
         finally:
             self._vorbei = None
@@ -437,7 +441,7 @@ class ZielVermittlung:
             return False  # schon ein neuer Lauf: sein Stand gehört nicht zu diesem Ende
         try:
             for z in (self.unbeantwortet, self.ausstehend):  # Sicherheitsnetz: jede Anfrage endet genau einmal
-                if z is not None:
+                if z is not None and not (fuer_ziel and z == self.wunsch):  # B-220: das zurückgekehrte Ziel läuft mit dem Neustart weiter
                     self._ende(z, ("ersetzt" if grund == "ziel" else grund) or None)
             self.abbruch_angefordert = False
             self.lauf_ziel = None

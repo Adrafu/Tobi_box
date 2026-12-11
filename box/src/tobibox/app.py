@@ -85,6 +85,7 @@ from .ladeschutz import DATEI as LADESCHUTZ_DATEI
 from .ladeschutz import Ladeschutz
 from .power import Power, SimStrom
 from .reader import Leser
+from .schreibzaehler import Schreibzaehler
 from .zielvermittlung import ZielVermittlung
 from .sounds import Kennlinie, Toene
 from .status import Statussammler
@@ -242,6 +243,7 @@ class App:
         self._herunterfahren = False  # nach Herunterfahren kein Marker mehr
         zustand = konfig.pfade.zustand
         self.resume = ResumeStore(zustand)
+        self.schreibzaehler = Schreibzaehler()  # B-055: Zeiger-Schreibungen je Tag, nur im Speicher
         # S3-B4: ``ZeigerSpeichern`` wird nur übergeben; ein Schreiber schreibt in der Reihenfolge der Übergabe, der Ausführer wartet nicht auf die SD-Karte
         self._zeiger_schlange: asyncio.Queue[tuple[ev.ZeigerSpeichern, float]] = asyncio.Queue()
         self._zeiger_schreiber: asyncio.Task | None = None
@@ -1228,6 +1230,8 @@ class App:
         while True:
             await asyncio.sleep(max(0.0, naechster - loop.time()))
             self.ereignisse.put_nowait(ev.Takt())
+            with contextlib.suppress(Exception):
+                self.schreibzaehler.tick(self.uhr.jetzt())  # Tageswechsel: Journalzeile mit der Tageszahl
             naechster += TAKT_S
             if naechster < loop.time():  # nach langem Stillstand nicht aufholen
                 naechster = loop.time() + TAKT_S
@@ -1714,7 +1718,8 @@ class App:
         while True:
             b, mono = await self._zeiger_schlange.get()
             try:
-                await asyncio.to_thread(self.resume.speichern, b, mono)
+                if await asyncio.to_thread(self.resume.speichern, b, mono):
+                    self.schreibzaehler.zaehle(self.uhr.jetzt())
             except Exception as e:  # noqa: BLE001 - wie vorher im Ausführer: loggen, der Schreiber macht weiter
                 with contextlib.suppress(Exception):  # auch ein Fehler beim Loggen beendet den Schreiber nicht
                     eventlog.logge("app", "ERROR", "befehl_fehler", "fehler", daten={"befehl": type(b).__name__, "detail": repr(e)})
@@ -2022,6 +2027,8 @@ class App:
             await self._warte(self._leere_ereignisse(), "ereignisse_nach")
             await self._warte(self.befehle.join(), "befehle_nach")
             await self._zeiger_leeren("zeiger", ZEIGER_ENDE_WARTEN_S)  # S3-B4: Zeiger aus den letzten Befehlen, innerhalb ``ENDE_GESAMT_S``
+            with contextlib.suppress(Exception):
+                self.schreibzaehler.abschluss(self.uhr.jetzt())  # B-055: Tageszahl der Zeiger-Schreibungen ins Journal
             # auch ohne laufende Wiedergabe; ``fsync`` im Thread und mit Frist (F5), die Ereignisschleife steht nie darauf. Im Normalfall ist es vor ``poweroff`` fertig.
             # Der Zustand wird auf der Schleife gerechnet und als Abzug im Thread geschrieben (A-2): kein gemeinsamer Zugriff.
             await self._warte(self.gehoert.dienst_ende_async(self.uhr.jetzt()), "gehoert_dienst_ende", GEHOERT_ENDE_WARTEN_S, fest=True)

@@ -1577,7 +1577,7 @@ async def test_anfrage_vor_der_einstufung_ziel_noch_nicht_in_der_auswahl_gilt_mi
 
 async def test_wechsel_a_b_a_waehrend_des_abbruchs_startet_wieder_a(d):
     """B-083 (Rohliste W1): A läuft, B wird gewünscht und der Abbruch beginnt, dann kommt wieder A. Am Ende läuft ein Neustart mit A, B bekommt ``ersetzt``.
-    Bekannt und offen (B-083): Die alte Ziel-Phase von A bekommt dabei auch ``ende``/``ersetzt`` (kurz vor dem neuen ``laeuft``); die Sitzung sieht für A kurz ein Ende."""
+    B-220: A bekommt dabei kein ``ende``; die alte Anfrage von A läuft mit dem Neustart weiter."""
     await d.app._sync_starten(anfrage(Z("x")))
     alt = d.fs.ziel
     d.app.ziele.bei_phase("ziel", alt)

@@ -1789,7 +1789,9 @@ möglichst abwärtskompatibel sein.
   Schreibvorgänge pro Box, dazu je einer für jede Pause, jeden Tobie-Wechsel und
   jeden Track-Wechsel (Entscheidung F, 05.11., neu gerechnet): bei 40 Pausen oder
   Wechseln und 40 Track-Wechseln höchstens 320 Schreibvorgänge pro Tag und Box
-  für den Zeiger. Das Ereignisprotokoll hat eine feste
+  für den Zeiger. Ein Zähler im Speicher (`schreibzaehler.py`, B-055) zählt die Schreibungen von `resume.json`
+  und schreibt je Tag (und beim geordneten Beenden) eine Journalzeile `schreibbudget`, über 320 als WARNING.
+  Das Ereignisprotokoll hat eine feste
   Obergrenze (Pi: journald mit begrenztem Platz; Mac: rotierende Datei,
   Vorschlag 5 Dateien zu je 1 MB). Beide Werte werden im Pi-Probelauf
   geprüft.
