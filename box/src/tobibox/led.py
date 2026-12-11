@@ -113,7 +113,8 @@ ANSTECKEN_DAUER_S = ANSTECKEN_PULSE * ANSTECKEN_PULS_S  # danach direkt der Lade
 
 Farbe = tuple[int, int, int]
 SCHWARZ: Farbe = (0, 0, 0)
-GRUEN: Farbe = (0, 255, 70)
+# 11.12. (Tobias, B-215): reines Grün, mit Blauanteil wirkte es am Ring türkis
+GRUEN: Farbe = (0, 255, 0)
 BERNSTEIN: Farbe = (255, 110, 0)
 MAGENTA: Farbe = (255, 0, 120)
 GELB: Farbe = (255, 190, 0)

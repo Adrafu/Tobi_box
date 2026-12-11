@@ -148,6 +148,7 @@ kanban-plugin: basic
 
 ## Erledigt (seit 10.12.)
 
+- [x] **B-215** Ring-Grün reines Grün (0, 255, 0) statt (0, 255, 70), am Ring von Box 1 ausprobiert und gewählt (Tobias 11.12.) · led.py
 - [x] **B-063** Ring/HW5 am Pi bestätigt (11.12., Box 1): SPI geöffnet 1 MHz, Lauflicht, grün atmend, Glühen nach 10 s · `docs/betrieb/ring-und-hauptknopf.md`
 - [x] **B-209** Vertragsnachträge Update (Tobias 11.12.): `stand` (7.3), `wachter_ausgefallen`, `uptime_s` = System-Uptime, `boxen/list` fragt GitHub nur mit `update_pruefen` (CU3-7), Fehler `update_laeuft` (CU3-8), Marken ohne führende Nullen (CU3-9) · bb7e51e
 - [x] **B-207** „Aktualisiert auf X“ bleibt bis zum nächsten Update: `aktualisiert_auf` und `aktualisiert_am` in `update_stand` (Tobias 11.12.) · bb7e51e

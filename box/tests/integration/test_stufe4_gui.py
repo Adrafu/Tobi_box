@@ -37,7 +37,7 @@ async def _ring_ist(srv, zustand: str) -> bool:
 
 async def _ring_gruen(srv) -> bool:
     r = await ring(srv)
-    return r is not None and r["zustand"] == "laeuft" and r["farben"][0] == [0, 255, 70] and r["helligkeit"] > 0
+    return r is not None and r["zustand"] == "laeuft" and r["farben"][0] == [0, 255, 0] and r["helligkeit"] > 0
 
 
 async def test_der_ring_ist_in_der_anzeige_sichtbar_und_folgt_dem_zustand(gui):
@@ -51,7 +51,7 @@ async def test_der_ring_ist_in_der_anzeige_sichtbar_und_folgt_dem_zustand(gui):
     await warte(lambda: _ring_ist(srv, "laeuft"), 30.0, "(Ring: läuft, nach dem Lauflicht)")  # Aufwachen dauert 2 s
     await warte(lambda: _ring_gruen(srv), 20.0, "(Ring: ganz grün, die Überblendung vom Lauflicht ist vorbei)")  # UEBERGANG_S = 0,5 s (11.11.)
     r = await ring(srv)
-    assert 0 < r["helligkeit"] <= 25 and r["farben"][0] == [0, 255, 70]  # Grün, nie heller als der Deckel
+    assert 0 < r["helligkeit"] <= 25 and r["farben"][0] == [0, 255, 0]  # Grün, nie heller als der Deckel
     await warte(lambda: "laeuft" in [z["ergebnis"] for z in log_zeilen(welt_, "ring")], 20.0, "(Protokoll: läuft)")
     await befehl(srv, befehl="taste", taste="hauptknopf_kurz")
     await warte(lambda: _pausiert(port), 30.0, "(Pause)")
