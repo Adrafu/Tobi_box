@@ -55,14 +55,13 @@ Lautsprecher (Abschnitte „Ton“ und „Lautstärke-Kappung“).
 
 - **Soll:** höchstens 8,5 s. **Rückfall:** 15 s (E13). Quelle: `docs/timing.md`, Abschnitt 3, Zeile „5 V am Pi bis Bereit“;
   `docs/betrieb/mac-prototyp.md`, Abschnitt 14.5.
-- **Werkzeug:** `box/tools/measure_boot.py` (liegt nach `install.sh`, Schritt 4, unter `/opt/tobibox/app/box/tools/`;
-  vorher prüfen: `ls /opt/tobibox/app/box/tools`). Das Skript ist reine Standardbibliothek und läuft mit `python3`.
+- **Werkzeug:** `box/tools/measure_boot.py` im Repo-Klon auf dem Pi (`~/Tobi_box/box/tools/measure_boot.py`; es gehört nicht zum Stand unter `/opt/tobibox/releases/`, also nach `git pull` weiterhin dort prüfen: `ls ~/Tobi_box/box/tools`). Das Skript ist reine Standardbibliothek und läuft mit `python3`.
 - **Methode:** Das Skript rechnet aus Protokoll, `systemd-analyze` und dem Frühdienst die Zeit ab 5 V. Die Firmware
   des ESP32 kommt als Schätzung dazu (`--firmware-s`, Vorgabe 1,25 s). Ablauf:
   1. Pi ganz aus (Netzteil ab, PiSugar aus), dann Strom an.
   2. Stoppuhr ab dem Einschalten; anhalten, wenn die Ansage „bereit“ kommt (Vergleichswert, kein Ersatz für das Skript).
   3. Nach „bereit“ das Protokoll sichern: `journalctl -u tobiboxd -b -o cat > ~/protokoll-start.jsonl`.
-  4. Auswerten: `python3 /opt/tobibox/app/box/tools/measure_boot.py --log ~/protokoll-start.jsonl`.
+  4. Auswerten: `python3 ~/Tobi_box/box/tools/measure_boot.py --log ~/protokoll-start.jsonl`.
   Ohne `--log` bricht das Skript ab (siehe Befunde).
 - **Ergebnis:**
 - **Status:** offen

@@ -10,7 +10,7 @@ Mit **(am Gerät prüfen)** markiert sind Angaben, die nur am Gerät selbst bele
 
 ## 1. Was ist wo
 
-**Box, Programm.** Code: `/opt/tobibox/app/box`. Python-Umgebung: `/opt/tobibox/venv`. Die Dienste heißen `tobiboxd`, `tobibox-fruehton` und `tobibox-audio`. Siehe [pi-installation.md](pi-installation.md).
+**Box, Programm.** Jeder Stand liegt unter `/opt/tobibox/releases/<Name>/`, mit Python-Umgebung `venv/`, den Tönen `sounds/` und der Datei `VERSION`. Der Verweis `/opt/tobibox/current` zeigt auf den laufenden Stand; die Dienste und der Befehl `tobibox` nutzen ihn. Die Ordner `/opt/tobibox/app` und `/opt/tobibox/venv` aus der Zeit vor dem Releases-Aufbau bleiben liegen und werden erst nach bestandener Abnahme U4 von Hand gelöscht. Die Dienste heißen `tobiboxd`, `tobibox-fruehton` und `tobibox-audio`. Siehe [pi-installation.md](pi-installation.md).
 
 **Box, Konfiguration.** `/opt/tobibox/config/tobibox.toml`. Hier stehen `box_id`, `[mqtt]`, `[sync]`, `[strom]` und die Lautstärke. Der Ordner `/opt/tobibox/config` gehört `root:tobibox` (0750). `tobibox.toml` ist `root:tobibox` mit 0640. Das ist richtig: Der Dienst läuft als Benutzer `tobibox` und liest die Datei über die Gruppe. Fremde kommen nicht hinein. Eine Datei mit 600 für root würde den Dienst am Start hindern. Passwörter stehen in `[mqtt]` (Klartext erlaubt) und in einer Passwort-Datei für den Sync, nie im Repo. Siehe [mqtt-konten.md](mqtt-konten.md), Abschnitt 5.
 
@@ -256,7 +256,8 @@ Jeder Eintrag: Anzeichen, Ursache, Prüfung, Lösung. Die Befehle laufen auf dem
   ```
   cd ~/Tobi_box && git pull && sudo deploy/pi/install.sh
   ```
-  Das Skript kopiert den neuen Code und startet den Dienst neu. Dafür braucht es Netz. Siehe [pi-installation.md](pi-installation.md), Abschnitt „Aktualisieren“.
+  Das Skript baut einen neuen Stand unter `/opt/tobibox/releases/<Name>/`, legt `/opt/tobibox/current` darauf um und startet den Dienst neu. Der bisherige Stand bleibt als Rückfall liegen. Dafür braucht es Netz. Siehe [pi-installation.md](pi-installation.md), Abschnitt „Aktualisieren“.
+  Update per Knopf und Rückfall von Hand folgt nach U4.
 
 ---
 
