@@ -80,7 +80,6 @@ kanban-plugin: basic
 - [ ] **B-085** install.sh: `noatime` ist schon gebaut (Schritt 3, fstab; 11.12. geprüft). Offen nur Swap später starten oder durch zram ersetzen: braucht Messung am Pi (Startzeit, Speicher bei 512 MB), darum keine Änderung ohne Messwerte #box #hardware · S · `docs/betrieb/pi-installation.md`
 - [ ] **B-086** Handbuch: Update per Knopf und Rückfall von Hand ergänzen (nach U4), Goldfisch-Befunde einarbeiten #plan · M · `docs/betrieb/handbuch.md`, `docs/egm/handbuch/review_goldfisch.md`
 - [ ] **B-087** Doku-Abgleich: `lautheit.md`, `ha-seite-alltag.md`, `pi-installation.md`, READMEs, `uebergabe.md` (veraltet), alte Stufe-0-Notizen in den Verträgen #plan · S · Rohliste **Stand 11.12. (ed60c44):** Betriebsdateien und `uebergabe.md` korrigiert. **Nachtrag 11.12.:** `homeassistant/README.md` korrigiert (Einspielen über das HA-Terminal von GitHub statt Kopie, Handbuch Abschnitt 3; Unterseiten von Technik, Knopf „Update“ unter Technik › Boxen › Box). `README.md` und `ha-seite-alltag.md` gegen den heutigen Stand geprüft (Suche nach Einspiel-, Update- und Box-Begriffen), kein Befund. `box/README.md` und ein README in `firmware/` gibt es nicht. Offen: Stufe-0-Notizen in den Verträgen (`docs/protocol/`, `docs/data-model.md`), nur mit Freigabe von Tobias.
-- [ ] **B-089** Ladestations-Entwurf auf Rev. 6 bringen (H26, Buchsen-Platine, Stecktiefe, Auflage) #hardware #plan · M · `hardware-pruefung/resolve.md` P-HW6
 - [ ] **B-090** HA-Testumgebung: Pins auf 2026.11 nachziehen, sobald das Testpaket erscheint; Testpanel aufräumen #ha · S · `homeassistant/README.md`
 - [ ] **B-091** Firmware-Altlasten: `tonie_test` USB-Tastatur, HEARTBEAT „später“ #firmware · S · `firmware/`
 - [ ] **B-092** Lautheit: Neu-Tagging fremder Tags (122 Dateien) und Bestandsbau danach Stand prüfen #nas · S · `docs/egm/lautheit/`
@@ -135,6 +134,7 @@ kanban-plugin: basic
 
 ## Erledigt (seit 10.12.)
 
+- [x] **B-089** Ladestations-Entwurf auf Rev. 6 (11.12.): Auflage, Buchsen-Platine, Stecktiefe, A1/T1 und Abschnitt 6 bereinigt, T11 Wärme; Offenes in Abschnitt 9, README angeglichen. Code (SCAD auf Rev. 6) steht noch aus · COMMIT
 - [x] **B-049** HA eingespielt auf den Stand der Marke `box-v0.2.0` (ad7d274) und neu gestartet (11.12., 20:31 bis 20:34, Ja von Tobias; über das HA-Terminal von GitHub, Sicherung `2026-12-11_2031.tgz`). Log ohne Fehler der Integration. Box 2 verbunden (Netz: home, das Profil `heim` greift), Detailseite zeigt „Version 0.0.0 (49983c5), Verfügbar: 0.2.0“ und den Knopf „Aktualisieren“. Damit sind B-066, B-067, B-068, B-079, U3 und CP2-10/CR10 in HA · ad7d274
 - [x] **B-001** Erste Marke `box-v0.2.0` gesetzt und gepusht (11.12., Freigabe Tobias), auf ad7d274; CI Box grün (Box-Code seit 69b1ffe unverändert), CI Home Assistant grün. Schutzregel „Box-Marken schützen“ aktiv · ad7d274
 - [x] **B-218** Mit B-001 geschlossen: neue Stände heißen jetzt `0.2.0-<Abstand>-g<Commit>`, an der Marke selbst `0.2.0`.

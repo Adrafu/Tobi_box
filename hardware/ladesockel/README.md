@@ -13,6 +13,25 @@ Sockel und gekippter Box, muss leer sein (STL ohne Dreiecke).
 STL erzeugen: `openscad -D 'teil="sockel"' -o sockel.stl druckmuster_fuehrung.scad`.
 STL gehören nicht ins Repo.
 
+## Stand Rev. 6 des Entwurfs (11.12.): wo diese Datei abweicht
+
+Der Entwurf `docs/egm/ladestation/design_draft.md` ist auf Rev. 6 (Hardware-Prüfung,
+`docs/egm/hardware-pruefung/resolve.md`). Das Druckmuster ist noch **nicht** nachgezogen.
+Die Rechenwerte unten (Maße, Kippen 12,8°, Asserts) gelten unverändert. Abweichungen:
+
+- **Buchse:** Rev. 6 ist eine eigene Buchsen-Platine (Buchse, 2 × 5,1 kΩ, Lötflächen),
+  **von innen** durch das Taschendach eingesetzt, eine Schulter hält die Zugkraft, Kleber
+  dichtet nur. Das Modul `buchseneinsatz()` mit Vorgabe `buchse_befest = "kleben"` und die
+  Richtwerte `buchse_*` unten gelten bis dahin als Platzhalter. Platinenmaße offen, nach T0.
+- **Stecktiefe:** Rev. 6 führt sie als eigenen Parameter mit Toleranz (±0,5 mm aus der
+  Maßkette). Im SCAD ist sie noch aus Kragenhöhe, Schulter und Zapfen abgeleitet (6,5 mm
+  Stecklänge gegen 6,7 mm Schale).
+- **Auflage:** Rev. 6 verlangt eine breite, feste Auflage gegen das Kippen (nur gerades
+  Abheben). Im SCAD liegt die gesteckte Box noch nur mit dem Taschendach auf dem Kragen.
+  Ausführung offen. „Kippeln bei 90°/270°“ bleibt gewollt.
+- **Messschritt Abzugskraft:** Rev. 6 misst zusätzlich den Kontakt (auch CC) bei voller
+  Tiefe und bei 0 / 0,5 / 1,0 / 1,5 mm davor.
+
 ## Änderungen vom 10.11. (Entscheidungen Tobias)
 
 - **Zapfen 13 × 7** (vorher 11 × 6), damit gängige kleine USB-C-Buchsen und Platinen
@@ -152,6 +171,8 @@ Mit dem gedruckten Halter und der Kragenprobe, **bevor** der Sockel gedruckt wir
    unter dem Sockel, oder `befestigung = true` setzen und mit zwei Schrauben festschrauben
    (Löcher hinten im Muldenboden bei x = ±32, y = +56, Senkung unter der Box).
 4. Zusätzlich Ziel für einhändiges Abheben der Box: < 20 N.
+5. **(Rev. 6)** Dazu Kontakt (auch CC) und Abzugskraft bei voller Tiefe und bei 0 / 0,5 / 1,0 / 1,5 mm
+   vor dem Anschlag messen und notieren. Daraus folgt die Solltiefe.
 
 ## Testen
 
