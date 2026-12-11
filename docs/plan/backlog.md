@@ -71,11 +71,11 @@ kanban-plugin: basic
 
 ## In Arbeit (Claude)
 
-- [ ] **B-060** U1 Box-Teil gebaut (4539848), Code-Review läuft; danach CU2-7 (Format-Rückwärtstest) und CR-R6 #box #update · L · `box-update.md` 9
+- [ ] **B-060** U1 Box-Teil gebaut (4539848), Review 13 Befunde (3 mittel, keiner hoch); Fix läuft zusammen mit B-208 (Box-Seite), CU2-7 und CR-R6 #box #update · L · `docs/egm/update/review_code_u1.md`
 - [ ] **B-061** U2 gebaut (a28281b), Review 20 Befunde (keiner hoch), behoben 50efd12; offen CU2-3 (= B-208), CU2-7 (nach U1), CU2-14 (Vertrag: Ordner root-eigen), CU2-20 Rest (Handbuch, Probelauf nachziehen). Dann Umstieg an Box 1 mit Tobias #update · L · `docs/egm/update/review_code_u2.md`
 - [ ] **B-062** U3 gebaut (ee593c5), Review 12 Befunde (11 niedrig, CU3-3 = B-208), Fix läuft #ha #update · L · `docs/egm/update/review_code_u3.md`
 - [ ] **B-063** Ring/HW5: CR-R1 bis R4 und R7 behoben (7a30995); offen CR-R6 (dunkles Bild früher beim Beenden, `app.py`), kommt mit den U1-Fixes #box · S · `docs/egm/hardware-pruefung/review_code_ring_hw5.md`
-- [ ] **B-064** Code-Reviews U1, U2, U3: U2 fertig und behoben, U3 fertig (Fix läuft), U1 läuft #update · M · –
+- [ ] **B-064** Code-Reviews U1, U2, U3: alle drei fertig; U2 behoben, U1 und U3 Fix läuft #update · M · –
 - [ ] **B-065** Anleitung Ring und Hauptknopf geschrieben (`docs/betrieb/ring-und-hauptknopf.md`); mit Tobias durchgehen #hardware · S · `docs/betrieb/ring-und-hauptknopf.md`
 
 ## Bereit (Claude kann bauen oder aufräumen)
