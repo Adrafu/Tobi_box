@@ -58,12 +58,16 @@ B-217 ist robust gebaut (ein Versuch, Fehler nur Warnung, Sim und Mac nie), hat 
 
 ### R11-7 (niedrig): `pfadZuHash` kodiert die Teile nicht wieder und trennt nicht eindeutig
 
+**Behoben in 2b2a2b7** (nur schlichte Kennungen `[\w.-]`, sonst `null`; Tests für `%20`, `%23`, `%2F`, `%3F`).
+
 - Datei: `homeassistant/custom_components/tobibox/frontend/tobibox-app.js` (`pfadZuHash`, `_leseHash`), Test `homeassistant/tests/frontend/app.test.mjs` (`'/tobibox/serie/a%20b'` ergibt `'#serie-a b'`).
 - Was falsch ist: Die Teile werden mit `decodeURIComponent` entschlüsselt und mit `-` verbunden, ohne wieder zu kodieren. Ein Segment mit `#`, `?` oder einem schon vorhandenen `-` führt zu einer mehrdeutigen oder kaputten Adresse in `history.replaceState`. Ein Leerzeichen steht im Test unkodiert im Hash.
 - Fall: `/tobibox/serie/a%23b` wird `#serie-a#b`; `parseRoute` bekommt `serie-a#b`. Die echten Kennungen sind 12 Zeichen `[0-9a-f]`, im Alltag tritt es nicht auf. Es ist also nur Härtung.
 - Vorschlag: `encodeURIComponent` auf jeden Teil, oder nur `[A-Za-z0-9_-]` zulassen und sonst `null`; Test für `%23` und `%2F` ergänzen.
 
 ### R11-8 (niedrig): Einheiten der Folgengröße uneinheitlich
+
+**Behoben in 2b2a2b7** (Frontend rechnet mit 1 048 576 Byte je MB wie `bibliothek.py` und die Anzeige beim Hochladen, `upload.js` `MIB`; Folgengröße und Box-Kopie in `serie.js`).
 
 - Datei: `homeassistant/custom_components/tobibox/frontend/seiten/serie.js` (`folgenMetaTeile`: `b / 1e6`, Dezimal-MB) gegen `homeassistant/custom_components/tobibox/bibliothek.py:398` (`groesse_mb` mit `1024 * 1024`).
 - Fall: Dieselbe Folge mit 48 210 433 Byte zeigt in der Serienseite „48 MB“, im Bibliotheksexport 46,0. Wo `groesse_mb` angezeigt wird, steht dort derselbe Dateiumfang mit anderer Zahl.
