@@ -6,7 +6,7 @@ kanban-plugin: basic
 
 - [ ] **B-001** Erste Marke `box-v0.2.0` freigeben, sobald U1 bis U3 gebaut und getestet sind #box #update · S · `docs/designs/box-update.md` 2
 - [ ] **B-002** Auto-Power-On am PiSugar: an (Plan 3.18 R8, so gebaut) oder aus? Umschaltbar über `[strom] auto_power_on` #box #hardware · S · Commit 0131df6; Messung M9
-- [ ] **B-003** P4-B2: Abbruch des Syncs `konfig_neu` kostet 3,7 s vor dem Ziel-Sync – bauen oder lassen? #box · S · `docs/egm/start-polster/abnahme_p4.md`
+- [ ] **B-003** P4-B2: Abbruch des Syncs `konfig_neu` kostet 3,7 s vor dem Ziel-Sync – bauen oder lassen? Testtag T2 (11.12.): Abbruch eines laufenden Syncs nur 0,4 s #box · S · `docs/egm/start-polster/abnahme_p4.md`
 - [ ] **B-004** Töne: Platzhalter anhören, Liste und Klang festlegen (Melodie `luecke`, Ton `lader`, ggf. eigene Aufnahmen) #box · M · `docs/betrieb/toene-liste.md`, `box-software.md` Offene Fragen
 - [ ] **B-005** Lautheit: sollen künftige Dateien mit fremden Lautheits-Tags neu getaggt werden? #nas · S · `docs/egm/lautheit/design_draft.md` (Offen)
 - [ ] **B-006** Sync über den Hotspot langsam (Tailscale über fernes Relais): direkter Weg per Freigabe am Heim-Router? #nas · S · `docs/egm/auswahl-je-box/abnahme_aw5.md` B2
@@ -52,11 +52,7 @@ kanban-plugin: basic
 
 ## Test mit Tobias (Box 1, ohne neue Hardware)
 
-- [ ] **B-040** Testtag T0: Box auf festen Stand `511b192` bringen (nicht den neuesten: U2-Umstieg erst nach Review), Helfer laden #box · S · `docs/egm/start-polster/testtag_11-12.md`
-- [ ] **B-041** Testtag T1 (P4-B1): nach Netzwechsel sofort mit HA verbunden, Soll höchstens etwa 5 s #box · S · `testtag_11-12.md` T1
-- [ ] **B-042** Testtag T2 (P4-B5): halbe Kopie spielt von selbst weiter (B5c); Startzeit messen, Ursache B5a/b finden, Ziel unter 30 s #box · M · `testtag_11-12.md` T2, `analyse_p4_b4_b5.md`
-- [ ] **B-043** Testtag T3 (S3 Schritt 7): Übergänge in Box-Kopien anhören #box · S · `testtag_11-12.md` T3
-- [ ] **B-044** Testtag T4 (S3 Schritt 10): Original ersetzen, HA baut neu #box #ha · S · `testtag_11-12.md` T4
+- [ ] **B-044** Testtag T4 (S3 Schritt 10): Original ersetzen, HA baut neu. 11.12.: HA löscht und baut neu (3,5 min), Box holt das Original; offen nur, ob die Box die neue Kopie holt (nach der 15-min-Bündelung) #box #ha · S · `testtag_11-12.md` T4
 - [ ] **B-045** P4-B3 gegenprüfen: Rückkehr ins Heim-WLAN von selbst (zweimal beobachtet, dass es nicht klappte) #box · S · Chat 10.12.; `abnahme_p4.md`
 - [ ] **B-046** F3b: Dauer des Bestandsbaus der Box-Kopien am Ende des Laufs nachprüfen #ha · S · `abnahme_p4.md` Schritt 11
 - [ ] **B-047** F-U1: an Box 1 messen, wie lange und wie groß ein Stand wird (Klon, pip, RAM-Spitze) #box #update · M · `box-update.md` 9
@@ -160,6 +156,10 @@ kanban-plugin: basic
 
 ## Erledigt (seit 10.12.)
 
+- [x] **B-040** Testtag: T0 Stand 511b192 (11.12.) · `testtag_11-12.md`
+- [x] **B-041** Testtag: T1 bestanden, 1,2 s (11.12.) · `testtag_11-12.md`
+- [x] **B-042** Testtag: T2 bestanden, 4,3 s bei halber Kopie (11.12.) · `testtag_11-12.md`
+- [x] **B-043** Testtag: T3 bestanden, leises Stocken → B-212 (11.12.) · `testtag_11-12.md`
 - [x] **B-210** WLAN-Wächter: Box bleibt nach `no-secrets` nie mehr für immer offline; nach Hotspot-Neustart von selbst zurück (bestätigt 11.12. 10:09 und 10:24, Handeinbau auf Box 1) · 99401a0
 - [x] **B-208** Nur ein Rückfall sperrt eine Version (Vertrag a77dc2b, Box 758b8e7, HA 8ab7e5f) · 8ab7e5f
 - [x] **B-200** FF-B1 entschieden: bleibt wie heute (Tobias 10.12.) · 5fb0781
