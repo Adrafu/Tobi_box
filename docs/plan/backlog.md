@@ -4,7 +4,7 @@ kanban-plugin: basic
 
 ## Tobias: entscheiden
 
-- [ ] **B-242** Papierkorb des NAS (`@Recycle` in der Medien-Freigabe) hält 190 GB, darunter alte Box-Kopien, die HA gelöscht hat (B-212 und jedes Neu-Bauen). Papierkorb für die Freigabe regelmäßig leeren lassen (NAS-Einstellung) oder `.box` ausnehmen? #nas · S
+- [ ] **B-242** **Tobias 12.12.: Papierkorb löscht Dateien älter als 30 Tage (am NAS einstellen).** Papierkorb des NAS (`@Recycle` in der Medien-Freigabe) hält 190 GB, darunter alte Box-Kopien, die HA gelöscht hat (B-212 und jedes Neu-Bauen). Papierkorb für die Freigabe regelmäßig leeren lassen (NAS-Einstellung) oder `.box` ausnehmen? #nas · S
 - [ ] **B-004** Töne: Platzhalter anhören, Liste und Klang festlegen (Melodie `luecke`, Ton `lader`, ggf. eigene Aufnahmen) #box · M · `docs/betrieb/toene-liste.md`, `box-software.md` Offene Fragen
 - [ ] **B-014** **Tobias 11.12.: später, wenn die Kopfhörer-Erkennung am Breadboard dran ist.** Kopfhörer-Modell für die Pegelmessung festlegen #hardware · S · `docs/egm/hardware-pruefung/review.md` Frage 10
 
