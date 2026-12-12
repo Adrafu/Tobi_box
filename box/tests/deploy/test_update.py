@@ -378,6 +378,59 @@ def test_testing_bestanden_wird_ok(welt):
     assert welt.waechter("--einmal").returncode == 0       # bei ok tut er nichts
 
 
+def _ok_mit_vorher(welt):
+    """0.1.0 -> 0.2.0 bis ``ok``: ``current`` 0.2.0, ``vorher`` 0.1.0."""
+    z = welt.vorwaerts()
+    welt.uptime(1100.0)
+    welt.aktiv_seit(70)
+    welt.pruefung(z["pruef_id"])
+    welt.waechter("--einmal")
+    ok = welt.zustand()
+    assert ok["zustand"] == "ok" and ok["vorher"] == "0.1.0"
+    welt.uptime(1000.0)                                     # frische Anfragen sind wieder jung genug
+    return ok
+
+
+def test_b237_absagen_lassen_vorher_und_den_vorigen_stand_stehen(welt):
+    """B-237 (U4-B7): Absage vor dem Umlegen (nicht neuer, ``system_rev``, Bau) ändert ``vorher`` nicht; das Aufräumen löscht den vorigen Stand nicht."""
+    _ok_mit_vorher(welt)
+    welt.anfrage("0.2.0")                                   # nicht neuer als die laufende
+    welt.update()
+    z = welt.zustand()
+    assert z["zustand"] == "failed" and z["rueckfall"] is False and z["vorher"] == "0.1.0"
+    welt.marke("0.3.0", rev=2)
+    welt.anfrage("0.3.0")                                   # Absage erst nach dem Aufräumen (Schritt 4)
+    welt.update()
+    z = welt.zustand()
+    assert z["grund_code"] == "system_rev" and z["vorher"] == "0.1.0"
+    assert sorted(os.listdir(welt.opt / "releases")) == ["0.1.0", "0.2.0"]
+    welt.anfrage("0.2.1")                                   # die Marke gibt es nicht: Fehler nach dem Aufräumen
+    welt.update()
+    assert welt.zustand()["zustand"] == "failed" and welt.zustand()["vorher"] == "0.1.0" and (welt.opt / "releases" / "0.1.0").is_dir()
+
+
+def test_b237_ungueltige_anfrage_laesst_vorher_stehen(welt):
+    _ok_mit_vorher(welt)
+    welt.anfrage("0.3.0", boot="anderer-boot")
+    welt.update()
+    z = welt.zustand()
+    assert z["zustand"] == "failed" and z["vorher"] == "0.1.0" and (welt.opt / "releases" / "0.1.0").is_dir()
+
+
+def test_b237_nach_ok_bleiben_nur_current_und_vorher(welt):
+    """Das Aufräumen am Start behält ``vorher``; der Stand davor fällt erst nach bestandener Prüfung weg (es bleibt bei zwei Ständen)."""
+    _ok_mit_vorher(welt)
+    welt.marke("0.3.0")
+    z = welt.vorwaerts("0.3.0")
+    assert sorted(os.listdir(welt.opt / "releases")) == ["0.1.0", "0.2.0", "0.3.0"] and z["vorher"] == "0.2.0"
+    welt.uptime(1200.0)
+    welt.aktiv_seit(70)
+    welt.pruefung(z["pruef_id"])
+    welt.waechter("--einmal")
+    assert welt.zustand()["zustand"] == "ok"
+    assert sorted(os.listdir(welt.opt / "releases")) == ["0.2.0", "0.3.0"]
+
+
 def test_pruefung_mit_falscher_id_zaehlt_nicht(welt):
     welt.vorwaerts()
     welt.uptime(1100.0)

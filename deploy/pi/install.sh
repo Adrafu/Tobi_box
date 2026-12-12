@@ -433,6 +433,7 @@ install -m 0644 "$DEPLOY/tobibox-fruehton.service" /etc/systemd/system/tobibox-f
 install -m 0644 "$DEPLOY/tobibox-audio.service" /etc/systemd/system/tobibox-audio.service
 install -m 0644 "$DEPLOY/tobibox-update.service" /etc/systemd/system/tobibox-update.service
 install -m 0644 "$DEPLOY/tobibox-update-waechter.service" /etc/systemd/system/tobibox-update-waechter.service
+install -m 0644 "$DEPLOY/tobibox-rtc.service" /etc/systemd/system/tobibox-rtc.service   # B-239: Uhr früh aus der RTC
 # WLAN-Wächter (B-210): Skript neben der Zieldatei schreiben und umbenennen; derselbe Pfad wie beim Handeinbau (docs/betrieb/wlan-waechter.md).
 install -m 0755 -o root -g root "$DEPLOY/bin/wlan-waechter" /usr/local/sbin/.wlan-waechter.neu
 mv -f /usr/local/sbin/.wlan-waechter.neu /usr/local/sbin/wlan-waechter
@@ -480,8 +481,8 @@ mpd_einheit_ohne_netzwartezeit() {
 }
 mpd_einheit_ohne_netzwartezeit
 systemctl daemon-reload
-systemctl enable tobibox-audio.service tobibox-fruehton.service tobiboxd.service mpd.service >/dev/null 2>&1
-info "aktiviert: tobibox-audio, tobibox-fruehton, tobiboxd, mpd (alle ohne Warten auf Netz)"
+systemctl enable tobibox-audio.service tobibox-fruehton.service tobibox-rtc.service tobiboxd.service mpd.service >/dev/null 2>&1
+info "aktiviert: tobibox-audio, tobibox-fruehton, tobibox-rtc, tobiboxd, mpd (alle ohne Warten auf Netz)"
 systemctl enable --now tobibox-wlan-waechter.timer >/dev/null 2>&1 || warnung "tobibox-wlan-waechter.timer ließ sich nicht aktivieren"
 info "aktiviert: tobibox-wlan-waechter.timer (verbindet das WLAN nach einer Trennung neu)"
 

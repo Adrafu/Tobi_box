@@ -23,7 +23,7 @@ import inspect
 import math
 import re
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from datetime import datetime, timezone
 from typing import Any, Literal, Protocol
 
@@ -861,3 +861,54 @@ def parse_taste(text: str) -> Literal["kurz", "lang"] | None:
     if wert in ("single", "short", "kurz"):
         return "kurz"
     return None
+
+
+#: B-239: Der frühe Schritt ``tobibox rtc-stellen`` (Einheit ``tobibox-rtc.service``) wartet so lange auf ``pisugar-server`` (er lauscht kurz nach seinem
+#: Start vielleicht noch nicht): höchstens ``RTC_FRUEH_VERSUCHE`` Versuche im Abstand ``RTC_FRUEH_PAUSE_S``. Er hält den Start von ``tobiboxd`` auf, deshalb knapp.
+RTC_FRUEH_VERSUCHE = 6
+RTC_FRUEH_PAUSE_S = 0.5
+
+
+async def rtc_frueh_stellen(
+    treiber: PiSugarStrom,
+    ntp_laeuft: Callable[[], bool],
+    *,
+    versuche: int = RTC_FRUEH_VERSUCHE,
+    pause_s: float = RTC_FRUEH_PAUSE_S,
+    schlafen: Callable[[float], Awaitable[None]] = asyncio.sleep,
+) -> str:
+    """B-239: Die Systemuhr früh aus der RTC des PiSugar stellen (``rtc_rtc2pi``), mit **denselben Regeln wie** ``Power.start`` (B-217, R11-1/3/5).
+
+    Gestellt wird nur, wenn die RTC lesbar und plausibel ist (``uhrregel.rtc_plausibel``) und die NTP-Marke noch fehlt (R11-1: ist die Uhr schon über NTP
+    gestellt, ist sie besser als die RTC). ``pisugar-server`` wird mehrfach versucht (er lauscht beim Start vielleicht noch nicht). Wirft nie:
+    Rückgabe ist der Grund als Text (``gestellt``, ``ntp_schon_da``, ``rtc_unbrauchbar``, ``server_fehlt``, ``stellen_fehlgeschlagen``).
+    ``Power.start`` darf danach noch einmal stellen (gleiche RTC, kein Schaden) oder lässt es wegen der NTP-Marke."""
+    t: datetime | None = None
+    gelesen = False
+    for i in range(max(1, versuche)):
+        try:
+            if ntp_laeuft():
+                return "ntp_schon_da"
+        except OSError:
+            pass
+        try:
+            t = await treiber.rtc()
+            gelesen = True
+            break
+        except PiSugarFehler:
+            if i + 1 < versuche:
+                await schlafen(pause_s)
+    if not gelesen:
+        return "server_fehlt"
+    if not uhrregel.rtc_plausibel(t):
+        return "rtc_unbrauchbar"
+    try:
+        if ntp_laeuft():
+            return "ntp_schon_da"
+    except OSError:
+        pass
+    try:
+        await treiber.uhr_aus_rtc_setzen()
+    except PiSugarFehler:
+        return "stellen_fehlgeschlagen"
+    return "gestellt"

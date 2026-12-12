@@ -387,7 +387,8 @@ def zustand_laeuft(ziel: str, commit: str) -> dict:
     alt = lese_update_oder_leer()
     version, lcommit = laufender_stand()
     z = leerer_zustand()
-    z.update(zustand="laeuft", version=version, commit=lcommit, ziel=ziel, ziel_commit=commit, boot_id=boot_id(),
+    # B-237 (U4-B7): ``vorher`` bleibt, wie es war; sonst löscht das nächste Aufräumen nach einer Absage den vorigen Stand.
+    z.update(zustand="laeuft", version=version, commit=lcommit, ziel=ziel, ziel_commit=commit, boot_id=boot_id(), vorher=alt["vorher"],
              gestartet_uptime_s=uptime_s(), gestartet_am=jetzt_text(), fehlgeschlagen=alt["fehlgeschlagen"])
     schreibe_update(z)
     return z
@@ -419,11 +420,12 @@ def zustand_failed(code, text: str, ziel=None, commit=None, merken: bool = False
     ziel = ziel or alt["ziel"]
     ziel_commit = commit or alt["ziel_commit"]
     fehl = list(alt["fehlgeschlagen"])
+    # B-237 (U4-B7): auch eine Absage vor dem Umlegen lässt ``vorher`` unverändert (der vorige Stand bleibt für ein Zurück von Hand).
     # B-208 (data-model 7.1): nur ein Rückfall sperrt die Version; ein ``failed`` vor dem Umlegen (Netz, Platz, Bau, Frist vorwärts) trägt nichts ein.
     if merken and rueckfall and ziel and ziel not in fehl:
         fehl.append(ziel)
     z.update(zustand="failed", version=version, commit=lcommit, ziel=ziel, ziel_commit=ziel_commit,
-             vorher=alt["vorher"] if rueckfall else None, boot_id=alt["boot_id"], rueckfall=rueckfall, grund=text,
+             vorher=alt["vorher"], boot_id=alt["boot_id"], rueckfall=rueckfall, grund=text,
              grund_code=code if code in CODES else None, ergebnis_id=str(uuid.uuid4()), fehlgeschlagen=fehl[-FEHLGESCHLAGEN_MAX:])
     schreibe_update(z)
     return True
@@ -652,6 +654,8 @@ def schritt_testing(z: dict) -> bool:
             neu.update(zustand="ok", version=aktuell["ziel"], commit=aktuell["ziel_commit"], vorher=aktuell["vorher"],
                        boot_id=aktuell["boot_id"], fehlgeschlagen=aktuell["fehlgeschlagen"])
             schreibe_update(neu)
+            # B-237: Das Aufräumen am Start behält nun auch ``vorher``; damit es bei zwei Ständen bleibt, fällt der Stand davor erst hier weg.
+            aufraeumen_staende([neu["vorher"]] if neu["vorher"] else [])
     except TimeoutError:
         return True
     log(f"Update auf {z['ziel']} bestanden")

@@ -8,6 +8,8 @@
 Description=Tobi Box: Update-Wächter
 After=local-fs.target
 ConditionPathExists=/opt/tobibox/bin/update-waechter
+# B-238 (U4-B2): gehört nach [Unit]; unter [Service] ignoriert systemd es. 0 = kein Startlimit: Die Schleife darf nach Abstürzen immer weiterlaufen.
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple
@@ -19,6 +21,5 @@ ExecStart=/opt/tobibox/bin/update-waechter
 # Stürzt die Schleife ab, läuft sie nach 5 s weiter (Exit 0 heißt: fertig, kein Neustart).
 Restart=on-failure
 RestartSec=5
-StartLimitIntervalSec=0
 StandardOutput=journal
 StandardError=journal

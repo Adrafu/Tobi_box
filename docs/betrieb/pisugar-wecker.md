@@ -155,6 +155,13 @@ Der Ablauf mit den Teilen, die es schon gibt:
 2. Der PiSugar schaltet die Box zur Weckzeit ein (RTC-Alarm).
 3. Beim Start liest `power.py` die RTC und setzt die Systemuhr (`rtc_rtc2pi`), außer die NTP-Marke von `timesyncd` besteht schon (Dienst-Neustart).
    Die Zeit gilt dann als vertrauenswürdig, wenn die RTC plausibel ist.
+   **Früher (B-239, U4-B8, `SYSTEM_REV` 6):** Die Einheit `tobibox-rtc.service` (Oneshot, nach `pisugar-server`, vor `tobibox-update-waechter` und `tobiboxd`) ruft
+   `tobibox rtc-stellen` auf und löst `rtc_rtc2pi` schon beim Start aus. Sonst setzen zuerst `fake-hwclock` und `systemd-timesyncd` den gespeicherten Stand,
+   und die Journal-Zeiten der ersten etwa 30 s stehen nach hartem Neustart bis zu 60 s zu früh. Regeln wie in `Power.start`: nur ohne NTP-Marke, nur bei
+   plausibler RTC (ab 2026-01-01), höchstens etwa 3 s Warten auf den Server; der Befehl endet immer mit 0, das Ergebnis steht im Journal
+   (`journalctl -u tobibox-rtc`: `gestellt`, `ntp_schon_da`, `rtc_unbrauchbar`, `server_fehlt`, `stellen_fehlgeschlagen`). `Power.start` stellt danach
+   noch einmal (gleiche RTC) oder lässt es wegen der NTP-Marke. Die Einheit hängt nicht an `tobibox-fruehton` (Ordnungs-Zyklus über `sysinit.target`).
+   Am Pi zu prüfen: Journal nach hartem Neustart, Startzeit bis „bereit“ (die Einheit wartet auf `pisugar-server`).
 4. Der Kern bekommt `Bereit` und den Lader-Zustand. `idle.py` stößt am Lader
    genau einmal den Sync an (`SyncStarten("start_lader")`). Ob er läuft,
    entscheidet `sync` nach der Netz-Regel.

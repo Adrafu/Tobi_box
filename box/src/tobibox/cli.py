@@ -482,6 +482,34 @@ def gui(args: argparse.Namespace, ausgabe: TextIO) -> int:
     return 0
 
 
+def rtc_stellen(args: argparse.Namespace, ausgabe: TextIO) -> int:
+    """``tobibox rtc-stellen`` (B-239): früh nach dem Start die Systemuhr aus der RTC des PiSugar stellen, bevor ``tobiboxd`` läuft.
+
+    Dieselben Regeln wie ``Power.start`` (``power.rtc_frueh_stellen``). Der Befehl endet immer mit 0 (er darf den Start nie scheitern lassen); der Grund steht
+    in der Ausgabe und damit im Journal. Ohne ``[strom]`` und auf dem Mac (Quelle ``sim``) tut er nichts."""
+    import asyncio
+
+    from . import power
+    from .net import NTP_MARKE
+
+    try:
+        kfg = konfig_modul.lade(_konfig_pfad(args.config))
+    except konfig_modul.KonfigFehler as e:
+        print(f"tobibox rtc-stellen: Konfiguration unbrauchbar, nichts gestellt ({e})", file=ausgabe)
+        return 0
+    s = kfg.strom
+    if s is None or s.simulation:
+        print("tobibox rtc-stellen: keine PiSugar-Uhr (Simulation oder ohne [strom]), nichts zu tun", file=ausgabe)
+        return 0
+    treiber = power.PiSugarStrom(s.pisugar_host, s.pisugar_port, s.abschalt_kommando, frist_s=1.0)
+    try:
+        grund = asyncio.run(power.rtc_frueh_stellen(treiber, NTP_MARKE.exists))
+    except Exception as e:  # noqa: BLE001 - nie den Start aufhalten
+        grund = f"fehler ({e!r})"
+    print(f"tobibox rtc-stellen: {grund}", file=ausgabe)
+    return 0
+
+
 def main(argv: Sequence[str] | None = None, ausgabe: TextIO | None = None) -> int:
     p = argparse.ArgumentParser(prog="tobibox")
     p.add_argument("--version", action="version", version=f"tobibox {__version__}")
@@ -490,6 +518,9 @@ def main(argv: Sequence[str] | None = None, ausgabe: TextIO | None = None) -> in
     s.add_argument("--config", help=f"tobibox.toml (sonst ${ENV_KONFIG} oder ./{STANDARD_KONFIG})")
     s.add_argument("--json", action="store_true", help="maschinenlesbar")
     s.set_defaults(func=status)
+    r = sub.add_parser("rtc-stellen", help="Systemuhr früh aus der RTC des PiSugar stellen (Einheit tobibox-rtc.service; endet immer mit 0)")
+    r.add_argument("--config", help=f"tobibox.toml (sonst ${ENV_KONFIG} oder ./{STANDARD_KONFIG})")
+    r.set_defaults(func=rtc_stellen)
     m = sub.add_parser("sim", help="Befehle an den laufenden Dienst über sim.sock (Stufe 2, ersetzt HA)")
     m.add_argument("--config", help=f"tobibox.toml (sonst ${ENV_KONFIG} oder ./{STANDARD_KONFIG})")
     m.set_defaults(func=sim)

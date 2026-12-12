@@ -22,7 +22,7 @@ Grundlage: `concepts_brief.md` (Entscheidungen von Tobias 08.12.), `fakten.md` (
 - **Marken schützen:** GitHub-Regel, dass `box-v*` weder verschoben noch gelöscht werden darf. Zusätzlich gibt HA den **Commit** der Marke mit; `update.sh` vergleicht ihn nach dem Klon (V-18). Ein Fehler bekommt eine neue PATCH-Nummer.
 - **Wer setzt die Marke:** Tobias gibt im Chat frei („Freigabe 0.2.1“), die Projektleitung setzt und pusht sie. Voraussetzung: ganze Box-Testreihe grün. **Seit 12.12. (Tobias):** Die Projektleitung setzt Marken ohne Rückfrage, sobald die Box-Testreihe grün ist, und nennt Marke und Commit im Chat und im Backlog; bestehende Marken werden nie verschoben.
 - **Schema `0.MINOR.PATCH`:** MINOR mit einem angenommenen Design, PATCH mit jeder Freigabe. Erste Marke: `box-v0.2.0`.
-- **System-Revision:** `deploy/pi/SYSTEM_REV` (eine Zahl). Der volle `install.sh` schreibt die installierte nach `/opt/tobibox/SYSTEM_REV`. Hat eine Marke eine andere Zahl, lehnt die Box ab: „Dieser Stand braucht einmal Handarbeit am Pi.“ Wer etwas außer `box/` ändert, das die Box braucht, erhöht die Zahl; die CI prüft das (Änderung unter `deploy/pi/` ohne neue `SYSTEM_REV` ist rot).
+- **System-Revision:** `deploy/pi/SYSTEM_REV` (eine Zahl). Der volle `install.sh` schreibt die installierte nach `/opt/tobibox/SYSTEM_REV`. Hat eine Marke eine andere Zahl, lehnt die Box ab: „Dieser Stand braucht einmal Handarbeit am Pi.“ Wer etwas außer `box/` ändert, das die Box braucht, erhöht die Zahl (Stand 12.12.: 6; B-237 bis B-239: `StartLimitIntervalSec` des Wächters nach `[Unit]`, neue Einheit `tobibox-rtc.service`, Aufräumen mit `vorher`); die CI prüft das (Änderung unter `deploy/pi/` ohne neue `SYSTEM_REV` ist rot).
 - **Version auf der Box:** Beim Bau eines Standes entsteht `VERSION` (JSON: `version`, `commit`, `abstand` zur Marke, `geaendert`). `tobibox.__version__` liest sie, sonst `0.0.0`. `tobibox status`, Journal `app` `start` und der MQTT-Status zeigen Version und Commit.
 - **Formate zwischen zwei Ständen (V-11):** Zustandsdateien (`/var/lib/tobibox`) bleiben für einen Stand rückwärts lesbar: der alte Stand liest, was der neue schreibt (Unbekanntes ignorieren). Ein Formatwechsel, der das bricht, braucht zwei Freigaben (erst lesen können, dann schreiben). CI-Test: Daten des neuen Standes mit dem vorigen Stand laden.
 
@@ -74,7 +74,7 @@ Bedingungen prüfen. Version streng (nur ASCII, `^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{
 
 1. Sperre nehmen. Anfrage ohne Symlinks lesen (höchstens 1 KB), streng parsen, löschen. Verwerfen, wenn `boot_id` anders oder älter als 300 s (Uptime, nie die Uhr). Bedingungen wiederholen, soweit von root prüfbar (Lader, Platz, `SYSTEM_REV`, Version nicht `failed`). `update.json` `laeuft`.
 2. **Wächter starten:** `systemctl start --no-block tobibox-update-waechter.service` (V-4).
-3. Aufräumen: in `releases/` alles löschen außer `current` und `vorher` (V-12).
+3. Aufräumen: in `releases/` alles löschen außer `current` und `vorher` (V-12). `vorher` kommt aus `update.json` und bleibt auch nach einer Absage vor dem Umlegen (nicht neuer, `system_rev`, Bau) unverändert (B-237, U4-B7); der Stand davor fällt erst weg, wenn der Wächter `ok` setzt, so bleiben es zwei Stände.
 4. `releases/<ziel>/` anlegen mit `UNFERTIG`. Flacher Klon der Marke in einen Bauordner auf der Karte (`TMPDIR` dort, nicht im RAM), Commit vergleichen. Python-Umgebung **direkt in `releases/<ziel>/venv`** bauen (`pip --no-cache-dir`), Töne nach `releases/<ziel>/sounds`, `VERSION` schreiben, Bauordner löschen. Prüfen: `releases/<ziel>/venv/bin/python -I -c "import tobibox"`. `sync`. `UNFERTIG` löschen, `sync`. Kein PyPI erreichbar: `failed` „kein Netz zu PyPI“.
 5. Umlegen: `tobiboxd` stoppen, `update.json` `testing` mit neuer `pruef_id`, `vorher` und `nrestarts_start`, `current` atomar neu (`ln -s` + `mv -T`, `fsync`), `reset-failed`, `start --no-block`. Sperre freigeben, Ende.
 
@@ -125,6 +125,8 @@ Einmal von Hand am Pi, mit dem vollen `install.sh` der Marke `box-v0.2.0`:
 4. `[toene] ordner` in `tobibox.toml` auf `current/sounds/sprache` (einzige Änderung an der Datei, mit Sicherung `tobibox.toml.vor-update`).
 5. Dienste neu starten, `tobibox status` zeigt `0.2.0`.
 6. Alte `/opt/tobibox/venv` und `/opt/tobibox/app` bleiben bis zur bestandenen Abnahme U4 liegen, dann von Hand löschen.
+
+Die Einheit `tobibox-rtc.service` (B-239, `SYSTEM_REV` 6) gehört zum Systemteil: Oneshot nach `pisugar-server`, vor Wächter und `tobiboxd`; sie ruft `tobibox rtc-stellen` aus `current` und stellt die Systemuhr früh aus der RTC (Regeln wie `Power.start`, `docs/betrieb/pisugar-wecker.md`). Sie braucht einmal den vollen `install.sh`.
 
 Ein späterer voller `install.sh` (neue `SYSTEM_REV`) baut ebenso einen neuen Stand und legt `vorher` auf den bisherigen. Box 2 bekommt alles über den vollen `install.sh`.
 

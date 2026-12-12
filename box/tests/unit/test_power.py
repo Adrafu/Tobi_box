@@ -386,3 +386,65 @@ async def test_pisugar_herunterfahren_fuehrt_das_kommando_aus(tmp_path):
     t = PiSugarStrom("127.0.0.1", 1, ("touch", str(marke)))
     await t.herunterfahren("leerlauf")
     assert marke.exists()
+
+
+# --- B-239: früh die Uhr aus der RTC stellen (``tobibox rtc-stellen``) ---------------------------
+
+GUTE_RTC = {"get rtc_time": "rtc_time: 2026-11-05T09:30:00.000+01:00", "rtc_rtc2pi": "rtc_rtc2pi: done"}
+
+
+async def _frueh(srv, ntp=False, versuche=2):
+    from tobibox.power import rtc_frueh_stellen
+
+    async def kein_schlaf(_s):
+        return None
+
+    t = PiSugarStrom("127.0.0.1", srv.port, ("true",), frist_s=0.5)
+    return await rtc_frueh_stellen(t, lambda: ntp, versuche=versuche, pause_s=0, schlafen=kein_schlaf)
+
+
+async def test_frueh_stellt_die_uhr_aus_guter_rtc():
+    async with AttrappePiSugar(GUTE_RTC) as srv:
+        assert await _frueh(srv) == "gestellt"
+    assert srv.fragen == ["get rtc_time", "rtc_rtc2pi"]
+
+
+async def test_frueh_stellt_nicht_wenn_ntp_schon_da_ist():  # R11-1
+    async with AttrappePiSugar(GUTE_RTC) as srv:
+        assert await _frueh(srv, ntp=True) == "ntp_schon_da"
+    assert srv.fragen == []
+
+
+@pytest.mark.parametrize("rtc", ["2000-01-01T00:00:00.000+00:00", "2025-12-31T23:59:59.000+00:00", "kaputt"])
+async def test_frueh_stellt_nicht_bei_unbrauchbarer_rtc(rtc):  # R11-3
+    async with AttrappePiSugar({**GUTE_RTC, "get rtc_time": f"rtc_time: {rtc}"}) as srv:
+        assert await _frueh(srv) == "rtc_unbrauchbar"
+    assert "rtc_rtc2pi" not in srv.fragen
+
+
+async def test_frueh_ohne_server_gibt_auf_ohne_auszuloesen():
+    from tobibox.power import rtc_frueh_stellen
+
+    schlaefe: list[float] = []
+
+    async def schlaf(s):
+        schlaefe.append(s)
+
+    t = PiSugarStrom("127.0.0.1", 1, ("true",), frist_s=0.2)  # Port 1: niemand lauscht
+    assert await rtc_frueh_stellen(t, lambda: False, versuche=3, pause_s=0.5, schlafen=schlaf) == "server_fehlt"
+    assert schlaefe == [0.5, 0.5]  # zwischen den Versuchen, nicht nach dem letzten
+
+
+async def test_frueh_melde_fehler_beim_stellen_ohne_zu_werfen():
+    async with AttrappePiSugar({"get rtc_time": GUTE_RTC["get rtc_time"]}) as srv:  # rtc_rtc2pi bleibt ohne Antwort
+        assert await _frueh(srv) == "stellen_fehlgeschlagen"
+
+
+async def test_start_danach_stellt_doppelt_ohne_schaden():
+    """``Power.start`` darf nach dem frühen Schritt noch einmal stellen (gleiche RTC) und meldet die Zeitquelle wie sonst."""
+    async with AttrappePiSugar(GUTE_RTC) as srv:
+        assert await _frueh(srv) == "gestellt"
+        t = PiSugarStrom("127.0.0.1", srv.port, ("true",))
+        p = Power(t, Sammler(), Zeitquelle())
+        neu = await p.start()
+    assert ev.ZeitquelleGeaendert("rtc", True) in neu and srv.fragen.count("rtc_rtc2pi") == 2

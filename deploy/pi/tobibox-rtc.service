@@ -1,0 +1,32 @@
+# Tobi Box: Uhr früh aus der RTC des PiSugar stellen (B-239, U4-B8). Installiert von deploy/pi/install.sh, Systemteil (SYSTEM_REV).
+#
+# Ohne diese Einheit setzen beim Start zuerst fake-hwclock und systemd-timesyncd den gespeicherten Stand (nach hartem Neustart bis zu 60 s zu alt);
+# die RTC holt sonst erst Power.start im Dienst, etwa 30 s später. Diese Einheit löst `rtc_rtc2pi` beim pisugar-server früher aus.
+# Die Regeln sind die von Power.start (B-217, R11-1/3/5; Code: tobibox rtc-stellen -> power.rtc_frueh_stellen): nur ohne NTP-Marke und nur bei plausibler RTC.
+# Der Befehl endet immer mit 0 und wartet höchstens etwa 3 s auf den pisugar-server; "-" und TimeoutStartSec sind das Sicherheitsnetz:
+# Die Einheit darf den Start weder aufhalten noch scheitern lassen. Power.start darf danach noch einmal stellen (gleiche RTC, kein Schaden).
+#
+# Kein Before=tobibox-fruehton.service: Der Frühton hängt an sysinit.target (DefaultDependencies=no), pisugar-server kommt danach (basic.target);
+# dieses Before= gäbe einen Ordnungs-Zyklus. Der Frühton liest die RTC ohnehin selbst vom pisugar-server (fruehton.lese_rtc).
+# Kein Warten auf Netz (wie alle Box-Einheiten).
+
+[Unit]
+Description=Tobi Box: Uhr früh aus der RTC des PiSugar stellen
+After=local-fs.target pisugar-server.service
+Before=tobibox-update-waechter.service tobiboxd.service
+ConditionPathExists=/opt/tobibox/config/tobibox.toml
+ConditionPathExists=/opt/tobibox/current/venv/bin/tobibox
+
+[Service]
+Type=oneshot
+User=tobibox
+Group=tobibox
+Environment=TOBIBOX_CONFIG=/opt/tobibox/config/tobibox.toml
+Environment=PYTHONUNBUFFERED=1
+ExecStart=-/opt/tobibox/current/venv/bin/tobibox rtc-stellen
+TimeoutStartSec=8
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

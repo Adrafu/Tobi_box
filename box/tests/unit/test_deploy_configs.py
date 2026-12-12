@@ -18,7 +18,7 @@ REPO = Path(__file__).resolve().parents[3]
 PI = REPO / "deploy" / "pi"
 BEISPIEL = REPO / "box" / "config" / "tobibox.pi.example.toml"
 
-BOX_UNITS = ["tobiboxd.service", "tobibox-fruehton.service", "tobibox-audio.service", "tobibox-update.service", "tobibox-update-waechter.service", "mpd.service.d/startvolume.conf"]
+BOX_UNITS = ["tobiboxd.service", "tobibox-fruehton.service", "tobibox-audio.service", "tobibox-update.service", "tobibox-update-waechter.service", "tobibox-rtc.service", "mpd.service.d/startvolume.conf"]
 
 
 def lies_unit(name: str) -> dict[str, dict[str, list[str]]]:
@@ -227,6 +227,37 @@ def test_tobiboxd_reihenfolge_nach_ton_und_mpd_ohne_netz():
     assert "mpd.service" in werte(u, "Unit", "Wants")
     assert werte(u, "Install", "WantedBy") == ["multi-user.target"]
     assert u["Unit"].get("DefaultDependencies") is None  # Vorgabe-Abhängigkeiten bleiben
+
+
+def test_startlimit_steht_in_unit_nicht_in_service():
+    """B-238 (U4-B2): ``StartLimit*`` unter ``[Service]`` ignoriert systemd (nur eine Warnung im Journal)."""
+    for name in [n for n in BOX_UNITS if n.endswith(".service")] + ["tobibox-wlan-waechter.service"]:
+        u = lies_unit(name)
+        falsch = [k for k in u.get("Service", {}) if k.startswith("StartLimit")]
+        assert not falsch, f"{name}: {falsch} gehört nach [Unit]"
+    w = lies_unit("tobibox-update-waechter.service")
+    assert w["Unit"]["StartLimitIntervalSec"] == ["0"]
+
+
+def test_rtc_einheit_stellt_die_uhr_vor_dem_dienst_ohne_ihn_aufzuhalten():
+    """B-239 (U4-B8): kleine Oneshot-Einheit nach ``pisugar-server``, vor Wächter und Dienst; knapp, immer erfolgreich, kein Zyklus mit dem Frühton."""
+    u = lies_unit("tobibox-rtc.service")
+    assert "pisugar-server.service" in werte(u, "Unit", "After")
+    assert {"tobibox-update-waechter.service", "tobiboxd.service"} <= set(werte(u, "Unit", "Before"))
+    # Der Frühton hängt an sysinit.target (DefaultDependencies=no), pisugar-server kommt nach basic.target: ein Before= wäre ein Zyklus
+    assert "tobibox-fruehton.service" not in werte(u, "Unit", "Before")
+    assert werte(u, "Install", "WantedBy") == ["multi-user.target"]
+    sv = u["Service"]
+    assert sv["Type"] == ["oneshot"] and int(sv["TimeoutStartSec"][0]) <= 10
+    assert sv["ExecStart"] == ["-/opt/tobibox/current/venv/bin/tobibox rtc-stellen"]  # "-": ein Fehler hält den Start nie auf
+    assert sv["Environment"].count("TOBIBOX_CONFIG=/opt/tobibox/config/tobibox.toml") == 1
+
+
+def test_install_sh_installiert_und_aktiviert_die_rtc_einheit():
+    t = (PI / "install.sh").read_text()
+    assert 'install -m 0644 "$DEPLOY/tobibox-rtc.service" /etc/systemd/system/tobibox-rtc.service' in t
+    zeile = next(z for z in t.splitlines() if z.startswith("systemctl enable ") and "tobiboxd.service" in z)
+    assert "tobibox-rtc.service" in zeile
 
 
 def test_tobiboxd_pfade_wie_fruehdienst():

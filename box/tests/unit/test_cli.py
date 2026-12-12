@@ -541,3 +541,61 @@ def test_status_ohne_dauerspeicher_schreibt_ihn_nicht(box):
     tmp, toml = box
     code, _ = lauf("status", "--config", str(toml))
     assert code == 0 and not (tmp / "var" / "dauern.json").exists()
+
+
+# --- B-239: tobibox rtc-stellen -------------------------------------------------------------------
+
+def _strom_toml(kurz, quelle="pisugar"):
+    zustand = kurz / "var"
+    zustand.mkdir(exist_ok=True)
+    toml = kurz / "tobibox.toml"
+    toml.write_text(
+        f'[pfade]\nzustand = "{zustand}"\nmedien = "{kurz}"\n[strom]\nquelle = "{quelle}"\npisugar_port = 1\n'
+        f'[protokoll]\nziel = "datei"\ndatei = "{kurz / "log" / "tobibox.log"}"\n',
+        encoding="utf-8",
+    )
+    return toml
+
+
+def test_rtc_stellen_ruft_die_regel_mit_der_ntp_marke(kurz, monkeypatch):
+    from tobibox import net, power
+
+    aufrufe = []
+
+    async def falsch(treiber, ntp_laeuft, **kw):
+        aufrufe.append((treiber.host, treiber.port, ntp_laeuft))
+        return "gestellt"
+
+    monkeypatch.setattr(power, "rtc_frueh_stellen", falsch)
+    code, aus = lauf("rtc-stellen", "--config", str(_strom_toml(kurz)))
+    assert code == 0 and "gestellt" in aus
+    assert aufrufe == [("127.0.0.1", 1, net.NTP_MARKE.exists)]
+
+
+def test_rtc_stellen_ohne_server_endet_mit_null(kurz):
+    code, aus = lauf("rtc-stellen", "--config", str(_strom_toml(kurz)))  # Port 1: niemand lauscht
+    assert code == 0 and "server_fehlt" in aus
+
+
+def test_rtc_stellen_in_der_simulation_tut_nichts(kurz, monkeypatch):
+    from tobibox import power
+
+    monkeypatch.setattr(power, "rtc_frueh_stellen", lambda *a, **k: pytest.fail("darf nicht laufen"))
+    code, aus = lauf("rtc-stellen", "--config", str(_strom_toml(kurz, "sim")))
+    assert code == 0 and "nichts zu tun" in aus
+
+
+def test_rtc_stellen_mit_kaputter_konfig_endet_mit_null(kurz):
+    code, aus = lauf("rtc-stellen", "--config", str(kurz / "gibt-es-nicht.toml"))
+    assert code == 0 and "nichts gestellt" in aus
+
+
+def test_rtc_stellen_faengt_jeden_fehler(kurz, monkeypatch):
+    from tobibox import power
+
+    async def kaputt(*a, **k):
+        raise RuntimeError("boese")
+
+    monkeypatch.setattr(power, "rtc_frueh_stellen", kaputt)
+    code, aus = lauf("rtc-stellen", "--config", str(_strom_toml(kurz)))
+    assert code == 0 and "fehler" in aus

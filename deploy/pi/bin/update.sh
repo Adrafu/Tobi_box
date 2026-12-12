@@ -5,7 +5,7 @@
 # Ablauf (Vorwärts-Frist 9 min; sie überwacht der Wächter, update-waechter):
 #   1. Sperre, Anfrage lesen (streng, ohne Symlink), Bedingungen wiederholen, update.json "laeuft"
 #   2. Wächter starten
-#   3. Aufräumen: in releases/ alles löschen außer current
+#   3. Aufräumen: in releases/ alles löschen außer current und vorher
 #   4. Flacher Klon der Marke box-vX.Y.Z, Commit und SYSTEM_REV prüfen, Stand bauen (venv am Endpfad, Marke UNFERTIG)
 #   5. Umlegen: tobiboxd stoppen, update.json "testing", current atomar neu, tobiboxd starten. Ab hier entscheidet der Wächter.
 #
@@ -262,6 +262,7 @@ esac
 VORHER="$("$W" --link-lesen "$OPT/current" || true)"
 if [ -z "$VORHER" ]; then ablehnen bau_fehlgeschlagen "Es gibt keinen laufenden Stand (current fehlt)."; fi
 
+VORIGER="$("$W" --lies vorher)"   # B-237: der vorige Stand bleibt beim Aufräumen stehen (Design 3: alles außer current und vorher)
 "$W" --zustand-laeuft --ziel "$ZIEL_V" --commit "$ZIEL_C"
 IN_LAEUFT=1
 
@@ -269,7 +270,7 @@ IN_LAEUFT=1
 if ! waechter_sichern; then scheitern bau_fehlgeschlagen "Der Update-Wächter läuft nicht."; fi
 
 # --- 3. Aufräumen -----------------------------------------------------------------------------------------------------------
-"$W" --aufraeumen-staende
+"$W" --aufraeumen-staende ${VORIGER:+"$VORIGER"}
 
 # --- 4. Bauen -----------------------------------------------------------------------------------------------------------------
 mkdir -p "$OPT/releases/$ZIEL_V" "$BAU"
