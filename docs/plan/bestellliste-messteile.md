@@ -16,7 +16,8 @@ bleiben als Reserve stehen.
 | **C (gewählt)** | nur Reichelt | 44 | nur Kleinteile mit Ersatz für drei Chips; ohne PPK2, USB-Tester und fertigen Regler |
 | C2 (noch nicht entschieden) | Reichelt, DigiKey | 82 | wie C, aber die Originalchips statt Ersatz und mit 3,3-V-Regler |
 
-- TME und AliExpress braucht es nicht. Berrybase nur beim billigsten USB-Tester (Teil 7).
+- Für A bis C braucht es TME und AliExpress nicht, Berrybase nur beim billigsten USB-Tester (Teil 7). Bei C2 lohnt
+  ein Blick zu TME.
 - **Für A, B und C2, DigiKey statt Mouser:** Der PPK2 von Adafruit (Mouser-Nr. 485-5048) wird nicht nach Österreich verkauft. DigiKey AT
   hat den Nordic-PPK2 lagernd, ohne Hinweis auf eine Beschränkung. Die übrigen Mouser-Teile gehen gleich mit.
 - **Vor dem Bestellen:** Preise und Lagerstände prüfen (siehe „Was unsicher ist“).
