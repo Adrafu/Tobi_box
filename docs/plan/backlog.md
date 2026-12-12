@@ -35,6 +35,7 @@ kanban-plugin: basic
 
 ## Test mit Tobias (Box 1, ohne neue Hardware)
 
+- [ ] **B-240** Box 1 auf den Releases-Aufbau umstellen (Design `box-update.md` 7): voller `install.sh` der Marke `box-v0.3.0`, danach `/opt/tobibox/venv` und `/opt/tobibox/app` löschen; dann U4 Schritte 4 bis 9 an Box 1 (Update per Knopf). Box 1 hat seit 11.12. den Stand `511b192` ohne Update-Weg #box #update · M · `abnahme_u4.md` Aufräumen 7
 - [ ] **B-044** Testtag T4 (S3 Schritt 10): Original ersetzen, HA baut neu. 11.12.: HA löscht und baut neu (3,5 min), Box holt das Original; die neue Kopie erreicht die Box nicht (B-214); nach dem Fix erneut prüfen #box #ha · S · `testtag_11-12.md` T4
 - [ ] **B-045** P4-B3 gegenprüfen: Rückkehr ins Heim-WLAN von selbst (zweimal beobachtet, dass es nicht klappte) #box · S · Chat 10.12.; `abnahme_p4.md`
 - [ ] **B-046** F3b: Dauer des Bestandsbaus der Box-Kopien am Ende des Laufs nachprüfen #ha · S · `abnahme_p4.md` Schritt 11
