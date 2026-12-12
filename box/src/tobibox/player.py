@@ -328,7 +328,7 @@ class Player:
         try:
             async with self._lock:
                 await self._status()
-                ausgaben = await self._mpd(self._client.outputs())
+                ausgaben = await self._mpd_liste(self._client.outputs())
         except (asyncio.CancelledError, KeyboardInterrupt):
             raise
         except Exception:  # noqa: BLE001 - MPD-Fehler, Zeitüberschreitung, getrennt: alles heißt „antwortet nicht“
@@ -391,6 +391,27 @@ class Player:
         """Jeder MPD-Aufruf läuft mit Zeitgrenze ``BEFEHL_TIMEOUT_S`` (hängendes MPD = Verbindungsverlust)."""
         return await asyncio.wait_for(aufruf, BEFEHL_TIMEOUT_S)
 
+    @staticmethod
+    async def _mpd_liste(aufruf: Any) -> list[Any]:
+        """Wie ``_mpd``, aber für Listen-Befehle (``outputs``, ``playlistinfo``, ``listall`` ...) von python-mpd2.
+
+        Bei ``mpd.asyncio`` ist das Ergebnis solcher Befehle ein ``CommandResultIterable``, und das ist ein
+        ``asyncio.Future``. ``asyncio.wait_for`` (``ensure_future``) lässt eine Future unverändert und wartet nur
+        auf sie; ihr ``__await__`` wird nie aufgerufen. Erst dieses ``__await__`` startet aber den Task, der die
+        Zeilen aus der Warteschlange liest und das Ergebnis setzt (``__feed_future``). Ohne ihn kommt nie etwas
+        an, und ``wait_for`` endet nach ``BEFEHL_TIMEOUT_S`` mit ``TimeoutError`` (U4-B5). Deshalb hier in einer
+        Koroutine mit ``async for`` einsammeln und diese Koroutine begrenzen. Einfache Befehle (``status``,
+        ``pause`` ...) liefern ein ``CommandResult`` ohne diese Besonderheit und gehen über ``_mpd``.
+        Ein Ergebnis ohne ``__aiter__`` (Test-Attrappen) wird einfach erwartet.
+        """
+
+        async def sammle() -> list[Any]:
+            if hasattr(aufruf, "__aiter__"):
+                return [x async for x in aufruf]
+            return list(await aufruf)
+
+        return await asyncio.wait_for(sammle(), BEFEHL_TIMEOUT_S)
+
     async def _setze_lautstaerke(self) -> None:
         assert self._client is not None and self._prozent is not None
         await self._mpd(self._client.setvol(min(self._prozent, self._grenze)))
@@ -406,7 +427,7 @@ class Player:
 
     async def _ausgabe_id(self, name: str) -> int:
         assert self._client is not None
-        for o in await self._mpd(self._client.outputs()):
+        for o in await self._mpd_liste(self._client.outputs()):
             if o.get("outputname") == name:
                 return int(o["outputid"])
         raise CommandError(f"Ausgabe {name!r} unbekannt")
