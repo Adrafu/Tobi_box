@@ -10,7 +10,7 @@ Zwei Varianten. **Tobias entscheidet.**
 
 | Variante | Bestellungen | ca. € | Unterschied |
 |---|---|---|---|
-| **B (Vorschlag)** | Reichelt, Mouser, Amazon | 240 | USB-Tester FNB58 zeichnet ohne PC auf, Regler läuft bis 1,8 V herunter, M7 ohne Löten |
+| **B (Vorschlag)** | Reichelt, Mouser, Amazon | 240 | USB-Tester FNB58 zeichnet ohne PC auf, Regler läuft bis 1,8 V herunter, M7 Enumeration ohne Löten |
 | A | Reichelt, Mouser | 227 | eine Bestellung weniger, Tester UM120 (Aufzeichnung am Mac nicht belegt) |
 
 - TME und AliExpress braucht es nicht. Berrybase nur beim billigsten USB-Tester (Teil 7).
@@ -91,7 +91,7 @@ Lösung: zwei USB-A-Platinen, nur GND, D+ und D− verbinden, **VUSB offen lasse
 
 | Messung | Lieferant | Artikel | ASIN | Stückpreis | Menge | Verkäufer / Versand | Link |
 |---|---|---|---|---|---|---|---|
-| M7 | Amazon | PortaPow USB Power Blocker, USB-A-Stecker auf USB-A-Buchse, „Data Only, No Charging“ | B09J2DRXQN | 5,49 € (anderer Treffer 6,49 €) | 1 | Marktplatz: PortaPow; Versand offen | [Amazon](https://www.amazon.de/-/en/PortaPow-USB-Power-Blocker-supply/dp/B09J2DRXQN) |
+| M7 | Amazon | PortaPow USB Power Blocker, USB-A-Stecker auf USB-A-Buchse, „Data Only, No Charging“ | B09J2DRXQN | 5,49 € (anderer Treffer 6,49 €) | 1 | Marktplatz: PortaPow; Versand und Lieferzeit nicht lesbar | [Amazon](https://www.amazon.de/-/en/PortaPow-USB-Power-Blocker-supply/dp/B09J2DRXQN) |
 
 - **Nicht verwechseln:** „Data Blocker“ von PortaPow und anderen ist das Gegenteil und hier nutzlos.
 - Käufer mit 3D-Druckern berichten teils von Verbindungsabbrüchen. Dann die Platinen oben nehmen.
@@ -116,7 +116,7 @@ Lösung: zwei USB-A-Platinen, nur GND, D+ und D− verbinden, **VUSB offen lasse
 | alle mit Platinen | Reichelt | Stiftleiste 1×40, 2,54 mm, gerade | ECON SL40G1 | 0,76 € | 1 | ab Lager | [Reichelt](https://www.reichelt.at/at/de/shop/produkt/stiftleiste_1_x_40_polig_gerade_rastermass_2_54_mm-404316) |
 
 - **Ersatz bei Amazon**, falls der RE 910 sich verschiebt: Folpus SOT23-6-Adapter, 10 Stück, ASIN B0BF5SPXCS,
-  4,89 €, Verkauf durch Amazon, Stiftleisten nicht angegeben
+  4,89 €, Verkauf durch Amazon, Lieferzeit nicht lesbar, Stiftleisten nicht angegeben
   ([Amazon](https://www.amazon.de/Folpus-St%C3%BCck-Adapter-Sockel-Experimentierplatine-Rot/dp/B0BF5SPXCS)).
 - 3,3 V vom ESP32 reicht als Einschaltsignal (ab 1 V), Sperrstrom typisch 0,5 µA (TI-Datenblatt).
 - RE 910 ist mit 1,00 mm angegeben, das Gehäuse hat 0,95 mm. Bei je drei Beinen passt das.
@@ -127,17 +127,18 @@ Lösung: zwei USB-A-Platinen, nur GND, D+ und D− verbinden, **VUSB offen lasse
 | Messung | Lieferant | Artikel | Bestellnummer | Stückpreis | Menge | Lager / Lieferzeit | Link |
 |---|---|---|---|---|---|---|---|
 | M9 (Variante A) | Reichelt | JOY-IT UM120, USB-A und USB-C als Ein- und Ausgang, 4–28 V, 0–7 A, Kurve am PC | JOY-IT UM120 | 60,50 € | 1 | ab Lager, 2–3 Werktage | [Reichelt](https://www.reichelt.at/at/de/shop/produkt/usb-multimeter-361782) |
-| M9 (**Variante B, Vorschlag**) | Amazon | FNIRSI FNB58, USB-A und USB-C, 4–28 V, 0–7 A, Kurve bis 9 h im Gerät | ASIN B0BS5H9K3F | 75,99 € (anderer Treffer 79,99 €) | 1 | Marktplatz: FNIRSI EU; Versand durch Amazon | [Amazon](https://www.amazon.de/FNIRSI-USB-Tester-4-28V-LCD-Display-USB-C/dp/B0BS5H9K3F) |
+| M9 (**Variante B, Vorschlag**) | Amazon | FNIRSI FNB58, USB-A und USB-C, 4–28 V, 0–7 A, Kurve bis 9 h im Gerät | B0BS5H9K3F (**ASIN prüfen**) | 75,99 € (anderer Treffer 79,99 €) | 1 | Marktplatz: FNIRSI EU; Versand durch Amazon; Lieferzeit nicht lesbar | [Amazon](https://www.amazon.de/FNIRSI-USB-Tester-4-28V-LCD-Display-USB-C/dp/B0BS5H9K3F) |
 | M9 (billiger) | Berrybase | UNI-T UT658DUAL, USB-A und USB-C, mit Kabel | UT658DUAL | 13,50 € | 1 | 15 Stück, 1–3 Tage | [Berrybase](https://www.berrybase.de/uni-t-ut658dual-usb-tester-mit-kabel-usb-a-usb-c) |
 
 - **FNB58:** Nach den Angeboten zeichnet er Spannung und Strom bis 9 Stunden ohne PC auf. Das PC-Programm wird nur
   für Windows genannt. Unter dem Link gibt es Varianten mit und ohne Bluetooth: beim Kauf prüfen.
+  Der Treffer mit 75,99 € nennt in den Produktdaten eine andere ASIN (B0G1T8HWX3).
 - **Tobias entscheidet.** Der UM120 kommt mit der Reichelt-Bestellung und zeigt eine Spannungskurve am PC.
   **Ob die PC-Software auf dem Mac läuft, ist nicht belegt**, wie lange sie aufzeichnet auch nicht.
 - Dazwischen: JOY-IT TC66C bei Reichelt (41,14 €, ab Lager, nur USB-C, Werte per Bluetooth an PC oder Handy).
   Ob er sich zwischen Netzteil und Box stecken lässt, steht dort nicht.
 - Der UT658DUAL speichert nur Summen (10 Speicherplätze), keine Kurve. Für M9 und Test 7 (mAh bis leer) kann das
-  reichen. Er ist eine dritte Bestellung; der Versand von Berrybase nach Österreich war nicht lesbar.
+  reichen. Er ist eine zusätzliche Bestellung; der Versand von Berrybase nach Österreich war nicht lesbar.
 
 ### 8. Regler und Kleinteile (M1, M2, M6, M8)
 
@@ -158,14 +159,14 @@ Lösung: zwei USB-A-Platinen, nur GND, D+ und D− verbinden, **VUSB offen lasse
 
 | Messung | Lieferant | Artikel | ASIN | Stückpreis | Menge | Verkäufer / Versand | Link |
 |---|---|---|---|---|---|---|---|
-| M2 | Amazon | TPS63020 Buck-Boost-Modul, 3,3 V wählbar, Eingang 1,8–5,5 V | B0GY453813 | 7,37 € | 1 | Verkäufer offen (Marke Septoolshop) | [Amazon](https://www.amazon.de/Einstellbares-Buck-Boost-Konverter-Modul-automatischer-Gleichstrom-Spannungsregler-Alkaline-NiCd-NiMH-Lithium-Batterie/dp/B0GY453813) |
+| M2 | Amazon | TPS63020 Buck-Boost-Modul, 3,3 V wählbar, Eingang 1,8–5,5 V | B0GY453813 | 7,37 € | 1 | Verkäufer offen (Marke Septoolshop); Lagerstand „In stock“, Lieferzeit nicht lesbar | [Amazon](https://www.amazon.de/Einstellbares-Buck-Boost-Konverter-Modul-automatischer-Gleichstrom-Spannungsregler-Alkaline-NiCd-NiMH-Lithium-Batterie/dp/B0GY453813) |
 
 - Besser für M2: M2 prüft, ob Pad 2 über 3,0 V bleibt. Ein Modul, das erst ab 3 V arbeitet (COM-15208), kann dabei
-  selbst aussteigen. Vor dem Anschließen die Ausgangsspannung mit dem Multimeter prüfen.
+  selbst aussteigen. Beim Kauf die 3,3-V-Ausführung prüfen (Wahl im Angebot oder Lötbrücke). Vor dem Anschließen die Ausgangsspannung mit dem Multimeter prüfen.
 
 - **Regler:** `m2.md` nennt „Step-down“. Am Pad 2 liegen aber nur 3,0 bis 4,2 V an, darum ein Buck-Boost.
   Ein Step-down kann aus 3,0 V keine 3,3 V machen. 3,0 V ist die untere Grenze
-  des Boards. Sein Eigenverbrauch ist nicht der des späteren Geräts, in M3 getrennt betrachten.
+  des COM-15208. Sein Eigenverbrauch ist nicht der des späteren Geräts, in M3 getrennt betrachten.
 - **Sicherung und 1 kΩ** standen nicht in der Teilewunschliste. Sie kommen aus der Hardware-Prüfung H1 (Schutz am
   Akku-Abgriff, HW7) und kosten unter 1 €.
 - Widerstände vielleicht schon im Sortiment S93 aus Charge 1 (dessen Werte sind nicht angegeben). Dann weglassen.
