@@ -121,6 +121,7 @@ kanban-plugin: basic
 
 ## Erledigt (seit 10.12.)
 
+- [x] **U4-B5** Update-Prüfung fällt an echter Box immer durch (hart_mpd): python-mpd2 outputs() mit wait_for hängt; Fix bd41ac8 · Nicht eingespielt; braucht neue Marke (Freigabe Tobias)
 - [x] **R11-2** Wächter misst Stille mit monotoner Uhr (Review 11.12.); Nicht eingespielt · b392d15 (Zeile in bb77f5f versehentlich überschrieben, wiederhergestellt)
 - [x] **B-060** U1 gebaut (4539848), Review-Befunde CU1-1 bis 12 behoben (594ab12), CU2-7 und CR-R6 mit; CU1-13 (Vertragstext) mit B-209 behoben (bb7e51e) #box #update · L · `docs/egm/update/review_code_u1.md` · erledigt; Abnahme U4 läuft unter B-048
 - [x] **B-062** U3 gebaut (ee593c5), Review-Befunde behoben (99a8709, CU3-3 8ab7e5f); CU3-7 bis 10 behoben mit B-209 (bb7e51e) #ha #update · L · `docs/egm/update/review_code_u3.md` · erledigt; Abnahme U4 läuft unter B-048
