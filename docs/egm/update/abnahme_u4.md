@@ -1,6 +1,6 @@
 # Box-Update aus HA: Abnahme U4 an Box 2
 
-Stand 11.12. abends (Entwurf, Abnahme am 12.12.) · Grundlage: `docs/designs/box-update.md` Abschnitte 2 bis 10 (Rev. 3), `docs/data-model.md` 6 und 7, Reviews `review_code_u1.md` bis `_u3.md` · Code: U1 (4539848), U2 (a28281b), U3 (ee593c5), Befunde behoben (B-060 bis B-064, B-207 bis B-209), Marke `box-v0.2.0` auf `ad7d274`, HA eingespielt (`ad7d274`).
+**Ergebnis 12.12.: bestanden** (alle Schritte an Box 2, Teil A mit Marke `box-v0.2.1` nach Fix U4-B5; Befunde unten) · Stand 11.12. abends (Entwurf, Abnahme am 12.12.) · Grundlage: `docs/designs/box-update.md` Abschnitte 2 bis 10 (Rev. 3), `docs/data-model.md` 6 und 7, Reviews `review_code_u1.md` bis `_u3.md` · Code: U1 (4539848), U2 (a28281b), U3 (ee593c5), Befunde behoben (B-060 bis B-064, B-207 bis B-209), Marke `box-v0.2.0` auf `ad7d274`, HA eingespielt (`ad7d274`).
 Ablauf wie immer: die Projektleitung geht die Schritte im Chat einzeln mit Tobias durch; Tobias meldet das Ergebnis, dann der nächste Schritt. Nichts nebenher im echten HA tun (nur die Knöpfe, die ein Schritt nennt). Jeder Befehlsblock beginnt mit `date +%T`.
 
 ## Ziel
@@ -500,13 +500,13 @@ Folge: Ergibt die Messung einen anderen Platzbedarf als 300 MB, ändert die Proj
 | 15 | Falscher Commit | `commit_abweichend`, nichts umgelegt | bestanden (0.2.4): Absage nach 6 s, nichts umgelegt, 0.2.4 nicht gesperrt, kein Ordner liegen geblieben |
 | 16 | Importfehler → Rückfall | zurück auf 0.2.1, `fehlgeschlagen` `0.2.4` | bestanden (als 0.2.5, zurück auf 0.2.2): umgelegt 09:34:58, zwei Fehlstarts, Rückfall 09:35:11 (13 s), `start_ohne_ready`, `fehlgeschlagen` [0.2.0, 0.2.5], gemeldet |
 | 17 | Gleiche fehlgeschlagene Version | „schon einmal fehlgeschlagen“ | bestanden 09:35 (Absage nach 1 s, Eintrag bleibt) |
-| 18 | Prüfung fällt durch, Netz weg | Rückfall ohne Netz | |
-| 19 | `kill -9` beim Bauen | `failed`, aufgeräumt, Version frei | |
-| 20 | Wiederholung nach Abbruch | läuft durch bis `ok` | |
-| 21 | `kill -9` Umlegen (Versuch) | `current` alt, Box läuft | |
-| 22 | Strom weg in `laeuft` | `failed` „neu gestartet“, aufgeräumt | |
-| 23 | Strom weg in `testing` | `ok` oder Rückfall, nie hängend | |
-| 24 | Hauptknopf lang in `testing` | Abschalten, danach stabiler Zustand | |
+| 18 | Prüfung fällt durch, Netz weg | Rückfall ohne Netz | bestanden (0.2.6, Ton fehlt): umgelegt 09:36:55, WLAN sofort getrennt, Prüfung durchgefallen `toene` 09:37:02, Rückfall 09:37:06, Dienst auf 0.2.2 09:37:09 noch offline; der WLAN-Wächter holte das Netz schon 09:37:29 zurück (nicht erst nach 8 min), dann Meldung an HA |
+| 19 | `kill -9` beim Bauen | `failed`, aufgeräumt, Version frei | bestanden (0.2.7): Kill 09:45:59 während `pip`, Wächter nach 10 s „Das Update brach ab.“, halber Ordner und `bau/` weg, kein verwaister `pip`, 0.2.7 nicht gesperrt |
+| 20 | Wiederholung nach Abbruch | läuft durch bis `ok` | bestanden: 0.2.7 bis `ok` in rund 2 min |
+| 21 | `kill -9` Umlegen (Versuch) | `current` alt, Box läuft | nicht getroffen (0.2.8 lief bis `ok`; `pkill -x update.sh` fand den Prozess nicht, er läuft als `bash`); durch Tests belegt, nicht wiederholt. Hinweis für das Skript: `pkill -f` trifft auch die eigene Befehlszeile |
+| 22 | Strom weg in `laeuft` | `failed` „neu gestartet“, aufgeräumt | bestanden (0.2.9, `sysrq b` 10:02:32 beim Bauen): alter Stand 0.2.8 läuft, „Die Box wurde während des Updates neu gestartet.“, aufgeräumt, nicht gesperrt, gemeldet |
+| 23 | Strom weg in `testing` | `ok` oder Rückfall, nie hängend | bestanden (0.2.10, `sysrq b` 10:06:48 nach dem Umlegen): Start mit 0.2.10, Prüfung neu bestanden, `ok` 10:08:28, kein falscher Rückfall |
+| 24 | Hauptknopf lang in `testing` | Abschalten, danach stabiler Zustand | bestanden (0.2.11): Hauptknopf lang in `testing`, sauber heruntergefahren, nach dem Einschalten Prüfung neu, `ok` 10:12:41 |
 
 ## Befunde
 
@@ -518,6 +518,7 @@ Folge: Ergibt die Messung einen anderen Platzbedarf als 300 MB, ändert die Proj
 | U4-B4 (Entscheidung, entfällt) | Beim Umlegen spielt der neue Dienst die Ansage „Tobi Box ist bereit“ (Frühton `neustart`); der liegende Tobie wird „nach Neustart pausiert“ statt einmal `hinweis` (Design 5.7) | kein Handlungsbedarf: während eines Updates liegt nie eine Karte (Tobias 12.12.) |
 | U4-B5 (hoch) | Update-Prüfung fällt an jeder echten Box durch: `player.ausgabe_pruefen` wartet mit `asyncio.wait_for` auf `outputs()` von python-mpd2 (`CommandResultIterable`), das läuft immer in die Zeitgrenze; am Pi nachgestellt, `async for` geht sofort. Tests nutzten einen Fake. | behoben bd41ac8 (Test mit echtem python-mpd2 gegen Fake-Server), Marke `box-v0.2.1`, zweiter Lauf bestanden |
 | U4-B7 (niedrig) | Eine Absage in `update.sh` (z. B. „nicht neuer“) schreibt `vorher` null; das Aufräumen beim nächsten Lauf behält nur `current` und `vorher` und löscht so den vorigen Stand (Schritt 13 löschte 0.2.1). Der automatische Rückfall ist nicht betroffen (`vorher` wird beim Umlegen neu gesetzt), nur ein Zurück von Hand | offen |
+| U4-B8 (niedrig, Beobachtung) | Nach jedem harten Neustart steht die Uhr der Box zuerst etwa eine Minute zurück (Journal-Zeiten vor dem Reset-Zeitpunkt), bis NTP sie stellt; die RTC geht nach oder wird zu selten gestellt | prüfen (zu B-217/R11) |
 | U4-B6 (Entscheidung, entfällt) | Nach dem Rückfall bleibt der liegende Tobie still („nach Neustart pausiert“); nach `ok` soll er von selbst starten, nach Rückfall ist es nicht festgelegt | kein Handlungsbedarf (wie U4-B4) |
 
 ## Aufräumen
@@ -537,3 +538,7 @@ date +%T; ssh box2 'sudo systemctl stop abnahme-ram abnahme-netz abnahme-netz-si
 5. Kontrolle: `systemctl is-active tobiboxd mpd`, `cat /var/lib/tobibox-update/update.json`, HA-Karte Box 2, Testkarte spielt.
 6. Ergebnis, Messwerte und Befunde in dieses Dokument und in `docs/plan/backlog.md` (B-047, B-048) eintragen, im selben Commit.
 7. **Box 1 später:** Umstieg (Design 7, mit dem vollen `install.sh` der Marke `box-v0.2.0`, danach die alten Ordner `/opt/tobibox/venv` und `/opt/tobibox/app` löschen) und dieselben Schritte 4 bis 9 an Box 1; Störfälle nur, soweit sie sich von Box 2 unterscheiden könnten (anderer Leser, andere SD-Karte).
+
+## Abschluss 12.12.
+
+Aufräumen 1 bis 3 erledigt (10:14, Drop-in weg, `TOBIBOX_REPO_URL` nicht mehr gesetzt, Testrepo gelöscht, WLAN-Profile beide `autoconnect` yes, keine Abnahme-Zeitgeber). **Offen aus Aufräumen 4:** Box 2 läuft auf der Testversion 0.2.11 (Commit 0bb91d1 wie `box-v0.2.1`); eine echte Marke kommt erst ab 0.2.12 oder 0.3.0 per Knopf auf Box 2. Weg: nächste echte Marke `box-v0.3.0`.
