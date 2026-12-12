@@ -10,18 +10,21 @@ Zwei Varianten. **Tobias entscheidet.**
 
 | Variante | Bestellungen | ca. € | Unterschied |
 |---|---|---|---|
-| **B (Vorschlag)** | Reichelt, Mouser, Amazon | 240 | USB-Tester FNB58 zeichnet ohne PC auf, Regler läuft bis 1,8 V herunter, M7 Enumeration ohne Löten |
-| A | Reichelt, Mouser | 227 | eine Bestellung weniger, Tester UM120 (Aufzeichnung am Mac nicht belegt) |
+| **B (Vorschlag)** | Reichelt, DigiKey, Amazon | 250 | USB-Tester FNB58 zeichnet ohne PC auf, Regler läuft bis 1,8 V herunter, M7 Enumeration ohne Löten |
+| A | Reichelt, DigiKey | 235 | eine Bestellung weniger, Tester UM120 (Aufzeichnung am Mac nicht belegt) |
 
 - TME und AliExpress braucht es nicht. Berrybase nur beim billigsten USB-Tester (Teil 7).
-- **Vor dem Bestellen:** Preise, Lagerstände und Verkäufer bei Mouser und Amazon prüfen (siehe „Was unsicher ist“).
+- **DigiKey statt Mouser:** Der PPK2 von Adafruit (Mouser-Nr. 485-5048) wird nicht nach Österreich verkauft. DigiKey AT
+  hat den Nordic-PPK2 lagernd, ohne Hinweis auf eine Beschränkung. Die übrigen Mouser-Teile gehen gleich mit.
+- **Vor dem Bestellen:** Preise, Lagerstände und Verkäufer bei DigiKey und Amazon prüfen (siehe „Was unsicher ist“).
 
 ## So sind die Preise zu lesen
 
 - **Reichelt:** von den Shopseiten am 12.12., in Euro **mit** 20 % MwSt.
-- **Mouser:** Mouser.at hat die automatische Abfrage nicht beantwortet. Preise und Lagerstände stammen aus
-  Suchtreffern und Preisvergleichsseiten (OEMsTrade), ohne Datum. **„ca. US$“** = Währung steht dort nicht,
-  sehr wahrscheinlich US-Dollar, ohne MwSt. Den PPK2-Preis in Euro zeigt ein Treffer von Mouser.fr (ohne MwSt.).
+- **DigiKey AT:** von den Produktseiten am 12.12., in Euro; in den Tabellen **mit** 20 % MwSt. Die Seiten sind lang,
+  Preise und Lagerstände wurden aus einer Zusammenfassung gelesen.
+- **Mouser:** Mouser.at antwortet auf die automatische Abfrage nicht. Lieferbarkeit nach Österreich ist dort nicht
+  prüfbar, darum steht kein Teil mehr bei Mouser.
 - **Amazon.de** (seit 12.12. als Lieferant dabei): hat die automatische Abfrage abgelehnt. **Alle Angaben stammen aus
   Suchtreffern**, ohne Datum. Statt Artikelnummer steht die **ASIN**. „Amazon“ oder „Marktplatz“ steht nur dort,
   wo ein Treffer es zeigt, sonst „Verkäufer offen“. Preise können für Österreich leicht abweichen.
@@ -33,8 +36,20 @@ Zwei Varianten. **Tobias entscheidet.**
 
 | Messung | Lieferant | Artikel | Bestellnummer | Stückpreis | Menge | Lager / Lieferzeit | Link |
 |---|---|---|---|---|---|---|---|
-| M2, M3, M6, M7, M8 | Mouser | Nordic nRF-PPK2 Power Profiler Kit II | 949-NRF-PPK2 | 91,13 € netto (ca. US$ 97–103) | 1 | 489 Stück laut Mouser.fr-Treffer | [Mouser](https://www.mouser.fr/en/ProductDetail/Nordic-Semiconductor/nRF-PPK2?qs=hd1VzrDQEGilgnS3iQ3EVw%3D%3D) |
+| M2, M3, M6, M7, M8 | DigiKey | Nordic nRF-PPK2 Power Profiler Kit II | 1490-NRF-PPK2-ND | 118,32 € (98,60 € netto) | 1 | 921 Stück | [DigiKey](https://www.digikey.at/en/products/detail/nordic-semiconductor-asa/NRF-PPK2/13557476) |
 
+Andere Quellen für dasselbe Gerät:
+
+| Quelle | Ergebnis |
+|---|---|
+| Mouser, 949-NRF-PPK2 (Nordic) | Österreich nicht prüfbar. Ein Treffer von Mouser.fr: 91,13 € netto, 489 Stück |
+| Mouser, 485-5048 (Adafruit 5048) | **wird nicht nach Österreich verkauft** (Tobias hat nachgesehen) |
+| TME | 132,37 € mit MwSt. laut Treffer aus dem irischen Shop, Lagerstand widersprüchlich (0 bis 163) |
+| Farnell AT | Seite nicht erreichbar |
+| Reichelt | führt ihn nicht |
+| Conrad, Amazon.de | per Suche kein Angebot gefunden |
+
+- **Mac:** Die Power-Profiler-App gehört zu nRF Connect for Desktop, das es für macOS (Apple Silicon und Intel) gibt.
 - Laut Nordic: 0,8 bis 5,0 V, bis 1 A, 100 000 Werte je Sekunde, die PC-App zeigt den Mittelwert (wie lang das Fenster sein kann, ist nicht belegt).
   Messkabel sind dabei, **das Micro-USB-Kabel nicht** (Datenkabel, ein vorhandenes reicht). Als Stromquelle über
   etwa 400 bis 500 mA braucht es ein zweites.
@@ -42,8 +57,8 @@ Zwei Varianten. **Tobias entscheidet.**
   höchstens 5,0 V stellen. Im Akku-Zweig (M3) nur bei ausgeschaltetem Pi.
 - **Amazon:** kein Angebot für den PPK2 und kein vergleichbares Messgerät gefunden (nur einfache Multimeter und
   USB-Tester, die µA nicht aufzeichnen).
-- **Wenn Mouser nicht liefert:** dasselbe Gerät bei RS Components (zuletzt 99,89 € netto, Stand alt) oder TME.
-  **Anderes Gerät:** Joulescope JS220 (DigiKey, etwa 840 € netto). Deutlich teurer, nur im Notfall.
+- **Wenn DigiKey nicht liefert:** TME. **Anderes Gerät** mit Kurve am Mac: Joulescope JS220 (DigiKey, etwa 840 € netto).
+  Deutlich teurer, nur im Notfall.
 
 ### 2. PhotoMOS-Relais (M1)
 
@@ -61,8 +76,8 @@ Zwei Varianten. **Tobias entscheidet.**
 
 | Messung | Lieferant | Artikel | Bestellnummer | Stückpreis | Menge | Lager / Lieferzeit | Link |
 |---|---|---|---|---|---|---|---|
-| M6 | Mouser | TI DRV5032**FC**, omnipolar, **Open-Drain**, TO-92 | 595-DRV5032FCLPG | ca. US$ 0,42 | 3 | 1215 Stück | [Suche](https://www.mouser.at/c/?q=DRV5032FCLPG) |
-| M6 (Vergleich) | Mouser | TI DRV5032**FB**, omnipolar, Push-Pull, TO-92 | 595-DRV5032FBLPG | ca. US$ 0,48 | 2 | 1459 Stück | [Suche](https://www.mouser.at/c/?q=DRV5032FBLPG) |
+| M6 | DigiKey | TI DRV5032**FC**, omnipolar, **Open-Drain**, TO-92 | 296-DRV5032FCLPG-ND | 0,38 € | 3 | 954 Stück | [DigiKey](https://www.digikey.at/en/products/detail/texas-instruments/DRV5032FCLPG/12165239) |
+| M6 (Vergleich) | DigiKey | TI DRV5032**FB**, omnipolar, Push-Pull, TO-92 | 296-DRV5032FBLPG-ND | 0,89 € | 2 | 640 Stück | [DigiKey](https://www.digikey.at/en/products/detail/texas-instruments/DRV5032FBLPG/12165120) |
 
 - **FC statt FA/FB:** `m6.md` und die Messfirmware gehen von einem offenen Ausgang (aktiv tief) mit Pull-up aus.
   Das ist FC. FA und FB sind Push-Pull.
@@ -101,7 +116,7 @@ Lösung: zwei USB-A-Platinen, nur GND, D+ und D− verbinden, **VUSB offen lasse
 
 | Messung | Lieferant | Artikel | Bestellnummer | Stückpreis | Menge | Lager / Lieferzeit | Link |
 |---|---|---|---|---|---|---|---|
-| M8 | Mouser | TI SN74AHCT157N, 4-fach 2:1, **DIP-16** | 595-SN74AHCT157N | ca. US$ 1,05 | 3 | 165 Stück | [Suche](https://www.mouser.at/c/?q=SN74AHCT157N) |
+| M8 | DigiKey | TI SN74AHCT157N, 4-fach 2:1, **DIP-16** | 296-33688-5-ND | 1,24 € | 3 | 1128 Stück | [DigiKey](https://www.digikey.at/en/products/detail/texas-instruments/SN74AHCT157N/1567089) |
 
 - Reichelt und Berrybase führen ihn nicht.
 - Achtung: Beim Sperren (Freigabe aus) sind die Ausgänge des 157 **tief**, nicht hochohmig. Der Ring bleibt dunkel,
@@ -111,7 +126,7 @@ Lösung: zwei USB-A-Platinen, nur GND, D+ und D− verbinden, **VUSB offen lasse
 
 | Messung | Lieferant | Artikel | Bestellnummer | Stückpreis | Menge | Lager / Lieferzeit | Link |
 |---|---|---|---|---|---|---|---|
-| M8 | Mouser | TI TPS22918DBVR, Lastschalter, SOT-23-6 | 595-TPS22918DBVR | ca. US$ 0,51 | 3 | 15137 Stück (ein anderer Treffer: nicht lagernd) | [Mouser](https://www.mouser.com/en/ProductDetail/Texas-Instruments/TPS22918DBVR?qs=f4l5qYp%2Fy%2B5F7w5ZAgmi7A%3D%3D) |
+| M8 | DigiKey | TI TPS22918DBVR, Lastschalter, SOT-23-6, **Cut Tape** (kein Digi-Reel: 5,50 € Aufpreis) | 296-46278-1-ND | 0,65 € | 3 | 10346 Stück | [DigiKey](https://www.digikey.at/en/products/detail/texas-instruments/TPS22918DBVR/5994601) |
 | M8 | Reichelt | Adapter SOT23-6 auf 2,54 mm | RE 910 | 2,27 € | 3 | **lieferbar ab 16.12.** | [Reichelt](https://www.reichelt.at/at/de/shop/produkt/adapter_sot23-6_1_00_mm_pitch_rm_2_54_mm-167707) |
 | alle mit Platinen | Reichelt | Stiftleiste 1×40, 2,54 mm, gerade | ECON SL40G1 | 0,76 € | 1 | ab Lager | [Reichelt](https://www.reichelt.at/at/de/shop/produkt/stiftleiste_1_x_40_polig_gerade_rastermass_2_54_mm-404316) |
 
@@ -144,7 +159,7 @@ Lösung: zwei USB-A-Platinen, nur GND, D+ und D− verbinden, **VUSB offen lasse
 
 | Messung | Lieferant | Artikel | Bestellnummer | Stückpreis | Menge | Lager / Lieferzeit | Link |
 |---|---|---|---|---|---|---|---|
-| M2 | Mouser | SparkFun Buck-Boost Converter (TPS63070), 3,3 V per Schalter, Eingang 3–16 V | 474-COM-15208 | ca. US$ 14,39 | 1 | 55 Stück | [Suche](https://www.mouser.at/c/?q=COM-15208) · [SparkFun](https://www.sparkfun.com/products/15208) |
+| M2 | DigiKey | SparkFun Buck-Boost Converter (TPS63070), 3,3 V per Schalter, Eingang 3–16 V | 1568-15208-ND | ca. 15,86 € | 1 | 297 Stück | [Suche](https://www.digikey.at/en/products/result?keywords=COM-15208) · [SparkFun](https://www.sparkfun.com/products/15208) |
 | M1, M9 | Reichelt | Widerstand 100 kΩ, 1 % | METALL 100K | 0,09 € | 10 | ab Lager | [Reichelt](https://www.reichelt.at/at/de/shop/produkt/widerstand_metallschicht_100_kohm_0207_0_6_w_1_-11458) |
 | M1, M9 | Reichelt | Widerstand 150 kΩ, 1 % | METALL 150K | 0,07 € | 10 | ab Lager | [Reichelt](https://www.reichelt.at/at/de/shop/produkt/widerstand_metallschicht_150_kohm_0207_0_6_w_1_-11528) |
 | M1, M8 | Reichelt | Widerstand 330 Ω, 1 % | METALL 330 | 0,07 € | 10 | ab Lager | [Reichelt](https://www.reichelt.at/at/de/shop/produkt/widerstand_metallschicht_330_ohm_0207_0_6_w_1_-11733) |
@@ -189,18 +204,16 @@ Lösung: zwei USB-A-Platinen, nur GND, D+ und D− verbinden, **VUSB offen lasse
 | Versand nach Österreich (DPD bis 10 kg) | 6,95 |
 | **Summe** | **91,85** (ohne UM120: 31,35) |
 
-### Mouser.at
+### DigiKey AT
 
-| Posten | netto |
+| Posten | € (mit MwSt.) |
 |---|---|
-| 1 × nRF-PPK2 | 91,13 € |
-| 3 × SN74AHCT157N, 3 × TPS22918DBVR | ca. US$ 4,68 |
-| 3 × DRV5032FCLPG, 2 × DRV5032FBLPG | ca. US$ 2,22 |
-| 1 × COM-15208 | ca. US$ 14,39 |
-| **Summe** | **ca. 110 € netto, ca. 133 bis 135 € mit 20 % MwSt.** |
-| Versand | frei ab 75 € Warenwert, sonst 25 € (Stand Charge 1, 25.11.) |
-
-Die Tabellen oben gelten für **Variante A**.
+| 1 × nRF-PPK2 | 118,32 |
+| 3 × SN74AHCT157N, 3 × TPS22918DBVR | 5,65 |
+| 3 × DRV5032FCLPG, 2 × DRV5032FBLPG | 2,93 |
+| 1 × COM-15208 (nur Variante A) | 15,86 |
+| **Summe Variante A** | **ca. 142,76** (Variante B ohne COM-15208: 126,90) |
+| Versand nach Österreich | frei ab 75 €, sonst 25 € (laut DigiKey-Lieferseite) |
 
 ### Amazon.de (nur Variante B)
 
@@ -219,22 +232,22 @@ Die Tabellen oben gelten für **Variante A**.
 | Lieferant | Variante A | Variante B |
 |---|---|---|
 | Reichelt | 92 | 31 (ohne UM120) |
-| Mouser | 135 | 117 (ohne COM-15208) |
+| DigiKey | 143 | 127 (ohne COM-15208) |
 | Amazon | – | 91 |
-| **Summe ca. €** | **227** | **240** |
+| **Summe ca. €** | **235** | **250** |
 
-Mit UT658DUAL (Berrybase) statt UM120 kostet Variante A etwa 180 € plus Berrybase-Versand.
+Mit UT658DUAL (Berrybase) statt UM120 kostet Variante A etwa 188 € plus Berrybase-Versand.
 
 ## Was unsicher ist
 
-- **Mouser:** alle Nummern, Preise und Lagerstände stammen nicht von Mouser.at selbst. Die Dollar-Beträge sind
-  grob in Euro gerechnet. Im Warenkorb prüfen, ob Nummer und Gehäuse stimmen (TO-92 = `LPG`, DIP = `N`).
-- **Mouser-Versandgrenze:** von der Bestellung am 25.11. übernommen, nicht neu geprüft.
-- **PPK2:** ob die App den Mittelwert über 1 h bildet (M3), steht nicht auf den gelesenen Nordic-Seiten.
-- **SparkFun COM-15208:** Eingang 3–16 V und „3,3 V per Schalter“ nur aus einer Zusammenfassung der Herstellerseite.
-  Ob Stiftleisten dabei sind, ist offen.
-- **USB-A-Platinen:** Herausgeführt sind GND, D+, D−, VUSB. Das Rastermaß der Pins steht nicht auf den Seiten;
-  für M7 notfalls Drähte direkt anlöten.
+- **Mouser 485-5048** (PPK2 von Adafruit): „Mouser verkauft dieses Produkt nicht in Ihre Region“ und „Beschränkte
+  Verfügbarkeit“ (Tobias auf mouser.at, 12.12.). Nicht nach Österreich lieferbar.
+- **Übrige Mouser-Nummern** (nur Ausweich): 949-NRF-PPK2, 595-SN74AHCT157N, 595-TPS22918DBVR, 595-DRV5032FCLPG,
+  595-DRV5032FBLPG, 474-COM-15208. **Ob Mouser sie nach Österreich verkauft, ist nicht geprüft**; bitte vor einer
+  Mouser-Bestellung je Teil nachsehen. TI-, SparkFun- und Adafruit-Teile aus Charge 1 hat Mouser geliefert.
+- **DigiKey:** Ob Zoll und Einfuhr im angezeigten Preis schon enthalten sind (Versand aus den USA) und ob Privatleute
+  ohne Weiteres bestellen können, ist nicht geprüft. Im Warenkorb darf nichts als „Marketplace“ stehen (eigener
+  Versand). Beim COM-15208 ist offen, ob der gelesene Preis netto ist (hier als netto gerechnet).
 - **UM120:** Mac-Tauglichkeit der Software offen.
 - **Amazon:** Preise, Verkäufer, Versand und technische Angaben nur aus Suchtreffern; die Seiten selbst nicht gelesen.
 - **AQY212EH:** LED- und Sperrstrom nicht am Datenblatt selbst geprüft. M1 zeigt es.
