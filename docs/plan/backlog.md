@@ -72,7 +72,7 @@ kanban-plugin: basic
 - [ ] **B-096** Hauptknopf parallel zu BTN: Spannung der BTN-Leitung messen, Teiler festlegen; HW5-Einstellungen am Gerät bestätigen #hardware · S · `docs/betrieb/pisugar-wecker.md`
 - [ ] **B-097** Breadboard 3.2.1 Audiokette: MAX98357A, Overlay, Boot-Pop, Pegel, Kappung; `install.sh --ausgabe i2s` am Pi #hardware · M · PSP 3.2.1, `pi-probelauf.md` 2.4
 - [ ] **B-098** Breadboard 3.2.2/3.2.3: Taster, Drehgeber, Prellen #hardware · M · PSP 3.2.3
-- [ ] **B-099** Messungen M0 (Reichweite 5 V/3,3 V), M1 (Pad 10), M2 (BAT-Last), M7 (USB ohne VBUS), M8 (Ring-Weiche) → Tor T1, dann Verträge B1–B15 #hardware · L · `docs/egm/ein-aus/design_draft.md` 10.3
+- [ ] **B-099** **Tobias 12.12.: M0 als Nächstes, am Dienstag 15.12. am Breadboard (Schritt für Schritt im Chat).** Messungen M0 (Reichweite 5 V/3,3 V), M1 (Pad 10), M2 (BAT-Last), M7 (USB ohne VBUS), M8 (Ring-Weiche) → Tor T1, dann Verträge B1–B15 #hardware · L · `docs/egm/ein-aus/design_draft.md` 10.3
 - [ ] **B-100** Messungen M3 (Ruhestrom), M4 (LPCD durch den Deckel), M9–M15, M-P1, M-P2 #hardware · L · `ein-aus/design_draft.md` 10.3
 - [ ] **B-101** Ein/Aus Schritt 2: E2-0 Verträge, E2-2 Box, E2-3 Hardware-Firmware, E2-4 CUJ-Tests, E2-5 Gesamtprobelauf; PN5180-Firmware-Update-Werkzeug #firmware #box · L · `ein-aus/design_draft.md`
 - [ ] **B-102** Deckel-Magnet-Nachtest (stört der Magnet Leser oder LPCD?) #hardware · S · `uebergabe.md`; HW3
