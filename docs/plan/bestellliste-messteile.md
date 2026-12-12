@@ -14,9 +14,10 @@ bleiben als Reserve stehen.
 | B (Reserve) | Reichelt, DigiKey, Amazon | 250 | USB-Tester FNB58 zeichnet ohne PC auf, Regler läuft bis 1,8 V herunter, M7 Enumeration ohne Löten |
 | A (Reserve) | Reichelt, DigiKey | 235 | eine Bestellung weniger, Tester UM120 (Aufzeichnung am Mac nicht belegt) |
 | **C (gewählt)** | nur Reichelt | 44 | nur Kleinteile mit Ersatz für drei Chips; ohne PPK2, USB-Tester und fertigen Regler |
+| C2 (noch nicht entschieden) | Reichelt, DigiKey | 82 | wie C, aber die Originalchips statt Ersatz und mit 3,3-V-Regler |
 
 - TME und AliExpress braucht es nicht. Berrybase nur beim billigsten USB-Tester (Teil 7).
-- **Nur für A und B, DigiKey statt Mouser:** Der PPK2 von Adafruit (Mouser-Nr. 485-5048) wird nicht nach Österreich verkauft. DigiKey AT
+- **Für A, B und C2, DigiKey statt Mouser:** Der PPK2 von Adafruit (Mouser-Nr. 485-5048) wird nicht nach Österreich verkauft. DigiKey AT
   hat den Nordic-PPK2 lagernd, ohne Hinweis auf eine Beschränkung. Die übrigen Mouser-Teile gehen gleich mit.
 - **Vor dem Bestellen:** Preise und Lagerstände prüfen (siehe „Was unsicher ist“).
 
@@ -195,7 +196,7 @@ Ohne PPK2, USB-Tester und fertigen Regler. Das Multimeter ist vorhanden.
 
 **Was dann nicht oder nur grob geht:**
 - M3 (Ruhestrom) nur grob: Multimeter im mA-Bereich mit 1000-µF-Elko dahinter (`m3.md`). PPK2 nur nachkaufen, wenn der
-  Wert über 2 mA liegt oder die Ablesungen stark springen. Woher die 3,3 V für den Wächter kommen, sagt `m3.md` nicht.
+  Wert über 2 mA liegt oder die Ablesungen stark springen. Die 3,3-V-Quelle für den Wächter fehlt in C (siehe C2).
 - M2 erst, wenn ein Regler auf 3,3 V da ist.
 - Ströme im µA-Bereich bei M6, M7, M8 nur so genau, wie es das Multimeter kann.
 - M9 nur die Zeitmessung.
@@ -251,9 +252,48 @@ kann man die neuen weglassen.
 | Versand | 6,95 |
 | **Summe** | **43,99** |
 
-**Lieber die Originalteile?** Dann DRV5032, 74AHCT157 und TPS22918 bei DigiKey (8,58 € plus 25 € Versand) und bei
-Reichelt nur die Kleinteile mit Elkos (32,93 €), zusammen etwa **67 €**. Billiger wird es, wenn die drei Chips später
-zusammen mit dem PPK2 kommen, dann ist der DigiKey-Versand frei.
+## Variante C2: Originalchips und Regler (noch nicht entschieden)
+
+M6 und M8 Teil 2 sollen die Teile aus dem Entwurf prüfen. Mit den Ersatzteilen aus C (TLE4913, MOSFET, 74AHCT125)
+ist das Ergebnis nicht übertragbar. C2 kauft deshalb die Originalchips, ohne die Ersatzteile und ohne den Inverter,
+und dazu die 3,3-V-Quelle aus Pad 2 (M2, M3, M7). Die Zeilen mit Nummern und Links stehen oben in den Teilen 3, 5,
+6 und 8.
+
+| Lieferant | Posten | € (mit MwSt.) |
+|---|---|---|
+| Reichelt | 3 × AQY212EH, 2 × DEBO USB-A M, 2 × DEBO USB-A F, 1 × Stiftleiste | 12,26 |
+| Reichelt | Widerstände, Kondensatoren, 2 × PFRA 050 | 5,33 |
+| Reichelt | 3 × RE 910 (Adapter für den TPS22918) | 6,81 |
+| Reichelt | 2 × Elko RAD FC 1.000/16 | 1,58 |
+| Reichelt | Versand | 6,95 |
+| DigiKey | 3 × SN74AHCT157N, 3 × TPS22918DBVR | 5,65 |
+| DigiKey | 3 × DRV5032FCLPG, 2 × DRV5032FBLPG (TO-92, kein Adapter) | 2,93 |
+| DigiKey | 1 × SparkFun COM-15208 (Regler) | 15,86 |
+| DigiKey | Versand | 25,00 |
+| | **Summe** (Reichelt 32,93, DigiKey 49,44) | **82,37** |
+
+Kommen Chips und Regler erst später zusammen mit dem PPK2, ist der DigiKey-Versand frei.
+
+**Lieferzeit:** Reichelt 2–3 Werktage, der RE 910 erst ab 16.12. DigiKey: laut Lieferseite kommen die meisten Pakete
+nach Österreich innerhalb von 48 Stunden an; die Zollabfertigung kann das verlängern.
+
+**Regler:** Die Reichelt-Suche fand keinen fertigen Buck-Boost, der bei 3,0 V Eingang noch 3,3 V liefert (der DEBO
+BUCKBOOST02 beginnt bei 5 V).
+- Der COM-15208 arbeitet erst ab 3,0 V. Bei M2 (bleibt Pad 2 über 3,0 V?) kann er selbst aussteigen. Dass er dort
+  200 mA liefert, ist nicht am Datenblatt geprüft.
+- Besser wäre der Pololu S7V8F3 (ab 2,7 V). Bei DigiKey ist er aber ein „Marketplace“-Artikel (2183-2122-ND) mit
+  eigenem Versand. Bei TME gibt es ihn offenbar (POLOLU-2122, siehe unten).
+
+**Ist das der billigste Weg?** Es ist der billigste, bei dem alle drei Chips mit Nummer und Lagerstand belegt sind.
+Nicht zu beziffern waren:
+- **TME:** Versand nur 7,08 € (Landweg, 2–4 Arbeitstage). Den Regler zeigt ein Suchtreffer, die drei Chips ließen sich
+  nicht finden. **Bitte von Hand nachsehen:** DRV5032FCLPG, DRV5032FBLPG, SN74AHCT157N, TPS22918DBVR, POLOLU-2122.
+  Hat TME alles, spart das allein beim Versand etwa 18 €. Ob TME an Privatleute verkauft, stand nicht auf der Seite.
+- **Mouser:** versandfrei meist erst ab 50 €, der Betrag darunter war nicht zu finden.
+- **TI.com:** Versandkosten nach Österreich erst an der Kasse sichtbar.
+- **LCSC:** Versandkosten nach Österreich nicht gefunden; seit Juli dazu EU-Pauschalzoll.
+- **AliExpress:** Lieferzeit etwa 1 bis 7 Wochen (Angaben Dritter). TI warnt vor Fälschungen aus Marktplätzen, für eine
+  Messung am Originalteil ungeeignet.
 
 ## Zusammenfassung je Lieferant
 
@@ -299,12 +339,12 @@ Die Tabelle gilt für **Variante A**. Variante B ohne den UM120.
 
 ### Gesamt
 
-| Lieferant | Variante A (Reserve) | Variante B (Reserve) | Variante C (gewählt) |
-|---|---|---|---|
-| Reichelt | 92 | 31 (ohne UM120) | 44 |
-| DigiKey | 143 | 127 (ohne COM-15208) | – |
-| Amazon | – | 91 | – |
-| **Summe ca. €** | **235** | **250** | **44** |
+| Lieferant | Variante A (Reserve) | Variante B (Reserve) | Variante C (gewählt) | Variante C2 (offen) |
+|---|---|---|---|---|
+| Reichelt | 92 | 31 (ohne UM120) | 44 | 33 |
+| DigiKey | 143 | 127 (ohne COM-15208) | – | 49 (mit Versand) |
+| Amazon | – | 91 | – | – |
+| **Summe ca. €** | **235** | **250** | **44** | **82** |
 
 Mit UT658DUAL (Berrybase) statt UM120 kostet Variante A etwa 188 € plus Berrybase-Versand.
 
@@ -318,6 +358,10 @@ Mit UT658DUAL (Berrybase) statt UM120 kostet Variante A etwa 188 € plus Berryb
 - **DigiKey:** Ob Zoll und Einfuhr im angezeigten Preis schon enthalten sind (Versand aus den USA) und ob Privatleute
   ohne Weiteres bestellen können, ist nicht geprüft. Im Warenkorb darf nichts als „Marketplace“ stehen (eigener
   Versand). Beim COM-15208 ist offen, ob der gelesene Preis netto ist (hier als netto gerechnet).
+- **DigiKey-Versand und Abgaben (vor allem C2):** Lieferseite und Startseite von DigiKey AT nennen 25 € unter 75 €,
+  Suchtreffer auf andere DigiKey-Seiten 18 € unter 50 € (dann C2 etwa 75 €). Es gilt die Kasse. Seit 1.7.2026 gibt es
+  3 € EU-Pauschalzoll je Ware (BMF), seit 1.10. eine Paketabgabe bei großen Händlern. Ob DigiKey das im Preis
+  trägt, ist offen.
 - **PPK2:** ob die App den Mittelwert über 1 h bildet (M3), steht nicht auf den gelesenen Nordic-Seiten.
 - **SparkFun COM-15208:** Eingang 3–16 V und „3,3 V per Schalter“ nur aus einer Zusammenfassung der Herstellerseite;
   DigiKey nennt beides nicht. Ob Stiftleisten dabei sind, ist offen.
