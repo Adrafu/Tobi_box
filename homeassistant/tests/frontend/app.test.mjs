@@ -531,6 +531,29 @@ function blattMasse(mass) {
   return () => { delete P.scrollHeight; delete P.clientHeight; };
 }
 
+test('Blatt (B-230): ein Tipp, während es noch hereinfedert, löst den Knopf unter dem Finger beim Aufsetzen aus', MIT_DOM, async () => {
+  weg();
+  const s = await seite();
+  let n = 0;
+  const { d } = await blattOeffnen(s, { knoepfe: [{ label: 'Eins', fn: () => { n += 1; return false; } }] });
+  const knopf = d.querySelector('.knoepfe button');
+  const daneben = d.querySelector('.blatt-b');
+  // Bewegung läuft (Klasse `auf`): der Inhalt wandert unter dem Finger, der Browser würde den Klick nicht mehr auf dem Knopf erzeugen
+  d.classList.add('auf');
+  zeiger(knopf, 'pointerdown', { clientX: 100, clientY: 300 });
+  zeiger(daneben, 'pointerup', { clientX: 101, clientY: 296 });
+  assert.equal(n, 1, 'der Tipp wirkt');
+  zeiger(knopf, 'pointerdown', { clientX: 100, clientY: 300 });
+  zeiger(daneben, 'pointerup', { clientX: 100, clientY: 380 });
+  assert.equal(n, 1, 'ein Wischen ist kein Tipp');
+  // Nach der Bewegung (ohne `auf`) bleibt es beim gewöhnlichen Klick des Browsers
+  d.classList.remove('auf');
+  zeiger(knopf, 'pointerdown', { clientX: 100, clientY: 300 });
+  zeiger(daneben, 'pointerup', { clientX: 100, clientY: 300 });
+  assert.equal(n, 1, 'ohne laufende Bewegung keine Sonderbehandlung');
+  weg();
+});
+
 test('Blatt: Inhalt passt hinein, dann Klasse fix; ist er höher, bleibt sie weg; Größenänderung schaltet um', MIT_DOM, async () => {
   weg();
   const mass = { scroll: 400, client: 400 };

@@ -1114,6 +1114,7 @@ if (lit) {
       this._blattAn(d);
       if (effekt) this._hintenEin();
       this._wischen(d);
+      this._tippRetten(d);
       this._blattFix(d);
       this._meldungenPlatz();
       const erst = (b.fokus === 'titel' ? d.querySelector('h2') : null) || d.querySelector('[autofocus]') || d.querySelector('.knoepfe button, .blatt-b button, .blatt-b input, .blatt-b select, .blatt-b a') || d.querySelector('h2');
@@ -1262,6 +1263,30 @@ if (lit) {
       };
       d.addEventListener('pointerup', ende);
       d.addEventListener('pointercancel', ende);
+    }
+
+    /* B-230: Ein Tipp, während das Blatt noch hereinfedert (Klasse `auf`), ging ins Leere: der Inhalt wandert unter dem Finger, der Browser
+     * erzeugt den Klick dort, wo der Knopf beim Loslassen steht, also auf einem anderen Element oder auf dem Blatt selbst. Gilt, was der Finger beim Aufsetzen
+     * sah: Knopf (oder Link) unter dem Finger merken; kommt das Loslassen nahe am Aufsetzpunkt, wird dieser Knopf ausgelöst und der verirrte Klick geschluckt. */
+    _tippRetten(d) {
+      if (d._tippt) return;
+      d._tippt = true;
+      let ziel = null; let x0 = 0; let y0 = 0;
+      d.addEventListener('pointerdown', (e) => {
+        ziel = null;
+        if (!d.classList.contains('auf') || (e.button ?? 0) > 0) return;
+        const k = e.target?.closest?.('button, a[href]');
+        if (k && d.contains(k) && !k.disabled) { ziel = k; x0 = e.clientX; y0 = e.clientY; }
+      });
+      d.addEventListener('pointerup', (e) => {
+        const k = ziel; ziel = null;
+        if (!k || !k.isConnected || k.disabled || Math.abs(e.clientX - x0) > 10 || Math.abs(e.clientY - y0) > 10) return;
+        this._tippAm = Date.now();
+        k.click();
+      });
+      d.addEventListener('click', (e) => { // der verirrte Klick des Browsers (nach dem Loslassen) zählt nicht noch einmal
+        if (e.isTrusted && Date.now() - (this._tippAm || 0) < 400) { e.stopImmediatePropagation(); e.preventDefault(); }
+      }, true);
     }
 
     /* Beim Ziehen geht der Effekt anteilig zurück (`--t` von 1 bis 0, ohne Übergang) und der Hintergrund wird durchsichtiger. */

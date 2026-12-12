@@ -119,6 +119,23 @@ test('CoverLader: klein, mit Stand in der Adresse, als blob: zwischengespeichert
   assert.equal(l.stand('c'), undefined);
 });
 
+test('cover (B-230): nach einer Cover-Änderung gilt der neue Stand, auch wenn die Liste noch die alte Kurzform hält', MIT_DOM, async () => {
+  await domBereit();
+  const l = new CoverLader(() => fakeHass());
+  const alt = { id: 's1', name: 'Eins', cover_stand: 'alt00000' };
+  const stand = (s) => b.cover(s, 'lr').values[2];
+  l.merke([alt]); // Liste geladen
+  assert.equal(stand(alt), 'alt00000', 'unverändert: der Stand der Liste');
+  l.merke([{ id: 's1', cover_stand: 'neu11111' }]); // Serienseite nach „Übernehmen“ oder eigenem Foto
+  assert.equal(stand(alt), 'neu11111', 'die Liste zeigt sofort das neue Bild, ohne neu zu laden');
+  l.merke([{ id: 's1', cover_stand: null }]); // Online-Cover entfernt, kein Bild
+  assert.equal(stand(alt), '', 'kein Cover mehr');
+  assert.equal(stand({ id: 's2', name: 'Zwei', cover_stand: 'xyz00000' }), 'xyz00000', 'andere Einträge bleiben');
+  const l2 = new CoverLader(() => fakeHass()); // neue App: nichts bleibt hängen
+  assert.equal(stand(alt), 'alt00000');
+  assert.equal(l2.stand('s1'), undefined);
+});
+
 test('CoverLader (AM7): kleinSofort gibt das kleine Bild erst, wenn es geladen ist; der unbekannte Stand \u201e?\u201c gilt als Rückfall', MIT_DOM, async () => {
   await domBereit();
   const l = new CoverLader(() => fakeHass());

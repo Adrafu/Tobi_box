@@ -522,6 +522,27 @@ async def test_hand_uebernahme_und_ruecknahme_nimmt_hand_weg(hub: Any, nas: Any)
     assert not st.hand_hat(SID, "cover") and st.zurueck_hat(SID, "cover") and erg2 is not None
 
 
+async def test_cover_uebernahme_allein_loescht_die_beschreibung_nicht(hub: Any, nas: Any) -> None:
+    """B-230 (GO4-3): Nur „Zurücknehmen“ nimmt Beschreibung und Alter früherer Änderungen mit; eine reine Cover-Übernahme lässt sie stehen."""
+    ergebnis = await hub.online.suchen(SID, FOLGE, None)
+    tonie = next(t for t in ergebnis["treffer"] if t["quelle"] == "tonies")
+    apple = next(t for t in ergebnis["treffer"] if t["quelle"] == "itunes" and "cover" in t["felder"])
+    stand = hub.medien.serien[SID].serie.stand
+    erste = await hub.online.uebernehmen(SID, [f"beschreibung@{FOLGE}", f"alter_ab@{FOLGE}"], treffer_id=tonie["treffer_id"], stand=stand)
+    st = hub.online.store
+    text = st.folge_info(SID, FOLGE).get("beschreibung")
+    assert erste["aenderung_id"] and text and st.folge_info(SID, FOLGE).get("alter_ab") == 4
+    stand = hub.medien.serien[SID].serie.stand
+    zweite = await hub.online.uebernehmen(SID, ["cover"], treffer_id=apple["treffer_id"], stand=stand)
+    assert zweite["aenderung_id"] and (nas.medien / "bibi" / COVER_ONLINE).is_file()
+    assert st.folge_info(SID, FOLGE).get("beschreibung") == text and st.folge_info(SID, FOLGE).get("alter_ab") == 4  # Cover allein: nichts verloren
+    # Nur die letzte Änderung zurück: Beschreibung bleibt. „Alles“ (ohne Angabe): auch frühere Änderungen, wie GO4-3 festlegt.
+    await hub.online.zuruecknehmen(SID, zweite["aenderung_id"])
+    assert not (nas.medien / "bibi" / COVER_ONLINE).exists() and st.folge_info(SID, FOLGE).get("beschreibung") == text
+    await hub.online.zuruecknehmen(SID)
+    assert not st.folge_info(SID, FOLGE).get("beschreibung")
+
+
 async def test_uebernehmen_werte_nie_aus_der_eingabe_und_fehler(hub: Any) -> None:
     erg = await hub.online.suchen(SID, FOLGE, None)
     t = erg["treffer"][0]

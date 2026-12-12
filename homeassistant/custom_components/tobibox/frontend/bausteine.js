@@ -179,7 +179,9 @@ export function ladeMitGrenze(p, ms = 10000) {
  * wird es versucht, und ein 404 bleibt der Platzhalter (wird gemerkt). */
 export class CoverLader {
   constructor(holeHass) {
+    aktiverLader = this;
     this.holeHass = holeHass;
+    this.neu = new Map(); // id -> cover_stand, der sich gegenüber dem zuvor gemerkten geändert hat (B-230: Listen halten noch den alten)
     this.bilder = new Map(); // `${id}:${stand}` -> Promise<blob-URL oder null>
     this.staende = new Map(); // id -> cover_stand (string oder null)
     this.urls = new Map(); // `${id}:${stand}` -> blob-URL des kleinen Bildes, sobald es da ist (AM7: sofort als Platzhalter im großen Cover)
@@ -188,7 +190,11 @@ export class CoverLader {
 
   /* Merkt sich die Stände aus Kurzformen (`serien/list`, `serie/get`). */
   merke(serien) {
-    for (const s of serien || []) if (s && s.id && 'cover_stand' in s) this.staende.set(s.id, s.cover_stand);
+    for (const s of serien || []) {
+      if (!s || !s.id || !('cover_stand' in s)) continue;
+      if (this.staende.has(s.id) && this.staende.get(s.id) !== s.cover_stand) this.neu.set(s.id, s.cover_stand); // B-230: Cover geändert (Übernahme, eigenes Foto, Zurücknehmen)
+      this.staende.set(s.id, s.cover_stand);
+    }
   }
 
   stand(id) { return this.staende.has(id) ? this.staende.get(id) : undefined; }
@@ -296,9 +302,14 @@ export const sternKlein = (s) => (s?.favorit === true ? html`<span class="sternc
 
 const anfang = (name) => String(name ?? '').trim().charAt(0).toUpperCase();
 
+/* Der zuletzt angelegte CoverLader (die App hat genau einen): `cover()` fragt ihn nach geänderten Ständen. */
+let aktiverLader = null;
+
 export function cover(s, groesse = '') {
   const id = s?.id ?? '';
-  const stand = s?.cover_stand === null ? '' : (s?.cover_stand ?? '?'); // '' = kein Bild; '?' = unbekannt, versuchen
+  /* B-230: Listen und Suche halten die Kurzform vom Laden; nach einer Cover-Änderung gilt der neuere Stand des Laders, sonst stünde das alte Bild bis zum Neuladen. */
+  const cs = aktiverLader?.neu.has(id) ? aktiverLader.neu.get(id) : s?.cover_stand;
+  const stand = cs === null ? '' : (cs ?? '?'); // '' = kein Bild; '?' = unbekannt, versuchen
   return html`<div class=${`cover ${coverKlasse(id)} ${groesse}`.trim()} data-cover=${id} data-stand=${stand} aria-hidden="true"><span class="bst">${anfang(s?.name) || '?'}</span></div>`;
 }
 
