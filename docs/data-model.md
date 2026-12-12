@@ -1210,8 +1210,8 @@ Papierkorb; danach löscht die Integration ihn einmal am Tag endgültig (`ha-web
 
 ## 10. Eingang `eingang/` (09.11., Vertrag W, Abschnitt 11)
 
-Der Eingang ist ein Ordner `tobibox/eingang/` auf dem NAS, **neben** `medien/`, `export/` und
-`releases/` (dieselbe Freigabe). Tobias legt dort Ordner und Dateien ab (zum Beispiel einen
+Der Eingang ist ein Ordner `tobibox/eingang/` auf dem NAS, **neben** `medien/` und `export/`
+(dieselbe Freigabe; `releases/` ist seit 10.12. ungenutzt und bleibt nur ein reservierter Name, `audio.py`). Tobias legt dort Ordner und Dateien ab (zum Beispiel einen
 Hörbuch-Download), die HA-Integration liest die Tags und sortiert sie in `medien/` ein.
 Es gibt **keine** Dateien mit festem Schema im Eingang; der Zustand des Einsortierens
 (Protokoll der letzten 100 Einträge, Hash-Index, Upload-Vorgaben) liegt im HA-Speicher,
@@ -1226,7 +1226,7 @@ nicht auf dem NAS.
 
 ## 11. Hörkopien `hoerkopien/` (12.11., Vertrag W, 14.8)
 
-Ordner `hoerkopien/` auf der NAS-Freigabe, **neben** `medien/` (wie `export/`, `eingang/`, `releases/`; gleiche Freigabe). Inhalt: `hoerkopien/<serie_id>/<kennung>.m4a`, eine kleine Kopie (AAC in M4A, 96 kbit/s, Stereo) für Formate, die nicht jeder Browser spielt. Schreiber und Leser ist allein die HA-Integration. Der Ordner liegt **außerhalb des rsync-Moduls `medien`**, die Boxen holen ihn nie, und `sync.py` braucht keine weitere Ausnahme; die Box bekommt das Original, **außer** bei einer Folge mit fertiger Box-Kopie (Schneller Start, 07.12.): Diese liegt nicht in `hoerkopien/`, sondern in `medien/<serie-ordner>/.box/` (Abschnitt 5) und ist keine Hörkopie. `kennung` sind die ersten 16 Zeichen von `sha1(folge|track|größe|Änderungszeit)` (ändert sich das Original, entsteht eine neue Kopie). Zwischendateien heißen `*.part` und werden beim Start gelöscht. Kein JSON mit Schema auf dem NAS: der Zustand steht im Store `tobibox.medieninfo` (Abschnitt 5a). Das Kontingent für den Ordner ist eine Konstante (Vertrag W, 14.10, vorläufig).
+Ordner `hoerkopien/` auf der NAS-Freigabe, **neben** `medien/` (wie `export/` und `eingang/`; gleiche Freigabe). Inhalt: `hoerkopien/<serie_id>/<kennung>.m4a`, eine kleine Kopie (AAC in M4A, 96 kbit/s, Stereo) für Formate, die nicht jeder Browser spielt. Schreiber und Leser ist allein die HA-Integration. Der Ordner liegt **außerhalb des rsync-Moduls `medien`**, die Boxen holen ihn nie, und `sync.py` braucht keine weitere Ausnahme; die Box bekommt das Original, **außer** bei einer Folge mit fertiger Box-Kopie (Schneller Start, 07.12.): Diese liegt nicht in `hoerkopien/`, sondern in `medien/<serie-ordner>/.box/` (Abschnitt 5) und ist keine Hörkopie. `kennung` sind die ersten 16 Zeichen von `sha1(folge|track|größe|Änderungszeit)` (ändert sich das Original, entsteht eine neue Kopie). Zwischendateien heißen `*.part` und werden beim Start gelöscht. Kein JSON mit Schema auf dem NAS: der Zustand steht im Store `tobibox.medieninfo` (Abschnitt 5a). Das Kontingent für den Ordner ist eine Konstante (Vertrag W, 14.10, vorläufig).
 
 ## 12. HA-Speicher für „Gehört“ (16.11., Stufe B)
 
