@@ -492,14 +492,14 @@ Folge: Ergibt die Messung einen anderen Platzbedarf als 300 MB, ändert die Proj
 | 7 | Danach prüfen | Version, Stände, `VERSION`, `update.json` | bestanden 09:22: 0.2.1 (0bb91d1, `abstand` 0), `current` richtig, `ok`, `vorher` 0.0.0, `fehlgeschlagen` [0.2.0], nur zwei Stände (0.2.0 weggeräumt), kein `UNFERTIG`, Wächter beendet; `pruefung.json` bleibt liegen (erlaubt) |
 | 8 | Neustart | läuft, Wächter nicht aktiv | bestanden: reboot 09:23:25, System 09:23:40, `tobiboxd` aktiv 09:24:04; Wächter lief nicht; einmal `ha verbinden fehler` (Timeout) direkt nach dem Start, danach verbunden |
 | 9 | Alter Stand liest neue Dateien | kein `schema_zu_neu` | bestanden 09:25: `tobibox status` aus 0.0.0 ohne Fehler, kein `datei_defekt`/`datei_aus_bak`/`schema_zu_neu` |
-| 10 | Testrepo einrichten | 11 Marken, Drop-in | |
-| 11 | Gutes Update 0.2.1 | wie Schritt 4, nur zwei Stände | |
-| 12 | Downgrade, gleiche Version | „nicht neuer“, nichts gebaut | |
-| 13 | Andere `SYSTEM_REV` | `system_rev`, „Handarbeit am Pi“ | |
-| 14 | Zu wenig Platz | `kein_platz`, nichts gebaut | |
-| 15 | Falscher Commit | `commit_abweichend`, nichts umgelegt | |
-| 16 | Importfehler → Rückfall | zurück auf 0.2.1, `fehlgeschlagen` `0.2.4` | |
-| 17 | Gleiche fehlgeschlagene Version | „schon einmal fehlgeschlagen“ | |
+| 10 | Testrepo einrichten | 11 Marken, Drop-in | bestanden 09:29 (12 Marken 0.2.0 bis 0.2.11 auf Basis 0.2.1, Drop-in da; von der Projektleitung ausgeführt) |
+| 11 | Gutes Update 0.2.1 | wie Schritt 4, nur zwei Stände | bestanden (als 0.2.1 → 0.2.2): Anfrage 09:29:51, Klon 6 s, Bau 48 s, umgelegt 09:30:50, `ok` nach rund 2 min; 0.0.0 weggeräumt, Stände 0.2.1 und 0.2.2, `vorher` 0.2.1; RAM kleinster 229 MB |
+| 12 | Downgrade, gleiche Version | „nicht neuer“, nichts gebaut | bestanden 09:32 (0.2.2 und 0.2.1 je nach 1 s abgelehnt, `grund_code` null); setzt `vorher` auf null (U4-B7) |
+| 13 | Andere `SYSTEM_REV` | `system_rev`, „Handarbeit am Pi“ | bestanden (0.2.3): Absage nach 8 s, halber Ordner weg, kein `bau/`; das Aufräumen löschte dabei 0.2.1 (U4-B7) |
+| 14 | Zu wenig Platz | `kein_platz`, nichts gebaut | bestanden (0.2.4, `TOBIBOX_FREI_KB=1000`): Absage nach 1 s; Drop-in entfernt |
+| 15 | Falscher Commit | `commit_abweichend`, nichts umgelegt | bestanden (0.2.4): Absage nach 6 s, nichts umgelegt, 0.2.4 nicht gesperrt, kein Ordner liegen geblieben |
+| 16 | Importfehler → Rückfall | zurück auf 0.2.1, `fehlgeschlagen` `0.2.4` | bestanden (als 0.2.5, zurück auf 0.2.2): umgelegt 09:34:58, zwei Fehlstarts, Rückfall 09:35:11 (13 s), `start_ohne_ready`, `fehlgeschlagen` [0.2.0, 0.2.5], gemeldet |
+| 17 | Gleiche fehlgeschlagene Version | „schon einmal fehlgeschlagen“ | bestanden 09:35 (Absage nach 1 s, Eintrag bleibt) |
 | 18 | Prüfung fällt durch, Netz weg | Rückfall ohne Netz | |
 | 19 | `kill -9` beim Bauen | `failed`, aufgeräumt, Version frei | |
 | 20 | Wiederholung nach Abbruch | läuft durch bis `ok` | |
@@ -517,6 +517,7 @@ Folge: Ergibt die Messung einen anderen Platzbedarf als 300 MB, ändert die Proj
 | U4-B3 (niedrig) | Knopf „Aktualisieren“ bleibt sichtbar während „Wird geladen …“ und nach dem Rückfall, obwohl er nichts auslösen kann (die Box lehnt ab bzw. 0.2.0 ist gesperrt) | offen |
 | U4-B4 (Entscheidung, entfällt) | Beim Umlegen spielt der neue Dienst die Ansage „Tobi Box ist bereit“ (Frühton `neustart`); der liegende Tobie wird „nach Neustart pausiert“ statt einmal `hinweis` (Design 5.7) | kein Handlungsbedarf: während eines Updates liegt nie eine Karte (Tobias 12.12.) |
 | U4-B5 (hoch) | Update-Prüfung fällt an jeder echten Box durch: `player.ausgabe_pruefen` wartet mit `asyncio.wait_for` auf `outputs()` von python-mpd2 (`CommandResultIterable`), das läuft immer in die Zeitgrenze; am Pi nachgestellt, `async for` geht sofort. Tests nutzten einen Fake. | behoben bd41ac8 (Test mit echtem python-mpd2 gegen Fake-Server), Marke `box-v0.2.1`, zweiter Lauf bestanden |
+| U4-B7 (niedrig) | Eine Absage in `update.sh` (z. B. „nicht neuer“) schreibt `vorher` null; das Aufräumen beim nächsten Lauf behält nur `current` und `vorher` und löscht so den vorigen Stand (Schritt 13 löschte 0.2.1). Der automatische Rückfall ist nicht betroffen (`vorher` wird beim Umlegen neu gesetzt), nur ein Zurück von Hand | offen |
 | U4-B6 (Entscheidung, entfällt) | Nach dem Rückfall bleibt der liegende Tobie still („nach Neustart pausiert“); nach `ok` soll er von selbst starten, nach Rückfall ist es nicht festgelegt | kein Handlungsbedarf (wie U4-B4) |
 
 ## Aufräumen
