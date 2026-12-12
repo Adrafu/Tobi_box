@@ -1,13 +1,11 @@
 # WebSocket- und Upload-Schnittstelle Seite ↔ HA-Backend, Version 1 (`ha-websocket-v1`, „Vertrag W“)
 
-*   **Status:** Vertrag Stufe 3a, überarbeitet am 09.11. nach dem Goldfisch-Report
-    (`docs/egm/software-prototyp/review_vertrag_w.md`, Befunde W-01 bis W-28 mit
-    „Auflösung“ am Ende des Reports), mit Entscheidung M (Einsortieren nach Metadaten)
-    und den Vorgaben der Projektleitung vom 09.11. (Abschnitt „Vorgaben der
-    Projektleitung“ am Ende). Wartet auf die Freigabe durch Tobias. **Stand der Rechte, des Uploads und der
-    neuen Befehle: Änderungen 12.11., 13.11., 16.11. und 18.11. unten.**
+*   **Status:** Vertrag W, Version 1, in Betrieb. Grundfassung 09.11. (Stufe 3a, nach dem Goldfisch-Report
+    `docs/egm/software-prototyp/review_vertrag_w.md`, mit Entscheidung M); Freigabe der Grundfassung durch Tobias
+    am 12.12. nachgetragen (gebaut und genutzt seit Stufe 3a). Seither nur additive Änderungen, jede von Tobias
+    freigegeben (Liste unten).
 *   **Änderung 11.12. (B-209 und B-207, Box-Update; von Tobias freigegeben am 11.12.):** Die Version bleibt 1; alles ist additiv. **Neu:** (1) `boxen/list` (Nr. 21) bekommt die optionale Eingabe `update_pruefen` (bool, Vorgabe `false`); nur mit `true` (und Recht admin) fragt HA die Marken bei GitHub ab (weiter höchstens alle 5 min); nur die Seite Technik setzt sie (CU3-7). (2) Neuer Fehlercode `update_laeuft` (409) bei `box/update` (Nr. 70), wenn der letzte Status der Box `update.zustand` `laeuft`, `testing` oder `zurueck` meldet (CU3-8). (3) `update_stand` bekommt `aktualisiert_auf` und `aktualisiert_am` (B-207, CU3-10). (4) Die Git-Marke und die Version `X.Y.Z` gelten ohne führende Nullen (CU3-9; `mqtt-v1.md`, 3.7). (5) Klarstellung: Die Fehlercodes der Box (`fehler`, `mqtt-v1.md`, 3.4) kommen als Ereignis mit Text; neu kennt HA `wachter_ausgefallen` (Update) mit eigenem deutschem Text.
-*   **Änderung 12.12.:** veraltete Erwähnung von `releases/` als genutzter NAS-Ordner bereinigt (B-087, Freigabe Tobias), keine inhaltliche Änderung.
+*   **Änderung 12.12.:** Kopf und Vermerke 12.11./16.11. auf den Stand der Freigaben gebracht (Tobias 12.12.); veraltete Erwähnung von `releases/` als genutzter NAS-Ordner bereinigt (B-087, Freigabe Tobias), keine inhaltliche Änderung.
 *   **Änderung 10.12. (Box-Update aus HA, Paket U0; von Tobias freigegeben am 10.12.: „Ja, Verträge und Bau“):** Grundlage `docs/designs/box-update.md` (Rev. 3, Abschnitte 3, 6, 8). Die Version bleibt 1; alles ist additiv (Abschnitt 9). **Neu:** der Befehl Nr. 70 `tobibox/box/update` (Recht admin; in 3.7, ersetzt die reservierte Zeile in Abschnitt 10) mit der Fähigkeit `update` (14.1); im Box-Objekt (3.7) das Feld `update_stand` (Version, Commit, verfügbare Version von GitHub, gemerkte fehlgeschlagene Version); die Statusfelder `commit`, `update.zustand` (`laeuft`, `zurueck` neu) und `update.ziel`, `update.rueckfall` reichen über `status` unverändert durch (`mqtt-v1.md`, 3.3). Neuer Fehlercode `github_nicht_erreichbar`. **Ersetzt:** „Backend nimmt die neueste Version aus `releases/`“ und `tobibox/releases/list` (Abschnitt 10) entfallen; das Backend fragt die Marken `box-v*` von GitHub ab. Eine neue Seite an einem älteren Backend sieht keine Fähigkeit `update` und zeigt den Knopf nicht.
 *   **Änderung 07.12. (Schneller Start, Paket S0; von Tobias freigegeben am 07.12.):** Grundlage `docs/designs/schneller-start.md` (Rev. 3.1, Abschnitte 4.4, 4.5, 7, 8, 9). Die Version bleibt 1; alles ist additiv (Abschnitt 9).
     **Neu:** die Fähigkeit `boxkopie` (14.1) für die neue **Eingabe** von Befehl Nr. 45; das Ausgabefeld `boxkopie` im Folge-Objekt von `serie/get` (14.2) und in der Medieninfo (14.7); das Feld `hello.grenzen.boxkopie_schlange` (3.1, 14.10); in 14.8 der Satz zur Box und zu Papierkorb und Umbenennen bei Box-Kopien. Die Box-Seite steht in `mqtt-v1.md` (`kopien`, `box_faehig` `boxkopie`) und `data-model.md` (Abschnitt 5, `.box/`).
@@ -50,7 +48,7 @@
     Die Seite behandelt unbekannte Werte von `cover_quelle` wie `auto` und von `art_quelle` wie `tags` (sie prüft nur auf `eigen`, `cover.js:254`). **Rückfall auf eine ältere Integration** macht aus `art_quelle`
     `online` den Wert `manuell` (`serie_aus_json` kennt `online` nicht): Die Art bleibt, gilt dann aber als von Hand gesetzt; der Hinweis kommt in `docs/betrieb/`. (2) Nr. 44 `cover/neu_suchen` berührt nun
     auch `cover-online.jpg` nie (Klarstellung, 14.3). (3) `tobibox/subscribe` ohne `themen` abonniert für Nicht-Administratoren nicht mehr „alle“ Themen des Backends, sondern alle **außer `online`** (4.11).
-*   **Änderung 16.11. (Stufe B „Gehört“, Paket B0; Entwurf, wartet auf die Freigabe durch Tobias):** Grundlage `docs/egm/stufe-b/design_draft.md` (Rev. 3.1,
+*   **Änderung 16.11. (Stufe B „Gehört“, Paket B0; von Tobias freigegeben am 17.11.):** Grundlage `docs/egm/stufe-b/design_draft.md` (Rev. 3.1,
     Abschnitte 3.3 bis 3.7, 4, 5, 6, 8, 11), `resolve.md` (Entscheidungen R1 bis R4 von Tobias, Rest Projektleitung) und `concepts_brief.md` Abschnitt 6 (Reste aus Stufe A).
     Die Version bleibt 1; alles ist additiv (Abschnitt 9), mit den Ausnahmen unten. **Neu:** 7 Befehle (Nr. 50 bis 56, Abschnitt 3.14: `gehoert/zusammenfassung`, `gehoert/zuletzt`,
     `technik/verlauf`, `gehoert/exportieren`, `gehoert/loeschen`, `favorit/set`, `favoriten/list`), 2 Fähigkeiten (`gehoert`, `favoriten`, 14.1), 2 Ereignisthemen (`gehoert`, `favoriten`,
@@ -101,7 +99,7 @@
     18 bis 20 nicht mehr. HA-Aktionen und `ui/*` ändern sich nicht (die Aktionen waren schon admin). (2) **Verhaltensänderung des Backends:**
     HA ordnet erstmals **von sich aus** zu. Meldet eine Box einen unbekannten Tobie und wartet ein passender Eintrag, schreibt HA die Zuordnung
     ohne weiteren Befehl der Seite (3.13). Ohne Eintrag in der Warteschlange ändert sich nichts.
-*   **Änderung 12.11. (HA-Oberfläche, Stufe A; Entwurf aus Paket A0, wartet auf die Freigabe durch Tobias):**
+*   **Änderung 12.11. (HA-Oberfläche, Stufe A; Paket A0, von Tobias freigegeben laut `docs/egm/ha-ui/resolve.md`):**
     Grundlage `docs/designs/ha-oberflaeche.md` (Abschnitte 10, 11, 15, 18) und `docs/egm/ha-ui/resolve.md`
     (Runden 1 bis 11). Die Version bleibt 1 (`v` = 1), es gibt keinen Versionszähler und keinen neuen Wurzelnamen
     (Abschnitt 9; Befund U18). **Alles ist additiv, mit diesen ausdrücklich nicht additiven Ausnahmen:**
