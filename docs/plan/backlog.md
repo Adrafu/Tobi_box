@@ -14,15 +14,15 @@ kanban-plugin: basic
 - [ ] **B-021** LED-Ringe: 2 von 3 fehlen noch (Mouser, Nachlieferung abwarten oder nachfragen); einer reicht für Box 1 #bestellung · S · `bestellliste-charge1.md`
 - [ ] **B-022** Charge 2: PCM5102A-DAC für den Kopfhörer (zeitweise nicht lieferbar) #bestellung · S · `bestellliste-charge1.md` „Bewusst noch nicht“
 - [ ] **B-023** Charge 2: Klinkenbuchse 3,5 mm mit getrennten Schaltkontakten plus Widerstände (Teiler, SD_MODE) #bestellung · S · `hardware-pruefung/resolve.md` HW9
-- [ ] **B-024** Charge 2: USB-Tester für Strom und Laufzeit (z. B. UNI-T UT658A) #bestellung · S · `bestellliste-charge1.md`
+- [ ] **B-024** Charge 2: USB-Tester für Strom und Laufzeit (z. B. UNI-T UT658A) #bestellung · S · `bestellliste-charge1.md` · `bestellliste-messteile.md`
 - [ ] **B-025** Charge 2: Neodym-Magnete 10 × 3 mm (Magnet im Deckel, HW3); für den ersten Nachtest reicht ein vorhandener #bestellung · S · `hardware-pruefung/resolve.md` HW3
-- [ ] **B-026** Charge 2: µA-Messgerät (Klasse PPK2) für Ruhestrom M2/M3 #bestellung · S · `hardware-pruefung/review.md` H5
+- [ ] **B-026** Charge 2: µA-Messgerät (Klasse PPK2) für Ruhestrom M2/M3 #bestellung · S · `hardware-pruefung/review.md` H5 · `bestellliste-messteile.md`
 - [ ] **B-027** Charge 2: Federwaage (Abzugskraft, Kipptest am Sockel) #bestellung · S · `ladestation/resolve.md` H1
 - [ ] **B-028** USB-C-Buchse für den Boxboden: Kandidaten kaufen (Electrokit 41036209, SCCC 6-Pin SMD + 5,1 kΩ 0805) #bestellung · S · `docs/egm/ladestation/einkaufsliste_buchse.md`
 - [ ] **B-029** Gewinkeltes USB-C-Kabel/Stecker für den Sockel #bestellung · S · `ladestation/resolve.md` R10
 - [ ] **B-030** Netzteile für die Sockel: Raspberry Pi 15 W USB-C (2, +1 Reserve) #bestellung · S · `ladestation/einkaufsliste_muster.md`
 - [ ] **B-031** Später nach Schaltplan: Träger-Platine und Buchsen-Platine beim Hersteller fertigen lassen (siehe B-104) #bestellung · M · `hardware-pruefung/resolve.md` HW2
-- [ ] **B-032** Später nach Messungen: Einzelteile der Wächter-Elektronik (Regler, Puffer, Weiche, Teiler, ggf. USB-Schalter, USB-Kabel ohne VBUS) – nur falls nicht über die Platine #bestellung · M · `hardware-pruefung/review.md` 300–313
+- [ ] **B-032** Später nach Messungen: Einzelteile der Wächter-Elektronik (Regler, Puffer, Weiche, Teiler, ggf. USB-Schalter, USB-Kabel ohne VBUS) – nur falls nicht über die Platine #bestellung · M · `hardware-pruefung/review.md` 300–313 · `bestellliste-messteile.md`
 - [ ] **B-033** Später nach CAD: Gehäusematerial (PETG, TPU, M2.5-Gewindeeinsätze, Torx-Schrauben) #bestellung · S · PSP 1.1
 - [ ] **B-034** Später nach CAD: Akustik (Akustikgewebe, Dichtband, Dichtmasse) #bestellung · S · PSP 4.5
 - [ ] **B-035** Verkabelung: JST-Kabel, Litze, Schrumpfschlauch, Lochraster, Lötzinn, Flussmittel, Kleber #bestellung · S · PSP 1.1
