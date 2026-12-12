@@ -16,10 +16,13 @@ import shutil
 import stat
 import subprocess
 import time
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
 import pytest
+from homeassistant.util import dt as dt_util
+from pytest_homeassistant_custom_component.common import async_fire_time_changed
 
 from custom_components.tobibox import boxkopie, boxkopie_plan, cover, dateien, ffprobe
 from custom_components.tobibox.boxkopie_plan import Faehigkeiten
@@ -1271,3 +1274,52 @@ async def test_b212_alte_geschnittene_kopie_wird_neu_kodiert_gebaut(hass, integr
     await baue_alles(hass, integration)
     await warte_auf(hass, lambda: (m := integration.medieninfo.boxkopie("s212", "c.mp3")) is not None and m["zustand"] == "fertig" and stuecke_von(pfad, "c.mp3")["kbit"] == 128, 3000)  # bis 60 s (CI-Rechner, Neukodieren)
     assert box_pruefer()(stuecke_von(pfad, "c.mp3")) == []
+
+
+@braucht_ffmpeg
+async def test_b241_pause_am_anfang_im_eigenen_task_plant_den_lauf_neu(hass, integration, nas, quellen, mit_box):
+    """B-241: Läuft der Eingang beim Start des Laufs, plant sich der Lauf aus seinem eigenen Task neu (früher: still stehen geblieben)."""
+    lege_serie(nas, "Anfang", "s41", {"a.mp3": quellen["stereo"]})
+    await richte_ein(integration, "s41", {"a.mp3": 600})
+    integration.eingang.laeuft = True
+    b = integration.boxkopie
+    b._bestand_abbruch()  # der lange Zeitgeber vom ersten ``status`` (120 s in HA): weg
+    b._bestand_abbruch = None
+    b._bestand_task = asyncio.get_running_loop().create_task(b.bestandslauf())  # wie ``_bestand_timer``: der Lauf sieht sich selbst als laufenden Task
+    await b._bestand_task
+    assert b._bestand_abbruch is not None and b._bestand_offen and not b.bestand_gelaufen
+    integration.eingang.laeuft = False
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=5))  # Zeit vorspulen: der Zeitgeber startet den Lauf von selbst
+    await warte_auf(hass, lambda: b.bestand_gelaufen, 300)
+    await b.warte_auf_ende()
+    assert not b._bestand_offen
+
+
+@braucht_ffmpeg
+async def test_b241_pause_mitten_in_der_schleife_spaetere_serie_wird_erreicht(hass, integration, nas, quellen, mit_box):
+    """B-241: Beginnt die Prüfung nach Serie 1, läuft der Lauf später von vorn und erreicht Serie 2."""
+    lege_serie(nas, "Eins", "s42", {"a.mp3": quellen["stereo"]})
+    lege_serie(nas, "Zwei", "s43", {"b.mp3": quellen["stereo"]})
+    await richte_ein(integration, "s42", {"a.mp3": 600})
+    b = integration.boxkopie
+    b._bestand_abbruch()
+    b._bestand_abbruch = None
+    aufrufe: list[str] = []
+
+    async def pruefe(sid, *a, **kw):
+        aufrufe.append(sid)
+        if len(aufrufe) == 1:
+            integration.medien.pruefung_laeuft = True  # die Prüfung beginnt nach der ersten Serie
+        return None
+
+    b._pruefe_serie = pruefe
+    try:
+        b._bestand_task = asyncio.get_running_loop().create_task(b.bestandslauf())
+        await b._bestand_task
+        assert len(aufrufe) == 1 and not b.bestand_gelaufen and b._bestand_abbruch is not None and b._bestand_offen
+        integration.medien.pruefung_laeuft = False
+        async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=5))
+        await warte_auf(hass, lambda: b.bestand_gelaufen, 300)
+    finally:
+        del b._pruefe_serie
+    assert {"s42", "s43"} <= set(aufrufe), aufrufe

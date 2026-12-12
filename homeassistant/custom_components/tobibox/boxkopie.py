@@ -1211,6 +1211,13 @@ class BoxkopieDienst:
             return
         self._bestand_abbruch = self.hub.plane(verzoegerung_s, self._bestand_timer)
 
+    def _bestand_pausiert(self) -> None:
+        """Der Bestandslauf pausiert (Eingang oder Prüfung läuft) oder kann gerade nicht: er plant sich **aus dem eigenen Task** neu. ``_plane_bestand`` täte das nicht
+        (sein Schutz sieht den noch laufenden Task, B-241). ``_bestand_offen`` bleibt als Rückfall: ``fortsetzen`` (alle 10 min) stößt ihn sonst wieder an."""
+        self._bestand_offen = True
+        if not self._gestoppt and self._bestand_abbruch is None:
+            self._bestand_abbruch = self.hub.plane(BOXKOPIE_BESTAND_WARTEN_S, self._bestand_timer)
+
     async def _bestand_timer(self, _jetzt: Any) -> None:
         self._bestand_abbruch = None
         if self._gestoppt or (self._bestand_task is not None and not self._bestand_task.done()):
@@ -1221,16 +1228,21 @@ class BoxkopieDienst:
         """Ein Hintergrundlauf über alle langen Einzeldateien ohne gültige Kopie (Auslöser 3). Reihenfolge: Folgen, die ein Tobie braucht, dann Serien in der Auswahl,
         dann der Rest. Er **pausiert**, solange der Eingang sortiert oder ``medien/pruefen`` läuft (HA9.6). Ohne Fähigkeit oder ohne Box tut er nichts."""
         hub = self.hub
-        if self._gestoppt or not self.darf_neu_anlegen:
+        if self._gestoppt:
+            return
+        if not self.darf_neu_anlegen:
+            self._bestand_offen = True  # ``status_gesehen`` stößt ihn beim Übergang an; ``fortsetzen`` ist der Rückfall (ein leerer Lauf alle 10 min kostet nichts)
             return
         if hub.eingang.laeuft or hub.medien.pruefung_laeuft:
-            self._plane_bestand(BOXKOPIE_BESTAND_WARTEN_S)
+            _LOGGER.info("Bestandslauf pausiert (Eingang/Prüfung)")
+            self._bestand_pausiert()
             return
         if hub.medien.geprueft_am is None:
             self._bestand_offen = True  # die Freigabe war beim Start nicht erreichbar: ``fortsetzen`` nach der nächsten gelungenen Prüfung
             return
         self._bestand_offen = False
         tracks_vorher = self.darf_tracks
+        _LOGGER.info("Bestandslauf beginnt")
         try:
             self._aufgeraeumt = True
             await self._raeume_auf()
@@ -1238,11 +1250,14 @@ class BoxkopieDienst:
             in_auswahl = hub.auswahl.serien_in_auswahl()
             reihe = sorted(hub.medien.serien, key=lambda sid: (0 if sid in gebraucht else 1 if sid in in_auswahl else 2, sid))
             for sid in reihe:
-                if self._gestoppt or not self.darf_neu_anlegen:
+                if self._gestoppt:
+                    return
+                if not self.darf_neu_anlegen:
+                    self._bestand_offen = True  # wie am Anfang: Anstoß über ``status_gesehen`` oder ``fortsetzen``
                     return
                 if hub.eingang.laeuft or hub.medien.pruefung_laeuft:
-                    self._bestand_offen = False
-                    self._plane_bestand(BOXKOPIE_BESTAND_WARTEN_S)  # pausiert, beginnt später von vorn (wiedergefundene Kopien sind dann schnell erledigt)
+                    _LOGGER.info("Bestandslauf pausiert (Eingang/Prüfung)")
+                    self._bestand_pausiert()  # beginnt später von vorn (wiedergefundene Kopien sind dann schnell erledigt)
                     return
                 info = hub.medien.serien.get(sid)
                 if info is None:
@@ -1255,6 +1270,7 @@ class BoxkopieDienst:
                     _LOGGER.info("Box-Kopien für %s nicht geprüft: %s", sid, err)
                     self._bestand_offen = True
             self.bestand_gelaufen = True
+            _LOGGER.info("Bestandslauf fertig (%d Serien)", len(reihe))
             hub.auswahl.anfordern()
             if self.darf_tracks and not tracks_vorher and self._bestand_abbruch is None and not self._gestoppt:
                 # eine Box hat ``boxkopie_tracks`` erst während des Laufs gemeldet: die Serien, die der Lauf schon hinter sich hatte, kennen ihre Ordner-Folgen noch nicht als Kandidaten
