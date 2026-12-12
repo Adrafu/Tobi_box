@@ -6,9 +6,15 @@ Stand 12.12.2026. Grundlage: `docs/betrieb/messungen/` (M0 bis M9), `docs/egm/ei
 
 ## Kurz
 
-- **Zwei Bestellungen:** Reichelt (etwa 92 €) und Mouser (etwa 135 € mit MwSt.). Zusammen etwa **227 €**.
-- Berrybase braucht es nur, wenn der billige USB-Tester genommen wird (Teil 7). TME und AliExpress braucht es nicht.
-- **Vor dem Bestellen:** die Mouser-Preise und Lagerstände im Warenkorb prüfen (siehe „Was unsicher ist“).
+Zwei Varianten. **Tobias entscheidet.**
+
+| Variante | Bestellungen | ca. € | Unterschied |
+|---|---|---|---|
+| **B (Vorschlag)** | Reichelt, Mouser, Amazon | 240 | USB-Tester FNB58 zeichnet ohne PC auf, Regler läuft bis 1,8 V herunter, M7 ohne Löten |
+| A | Reichelt, Mouser | 227 | eine Bestellung weniger, Tester UM120 (Aufzeichnung am Mac nicht belegt) |
+
+- TME und AliExpress braucht es nicht. Berrybase nur beim billigsten USB-Tester (Teil 7).
+- **Vor dem Bestellen:** Preise, Lagerstände und Verkäufer bei Mouser und Amazon prüfen (siehe „Was unsicher ist“).
 
 ## So sind die Preise zu lesen
 
@@ -16,6 +22,9 @@ Stand 12.12.2026. Grundlage: `docs/betrieb/messungen/` (M0 bis M9), `docs/egm/ei
 - **Mouser:** Mouser.at hat die automatische Abfrage nicht beantwortet. Preise und Lagerstände stammen aus
   Suchtreffern und Preisvergleichsseiten (OEMsTrade), ohne Datum. **„ca. US$“** = Währung steht dort nicht,
   sehr wahrscheinlich US-Dollar, ohne MwSt. Den PPK2-Preis in Euro zeigt ein Treffer von Mouser.fr (ohne MwSt.).
+- **Amazon.de** (seit 12.12. als Lieferant dabei): hat die automatische Abfrage abgelehnt. **Alle Angaben stammen aus
+  Suchtreffern**, ohne Datum. Statt Artikelnummer steht die **ASIN**. „Amazon“ oder „Marktplatz“ steht nur dort,
+  wo ein Treffer es zeigt, sonst „Verkäufer offen“. Preise können für Österreich leicht abweichen.
 - **Conrad:** hat die automatische Abfrage abgelehnt und ist nicht geprüft.
 
 ## Teile
@@ -31,6 +40,8 @@ Stand 12.12.2026. Grundlage: `docs/betrieb/messungen/` (M0 bis M9), `docs/egm/ei
   etwa 400 bis 500 mA braucht es ein zweites.
 - **Nicht** in die 5-V-Zuleitung des Rings stecken, solange er leuchtet (bis 2,4 A). Bei M8 die 5-V-Quelle auf
   höchstens 5,0 V stellen. Im Akku-Zweig (M3) nur bei ausgeschaltetem Pi.
+- **Amazon:** kein Angebot für den PPK2 und kein vergleichbares Messgerät gefunden (nur einfache Multimeter und
+  USB-Tester, die µA nicht aufzeichnen).
 - **Wenn Mouser nicht liefert:** dasselbe Gerät bei RS Components (zuletzt 99,89 € netto, Stand alt) oder TME.
   **Anderes Gerät:** Joulescope JS220 (DigiKey, etwa 840 € netto). Deutlich teurer, nur im Notfall.
 
@@ -76,6 +87,16 @@ Lösung: zwei USB-A-Platinen, nur GND, D+ und D− verbinden, **VUSB offen lasse
 - Drähte kurz halten. Vor dem Anstecken mit dem Multimeter prüfen, dass VUSB nicht durchgeht.
   Erkennt der Pi den ESP32 nicht, zur Gegenprobe den Behelf aus `m7.md` (Kabel aufschneiden).
 
+**Fertig bei Amazon (Variante B):** ein „Power Blocker“ trennt nur die 5 V, D+, D− und GND gehen durch.
+
+| Messung | Lieferant | Artikel | ASIN | Stückpreis | Menge | Verkäufer / Versand | Link |
+|---|---|---|---|---|---|---|---|
+| M7 | Amazon | PortaPow USB Power Blocker, USB-A-Stecker auf USB-A-Buchse, „Data Only, No Charging“ | B09J2DRXQN | 5,49 € (anderer Treffer 6,49 €) | 1 | Marktplatz: PortaPow; Versand offen | [Amazon](https://www.amazon.de/-/en/PortaPow-USB-Power-Blocker-supply/dp/B09J2DRXQN) |
+
+- **Nicht verwechseln:** „Data Blocker“ von PortaPow und anderen ist das Gegenteil und hier nutzlos.
+- Käufer mit 3D-Druckern berichten teils von Verbindungsabbrüchen. Dann die Platinen oben nehmen.
+- Den Strom in D+ (`m7.md` Schritt 3) misst man damit nicht. Dafür bleiben die zwei Platinen auf der Liste.
+
 ### 5. Weiche 74AHCT157 (M8 Teil 2)
 
 | Messung | Lieferant | Artikel | Bestellnummer | Stückpreis | Menge | Lager / Lieferzeit | Link |
@@ -94,6 +115,9 @@ Lösung: zwei USB-A-Platinen, nur GND, D+ und D− verbinden, **VUSB offen lasse
 | M8 | Reichelt | Adapter SOT23-6 auf 2,54 mm | RE 910 | 2,27 € | 3 | **lieferbar ab 16.12.** | [Reichelt](https://www.reichelt.at/at/de/shop/produkt/adapter_sot23-6_1_00_mm_pitch_rm_2_54_mm-167707) |
 | alle mit Platinen | Reichelt | Stiftleiste 1×40, 2,54 mm, gerade | ECON SL40G1 | 0,76 € | 1 | ab Lager | [Reichelt](https://www.reichelt.at/at/de/shop/produkt/stiftleiste_1_x_40_polig_gerade_rastermass_2_54_mm-404316) |
 
+- **Ersatz bei Amazon**, falls der RE 910 sich verschiebt: Folpus SOT23-6-Adapter, 10 Stück, ASIN B0BF5SPXCS,
+  4,89 €, Verkauf durch Amazon, Stiftleisten nicht angegeben
+  ([Amazon](https://www.amazon.de/Folpus-St%C3%BCck-Adapter-Sockel-Experimentierplatine-Rot/dp/B0BF5SPXCS)).
 - 3,3 V vom ESP32 reicht als Einschaltsignal (ab 1 V), Sperrstrom typisch 0,5 µA (TI-Datenblatt).
 - RE 910 ist mit 1,00 mm angegeben, das Gehäuse hat 0,95 mm. Bei je drei Beinen passt das.
 - Das Löten des SOT-23-6 braucht eine feine Spitze. Darum 3 Stück.
@@ -102,9 +126,12 @@ Lösung: zwei USB-A-Platinen, nur GND, D+ und D− verbinden, **VUSB offen lasse
 
 | Messung | Lieferant | Artikel | Bestellnummer | Stückpreis | Menge | Lager / Lieferzeit | Link |
 |---|---|---|---|---|---|---|---|
-| M9 (**Vorschlag**) | Reichelt | JOY-IT UM120, USB-A und USB-C als Ein- und Ausgang, 4–28 V, 0–7 A, Kurve am PC | JOY-IT UM120 | 60,50 € | 1 | ab Lager, 2–3 Werktage | [Reichelt](https://www.reichelt.at/at/de/shop/produkt/usb-multimeter-361782) |
+| M9 (Variante A) | Reichelt | JOY-IT UM120, USB-A und USB-C als Ein- und Ausgang, 4–28 V, 0–7 A, Kurve am PC | JOY-IT UM120 | 60,50 € | 1 | ab Lager, 2–3 Werktage | [Reichelt](https://www.reichelt.at/at/de/shop/produkt/usb-multimeter-361782) |
+| M9 (**Variante B, Vorschlag**) | Amazon | FNIRSI FNB58, USB-A und USB-C, 4–28 V, 0–7 A, Kurve bis 9 h im Gerät | ASIN B0BS5H9K3F | 75,99 € (anderer Treffer 79,99 €) | 1 | Marktplatz: FNIRSI EU; Versand durch Amazon | [Amazon](https://www.amazon.de/FNIRSI-USB-Tester-4-28V-LCD-Display-USB-C/dp/B0BS5H9K3F) |
 | M9 (billiger) | Berrybase | UNI-T UT658DUAL, USB-A und USB-C, mit Kabel | UT658DUAL | 13,50 € | 1 | 15 Stück, 1–3 Tage | [Berrybase](https://www.berrybase.de/uni-t-ut658dual-usb-tester-mit-kabel-usb-a-usb-c) |
 
+- **FNB58:** Nach den Angeboten zeichnet er Spannung und Strom bis 9 Stunden ohne PC auf. Das PC-Programm wird nur
+  für Windows genannt. Unter dem Link gibt es Varianten mit und ohne Bluetooth: beim Kauf prüfen.
 - **Tobias entscheidet.** Der UM120 kommt mit der Reichelt-Bestellung und zeigt eine Spannungskurve am PC.
   **Ob die PC-Software auf dem Mac läuft, ist nicht belegt**, wie lange sie aufzeichnet auch nicht.
 - Dazwischen: JOY-IT TC66C bei Reichelt (41,14 €, ab Lager, nur USB-C, Werte per Bluetooth an PC oder Handy).
@@ -126,6 +153,15 @@ Lösung: zwei USB-A-Platinen, nur GND, D+ und D− verbinden, **VUSB offen lasse
 | M8 | Reichelt | Keramik-Kondensator 100 nF, RM 5 (Abblockung der Chips) | KERKO 100N | 0,04 € | 5 | ab Lager | [Reichelt](https://www.reichelt.at/at/de/shop/produkt/keramik-kondensator_100_nf_-20_80_y5v_50_100_v_rm_5-9265) |
 | M2 | Reichelt | Elko 100 µF, 25 V, low ESR, radial | RAD FC 100/25 | 0,30 € | 3 | ab Lager | [Suche](https://www.reichelt.at/at/de/shop/suche/RAD%20FC%20100%2F25) |
 | M2 (Schutz) | Reichelt | Rückstellende Sicherung, Haltestrom 0,5 A, für Pad 2 | PFRA 050 | 0,39 € | 2 | ab Lager | [Suche](https://www.reichelt.at/at/de/shop/suche/PFRA%20050) |
+
+**Regler bei Amazon (Variante B, statt COM-15208):**
+
+| Messung | Lieferant | Artikel | ASIN | Stückpreis | Menge | Verkäufer / Versand | Link |
+|---|---|---|---|---|---|---|---|
+| M2 | Amazon | TPS63020 Buck-Boost-Modul, 3,3 V wählbar, Eingang 1,8–5,5 V | B0GY453813 | 7,37 € | 1 | Verkäufer offen (Marke Septoolshop) | [Amazon](https://www.amazon.de/Einstellbares-Buck-Boost-Konverter-Modul-automatischer-Gleichstrom-Spannungsregler-Alkaline-NiCd-NiMH-Lithium-Batterie/dp/B0GY453813) |
+
+- Besser für M2: M2 prüft, ob Pad 2 über 3,0 V bleibt. Ein Modul, das erst ab 3 V arbeitet (COM-15208), kann dabei
+  selbst aussteigen. Vor dem Anschließen die Ausgangsspannung mit dem Multimeter prüfen.
 
 - **Regler:** `m2.md` nennt „Step-down“. Am Pad 2 liegen aber nur 3,0 bis 4,2 V an, darum ein Buck-Boost.
   Ein Step-down kann aus 3,0 V keine 3,3 V machen. 3,0 V ist die untere Grenze
@@ -163,13 +199,30 @@ Lösung: zwei USB-A-Platinen, nur GND, D+ und D− verbinden, **VUSB offen lasse
 | **Summe** | **ca. 110 € netto, ca. 133 bis 135 € mit 20 % MwSt.** |
 | Versand | frei ab 75 € Warenwert, sonst 25 € (Stand Charge 1, 25.11.) |
 
+Die Tabellen oben gelten für **Variante A**.
+
+### Amazon.de (nur Variante B)
+
+| Posten | € |
+|---|---|
+| FNIRSI FNB58 | 75,99 |
+| PortaPow USB Power Blocker | 5,49 |
+| TPS63020-Modul | 7,37 |
+| **Waren** | **88,85** |
+| Versand nach Österreich | frei ab 39 € (Zeitungsbericht); bei Marktplatzhändlern eventuell eigene Versandkosten |
+| Paketabgabe Österreich (laut Medien seit 1.10.2026) | 2,40 je Bestellung |
+| **Summe** | **ca. 91** |
+
 ### Gesamt
 
-| Lieferant | ca. € |
-|---|---|
-| Reichelt | 92 |
-| Mouser | 135 |
-| **Summe** | **227** (mit UT658DUAL statt UM120 etwa 180 plus Berrybase-Versand) |
+| Lieferant | Variante A | Variante B |
+|---|---|---|
+| Reichelt | 92 | 31 (ohne UM120) |
+| Mouser | 135 | 117 (ohne COM-15208) |
+| Amazon | – | 91 |
+| **Summe ca. €** | **227** | **240** |
+
+Mit UT658DUAL (Berrybase) statt UM120 kostet Variante A etwa 180 € plus Berrybase-Versand.
 
 ## Was unsicher ist
 
@@ -182,6 +235,7 @@ Lösung: zwei USB-A-Platinen, nur GND, D+ und D− verbinden, **VUSB offen lasse
 - **USB-A-Platinen:** Herausgeführt sind GND, D+, D−, VUSB. Das Rastermaß der Pins steht nicht auf den Seiten;
   für M7 notfalls Drähte direkt anlöten.
 - **UM120:** Mac-Tauglichkeit der Software offen.
+- **Amazon:** Preise, Verkäufer, Versand und technische Angaben nur aus Suchtreffern; die Seiten selbst nicht gelesen.
 - **AQY212EH:** LED- und Sperrstrom nicht am Datenblatt selbst geprüft. M1 zeigt es.
 - **Reichelt:** Lagerstände vom 12.12.; der RE 910 kommt erst ab 16.12.
 
