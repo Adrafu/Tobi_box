@@ -76,16 +76,18 @@ test('Knopf drückt: sendet nur box und anfrage_id, nie eine Version; danach ein
   weg();
 });
 
-test('Knopf gesperrt: GitHub ohne Antwort („Verfügbar: unbekannt“), nichts Neueres, gleiche Version, schon fehlgeschlagen, Box offline', MIT_DOM, async () => {
+test('Knopf gesperrt oder weg: GitHub ohne Antwort („Verfügbar: unbekannt“), nichts Neueres, gleiche Version, schon fehlgeschlagen, Box offline', MIT_DOM, async () => {
   const s = await karte({ stand: { ...STAND, verfuegbar: null, verfuegbar_commit: null } });
   assert.equal(q(s, 'verfuegbar'), T.verfuegbar_unbekannt);
   assert.equal(knopf(s).disabled, true, 'ohne Antwort von GitHub');
   await sende(s, { stand: { ...STAND, verfuegbar: '0.2.1', verfuegbar_commit: C1 }, update: { zustand: 'ok', version: '0.2.1', grund: null } });
-  assert.equal(knopf(s).disabled, true, 'gleiche Version');
+  assert.equal(knopf(s), null, 'gleiche Version: kein Knopf (B-236)');
+  assert.ok(q(s, 'hinweis'), 'der erklärende Text bleibt');
   await sende(s, { stand: { ...STAND, version: '0.10.0', verfuegbar: '0.9.9' }, update: { zustand: 'ok', version: '0.10.0', grund: null } });
-  assert.equal(knopf(s).disabled, true, 'numerisch: 0.9.9 ist nicht neuer als 0.10.0');
+  assert.equal(knopf(s), null, 'numerisch: 0.9.9 ist nicht neuer als 0.10.0');
   await sende(s, { stand: { ...STAND, fehlgeschlagen: '0.2.2' }, update: { zustand: 'failed', version: '0.2.1', grund: 'x', ziel: '0.2.2', rueckfall: false } });
-  assert.equal(knopf(s).disabled, true, 'diese Version ist schon einmal gescheitert');
+  assert.equal(knopf(s), null, 'diese Version ist schon einmal gescheitert');
+  assert.match(q(s, 'hinweis'), /schon einmal nicht geklappt/);
   await sende(s, { stand: { ...STAND, verfuegbar: '0.2.3', fehlgeschlagen: '0.2.2' }, update: { zustand: 'failed', version: '0.2.1', grund: 'x', ziel: '0.2.2', rueckfall: false } });
   assert.equal(knopf(s).disabled, false, 'eine höhere Marke bietet es wieder an');
   await sende(s, { online: false, update: { zustand: 'ok', version: '0.2.1', grund: null } });
@@ -93,11 +95,12 @@ test('Knopf gesperrt: GitHub ohne Antwort („Verfügbar: unbekannt“), nichts 
   weg();
 });
 
-test('Knopf gesperrt, solange ein Update läuft (laeuft, testing, zurueck)', MIT_DOM, async () => {
+test('Kein Knopf, solange ein Update läuft (laeuft, testing, zurueck)', MIT_DOM, async () => {
   const s = await karte();
   for (const zustand of ['laeuft', 'testing', 'zurueck']) {
     await sende(s, { update: { zustand, version: '0.2.1', grund: null, ziel: '0.2.2' } });
-    assert.equal(knopf(s).disabled, true, zustand);
+    assert.equal(knopf(s), null, zustand);
+    assert.ok(q(s, 'zustand'), 'der Zustandstext bleibt');
   }
   weg();
 });

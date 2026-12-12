@@ -419,7 +419,7 @@ class TechnikSeite {
     return u.zustand === 'ok' && auf && auf === (x.update_stand?.version ?? u.version) ? fuellen(T.ok, { version: auf }) : null;
   }
 
-  /* Warum der Knopf grau ist (CU3-11), in einfachen Worten. Beim Laufen steht schon der Zustandstext da. */
+  /* Warum der Knopf grau ist oder fehlt (CU3-11, B-236), in einfachen Worten. Beim Laufen steht schon der Zustandstext da. */
   _updateHinweis(x, st, neuer) {
     const H = TECHNIK.box.update.hinweis;
     if (x.online !== true) return H.offline;
@@ -439,6 +439,9 @@ class TechnikSeite {
     const neuer = !!st.verfuegbar && hoeher(st.verfuegbar, st.version) && (st.fehlgeschlagen == null || versionVergleich(st.verfuegbar, st.fehlgeschlagen) === 1);
     const imGang = ['laeuft', 'testing', 'zurueck'].includes(u?.zustand);
     const gesperrt = !!this.beschaeftigt || x.online !== true || !neuer || imGang;
+    // B-236: Wo der Knopf nichts auslösen kann (läuft schon, schon die neueste, Version gesperrt), fehlt er; der erklärende Text bleibt.
+    // Nur grau bleibt er, wenn es gleich wieder gehen kann (Box offline, GitHub unbekannt, HA beschäftigt).
+    const ohneKnopf = imGang || (x.online === true && !!st.verfuegbar && !neuer);
     const text = this._updateText(x);
     const hinweis = gesperrt && !imGang && !this.beschaeftigt ? this._updateHinweis(x, st, neuer) : null;
     const fehl = u?.zustand === 'failed';
@@ -447,7 +450,7 @@ class TechnikSeite {
       <p class="muted" data-update="verfuegbar">${verfuegbar}</p>
       ${text ? html`<p class=${fehl ? 'note warn' : 'muted'} role="status" data-update="zustand" data-zustand-update=${u?.zustand}>${text}</p>` : nothing}
       ${hinweis ? html`<p class="muted" data-update="hinweis">${hinweis}</p>` : nothing}
-      <div class="taktion"><button type="button" class="btn" data-aktion="update" ?disabled=${gesperrt} @click=${() => this.updateAnstossen(x)}>${T.knopf}</button></div></section>`;
+      ${ohneKnopf ? nothing : html`<div class="taktion"><button type="button" class="btn" data-aktion="update" ?disabled=${gesperrt} @click=${() => this.updateAnstossen(x)}>${T.knopf}</button></div>`}</section>`;
   }
 
   async updateAnstossen(x) {

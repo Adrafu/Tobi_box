@@ -826,7 +826,7 @@ export const TECHNIK = {
       titel: 'Aktualisierung',
       version: 'Version {version} ({commit})', version_ohne_commit: 'Version {version}', version_unbekannt: 'Version unbekannt',
       verfuegbar: 'Verfügbar: {version}', verfuegbar_unbekannt: 'Verfügbar: unbekannt',
-      hinweis: { // warum der Knopf grau ist (CU3-11)
+      hinweis: { // warum der Knopf grau ist oder fehlt (CU3-11, B-236)
         offline: 'Die Box ist gerade nicht erreichbar.',
         github_unbekannt: 'HA weiß gerade nicht, ob es eine neue Version gibt. Das wird in ein paar Minuten noch einmal geprüft.',
         aktuell: 'Die Box hat schon die neueste Version.',

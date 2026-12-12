@@ -468,7 +468,7 @@ async def test_befehl_abgelehnt_zeit_unsicher_wird_zur_benachrichtigung(hass, in
     await b.ereignis("befehl_abgelehnt", {"befehl": "sync", "befehl_id": "x", "grund": "zeit_unsicher"}, eid="22222222-2222-4222-8222-222222222222")
     meldungen = persistent_notification._async_get_or_create_notifications(hass)
     text = meldungen["tobibox_befehl_22222222-2222-4222-8222-222222222222"]["message"]
-    assert "sync" in text and "Uhr" in text and "unbekannt" in text
+    assert "den Sync" in text and "sync" not in text and "Uhr" in text and "unbekannt" in text
 
 
 async def test_befehl_abgelehnt_bedingung_zeigt_detail(hass, integration, box_fabrik):
@@ -476,6 +476,21 @@ async def test_befehl_abgelehnt_bedingung_zeigt_detail(hass, integration, box_fa
     await b.ereignis("befehl_abgelehnt", {"befehl": "sync", "grund": "bedingung", "detail": "Akku unter 50 Prozent"}, eid="33333333-3333-4333-8333-333333333333")
     meldungen = persistent_notification._async_get_or_create_notifications(hass)
     assert "Akku unter 50 Prozent" in meldungen["tobibox_befehl_33333333-3333-4333-8333-333333333333"]["message"]
+
+
+async def test_b235_meldungen_nennen_anzeigename_und_lesbares_wort(hass, integration, box_fabrik):
+    b = box_fabrik("box1")
+    integration.box_anzeigen_optionen["box1"] = "Box 1"
+    await b.ereignis("befehl_abgelehnt", {"befehl": "update", "grund": "bedingung", "detail": "Die Box ist nicht im Heimnetz."}, eid="44444444-4444-4444-8444-444444444444")
+    await b.ereignis("fehler", {"baustein": "update", "code": "x", "text": "Die Prüfung ist durchgefallen: mpd."}, eid="55555555-5555-4555-8555-555555555555")
+    await b.ereignis("fehler", {"baustein": "neu_xyz", "code": "x", "text": "t"}, eid="66666666-6666-4666-8666-666666666666")
+    await b.ereignis("befehl_abgelehnt", {"befehl": "neu_befehl", "grund": "bedingung"}, eid="77777777-7777-4777-8777-777777777777")
+    texte = [e["text"] for e in integration.box_objekt("box1")["ereignisse"]]
+    assert "Box 1 hat das Update abgelehnt. Die Box ist nicht im Heimnetz." in texte
+    assert "Fehler auf Box 1 beim Update: Die Prüfung ist durchgefallen: mpd." in texte
+    assert "Fehler auf Box 1 (neu_xyz): t" in texte  # unbekannter Baustein bleibt
+    assert any(x.startswith("Box 1 hat neu_befehl abgelehnt.") for x in texte)  # unbekannter Befehl bleibt
+    assert not any("box1" in x for x in texte)
 
 
 async def test_zeit_vergeht_nicht_im_test(hass, integration):

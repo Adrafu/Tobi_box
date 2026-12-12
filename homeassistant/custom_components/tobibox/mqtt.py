@@ -417,7 +417,7 @@ class MqttSchicht:
 
     def _ereignis_text(self, z: BoxZustand, art: str, d: dict[str, Any]) -> str:
         t = self.hub.t
-        name = z.anzeigename or z.box
+        name = self.hub.box_anzeige(z.box)  # wie die Überschrift der Seite (B-235), nie der interne Box-Name
         if art == "liste_abgelehnt":
             return t(
                 "ereignis_liste_abgelehnt",
@@ -437,20 +437,30 @@ class MqttSchicht:
         if art == "fehler" and d.get("baustein") == "update" and d.get("code") == "wachter_ausgefallen":  # CU1-1 (11.12.): eigener Text, nicht der der Box
             return t("ereignis_update_wachter_ausgefallen", box=name)
         if art == "fehler":
-            return t("ereignis_fehler", box=name, baustein=d.get("baustein", "?"), text=d.get("text", ""))
+            return t("ereignis_fehler", box=name, baustein=self._lesbar("wort_baustein_", d.get("baustein"), klammer=True), text=d.get("text", ""))
         return t("ereignis_unbekannt", box=name, art=art)
+
+    def _lesbar(self, vorsatz: str, wort: Any, klammer: bool = False) -> str:
+        """Das lesbare Wort zu einem Befehls- oder Baustein-Wort der Box; unbekannte bleiben, wie sie sind (``klammer``: dann in Klammern)."""
+        wort = wort if isinstance(wort, str) and wort else "?"
+        key = vorsatz + wort
+        text = self.hub.texte.get(key)
+        if text is not None:
+            return text
+        return f"({wort})" if klammer else wort
 
     def _befehl_text(self, z: BoxZustand, d: dict[str, Any]) -> str:
         t = self.hub.t
-        name = z.anzeigename or z.box
+        name = self.hub.box_anzeige(z.box)
+        befehl = self._lesbar("wort_befehl_", d.get("befehl"))
         if d.get("grund") == "zeit_unsicher":
             return t(
                 "ereignis_befehl_zeit_unsicher",
                 box=name,
-                befehl=d.get("befehl", "?"),
+                befehl=befehl,
                 zeitquelle=(z.status or {}).get("zeitquelle", "unbekannt"),
             )
-        return t("ereignis_befehl_bedingung", box=name, befehl=d.get("befehl", "?"), detail=d.get("detail") or "")
+        return t("ereignis_befehl_bedingung", box=name, befehl=befehl, detail=d.get("detail") or "")
 
     def _liste_abgelehnt(self, z: BoxZustand, d: dict[str, Any]) -> None:
         ha = self.hub.store.konfig

@@ -236,25 +236,52 @@
       "message": "Die vorgegebene Serie gibt es nicht mehr. Die Serie wurde aus den Tags bestimmt."
     },
     "ereignis_liste_abgelehnt": {
-      "message": "Die Box {box} hat die Liste (Revision {revision}) abgelehnt: {grund}."
+      "message": "{box} hat die Liste (Revision {revision}) abgelehnt: {grund}."
     },
     "ereignis_auswahl_abgelehnt": {
-      "message": "Die Box {box} hat die Auswahl (Revision {revision}) abgelehnt: {grund}."
+      "message": "{box} hat die Auswahl (Revision {revision}) abgelehnt: {grund}."
     },
     "ereignis_fehler": {
-      "message": "Fehler auf der Box {box} ({baustein}): {text}"
+      "message": "Fehler auf {box} {baustein}: {text}"
     },
     "ereignis_update_wachter_ausgefallen": {
-      "message": "Das Update der Box {box} hängt: Der Update-Wächter auf der Box antwortet nicht. Die Sperren des Updates sind aufgehoben, die Box spielt wieder. Starte die Box neu oder frage den Administrator."
+      "message": "Das Update auf {box} hängt: Der Update-Wächter auf der Box antwortet nicht. Die Sperren des Updates sind aufgehoben, die Box spielt wieder. Starte die Box neu oder frage den Administrator."
     },
     "ereignis_unbekannt": {
-      "message": "Meldung der Box {box}: {art}"
+      "message": "Meldung von {box}: {art}"
+    },
+    "wort_befehl_lernen": {
+      "message": "das Lernen"
+    },
+    "wort_befehl_lernen_abbrechen": {
+      "message": "das Abbrechen des Lernens"
+    },
+    "wort_befehl_sync": {
+      "message": "den Sync"
+    },
+    "wort_befehl_update": {
+      "message": "das Update"
+    },
+    "wort_befehl_gehoert_quittung": {
+      "message": "die Quittung für „Gehört“"
+    },
+    "wort_befehl_loeschen_bestaetigen": {
+      "message": "das Bestätigen des Löschens"
+    },
+    "wort_baustein_update": {
+      "message": "beim Update"
+    },
+    "wort_baustein_kopfhoerer": {
+      "message": "am Kopfhörer"
+    },
+    "wort_baustein_power": {
+      "message": "bei der Stromversorgung"
     },
     "ereignis_befehl_zeit_unsicher": {
-      "message": "Die Box {box} hat {befehl} abgelehnt: ihre Uhr ist nicht vertrauenswürdig (Zeitquelle: {zeitquelle}). Lernmodus, Sync und Update gehen wieder, sobald die Box die Uhrzeit sicher kennt."
+      "message": "{box} hat {befehl} abgelehnt: die Uhr der Box ist nicht vertrauenswürdig (Zeitquelle: {zeitquelle}). Lernmodus, Sync und Update gehen wieder, sobald die Box die Uhrzeit sicher kennt."
     },
     "ereignis_befehl_bedingung": {
-      "message": "Die Box {box} hat {befehl} abgelehnt. {detail}"
+      "message": "{box} hat {befehl} abgelehnt. {detail}"
     },
     "grund_revision_zu_niedrig": {
       "message": "Die Revision ist niedriger als der Stand der Box"
