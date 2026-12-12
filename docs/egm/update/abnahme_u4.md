@@ -190,6 +190,8 @@ date +%T; ssh box2 'sudo -u tobibox /opt/tobibox/releases/0.0.0-769-g49983c5/ven
 
 ## Teil B: Störfälle
 
+**12.12.: Alle Testmarken liegen eine Version höher als unten geschrieben** (0.2.1 ist inzwischen eine echte Marke mit dem Fix U4-B5): Grundlage ist `box-v0.2.1` (0bb91d1) statt `box-v0.2.0`; gut 0.2.2, `SYSTEM_REV`+1 0.2.3, gut 0.2.4, Importfehler 0.2.5, Ton fehlt 0.2.6, gut 0.2.7 bis 0.2.11. Schritt 11 wird 0.2.1 → 0.2.2.
+
 Alles ab hier läuft über das **lokale Testrepo** (siehe „Besonderheiten“). Nichts davon geht nach GitHub. Die Testmarken laufen mit der Version hoch (die Box nimmt nur höhere Versionen); die Reihenfolge unten ist so gewählt, dass jede Marke höher ist als der Stand, der dann läuft.
 
 | Testmarke | Inhalt | gebraucht in |
@@ -463,13 +465,13 @@ Aus Schritt 4 (öffentliche Marke, echtes Netz) und Schritt 11 (Testmarke, `file
 
 | Messwert | Schritt 4 (0.0.0 → 0.2.0) | Schritt 11 (0.2.0 → 0.2.1) | Grenze, Bemerkung |
 |---|---|---|---|
-| Gesamtdauer Knopf bis „Aktualisiert“ | – (durchgefallen; bis Rückfall gemeldet 5 min 19 s) | | Vorwärts-Frist 9 min (Wächter) |
-| Klon und Prüfungen (Start bis „baue Stand“) | 9 s | | |
-| `pip` und Töne („baue Stand“ bis „gebaut“) | 46 s (CPU des Dienstes 49 s) | | install.sh (Neuinstallation) 11.12.: 296 s |
-| Prüfung (umgelegt bis „bestanden“) | 4 min bis „durchgefallen“ (Frist 240 s), Rückfall 6 s später | | Soll 1 bis 2 min, Frist 6 min |
+| Gesamtdauer Knopf bis „Aktualisiert“ | – (durchgefallen; bis Rückfall gemeldet 5 min 19 s); zweiter Lauf 0.0.0 → 0.2.1: **2 min 5 s** bis `ok` | | Vorwärts-Frist 9 min (Wächter) |
+| Klon und Prüfungen (Start bis „baue Stand“) | 9 s; 0.2.1: 10 s | | |
+| `pip` und Töne („baue Stand“ bis „gebaut“) | 46 s (CPU des Dienstes 49 s); 0.2.1: 45 s | | install.sh (Neuinstallation) 11.12.: 296 s |
+| Prüfung (umgelegt bis „bestanden“) | 4 min bis „durchgefallen“ (Frist 240 s), Rückfall 6 s später; 0.2.1: 6 s bis „bestanden“, Wächter-Nachprüfung bis `ok` 68 s | | Soll 1 bis 2 min, Frist 6 min |
 | Größe eines Standes (`du -sm`) | 32 MB | | 11.12. Neuinstallation: 32 MB |
 | Platzbedarf in der Spitze (Klon, venv, `bau/`, `df` vor/mitten/nach) | 73 MB (frei 93237 → 93164 MB in der Spitze) | | vorläufiger Bedarf in `update.sh`/`update.py`: 300 MB plus 100 MB Reserve |
-| freier RAM vor / kleinster Wert beim Update (`ram.log`) | 261 MB / 196 MB (08:35:14, beim Bauen) | | Neuinstallation: 306 MB frei danach |
+| freier RAM vor / kleinster Wert beim Update (`ram.log`) | 261 MB / 196 MB (08:35:14, beim Bauen); 0.2.1: kleinster 220 MB | | Neuinstallation: 306 MB frei danach |
 | Swap in der Spitze | nicht genutzt | | |
 | `pip`-Zeit allein (`pip.log`, falls sichtbar: `journalctl -u tobibox-update`) | | | |
 | Hörtest beim Laden (Schritt 5) | kein Aussetzer | | Aussetzer ja/nein, wann |
@@ -484,12 +486,12 @@ Folge: Ergibt die Messung einen anderen Platzbedarf als 300 MB, ändert die Proj
 | 1 | Ablehnung Hotspot | „Die Box ist nicht im Heimnetz.“ | bestanden 08:18 (Text in HA und Journal, nichts gebaut). Auf Box 2 heißt das Heim-Profil `heim`, `preconfigured` ist der Hotspot (anders als Box 1); erster Versuch schaltete deshalb falsch, rückgängig gemacht |
 | 2 | Ablehnung Hörspiel | „Es läuft gerade ein Hörspiel.“ | bestanden 08:32, Wiedergabe lief weiter |
 | 3 | Ablehnung Lader (optional) | „Die Box hängt nicht am Lader.“ | bestanden 08:33 |
-| 4 | Knopf 0.0.0 → 0.2.0 | Texte in HA, Journal, `ok`, gemessen | **durchgefallen** (U4-B5): Knopf 08:34:30, gebaut 08:35:26, umgelegt 08:35:28, Prüfung 4 min ohne Erfolg (`hart_mpd` false, alles andere true), 08:39:41 Rückfall auf 0.0.0, `failed`, HA „Zurück auf 0.0.0: Die Prüfung ist durchgefallen: mpd.“ und Sperre für 0.2.0. Der Rückfall selbst lief wie im Design. |
+| 4 | Knopf 0.0.0 → 0.2.0 | Texte in HA, Journal, `ok`, gemessen | **durchgefallen** (U4-B5): Knopf 08:34:30, gebaut 08:35:26, umgelegt 08:35:28, Prüfung 4 min ohne Erfolg (`hart_mpd` false, alles andere true), 08:39:41 Rückfall auf 0.0.0, `failed`, HA „Zurück auf 0.0.0: Die Prüfung ist durchgefallen: mpd.“ und Sperre für 0.2.0. Der Rückfall selbst lief wie im Design. **Zweiter Lauf 0.0.0 → 0.2.1** (Marke `box-v0.2.1` auf 0bb91d1 mit Fix U4-B5): **bestanden**, Knopf 09:19:34, gebaut 09:20:29, umgelegt 09:20:31, Prüfung bestanden 09:20:37 (2,4 s), Wächter 09:21:36, `ok` 09:21:39; HA „Aktualisiert auf 0.2.1“, „Die Box hat schon die neueste Version.“ |
 | 5 | Hören beim Laden | kein Aussetzer | bestanden: Karte lag ab 08:34:46, kein Aussetzer bis zum Umlegen |
-| 6 | Umlegen, Prüfung, Tobie startet von selbst | `hinweis` einmal, Start nach `ok` | teilweise: still in `testing` ja; statt `hinweis` kam die Ansage „bereit“ (Frühton beim Neustart), der liegende Tobie wurde „nach Neustart pausiert“ (U4-B4). Nach dem Rückfall blieb die Box still (U4-B6). Start nach `ok` wegen U4-B5 nicht prüfbar, wiederholen |
-| 7 | Danach prüfen | Version, Stände, `VERSION`, `update.json` | |
-| 8 | Neustart | läuft, Wächter nicht aktiv | |
-| 9 | Alter Stand liest neue Dateien | kein `schema_zu_neu` | |
+| 6 | Umlegen, Prüfung, Tobie startet von selbst | `hinweis` einmal, Start nach `ok` | teilweise: still in `testing` ja; statt `hinweis` kam die Ansage „bereit“ (Frühton beim Neustart), der liegende Tobie wurde „nach Neustart pausiert“ (U4-B4). Nach dem Rückfall blieb die Box still (U4-B6). Start nach `ok`: **entfällt** (Tobias 12.12.: während eines Updates liegt nie eine Karte); zweiter Lauf ohne Karte |
+| 7 | Danach prüfen | Version, Stände, `VERSION`, `update.json` | bestanden 09:22: 0.2.1 (0bb91d1, `abstand` 0), `current` richtig, `ok`, `vorher` 0.0.0, `fehlgeschlagen` [0.2.0], nur zwei Stände (0.2.0 weggeräumt), kein `UNFERTIG`, Wächter beendet; `pruefung.json` bleibt liegen (erlaubt) |
+| 8 | Neustart | läuft, Wächter nicht aktiv | bestanden: reboot 09:23:25, System 09:23:40, `tobiboxd` aktiv 09:24:04; Wächter lief nicht; einmal `ha verbinden fehler` (Timeout) direkt nach dem Start, danach verbunden |
+| 9 | Alter Stand liest neue Dateien | kein `schema_zu_neu` | bestanden 09:25: `tobibox status` aus 0.0.0 ohne Fehler, kein `datei_defekt`/`datei_aus_bak`/`schema_zu_neu` |
 | 10 | Testrepo einrichten | 11 Marken, Drop-in | |
 | 11 | Gutes Update 0.2.1 | wie Schritt 4, nur zwei Stände | |
 | 12 | Downgrade, gleiche Version | „nicht neuer“, nichts gebaut | |
@@ -513,9 +515,9 @@ Folge: Ergibt die Messung einen anderen Platzbedarf als 300 MB, ändert die Proj
 | U4-B1 (niedrig) | Meldung „Die Box box2 hat update abgelehnt. …“ nennt internen Namen und rohes Befehlswort; besser „Box 2 hat das Update abgelehnt. …“ (auch „Fehler auf der Box box2 (update)“) | offen |
 | U4-B2 (niedrig) | `tobibox-update-waechter.service`: `StartLimitIntervalSec=0` steht in `[Service]`, systemd ignoriert ihn (gehört in `[Unit]`); wirkt praktisch nicht, weil `RestartSec=5` die Grenze nie erreicht | offen |
 | U4-B3 (niedrig) | Knopf „Aktualisieren“ bleibt sichtbar während „Wird geladen …“ und nach dem Rückfall, obwohl er nichts auslösen kann (die Box lehnt ab bzw. 0.2.0 ist gesperrt) | offen |
-| U4-B4 (Entscheidung) | Beim Umlegen spielt der neue Dienst die Ansage „Tobi Box ist bereit“ (Frühton `neustart`); der liegende Tobie wird „nach Neustart pausiert“ statt einmal `hinweis` (Design 5.7) | Tobias |
-| U4-B5 (hoch) | Update-Prüfung fällt an jeder echten Box durch: `player.ausgabe_pruefen` wartet mit `asyncio.wait_for` auf `outputs()` von python-mpd2 (`CommandResultIterable`), das läuft immer in die Zeitgrenze; am Pi nachgestellt, `async for` geht sofort. Tests nutzten einen Fake. | Fix läuft (Agent), braucht neue Marke |
-| U4-B6 (Entscheidung) | Nach dem Rückfall bleibt der liegende Tobie still („nach Neustart pausiert“); nach `ok` soll er von selbst starten, nach Rückfall ist es nicht festgelegt | Tobias |
+| U4-B4 (Entscheidung, entfällt) | Beim Umlegen spielt der neue Dienst die Ansage „Tobi Box ist bereit“ (Frühton `neustart`); der liegende Tobie wird „nach Neustart pausiert“ statt einmal `hinweis` (Design 5.7) | kein Handlungsbedarf: während eines Updates liegt nie eine Karte (Tobias 12.12.) |
+| U4-B5 (hoch) | Update-Prüfung fällt an jeder echten Box durch: `player.ausgabe_pruefen` wartet mit `asyncio.wait_for` auf `outputs()` von python-mpd2 (`CommandResultIterable`), das läuft immer in die Zeitgrenze; am Pi nachgestellt, `async for` geht sofort. Tests nutzten einen Fake. | behoben bd41ac8 (Test mit echtem python-mpd2 gegen Fake-Server), Marke `box-v0.2.1`, zweiter Lauf bestanden |
+| U4-B6 (Entscheidung, entfällt) | Nach dem Rückfall bleibt der liegende Tobie still („nach Neustart pausiert“); nach `ok` soll er von selbst starten, nach Rückfall ist es nicht festgelegt | kein Handlungsbedarf (wie U4-B4) |
 
 ## Aufräumen
 
