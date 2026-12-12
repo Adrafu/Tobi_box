@@ -6,18 +6,19 @@ Stand 12.12.2026. Grundlage: `docs/betrieb/messungen/` (M0 bis M9), `docs/egm/ei
 
 ## Kurz
 
-Drei Varianten. **Tobias entscheidet.**
+**Gewählt: Variante C, nur Kleinteile (Tobias 12.12.).** PPK2 und USB-Tester sind aufgeschoben. Variante A und B
+bleiben als Reserve stehen.
 
 | Variante | Bestellungen | ca. € | Unterschied |
 |---|---|---|---|
-| **B (Vorschlag)** | Reichelt, DigiKey, Amazon | 250 | USB-Tester FNB58 zeichnet ohne PC auf, Regler läuft bis 1,8 V herunter, M7 Enumeration ohne Löten |
-| A | Reichelt, DigiKey | 235 | eine Bestellung weniger, Tester UM120 (Aufzeichnung am Mac nicht belegt) |
-| C | nur Reichelt | 42 | nur Kleinteile mit Ersatz für drei Chips; ohne PPK2, USB-Tester und fertigen Regler |
+| B (Reserve) | Reichelt, DigiKey, Amazon | 250 | USB-Tester FNB58 zeichnet ohne PC auf, Regler läuft bis 1,8 V herunter, M7 Enumeration ohne Löten |
+| A (Reserve) | Reichelt, DigiKey | 235 | eine Bestellung weniger, Tester UM120 (Aufzeichnung am Mac nicht belegt) |
+| **C (gewählt)** | nur Reichelt | 44 | nur Kleinteile mit Ersatz für drei Chips; ohne PPK2, USB-Tester und fertigen Regler |
 
 - TME und AliExpress braucht es nicht. Berrybase nur beim billigsten USB-Tester (Teil 7).
-- **DigiKey statt Mouser:** Der PPK2 von Adafruit (Mouser-Nr. 485-5048) wird nicht nach Österreich verkauft. DigiKey AT
+- **Nur für A und B, DigiKey statt Mouser:** Der PPK2 von Adafruit (Mouser-Nr. 485-5048) wird nicht nach Österreich verkauft. DigiKey AT
   hat den Nordic-PPK2 lagernd, ohne Hinweis auf eine Beschränkung. Die übrigen Mouser-Teile gehen gleich mit.
-- **Vor dem Bestellen:** Preise, Lagerstände und Verkäufer bei DigiKey und Amazon prüfen (siehe „Was unsicher ist“).
+- **Vor dem Bestellen:** Preise und Lagerstände prüfen (siehe „Was unsicher ist“).
 
 ## So sind die Preise zu lesen
 
@@ -193,11 +194,21 @@ Lösung: zwei USB-A-Platinen, nur GND, D+ und D− verbinden, **VUSB offen lasse
 Ohne PPK2, USB-Tester und fertigen Regler. Das Multimeter ist vorhanden.
 
 **Was dann nicht oder nur grob geht:**
-- M3 (Ruhestrom) gar nicht, das Multimeter ersetzt den PPK2 laut `m3.md` nicht.
+- M3 (Ruhestrom) nur grob: Multimeter im mA-Bereich mit 1000-µF-Elko dahinter (`m3.md`). PPK2 nur nachkaufen, wenn der
+  Wert über 2 mA liegt oder die Ablesungen stark springen. Woher die 3,3 V für den Wächter kommen, sagt `m3.md` nicht.
 - M2 erst, wenn ein Regler auf 3,3 V da ist.
 - Ströme im µA-Bereich bei M6, M7, M8 nur so genau, wie es das Multimeter kann.
 - M9 nur die Zeitmessung.
 - M7 braucht trotzdem eine eigene 3,3-V-Quelle für den ESP32, weil VBUS offen ist (`m7.md`).
+
+**Elko für M3:**
+
+| Messung | Teil | Bestellnummer | Stückpreis | Menge | Lager / Lieferzeit | Link |
+|---|---|---|---|---|---|---|
+| M3 | Panasonic-Elko radial, 1000 µF, 16 V, Low ESR, RM 5,0 | RAD FC 1.000/16 | 0,79 € | 2 | ab Lager, 2–3 Werktage | [Reichelt](https://www.reichelt.at/at/de/shop/produkt/elko_radial_1_0_mf_16_v_105_c_low_esr_aec-q200-84695) |
+
+Aus Charge 1 gibt es schon 2 × 1000 µF 25 V (RAD FC 1.000/25, als Puffer am Verstärker gekauft). Sind die noch frei,
+kann man die neuen weglassen.
 
 **Ersatz für die drei Chips** (Reichelt führt DRV5032, 74AHCT157 und TPS22918 nicht):
 
@@ -236,11 +247,12 @@ Ohne PPK2, USB-Tester und fertigen Regler. Das Multimeter ist vorhanden.
 | 3 × TLE4913 | 2,40 |
 | 2 × IRLML 6401, 5 × BC 547C | 1,85 |
 | 6 × RE 910 | 13,62 |
+| 2 × Elko RAD FC 1.000/16 | 1,58 |
 | Versand | 6,95 |
-| **Summe** | **42,41** |
+| **Summe** | **43,99** |
 
 **Lieber die Originalteile?** Dann DRV5032, 74AHCT157 und TPS22918 bei DigiKey (8,58 € plus 25 € Versand) und bei
-Reichelt nur die Kleinteile (31,35 €), zusammen etwa **65 €**. Billiger wird es, wenn die drei Chips später
+Reichelt nur die Kleinteile mit Elkos (32,93 €), zusammen etwa **67 €**. Billiger wird es, wenn die drei Chips später
 zusammen mit dem PPK2 kommen, dann ist der DigiKey-Versand frei.
 
 ## Zusammenfassung je Lieferant
@@ -287,12 +299,12 @@ Die Tabelle gilt für **Variante A**. Variante B ohne den UM120.
 
 ### Gesamt
 
-| Lieferant | Variante A | Variante B | Variante C |
+| Lieferant | Variante A (Reserve) | Variante B (Reserve) | Variante C (gewählt) |
 |---|---|---|---|
-| Reichelt | 92 | 31 (ohne UM120) | 42 |
+| Reichelt | 92 | 31 (ohne UM120) | 44 |
 | DigiKey | 143 | 127 (ohne COM-15208) | – |
 | Amazon | – | 91 | – |
-| **Summe ca. €** | **235** | **250** | **42** |
+| **Summe ca. €** | **235** | **250** | **44** |
 
 Mit UT658DUAL (Berrybase) statt UM120 kostet Variante A etwa 188 € plus Berrybase-Versand.
 
