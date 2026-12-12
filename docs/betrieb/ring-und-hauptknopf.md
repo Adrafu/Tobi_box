@@ -29,11 +29,12 @@ Die Kerbe des Chips zeigt nach links, Pin 1 ist links unten. Die Helligkeit ist 
 ```bash
 sudo raspi-config nonint do_spi 0
 sudo usermod -aG spi tobibox
-sudo /opt/tobibox/venv/bin/pip install "spidev>=3.6,<4"
 sudo reboot
 ```
 
-Nach dem Neustart: `ls -l /dev/spidev0.0` zeigt das Gerät; `/opt/tobibox/venv/bin/python -c "import spidev"` meldet keinen Fehler.
+Das Paket `spidev` kommt beim Bau eines Standes mit (Extra `pi`, `deploy/pi/bin/update.sh`). Auf einer Box mit Releases-Aufbau ist also kein `pip` von Hand nötig. Nur auf Box 1, die noch den alten Ordner `/opt/tobibox/venv` hat, gilt bis zur Umstellung (B-240): `sudo /opt/tobibox/venv/bin/pip install "spidev>=3.6,<4"`. Ein Paket, das von Hand in einen Stand unter `releases/` installiert wird, ist beim nächsten Update weg.
+
+Nach dem Neustart: `ls -l /dev/spidev0.0` zeigt das Gerät; `/opt/tobibox/current/venv/bin/python -c "import spidev"` (Box 1: `/opt/tobibox/venv/bin/python`) meldet keinen Fehler.
 
 ## 3. Ring einschalten
 

@@ -74,8 +74,8 @@ Gegenprobe: Von einer Box aus (Abschnitt 8) muss der rsync-Daemon antworten und 
 1.  Das Tailscale-Add-on in HA installieren (bitte am Gerät prüfen: Add-on-Name und Anmeldeweg).
 2.  Das HA-Gerät mit `tag:ha` versehen (Admin-Konsole).
 3.  Die NAS-Freigabe in HA als Netzwerkspeicher einbinden (SMB). Unter Einstellungen > System > Speicher (bitte am Gerät prüfen).
-4.  **HA-Rechte auf dem NAS:** HA hat **volles Schreibrecht** auf `tobibox/medien/`, `tobibox/export/`, `tobibox/releases/` und `tobibox/eingang/`. Das ist Entscheidung D: Tobias ist der einzige Benutzer, der Schutz für die Boxen ist die Signatur der Update-Pakete (Stufe 3b). Ein Box-Konto darf dort nichts schreiben.
-5.  Tobias legt die Update-Pakete in `releases/` selbst ab (oder über den Export aus HA). Die Box prüft jede Signatur.
+4.  **HA-Rechte auf dem NAS:** HA hat **volles Schreibrecht** auf `tobibox/medien/`, `tobibox/export/`, `tobibox/releases/` und `tobibox/eingang/`. Das ist Entscheidung D: Tobias ist der einzige Benutzer. Ein Box-Konto darf dort nichts schreiben.
+5.  Updates für die Boxen legt niemand mehr auf dem NAS ab. Der Knopf „Update“ in HA holt den Stand als Git-Marke `box-v*` von GitHub (ohne Signatur; Vertrauen liegt im GitHub-Konto mit Zwei-Faktor-Anmeldung, siehe [handbuch.md](handbuch.md) Abschnitt 7 und `docs/designs/box-update.md`). Der Ordner `releases/` auf dem NAS wird dafür nicht benutzt. Ob der Ordner bleibt, ist nicht entschieden.
 6.  Papierkorb: `medien/_papierkorb/` wird von HA beschrieben. Die Boxen übernehmen den Papierkorb nicht.
 
 ## 6. Box: Tailscale anmelden
