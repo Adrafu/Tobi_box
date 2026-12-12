@@ -5,14 +5,12 @@ kanban-plugin: basic
 ## Tobias: entscheiden
 
 - [ ] **B-004** Töne: Platzhalter anhören, Liste und Klang festlegen (Melodie `luecke`, Ton `lader`, ggf. eigene Aufnahmen) #box · M · `docs/betrieb/toene-liste.md`, `box-software.md` Offene Fragen
-- [ ] **B-013** Taster gefallen nicht: Modell und Farben auswählen #hardware · S · Chat 25.11.; `bestellliste-charge1.md`
 - [ ] **B-014** **Tobias 11.12.: später, wenn die Kopfhörer-Erkennung am Breadboard dran ist.** Kopfhörer-Modell für die Pegelmessung festlegen #hardware · S · `docs/egm/hardware-pruefung/review.md` Frage 10
 
 
 
 ## Tobias: bestellen
 
-- [ ] **B-020** Conrad-Bestellung 2× Pi 3 A+ (Lieferung April 2027) stornieren; die Pi 3 A+ sind von einem anderen Händler da #bestellung · S · `bestellliste-charge1.md`
 - [ ] **B-021** LED-Ringe: 2 von 3 fehlen noch (Mouser, Nachlieferung abwarten oder nachfragen); einer reicht für Box 1 #bestellung · S · `bestellliste-charge1.md`
 - [ ] **B-022** Charge 2: PCM5102A-DAC für den Kopfhörer (zeitweise nicht lieferbar) #bestellung · S · `bestellliste-charge1.md` „Bewusst noch nicht“
 - [ ] **B-023** Charge 2: Klinkenbuchse 3,5 mm mit getrennten Schaltkontakten plus Widerstände (Teiler, SD_MODE) #bestellung · S · `hardware-pruefung/resolve.md` HW9
@@ -35,7 +33,7 @@ kanban-plugin: basic
 
 ## Test mit Tobias (Box 1, ohne neue Hardware)
 
-- [ ] **B-240** Box 1 auf den Releases-Aufbau umstellen (Design `box-update.md` 7): voller `install.sh` der Marke `box-v0.3.0`, danach `/opt/tobibox/venv` und `/opt/tobibox/app` löschen; dann U4 Schritte 4 bis 9 an Box 1 (Update per Knopf). Box 1 hat seit 11.12. den Stand `511b192` ohne Update-Weg #box #update · M · `abnahme_u4.md` Aufräumen 7
+- [ ] **B-240** **Box 1 ist gerade nicht bei Tobias (12.12.), später.** Box 1 auf den Releases-Aufbau umstellen (Design `box-update.md` 7): voller `install.sh` der Marke `box-v0.3.0`, danach `/opt/tobibox/venv` und `/opt/tobibox/app` löschen; dann U4 Schritte 4 bis 9 an Box 1 (Update per Knopf). Box 1 hat seit 11.12. den Stand `511b192` ohne Update-Weg #box #update · M · `abnahme_u4.md` Aufräumen 7
 - [ ] **B-044** Testtag T4 (S3 Schritt 10): Original ersetzen, HA baut neu. 11.12.: HA löscht und baut neu (3,5 min), Box holt das Original; die neue Kopie erreicht die Box nicht (B-214); nach dem Fix erneut prüfen #box #ha · S · `testtag_11-12.md` T4
 - [ ] **B-045** P4-B3 gegenprüfen: Rückkehr ins Heim-WLAN von selbst (zweimal beobachtet, dass es nicht klappte) #box · S · Chat 10.12.; `abnahme_p4.md`
 - [ ] **B-046** F3b: Dauer des Bestandsbaus der Box-Kopien am Ende des Laufs nachprüfen #ha · S · `abnahme_p4.md` Schritt 11
@@ -123,6 +121,8 @@ kanban-plugin: basic
 
 ## Erledigt (seit 10.12.)
 
+- [x] **B-013** Taster gefallen nicht: Modell und Farben auswählen #hardware · S · Chat 25.11.; `bestellliste-charge1.md` · **Erledigt (Tobias 12.12.)**
+- [x] **B-020** Conrad-Bestellung 2× Pi 3 A+ (Lieferung April 2027) stornieren; die Pi 3 A+ sind von einem anderen Händler da #bestellung · S · `bestellliste-charge1.md` · **Erledigt (Tobias 12.12.)**
 - [x] **B-235** U4-B1: Meldung „Die Box box2 hat update abgelehnt.“ und „Fehler auf der Box box2 (update)“ in HA lesbar machen („Box 2 hat das Update abgelehnt.“) #ha #update · S · `abnahme_u4.md` · **12.12. erledigt:** Texte nennen den Anzeigenamen (`hub.box_anzeige`) und ein lesbares Wort je Befehl und Baustein (`strings.json` `wort_befehl_*`, `wort_baustein_*`; unbekannte bleiben); Test `test_b235_…` in `test_mqtt.py` · HA eingespielt 12.12. (358dff4 bzw. 48df7dd)
 - [x] **B-236** U4-B3: Knopf „Aktualisieren“ ausblenden oder sperren, solange er nichts auslösen kann (`laeuft`, `testing`, schon neueste, gesperrte Version) #ha #update · S · `abnahme_u4.md` · **12.12. erledigt:** Knopf fehlt bei `laeuft`/`testing`/`zurueck`, schon neueste und gesperrter Version, der erklärende Text bleibt; grau bleibt er nur bei offline, GitHub unbekannt, HA beschäftigt (`technik.js`, `technik_update.test.mjs`) · HA eingespielt 12.12. (358dff4 bzw. 48df7dd)
 - [x] **B-048** U4: Abnahme Box-Update an **Box 2** (Tobias 11.12.: Box 1 ist übers Wochenende aus; Box 2 hat schon den Releases-Aufbau, der Schritt „Umstieg“ bleibt für Box 1 später) **12.12.:** Schritte 0 bis 3 und 5 bestanden; Schritt 4 (0.0.0 → 0.2.0) durchgefallen an U4-B5 (MPD-Prüfung hängt immer), Rückfall auf 0.0.0 lief wie im Design; Befunde U4-B1 bis B6 in `docs/egm/update/abnahme_u4.md`; weiter mit Marke `box-v0.2.1` (0bb91d1); HA am 12.12. 08:53 auf 358dff4 eingespielt (Sicherung `2026-12-12_0852.tgz`) (Umstieg, Update, kaputte Marke, kill -9, Strom weg, Netz weg, Ablehnungen) #box #ha #update · L · `box-update.md` 10 · **Bestanden 12.12.** (alle 25 Schritte; `abnahme_u4.md`); Box 2 danach per Knopf auf echte Marke `box-v0.3.0` (0acef48) gebracht, 10:23
