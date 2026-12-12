@@ -11,12 +11,13 @@ kanban-plugin: basic
 
 ## Tobias: bestellen
 
+- [ ] **B-243** Kleinteile für M1, M6, M7, M8 Teil 2 bestellen, Variante C (ohne PPK2, ohne USB-Tester; Tobias 12.12.) #bestellung · S · `bestellliste-messteile.md`
 - [ ] **B-021** LED-Ringe: 2 von 3 fehlen noch (Mouser, Nachlieferung abwarten oder nachfragen); einer reicht für Box 1 #bestellung · S · `bestellliste-charge1.md`
 - [ ] **B-022** Charge 2: PCM5102A-DAC für den Kopfhörer (zeitweise nicht lieferbar) #bestellung · S · `bestellliste-charge1.md` „Bewusst noch nicht“
 - [ ] **B-023** Charge 2: Klinkenbuchse 3,5 mm mit getrennten Schaltkontakten plus Widerstände (Teiler, SD_MODE) #bestellung · S · `hardware-pruefung/resolve.md` HW9
-- [ ] **B-024** Charge 2: USB-Tester für Strom und Laufzeit (z. B. UNI-T UT658A) #bestellung · S · `bestellliste-charge1.md` · `bestellliste-messteile.md`
+- [ ] **B-024** **Aufgeschoben (Tobias 12.12.): Laufzeit erst mit Uhr und Akku-Anzeige des PiSugar.** Charge 2: USB-Tester für Strom und Laufzeit (z. B. UNI-T UT658A) #bestellung · S · `bestellliste-charge1.md` · `bestellliste-messteile.md`
 - [ ] **B-025** Charge 2: Neodym-Magnete 10 × 3 mm (Magnet im Deckel, HW3); für den ersten Nachtest reicht ein vorhandener #bestellung · S · `hardware-pruefung/resolve.md` HW3
-- [ ] **B-026** Charge 2: µA-Messgerät (Klasse PPK2) für Ruhestrom M2/M3 #bestellung · S · `hardware-pruefung/review.md` H5 · `bestellliste-messteile.md`
+- [ ] **B-026** **Aufgeschoben (Tobias 12.12.): M3, M6, M7 erst mit dem vorhandenen Multimeter; nachkaufen nur, wenn M3 über 2 mA liegt oder unklar bleibt. Mouser liefert den PPK2 nicht nach Österreich, Quelle DigiKey AT.** Charge 2: µA-Messgerät (Klasse PPK2) für Ruhestrom M2/M3 #bestellung · S · `hardware-pruefung/review.md` H5 · `bestellliste-messteile.md`
 - [ ] **B-027** Charge 2: Federwaage (Abzugskraft, Kipptest am Sockel) #bestellung · S · `ladestation/resolve.md` H1
 - [ ] **B-028** USB-C-Buchse für den Boxboden: Kandidaten kaufen (Electrokit 41036209, SCCC 6-Pin SMD + 5,1 kΩ 0805) #bestellung · S · `docs/egm/ladestation/einkaufsliste_buchse.md`
 - [ ] **B-029** Gewinkeltes USB-C-Kabel/Stecker für den Sockel #bestellung · S · `ladestation/resolve.md` R10
@@ -80,7 +81,7 @@ kanban-plugin: basic
 - [ ] **B-104** Schaltplan und Träger-Platine (Regler, Spannungswächter, Sicherung, PhotoMOS, Lastschalter, Weiche, Teiler) mit Goldfisch-Review #hardware · L · `hardware-pruefung/resolve.md` HW2, HW7
 - [ ] **B-105** 5-V-Schiene: Einbruch beim Start mit Ring und Bass, 1000 µF #hardware · S · `review.md` Messung 7
 - [ ] **B-106** SuperMini durchmessen (Pads, Ruhestrom, D+ bei Pi aus) #hardware · S · `review.md` Messung 5
-- [ ] **B-107** Strom und Laufzeit messen (Test 7) #hardware · M · USB-Tester B-024
+- [ ] **B-107** Strom und Laufzeit messen (Test 7) #hardware · M · Uhr und Akku-Anzeige (USB-Tester B-024 aufgeschoben)
 - [ ] **B-108** Leser am Pi: Zeiten 3.2–3.6, Karenzzeit 3 s bei USB-Aussetzer, entsperrte Tonies am Pi bestätigen #hardware #firmware · M · `pi-probelauf.md` 3, `reader-v1.md`
 - [ ] **B-109** Akku: Dauerlauf, Netzteil, Tiefstand-Warnung; Akku-Schwellen gegen echte Kurve; Lautstärke max_dB und Startlautstärke festlegen #hardware #betrieb · L · `pi-probelauf.md` 4, 8
 - [ ] **B-110** Grober Verkabelungsplan der fertigen Box plus 3D-Skizze #hardware · M · Chat 27.11.

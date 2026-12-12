@@ -14,13 +14,13 @@ Die Tobie-Weckwege hängen an M0, M4 und M6. **M0 kommt vor allen anderen.**
 |---|---|---|
 | M0 Reichweite, TVDD 5 V oder 3,3 V | [m0.md](m0.md) | bereit (keine Bestellung nötig) |
 | M1 Pad 10 | [m1.md](m1.md) | wartet auf Bestellung (PhotoMOS, B-032) |
-| M2 Pad 2 (BAT) unter Last | [m2.md](m2.md) | nach M0; Strommessung wartet auf Bestellung (B-026) |
-| M3 Ruhestrom Aus | [m3.md](m3.md) | wartet auf Bestellung (µA-Messgerät, B-026) |
+| M2 Pad 2 (BAT) unter Last | [m2.md](m2.md) | nach M0; Strom mit dem Multimeter (PPK2 B-026 aufgeschoben) |
+| M3 Ruhestrom Aus | [m3.md](m3.md) | Multimeter mit Puffer-Elko (B-243), Gegenprobe über die Akku-Anzeige |
 | M4 LPCD durch den Deckel | [m4.md](m4.md) | bereit, wenn PN5180-Firmware 4.0 oder neuer; 24-h-Teil mit Akku |
-| M6 Hall-Schalter | [m6.md](m6.md) | wartet auf Bestellung (Hall-Schalter, B-032); erst nach Test 5b |
-| M7 USB ohne VBUS | [m7.md](m7.md) | wartet auf Bestellung (Kabel ohne VBUS, µA-Messgerät) |
+| M6 Hall-Schalter | [m6.md](m6.md) | wartet auf Bestellung (Hall-Schalter, B-243); erst nach Test 5b |
+| M7 USB ohne VBUS | [m7.md](m7.md) | wartet auf Bestellung (Teile für USB ohne VBUS, B-243); Strom mit dem Multimeter |
 | M8 Ring, zweiter SPI-Host | [m8.md](m8.md) | Teil 1 bereit (Ring da); Weiche und Lastschalter warten auf Bestellung |
-| M9 Einschalten bei Strom | [m9.md](m9.md) | Zeitmessung bereit; Stromwerte besser mit USB-Tester (B-024) |
+| M9 Einschalten bei Strom | [m9.md](m9.md) | Zeitmessung bereit; ohne USB-Tester (B-024 aufgeschoben) |
 | M5 | gibt es in der Messliste nicht | |
 
 ## Gemeinsamer Anfang
