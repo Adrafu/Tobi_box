@@ -26,7 +26,7 @@ Stand 12.12.2026. Grundlage: `docs/betrieb/messungen/` (M0 bis M9), `docs/egm/ei
 |---|---|---|---|---|---|---|---|
 | M2, M3, M6, M7, M8 | Mouser | Nordic nRF-PPK2 Power Profiler Kit II | 949-NRF-PPK2 | 91,13 € netto (ca. US$ 97–103) | 1 | 489 Stück laut Mouser.fr-Treffer | [Mouser](https://www.mouser.fr/en/ProductDetail/Nordic-Semiconductor/nRF-PPK2?qs=hd1VzrDQEGilgnS3iQ3EVw%3D%3D) |
 
-- Laut Nordic: 0,8 bis 5,0 V, bis 1 A, 100 000 Werte je Sekunde, Mittelwert über ein gewähltes Zeitfenster.
+- Laut Nordic: 0,8 bis 5,0 V, bis 1 A, 100 000 Werte je Sekunde, die PC-App zeigt den Mittelwert (wie lang das Fenster sein kann, ist nicht belegt).
   Messkabel sind dabei, **das Micro-USB-Kabel nicht** (Datenkabel, ein vorhandenes reicht). Als Stromquelle über
   etwa 400 bis 500 mA braucht es ein zweites.
 - **Nicht** in die 5-V-Zuleitung des Rings stecken, solange er leuchtet (bis 2,4 A). Bei M8 die 5-V-Quelle auf
@@ -51,10 +51,12 @@ Stand 12.12.2026. Grundlage: `docs/betrieb/messungen/` (M0 bis M9), `docs/egm/ei
 | Messung | Lieferant | Artikel | Bestellnummer | Stückpreis | Menge | Lager / Lieferzeit | Link |
 |---|---|---|---|---|---|---|---|
 | M6 | Mouser | TI DRV5032**FC**, omnipolar, **Open-Drain**, TO-92 | 595-DRV5032FCLPG | ca. US$ 0,42 | 3 | 1215 Stück | [Suche](https://www.mouser.at/c/?q=DRV5032FCLPG) |
-| M6 (Vergleich) | Mouser | TI DRV5032**FA**, omnipolar, Push-Pull, TO-92 | 595-DRV5032FALPG | ca. US$ 0,55 | 2 | 4147 Stück | [Suche](https://www.mouser.at/c/?q=DRV5032FALPG) |
+| M6 (Vergleich) | Mouser | TI DRV5032**FB**, omnipolar, Push-Pull, TO-92 | 595-DRV5032FBLPG | ca. US$ 0,48 | 2 | 1459 Stück | [Suche](https://www.mouser.at/c/?q=DRV5032FBLPG) |
 
 - **FC statt FA/FB:** `m6.md` und die Messfirmware gehen von einem offenen Ausgang (aktiv tief) mit Pull-up aus.
-  Das ist FC. FA und FB sind Push-Pull. FA ist nur als Vergleich dabei und kann wegfallen.
+  Das ist FC. FA und FB sind Push-Pull.
+- **Warum FB als Vergleich:** Der Entwurf (5.6) nennt unter 1 µA, `m6.md` unter 5 µA. FC liegt bei typisch 1,6 µA,
+  nur FB (typisch 0,69 µA, tastet seltener ab) liegt unter 1 µA. FB kann wegfallen, wenn 5 µA gelten.
 - FC: Schaltschwelle typisch 3 mT, höchstens 4,8 mT, Strom typisch 1,6 µA (TI-Datenblatt). Das Ziel unter 5 µA passt.
 - TO-92 geht direkt ins Steckbrett (Beine etwas spreizen). Kein Adapter.
 
@@ -105,6 +107,8 @@ Lösung: zwei USB-A-Platinen, nur GND, D+ und D− verbinden, **VUSB offen lasse
 
 - **Tobias entscheidet.** Der UM120 kommt mit der Reichelt-Bestellung und zeigt eine Spannungskurve am PC.
   **Ob die PC-Software auf dem Mac läuft, ist nicht belegt**, wie lange sie aufzeichnet auch nicht.
+- Dazwischen: JOY-IT TC66C bei Reichelt (41,14 €, ab Lager, nur USB-C, Werte per Bluetooth an PC oder Handy).
+  Ob er sich zwischen Netzteil und Box stecken lässt, steht dort nicht.
 - Der UT658DUAL speichert nur Summen (10 Speicherplätze), keine Kurve. Für M9 und Test 7 (mAh bis leer) kann das
   reichen. Er ist eine dritte Bestellung; der Versand von Berrybase nach Österreich war nicht lesbar.
 
@@ -154,7 +158,7 @@ Lösung: zwei USB-A-Platinen, nur GND, D+ und D− verbinden, **VUSB offen lasse
 |---|---|
 | 1 × nRF-PPK2 | 91,13 € |
 | 3 × SN74AHCT157N, 3 × TPS22918DBVR | ca. US$ 4,68 |
-| 3 × DRV5032FCLPG, 2 × DRV5032FALPG | ca. US$ 2,36 |
+| 3 × DRV5032FCLPG, 2 × DRV5032FBLPG | ca. US$ 2,22 |
 | 1 × COM-15208 | ca. US$ 14,39 |
 | **Summe** | **ca. 110 € netto, ca. 133 bis 135 € mit 20 % MwSt.** |
 | Versand | frei ab 75 € Warenwert, sonst 25 € (Stand Charge 1, 25.11.) |
@@ -172,6 +176,11 @@ Lösung: zwei USB-A-Platinen, nur GND, D+ und D− verbinden, **VUSB offen lasse
 - **Mouser:** alle Nummern, Preise und Lagerstände stammen nicht von Mouser.at selbst. Die Dollar-Beträge sind
   grob in Euro gerechnet. Im Warenkorb prüfen, ob Nummer und Gehäuse stimmen (TO-92 = `LPG`, DIP = `N`).
 - **Mouser-Versandgrenze:** von der Bestellung am 25.11. übernommen, nicht neu geprüft.
+- **PPK2:** ob die App den Mittelwert über 1 h bildet (M3), steht nicht auf den gelesenen Nordic-Seiten.
+- **SparkFun COM-15208:** Eingang 3–16 V und „3,3 V per Schalter“ nur aus einer Zusammenfassung der Herstellerseite.
+  Ob Stiftleisten dabei sind, ist offen.
+- **USB-A-Platinen:** Herausgeführt sind GND, D+, D−, VUSB. Das Rastermaß der Pins steht nicht auf den Seiten;
+  für M7 notfalls Drähte direkt anlöten.
 - **UM120:** Mac-Tauglichkeit der Software offen.
 - **AQY212EH:** LED- und Sperrstrom nicht am Datenblatt selbst geprüft. M1 zeigt es.
 - **Reichelt:** Lagerstände vom 12.12.; der RE 910 kommt erst ab 16.12.
