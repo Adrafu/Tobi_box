@@ -6,12 +6,13 @@ Stand 12.12.2026. Grundlage: `docs/betrieb/messungen/` (M0 bis M9), `docs/egm/ei
 
 ## Kurz
 
-Zwei Varianten. **Tobias entscheidet.**
+Drei Varianten. **Tobias entscheidet.**
 
 | Variante | Bestellungen | ca. € | Unterschied |
 |---|---|---|---|
 | **B (Vorschlag)** | Reichelt, DigiKey, Amazon | 250 | USB-Tester FNB58 zeichnet ohne PC auf, Regler läuft bis 1,8 V herunter, M7 Enumeration ohne Löten |
 | A | Reichelt, DigiKey | 235 | eine Bestellung weniger, Tester UM120 (Aufzeichnung am Mac nicht belegt) |
+| C | nur Reichelt | 44 | nur Kleinteile mit Ersatz für drei Chips; ohne PPK2, USB-Tester und fertigen Regler |
 
 - TME und AliExpress braucht es nicht. Berrybase nur beim billigsten USB-Tester (Teil 7).
 - **DigiKey statt Mouser:** Der PPK2 von Adafruit (Mouser-Nr. 485-5048) wird nicht nach Österreich verkauft. DigiKey AT
@@ -187,6 +188,58 @@ Lösung: zwei USB-A-Platinen, nur GND, D+ und D− verbinden, **VUSB offen lasse
 - Widerstände vielleicht schon im Sortiment S93 aus Charge 1 (dessen Werte sind nicht angegeben). Dann weglassen.
 - SOT-23-Adapter: siehe Teil 6. Mehr braucht es nicht, alle anderen Teile sind zum Stecken.
 
+## Variante C: nur Kleinteile (eine Bestellung bei Reichelt)
+
+Ohne PPK2, USB-Tester und fertigen Regler. Das Multimeter ist vorhanden.
+
+**Was dann nicht oder nur grob geht:**
+- M3 (Ruhestrom) gar nicht, das Multimeter ersetzt den PPK2 laut `m3.md` nicht.
+- M2 erst, wenn ein Regler auf 3,3 V da ist.
+- Ströme im µA-Bereich bei M6, M7, M8 nur so genau, wie es das Multimeter kann.
+- M9 nur die Zeitmessung.
+
+**Ersatz für die drei Chips** (Reichelt führt DRV5032, 74AHCT157 und TPS22918 nicht):
+
+| Messung | Statt | Ersatz | Bestellnummer | Stückpreis | Menge | Lager / Lieferzeit | Link |
+|---|---|---|---|---|---|---|---|
+| M6 | DRV5032FC | Infineon TLE4913, omnipolar, Open-Drain, typ. 4 µA, **SC59 (SMD)** | TLE4913HTSA1 | 0,80 € | 2 | ab Lager | [Reichelt](https://www.reichelt.at/at/de/shop/produkt/lowpower_hall_open-drain_2_4-5_5v_-40_85_c_sc59-428357) |
+| M6 | DRV5032FB | Honeywell SM353LT, omnipolar, Push-Pull, typ. 0,31 µA, **SOT-23 (SMD)** | HONEY SM353LT | 0,96 € | 2 | ab Lager | [Reichelt](https://www.reichelt.at/at/de/shop/produkt/hallsensor_magnetoresistive_sot-23-389859) |
+| M8 | 74AHCT157 | **SN74AHCT125N aus Charge 1** (Reserve) | – | 0 € | 1 | vorhanden | – |
+| M8 | TPS22918 | P-Kanal-MOSFET IRLML 6401, SOT-23 | IRLML 6401 | 0,85 € | 2 | ab Lager | [Reichelt](https://www.reichelt.at/at/de/shop/produkt/mosfet_p-ch_-12v_-4_3a_0_05r_sot-23-108742) |
+| M8 | dazu | NPN-Transistor BC 547C, TO-92 | BC 547C DIO | 0,03 € | 5 | ab Lager | [Reichelt](https://www.reichelt.at/at/de/shop/produkt/bipolartransistor_npn_45v_0_1a_0_5w_to-92-219131) |
+| M6, M8 | Adapter | SOT23-6 auf 2,54 mm, **6 statt 3 Stück** | RE 910 | 2,27 € | 6 | ab 16.12. | [Reichelt](https://www.reichelt.at/at/de/shop/produkt/adapter_sot23-6_1_00_mm_pitch_rm_2_54_mm-167707) |
+
+**Abweichungen:**
+- **TLE4913:** SMD statt TO-92, braucht Löten auf den Adapter (3 Beine passen auf die Felder 1, 3 und 5). Strom 4 µA
+  liegt unter den 5 µA aus `m6.md`, nicht unter 1 µA aus dem Entwurf. Schaltpunkt laut Shop ±5 mT, also
+  eher unempfindlicher als FC. Ob der Ausgang bei Magnet auf tief geht, vor M6 mit `pins` prüfen.
+- **SM353LT:** Push-Pull statt Open-Drain (stört die Messfirmware nicht), empfindlicher (typisch 1,4 mT) und unter
+  1 µA. Ein Händler führt ihn als abgekündigt, für das Gerät später also erst beim Hersteller prüfen.
+- **74AHCT125 statt 157:** Der Entwurf (3.4) lässt das zu, mit Inverter (BC 547C, 10 kΩ an Basis und nach 5 V).
+  Gatter 1 und 2 (ESP32) am invertierten GPIO 4, Gatter 3 und 4 (Pi) direkt an GPIO 4. Ohne Pi Gatter 3 und 4
+  abschalten (/OE an 5 V), dann ist „neutral“ hochohmig wie in `m8.md`. Sind keine zwei Chips mehr übrig:
+  74HCT 125 bei Reichelt, 0,96 €, begrenzte Stückzahl ([Reichelt](https://www.reichelt.at/at/de/shop/produkt/vierfach-bus-puffergate_3-status-ausgaengen_4_5_5_5_v_dil--3314)).
+- **MOSFET statt TPS22918:** Aufbau: GPIO 21 über 10 kΩ an die Basis, Kollektor ans Gate, 100 kΩ vom Gate nach
+  5 V, Source an 5 V, Drain an den Ring. Hoch = an, wie in der Messfirmware. **Es ist nicht das Teil aus dem
+  Entwurf (5.5):** kein Sanftanlauf, keine Entladung des Ausgangs. Der gemessene Ringstrom gilt nur für diesen
+  Aufbau. Datenblatt nicht geprüft.
+
+**Summe Variante C**
+
+| Posten | € (mit MwSt.) |
+|---|---|
+| 3 × AQY212EH, 2 × DEBO USB-A M, 2 × DEBO USB-A F, 1 × Stiftleiste | 12,26 |
+| Widerstände, Kondensatoren, 2 × PFRA 050 | 5,33 |
+| 2 × TLE4913, 2 × SM353LT | 3,52 |
+| 2 × IRLML 6401, 5 × BC 547C | 1,85 |
+| 6 × RE 910 | 13,62 |
+| Versand | 6,95 |
+| **Summe** | **43,53** |
+
+**Lieber die Originalteile?** Dann DRV5032, 74AHCT157 und TPS22918 bei DigiKey (8,58 € plus 25 € Versand) und bei
+Reichelt nur die Kleinteile (31,35 €), zusammen etwa **65 €**. Billiger wird es, wenn die drei Chips später
+zusammen mit dem PPK2 kommen, dann ist der DigiKey-Versand frei.
+
 ## Zusammenfassung je Lieferant
 
 ### Reichelt.at
@@ -231,12 +284,12 @@ Die Tabelle gilt für **Variante A**. Variante B ohne den UM120.
 
 ### Gesamt
 
-| Lieferant | Variante A | Variante B |
-|---|---|---|
-| Reichelt | 92 | 31 (ohne UM120) |
-| DigiKey | 143 | 127 (ohne COM-15208) |
-| Amazon | – | 91 |
-| **Summe ca. €** | **235** | **250** |
+| Lieferant | Variante A | Variante B | Variante C |
+|---|---|---|---|
+| Reichelt | 92 | 31 (ohne UM120) | 44 |
+| DigiKey | 143 | 127 (ohne COM-15208) | – |
+| Amazon | – | 91 | – |
+| **Summe ca. €** | **235** | **250** | **44** |
 
 Mit UT658DUAL (Berrybase) statt UM120 kostet Variante A etwa 188 € plus Berrybase-Versand.
 
@@ -257,6 +310,9 @@ Mit UT658DUAL (Berrybase) statt UM120 kostet Variante A etwa 188 € plus Berryb
   für M7 notfalls Drähte direkt anlöten.
 - **UM120:** Mac-Tauglichkeit der Software offen.
 - **Amazon:** Preise, Verkäufer, Versand und technische Angaben nur aus Suchtreffern; die Seiten selbst nicht gelesen.
+- **Variante C:** Angaben zum TLE4913 und zum IRLML 6401 nur von den Shopseiten, die Datenblätter waren nicht
+  lesbar. SM353LT (Push-Pull, Schaltpunkt, Strom) aus Suchtreffern zum Honeywell-Datenblatt. Ob TME oder Amazon den
+  TPS22918 billiger liefern, ließ sich nicht klären (kein Angebot oder keine Versandkosten gefunden).
 - **AQY212EH:** LED- und Sperrstrom nicht am Datenblatt selbst geprüft. M1 zeigt es.
 - **Reichelt:** Lagerstände vom 12.12.; der RE 910 kommt erst ab 16.12.
 
