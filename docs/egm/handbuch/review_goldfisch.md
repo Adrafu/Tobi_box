@@ -88,3 +88,13 @@ Zu jedem Eintrag in Abschnitt 5 lässt sich Ursache, Prüfung und Lösung ableit
 - Ob der Mosquitto-Add-on-Name „logins“ und die Menüwege in HA („Einstellungen, System, Sicherungen, Wiederherstellen“) in der aktuellen HA-Version so heißen. Das Repo enthält nur Dokumentation dazu.
 - Ob `tailscale up` mit `--hostname` und die Install-Zeile in der aktuellen Tailscale-Version so laufen.
 - Ob `curl` und `tar` im HA-Terminal die genutzten Schalter kennen (BusyBox-Varianten möglich).
+
+## Stand der Einarbeitung (12.12., B-086)
+
+Eingearbeitet im Handbuch (zuerst mit 001587e und 3a4d04b, Rest am 12.12.): N1 (Zustandspfad, kein `var/` am Pi), N2 (`.bak` nur für einen Teil der Dateien), N3 (`schema_zu_neu` in 5.13), N4 (Tailscale-Befehle mit `--hostname`), N5 und N6 (`[sync]`, Passwort-Datei mit Besitzer `tobibox`), N7 (0640 entschieden), N8 (Rückfall-Variante ohne `rsync`), N9 (Standard-Zweig statt Arbeitszweig), N10 (kein Knopf „Sync jetzt“ in der neuen Oberfläche), N11 (Arbeitsordner wird vorher geleert), N12 (Aufräumregel, letzte fünf), N13 (Abschnitt 4 A bis I), N14 (5.7: HA zeigt „Box hat neueren Stand“), N15 (Update nur ohne Sync und Hörspiel), N16 (Aufruf der ACL-Prüfung in Abschnitt 6), N17 (`.gitignore` hat `tobibox.toml.*`), N19 (Fehlerbild 5.14 „Kein Ton“). Dazu Abschnitt 7 neu (Update per Knopf, Rückfall von Hand) und die Aussagen zu Signatur und `releases/` auf dem NAS angeglichen.
+
+Nicht eingearbeitet:
+- N18: kein Handlungsbedarf (Befund selbst: unkritisch).
+- N20 (Ringfarben gegen die Firmware abgleichen): Firmware liegt außerhalb dieses Auftrags; die Tabelle in 5.4 bleibt als „Stand der Festlegung, am Gerät prüfen“ markiert.
+- Offene Punkte „am Gerät prüfen“ (`rsync` im HA-Terminal, Menüpfade in HA, `tailscale up`-Schalter, BusyBox-`curl`/`tar`): im Handbuch als Hinweis gekennzeichnet; nur am Gerät klärbar.
+- In `tailscale-nas.md` (Abschnitt 4 und 6, Zeile „Die Box prüft jede Signatur“) und `pi-installation.md` (Abschnitt „Aktualisieren“: „folgen nach U4“) steht noch der alte Stand zu Signatur und Knopf. Andere Dateien als das Handbuch, nicht Teil dieses Auftrags.

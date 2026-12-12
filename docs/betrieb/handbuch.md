@@ -10,7 +10,7 @@ Mit **(am Gerät prüfen)** markiert sind Angaben, die nur am Gerät selbst bele
 
 ## 1. Was ist wo
 
-**Box, Programm.** Jeder Stand liegt unter `/opt/tobibox/releases/<Name>/`, mit Python-Umgebung `venv/`, den Tönen `sounds/` und der Datei `VERSION`. Der Verweis `/opt/tobibox/current` zeigt auf den laufenden Stand; die Dienste und der Befehl `tobibox` nutzen ihn. Die Ordner `/opt/tobibox/app` und `/opt/tobibox/venv` aus der Zeit vor dem Releases-Aufbau bleiben liegen und werden erst nach bestandener Abnahme U4 von Hand gelöscht. Die Dienste heißen `tobiboxd`, `tobibox-fruehton` und `tobibox-audio`. Siehe [pi-installation.md](pi-installation.md).
+**Box, Programm.** Jeder Stand liegt unter `/opt/tobibox/releases/<Name>/`, mit Python-Umgebung `venv/`, den Tönen `sounds/` und der Datei `VERSION`. Der Verweis `/opt/tobibox/current` zeigt auf den laufenden Stand; die Dienste und der Befehl `tobibox` nutzen ihn. Die Ordner `/opt/tobibox/app` und `/opt/tobibox/venv` aus der Zeit vor dem Releases-Aufbau liegen nur noch auf Boxen, die noch nicht umgestellt sind (Stand 12.12.: Box 1); sie werden nach der Umstellung von Hand gelöscht. Box 2 hat den Releases-Aufbau von Anfang an. Die Dienste heißen `tobiboxd`, `tobibox-fruehton` und `tobibox-audio`. Siehe [pi-installation.md](pi-installation.md).
 
 **Box, Konfiguration.** `/opt/tobibox/config/tobibox.toml`. Hier stehen `box_id`, `[mqtt]`, `[sync]`, `[strom]` und die Lautstärke. Der Ordner `/opt/tobibox/config` gehört `root:tobibox` (0750). `tobibox.toml` ist `root:tobibox` mit 0640. Das ist richtig: Der Dienst läuft als Benutzer `tobibox` und liest die Datei über die Gruppe. Fremde kommen nicht hinein. Eine Datei mit 600 für root würde den Dienst am Start hindern. Passwörter stehen in `[mqtt]` (Klartext erlaubt) und in einer Passwort-Datei für den Sync, nie im Repo. Siehe [mqtt-konten.md](mqtt-konten.md), Abschnitt 5.
 
@@ -28,7 +28,7 @@ Mit **(am Gerät prüfen)** markiert sind Angaben, die nur am Gerät selbst bele
 - `medien/`: ein Ordner je Serie, mit `serie.json` und den Audiodateien. Dort liegen auch `_papierkorb/` und `_upload/`.
 - `eingang/`: neben `medien/`. Hier legst du neue Dateien ab. HA sortiert sie ein.
 - `export/config.json`: automatische Kopie der Konfiguration.
-- `releases/`: Update-Pakete.
+- `releases/`: Ordner aus der Zeit der geplanten signierten Pakete. Der Knopf in HA nutzt ihn nicht (Stände kommen von GitHub, siehe Abschnitt 7).
 - `.box/`: Box-Kopien in den Serien-Ordnern.
 
 Die Boxen holen nur `medien/`, per rsync. Siehe [tailscale-nas.md](tailscale-nas.md), Abschnitt 4, und [box-kopien.md](box-kopien.md).
@@ -39,7 +39,7 @@ Die Boxen holen nur `medien/`, per rsync. Siehe [tailscale-nas.md](tailscale-nas
 
 **Rsync-Konto (NAS).** Ein gemeinsames Konto für alle Boxen. Es darf im NAS lesen und schreiben. Das Passwort steht nur auf den Boxen. Siehe [tailscale-nas.md](tailscale-nas.md), Abschnitt 4 und 10.
 
-**Signierschlüssel.** Nur auf deinem Mac. Nicht im Repo, nicht auf NAS oder HA. Der Prüfschlüssel liegt auf der Box. Siehe [../designs/box-software.md](../designs/box-software.md), Abschnitt zu Update und Signatur.
+**Signierschlüssel.** Gibt es nicht mehr. Updates sind nicht signiert: Freigabe ist eine Git-Marke `box-v*` im öffentlichen Repo, geschützt durch das GitHub-Konto mit Zwei-Faktor-Anmeldung. Siehe Abschnitt 7 und [../designs/box-update.md](../designs/box-update.md), Abschnitt 2.
 
 **Sicherungskopien der Konfiguration.** Lege keine Kopie von `tobibox.toml` mit echten Werten im Repo ab. Vor jedem Commit prüfen (`git status`), dass keine solche Datei dabei ist.
 
@@ -257,13 +257,89 @@ Jeder Eintrag: Anzeichen, Ursache, Prüfung, Lösung. Die Befehle laufen auf dem
   cd ~/Tobi_box && git pull && sudo deploy/pi/install.sh
   ```
   Das Skript baut einen neuen Stand unter `/opt/tobibox/releases/<Name>/`, legt `/opt/tobibox/current` darauf um und startet den Dienst neu. Der bisherige Stand bleibt als Rückfall liegen. Dafür braucht es Netz. Siehe [pi-installation.md](pi-installation.md), Abschnitt „Aktualisieren“.
-  Update per Knopf und Rückfall von Hand folgt nach U4.
+  Das ist der Weg für Systemänderungen (neue `SYSTEM_REV`) und für eine Box, die noch nicht umgestellt ist. Den normalen Stand holt der Knopf in HA, siehe Abschnitt 7. Zurück auf den vorigen Stand von Hand: Abschnitt 7.5.
 
 ---
 
-## 7. Update mit Signatur
+## 7. Update per Knopf und Rückfall von Hand
 
-Kommt mit AP 3.8, noch nicht gebaut.
+Der Knopf bringt einen freigegebenen Stand auf eine Box, ohne SSH. Geht etwas schief, kehrt die Box von selbst auf den vorigen Stand zurück, auch ohne Netz. Grundlage: [../designs/box-update.md](../designs/box-update.md) (Rev. 3, angenommen 10.12.) und die bestandene Abnahme an Box 2 ([../egm/update/abnahme_u4.md](../egm/update/abnahme_u4.md), 12.12.).
+
+### 7.1 Für Eltern: was man tun und lassen soll
+
+- Der Knopf steht in HA unter **Technik › Boxen › (Box wählen)**, in der Karte „Aktualisierung“. Dort steht auch „Version 0.3.0 (Commit)“ und „Verfügbar: 0.3.0“.
+- Drück ihn, wenn die Box am Lader hängt, im Heim-WLAN ist und gerade nichts spielt. Danach brauchst du nichts mehr zu tun. Während der Prüfung (etwa 1 bis 2 Minuten) ist die Box still. **Leg in dieser Zeit keinen Tobie auf.**
+- Ein Update ist nie nötig, damit die Box spielt. Es gibt nur neue Funktionen oder Korrekturen.
+- Den Knopf drückt, wer HA verwaltet. Die Boxen aktualisieren sich nie von selbst.
+
+### 7.2 Bedingungen: wann der Knopf geht
+
+Der Knopf ist **ausgeblendet**, wenn er nichts auslösen kann: Es läuft schon ein Update (`Wird geladen …`, `Wird geprüft …`, `Wird zurückgesetzt …`), die Box hat schon die neueste Version, oder die angebotene Version hat auf dieser Box schon einmal nicht geklappt (sie wird erst wieder angeboten, wenn es eine höhere gibt). Der erklärende Text bleibt stehen. **Grau** ist er, wenn die Box gerade nicht erreichbar ist oder HA nicht weiß, ob es eine neue Version gibt (GitHub nicht erreicht; HA fragt nach ein paar Minuten noch einmal).
+
+Auch mit sichtbarem Knopf lehnt die Box ab, wenn eine Bedingung fehlt. HA zeigt dann den Grund in einer Meldung:
+
+| Bedingung | Text in HA |
+|---|---|
+| Box im Heim-WLAN (nicht im Hotspot) | „Die Box ist nicht im Heimnetz.“ |
+| am Lader | „Die Box hängt nicht am Lader.“ |
+| nichts spielt | „Es läuft gerade ein Hörspiel.“ |
+| kein Sync | „Es läuft gerade ein Sync.“ |
+| kein anderes Update | „Es läuft schon ein Update.“ |
+| Uhr sicher (siehe 5.5) | `zeit_unsicher` |
+| genug Platz auf der Box | „Zu wenig Platz.“ |
+| Version höher als die laufende | „Diese Version ist nicht neuer als die laufende.“ |
+| Version nicht schon einmal fehlgeschlagen | „Diese Version ist schon einmal fehlgeschlagen.“ |
+| gleiche `SYSTEM_REV` | „Dieser Stand braucht einmal Handarbeit am Pi.“ |
+
+Bei einer Absage wird nichts umgelegt und nichts gelöscht. Eine Absage sperrt die Version nicht. Die Box nimmt außerdem nur Befehle an, die nicht älter als 300 Sekunden sind.
+
+### 7.3 Was man sieht und wie lange es dauert
+
+Die Karte zeigt der Reihe nach:
+
+1. „Das Update wurde an die Box geschickt. Den Fortschritt siehst du hier.“
+2. **„Wird geladen … (die Box spielt weiter)“.** Die Box holt den neuen Stand neben den alten. Sie spielt dabei weiter, nur ein neuer Sync startet nicht. Das ist der längste Teil.
+3. **„Wird geprüft …“.** Die Box wechselt auf den neuen Stand, startet neu und prüft sich. Sie spielt dabei nicht (etwa 1 bis 2 Minuten). Beim Neustart kann sie ihre Ansage „bereit“ sprechen.
+4. **„Aktualisiert auf 0.x.y“.** Fertig. Das Ergebnis bleibt sichtbar, bis das nächste Update läuft.
+
+Gemessen an Box 2 (12.12., echtes Netz): Knopf bis „Aktualisiert“ rund **2 Minuten**; davon Klon 10 s, Bau der Python-Umgebung und der Töne rund 45 s, Prüfung und Nachprüfung zusammen rund 1 bis 1,5 Minuten. Ein Stand ist 32 MB groß, die Spitze beim Bau etwa 73 MB. Die Box hält höchstens zwei Stände vor (den laufenden und den vorigen). Hängt ein Schritt, greift der Wächter spätestens nach 9 Minuten (Laden) bzw. 6 Minuten ab dem Umlegen (Prüfung) ein. Während `laeuft` und `testing` schaltet die Box nicht wegen Leerlauf ab. Akku-Tiefstand und langer Druck auf den Hauptknopf schalten sie trotzdem ab; danach räumt der Wächter beim nächsten Start auf.
+
+### 7.4 Wenn etwas schiefgeht
+
+- **Vor dem Umlegen** (kein Netz zu GitHub oder PyPI, zu wenig Platz, Marke fehlt oder zeigt auf einen anderen Commit, Bau fehlgeschlagen, Box zwischendurch neu gestartet): HA zeigt **„Update nicht möglich: <Grund>“**. Der alte Stand lief die ganze Zeit; der halbe Ordner wird gelöscht. Dieselbe Version darf wieder versucht werden.
+- **Nach dem Umlegen** (der neue Stand startet nicht, die Prüfung fällt durch, er läuft nach der Prüfung nicht weiter): Die Box legt den Verweis `current` selbst auf den vorigen Stand zurück. Das braucht **kein Netz** und kein `pip`. HA zeigt **„Zurück auf <Version>: <Grund>“**. Nach einem Rückfall ist diese Version **gesperrt**: HA bietet sie nicht mehr an, bis eine höhere da ist. Die Zeit bis zum Rückfall: bei einem Importfehler nach etwa 15 Sekunden, bei einer durchgefallenen Prüfung nach der Prüf-Frist (bis 6 Minuten).
+- **Spielt die Box danach?** Der Rückfall startet den Dienst auf dem alten Stand. Ein aufliegender Tobie bleibt still („nach Neustart pausiert“); abheben und wieder auflegen (5.11).
+- Zustandsdateien in `/var/lib/tobibox` und `tobibox.toml` werden nie zurückgespielt. Der alte Stand liest, was der neue geschrieben hat (Regel „rückwärts lesbar für einen Stand“).
+- Das Protokoll des Updates: `journalctl -u tobiboxd -u tobibox-update -u tobibox-update-waechter -o short-precise` und `cat /var/lib/tobibox-update/protokoll` (am Pi, lesbar für alle).
+- **Marken** `box-v*` setzt die Projektleitung, sobald die Box-Testreihe grün ist. Bestehende Marken werden nie verschoben. Ein Fehler in einer Marke bekommt eine neue Nummer.
+- **Systemänderungen** (Einheiten, sudoers, Werkzeuge unter `/opt/tobibox/bin/`, Pakete, `tobibox.toml`) bringt der Knopf nie. Dafür gibt es die Absage „Dieser Stand braucht einmal Handarbeit am Pi.“ und den vollen `install.sh` (Abschnitt 6).
+
+### 7.5 Rückfall von Hand (für den Betreiber, per SSH am Pi)
+
+Nur nötig, wenn der Stand, der läuft, schlecht ist, obwohl die Prüfung bestanden hat (der Knopf bietet kein Zurückstufen an, Entscheidung 3 im Design), oder wenn der automatische Rückfall nicht greift. Das Design beschreibt den Ablauf des automatischen Rückfalls: Dienst stoppen, `current` auf den vorigen Stand legen, `reset-failed`, Dienst starten. Von Hand geht es genauso.
+
+1. **Lage prüfen.** Nichts anfassen, solange ein Update läuft:
+   ```
+   date +%T; cat /var/lib/tobibox-update/update.json; echo; readlink /opt/tobibox/current; ls /opt/tobibox/releases; tobibox status
+   ```
+   `zustand` muss `ok` oder `failed` sein. Steht dort `laeuft`, `testing` oder `zurueck`, wartet man: Der Wächter schließt das von selbst ab (spätestens nach 9 bzw. 6 Minuten). Das Feld `vorher` nennt den Stand, auf den es zurückgeht. Prüfe, dass der Ordner unter `releases/` noch da ist und eine Datei `VERSION` hat, aber keine Datei `UNFERTIG`.
+2. **Dienst stoppen:** `sudo systemctl stop tobiboxd`
+3. **Verweis zurücklegen,** atomar, wie im Design (5.3, Schritt 5: `ln -s` und `mv -T`). `<Name>` ist der Ordnername des vorigen Standes aus Schritt 1:
+   ```
+   sudo ln -s releases/<Name> /opt/tobibox/current.neu && sudo mv -T /opt/tobibox/current.neu /opt/tobibox/current
+   ```
+   Der Verweis ist relativ (`releases/<Name>`), nicht der volle Pfad.
+4. **Dienst starten:**
+   ```
+   sudo systemctl reset-failed tobiboxd; sudo systemctl start tobiboxd
+   ```
+5. **Prüfen:** `readlink /opt/tobibox/current`, `tobibox status` (nennt Version und Commit), `systemctl is-active tobiboxd`. In HA erscheint die Version aus dem Status der Box.
+
+**Offen, das Design legt es nicht fest** (Hinweis statt Befehl):
+- Was nach einem Rückfall von Hand in `/var/lib/tobibox-update/update.json` stehen soll. Die Datei gehört root und wird vom Wächter streng gelesen; **nicht von Hand ändern**. Das Design nennt dafür keinen Handgriff.
+- Ob HA die zurückgelegte Version danach wieder anbietet. HA sperrt nur Versionen nach einem **automatischen** Rückfall. **Den Knopf danach nicht drücken**, bis die Ursache geklärt und eine höhere Marke da ist; sonst baut die Box die schlechte Version womöglich wieder.
+- Das nächste Update räumt in `releases/` alles weg außer `current` und dem Stand, den `update.json` als `vorher` nennt (Befund U4-B7 in der Abnahme: nach einer Absage kann `vorher` leer sein, dann ist der vorige Stand weg). Wer von Hand zurückgeht, sollte vorher prüfen, dass der gewünschte Stand überhaupt noch liegt (Schritt 1).
+- Springt die Box gar nicht mehr an (Karte, Dateisystem): das Design beschreibt dafür nichts; Weg über Abschnitt 2 (neu aufsetzen).
 
 ---
 
@@ -271,7 +347,7 @@ Kommt mit AP 3.8, noch nicht gebaut.
 
 Ändert eine Version das Format einer Datei (`schema_version`), gilt diese Reihenfolge:
 
-1. Zuerst **alle Boxen** aktualisieren (`git pull`, `install.sh`). Danach jede Box mit `tobibox status` prüfen.
+1. Zuerst **alle Boxen** aktualisieren (Knopf, Abschnitt 7; bei Systemänderungen `git pull` und `install.sh`, Abschnitt 6). Danach jede Box mit `tobibox status` prüfen.
 2. Danach **HA** einspielen (Abschnitt 3). HA verteilt dann die neue Version über die Konfiguration.
 
 Der Grund: Eine Box liest eine ältere Version und migriert sie. Eine neuere Version, die sie nicht kennt, liest sie nicht (`schema_zu_neu`). Siehe [../data-model.md](../data-model.md), Abschnitt 1.5.
