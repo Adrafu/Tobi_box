@@ -542,3 +542,5 @@ date +%T; ssh box2 'sudo systemctl stop abnahme-ram abnahme-netz abnahme-netz-si
 ## Abschluss 12.12.
 
 Aufräumen 1 bis 3 erledigt (10:14, Drop-in weg, `TOBIBOX_REPO_URL` nicht mehr gesetzt, Testrepo gelöscht, WLAN-Profile beide `autoconnect` yes, keine Abnahme-Zeitgeber). **Offen aus Aufräumen 4:** Box 2 läuft auf der Testversion 0.2.11 (Commit 0bb91d1 wie `box-v0.2.1`); eine echte Marke kommt erst ab 0.2.12 oder 0.3.0 per Knopf auf Box 2. Weg: nächste echte Marke `box-v0.3.0`.
+
+**Erledigt 10:23:** Marke `box-v0.3.0` (0acef48, Box-Code wie 0.2.1) per Knopf aus GitHub auf Box 2: Bau 48 s, `ok`, `vorher` 0.2.11, Drop-in weg. Box 2 läuft wieder auf einer echten Marke.
