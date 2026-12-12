@@ -191,6 +191,8 @@ Lösung: zwei USB-A-Platinen, nur GND, D+ und D− verbinden, **VUSB offen lasse
 
 ### Reichelt.at
 
+Die Tabelle gilt für **Variante A**. Variante B ohne den UM120.
+
 | Posten | € (mit MwSt.) |
 |---|---|
 | 3 × AQY212EH | 6,06 |
@@ -248,6 +250,11 @@ Mit UT658DUAL (Berrybase) statt UM120 kostet Variante A etwa 188 € plus Berryb
 - **DigiKey:** Ob Zoll und Einfuhr im angezeigten Preis schon enthalten sind (Versand aus den USA) und ob Privatleute
   ohne Weiteres bestellen können, ist nicht geprüft. Im Warenkorb darf nichts als „Marketplace“ stehen (eigener
   Versand). Beim COM-15208 ist offen, ob der gelesene Preis netto ist (hier als netto gerechnet).
+- **PPK2:** ob die App den Mittelwert über 1 h bildet (M3), steht nicht auf den gelesenen Nordic-Seiten.
+- **SparkFun COM-15208:** Eingang 3–16 V und „3,3 V per Schalter“ nur aus einer Zusammenfassung der Herstellerseite;
+  DigiKey nennt beides nicht. Ob Stiftleisten dabei sind, ist offen.
+- **USB-A-Platinen:** Herausgeführt sind GND, D+, D−, VUSB. Das Rastermaß der Pins steht nicht auf den Seiten;
+  für M7 notfalls Drähte direkt anlöten.
 - **UM120:** Mac-Tauglichkeit der Software offen.
 - **Amazon:** Preise, Verkäufer, Versand und technische Angaben nur aus Suchtreffern; die Seiten selbst nicht gelesen.
 - **AQY212EH:** LED- und Sperrstrom nicht am Datenblatt selbst geprüft. M1 zeigt es.
