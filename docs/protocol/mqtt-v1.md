@@ -1,6 +1,7 @@
 # MQTT-Schnittstelle Box ↔ Home Assistant, Version 1 (`mqtt-v1`)
 
-*   **Status:** Vertrag Stufe 0, Entwurf zur Prüfung durch einen Goldfisch
+*   **Status:** Vertrag, Stufe 0 freigegeben (spätestens 06.11.; Beleg: `docs/protocol/review-stufe0.md` und `docs/plan/stueckliste-und-psp.md`, Eintrag 3.9), seither fortgeschrieben (siehe die Änderungen unten)
+*   **Änderung 12.12.:** veraltete Stellen bereinigt (B-087, Freigabe Tobias), keine inhaltliche Änderung
 *   **Grundlage:** `docs/designs/box-software.md` (Baustein 4 „MQTT-Schnittstelle
     Box ↔ HA“, CUJ 7a, 7b, 12, „Revisionsregel“, „Lernmodus“)
 *   **Gilt für:** Modul `ha` des Box-Dienstes und `mqtt.py` der

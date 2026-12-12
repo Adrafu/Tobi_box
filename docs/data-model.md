@@ -1,6 +1,7 @@
 # Datenmodell und Dateien (`data-model`), Version 1
 
-*   **Status:** Vertrag Stufe 0, Entwurf zur Prüfung durch einen Goldfisch
+*   **Status:** Vertrag, Stufe 0 freigegeben (spätestens 06.11.; Beleg: `docs/protocol/review-stufe0.md` und `docs/plan/stueckliste-und-psp.md`, Eintrag 3.9), seither fortgeschrieben (siehe die Änderungen unten)
+*   **Änderung 12.12.:** veraltete Stellen bereinigt (B-087, Freigabe Tobias), keine inhaltliche Änderung
 *   **Grundlage:** `docs/designs/box-software.md` („Datenmodell und Dateien“,
     „Update“, „Fehlersuche“, Baustein 4 „Speicher und Medien“)
 *   **Gilt für:** Box-Dienst (`store`, `library`, `outbox`, `update`, `eventlog`,

@@ -1,6 +1,7 @@
 # Protokoll Leser ↔ Box-Dienst, Version 1 (`reader-v1`)
 
-*   **Status:** Vertrag Stufe 0, Entwurf zur Prüfung durch einen Goldfisch
+*   **Status:** Vertrag, Stufe 0 freigegeben (spätestens 06.11.; Beleg: `docs/protocol/review-stufe0.md` und `docs/plan/stueckliste-und-psp.md`, Eintrag 3.9), seither fortgeschrieben (siehe die Änderungen unten)
+*   **Änderung 12.12.:** veraltete Stellen bereinigt (B-087, Freigabe Tobias), keine inhaltliche Änderung (Abschnitt „Version“: altes Update-Paket als veraltet gekennzeichnet)
 *   **Grundlage:** `docs/designs/box-software.md` (Baustein 1, Baustein 2,
     Zeitbudget, Kern-Zustände „Wiedergabe-Sitzung“)
 *   **Gegenstück:** `docs/protocol/reader-v1-examples.txt` (Testgrundlage für
@@ -630,10 +631,12 @@ Meldung der Figur) die Wiedergabe nicht unterbricht.
     Pflichtfeld.
 *   Der Box-Dienst unterstützt eine Liste von Hauptversionen (derzeit `{1}`). Ein
     `HELLO` mit anderem `proto` ist unverträglich (Abschnitt 12, Schritt 3).
-*   Das Update-Paket (`manifest.json`, Feld `protokoll_version`) nennt die
-    Hauptversion, die der Dienst erwartet, und `firmware_min` die kleinste
-    Firmware-Version (`fw`, Vergleich als Zahlentripel). Eine Firmware unter
-    `firmware_min` besteht den Selbsttest nicht.
+*   **Veraltet (12.12.):** Das frühere Update-Paket (`manifest.json`, Feld
+    `protokoll_version`) nannte die Hauptversion, die der Dienst erwartet, und
+    `firmware_min` die kleinste Firmware-Version (`fw`, Vergleich als Zahlentripel);
+    eine Firmware unter `firmware_min` bestand den Selbsttest nicht. Das Paket gibt
+    es nicht mehr: Das Box-Update läuft über Git-Marken `box-v*` (`docs/designs/box-update.md`,
+    Rev. 3), ohne `manifest.json`.
 *   Eine Änderung dieses Vertrags geht an die Projektleitung; die
     Beispieldatei wird im selben Schritt angepasst.
 
