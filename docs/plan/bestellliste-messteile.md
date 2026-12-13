@@ -2,7 +2,7 @@
 
 Stand 12.12.2026. Grundlage: `docs/betrieb/messungen/` (M0 bis M9), `docs/egm/ein-aus/design_draft.md` 5 und 10.3,
 `docs/egm/hardware-pruefung/review.md`. Karten: B-024, B-026, B-032. Lieferung nach Österreich.
-**Nichts ist bestellt und nichts liegt in einem Warenkorb.** Bestellen macht Tobias.
+**Nichts ist bestellt.** Bestellen macht Tobias. Stand der Warenkörbe (13.12.), siehe „Warenkörbe 13.12.“ unten.
 
 ## Kurz
 
@@ -262,7 +262,7 @@ und dazu die 3,3-V-Quelle aus Pad 2 (M2, M3, M7). Die Zeilen mit Nummern und Lin
 
 | Lieferant | Posten | € (mit MwSt.) |
 |---|---|---|
-| Reichelt | 3 × AQY212EH, 2 × DEBO USB-A M, 2 × DEBO USB-A F, 1 × Stiftleiste | 12,26 |
+| Reichelt | 3 × AQY212EH, 1 × Stiftleiste (USB-Boards entfallen, siehe unten) | 6,81 |
 | Reichelt | Widerstände, Kondensatoren, 2 × PFRA 050 | 5,33 |
 | Reichelt | 3 × RE 910 (Adapter für den TPS22918) | 6,81 |
 | Reichelt | 2 × Elko RAD FC 1.000/16 | 1,58 |
@@ -271,9 +271,21 @@ und dazu die 3,3-V-Quelle aus Pad 2 (M2, M3, M7). Die Zeilen mit Nummern und Lin
 | DigiKey | 3 × DRV5032FCLPG, 2 × DRV5032FBLPG (TO-92, kein Adapter) | 2,93 |
 | DigiKey | 1 × SparkFun COM-15208 (Regler) | 15,86 |
 | DigiKey | Versand | 25,00 |
-| | **Summe** (Reichelt 32,93, DigiKey 49,44) | **82,37** |
+| | **Summe** (Reichelt 27,48, DigiKey 49,44) | **76,92** |
 
 Kommen Chips und Regler erst später zusammen mit dem PPK2, ist der DigiKey-Versand frei.
+
+**Warenkörbe 13.12.** (mit Tobias im Browser gefüllt, nicht bestellt):
+- **DigiKey** (Tobias' Chrome): 3 × SN74AHCT157N, 3 × TPS22918DBVR (Cut Tape), 3 × DRV5032FCLPG, 2 × DRV5032FBLPG,
+  1 × SparkFun 15208. 20,37 € ohne MwSt., Versand 25 €. Alles sofort lieferbar. DigiKey zeigt im Warenkorb Preise
+  ohne MwSt.
+- **Reichelt** (eingebauter Browser): alle Kleinteile wie oben, 12,59 € plus 6,95 € Versand.
+  - **RE 910** ist erst ab 16.12. bestellbar (kein Warenkorb-Knopf). Ersatz gibt es weder bei Reichelt noch bei
+    DigiKey (Adafruit 1230 dort erst 2027).
+  - **DEBO USB-A M** ist ausverkauft. **M7 läuft deshalb mit einem aufgeschnittenen USB-Kabel** (Tobias 13.12.):
+    rote Ader (5 V) getrennt und isoliert, grüne Ader (D+) aufgetrennt für das Multimeter, weiß (D−) und schwarz
+    (Masse) durch. Die Boards DEBO USB-A M und F entfallen. Der PortaPow-Blocker reicht nicht, weil an D+ kein
+    Messpunkt ist.
 
 **Lieferzeit:** Reichelt 2–3 Werktage, der RE 910 erst ab 16.12. DigiKey: laut Lieferseite kommen die meisten Pakete
 nach Österreich innerhalb von 48 Stunden an; die Zollabfertigung kann das verlängern.
