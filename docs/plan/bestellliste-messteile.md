@@ -6,15 +6,15 @@ Stand 12.12.2026. Grundlage: `docs/betrieb/messungen/` (M0 bis M9), `docs/egm/ei
 
 ## Kurz
 
-**Gewählt: Variante C, nur Kleinteile (Tobias 12.12.).** PPK2 und USB-Tester sind aufgeschoben. Variante A und B
-bleiben als Reserve stehen.
+**Gewählt: Variante C2, Originalchips und Regler (Tobias 13.12.).** PPK2 und USB-Tester sind aufgeschoben (12.12.).
+Variante A, B und C bleiben als Reserve stehen.
 
 | Variante | Bestellungen | ca. € | Unterschied |
 |---|---|---|---|
 | B (Reserve) | Reichelt, DigiKey, Amazon | 250 | USB-Tester FNB58 zeichnet ohne PC auf, Regler läuft bis 1,8 V herunter, M7 Enumeration ohne Löten |
 | A (Reserve) | Reichelt, DigiKey | 235 | eine Bestellung weniger, Tester UM120 (Aufzeichnung am Mac nicht belegt) |
-| **C (gewählt)** | nur Reichelt | 44 | nur Kleinteile mit Ersatz für drei Chips; ohne PPK2, USB-Tester und fertigen Regler |
-| C2 (noch nicht entschieden) | Reichelt, DigiKey | 82 | wie C, aber die Originalchips statt Ersatz und mit 3,3-V-Regler |
+| C (Reserve) | nur Reichelt | 44 | nur Kleinteile mit Ersatz für drei Chips; ohne PPK2, USB-Tester und fertigen Regler |
+| **C2 (gewählt)** | Reichelt, DigiKey | 82 | wie C, aber die Originalchips statt Ersatz und mit 3,3-V-Regler |
 
 - Für A bis C braucht es TME und AliExpress nicht, Berrybase nur beim billigsten USB-Tester (Teil 7). Bei C2 lohnt
   ein Blick zu TME.
@@ -253,7 +253,7 @@ kann man die neuen weglassen.
 | Versand | 6,95 |
 | **Summe** | **43,99** |
 
-## Variante C2: Originalchips und Regler (noch nicht entschieden)
+## Variante C2: Originalchips und Regler (gewählt, Tobias 13.12.)
 
 M6 und M8 Teil 2 sollen die Teile aus dem Entwurf prüfen. Mit den Ersatzteilen aus C (TLE4913, MOSFET, 74AHCT125)
 ist das Ergebnis nicht übertragbar. C2 kauft deshalb die Originalchips, ohne die Ersatzteile und ohne den Inverter,
@@ -340,7 +340,7 @@ Die Tabelle gilt für **Variante A**. Variante B ohne den UM120.
 
 ### Gesamt
 
-| Lieferant | Variante A (Reserve) | Variante B (Reserve) | Variante C (gewählt) | Variante C2 (offen) |
+| Lieferant | Variante A (Reserve) | Variante B (Reserve) | Variante C (Reserve) | Variante C2 (gewählt) |
 |---|---|---|---|---|
 | Reichelt | 92 | 31 (ohne UM120) | 44 | 33 |
 | DigiKey | 143 | 127 (ohne COM-15208) | – | 49 (mit Versand) |

@@ -11,7 +11,7 @@ kanban-plugin: basic
 
 ## Tobias: bestellen
 
-- [ ] **B-243** Kleinteile für M1, M6, M7, M8 Teil 2 bestellen, Variante C (ohne PPK2, ohne USB-Tester; Tobias 12.12.) #bestellung · S · `bestellliste-messteile.md`
+- [ ] **B-243** Teile für M1, M2, M3, M6, M7, M8 Teil 2 bestellen, Variante C2: Reichelt (Kleinteile, etwa 33 €) und DigiKey AT (DRV5032, 74AHCT157, TPS22918, Regler COM-15208, etwa 49 €); vorher bei TME nach den Chips schauen, Versand dort billiger (ohne PPK2, ohne USB-Tester; Tobias 13.12.) #bestellung · S · `bestellliste-messteile.md`
 - [ ] **B-021** LED-Ringe: 2 von 3 fehlen noch (Mouser, Nachlieferung abwarten oder nachfragen); einer reicht für Box 1 #bestellung · S · `bestellliste-charge1.md`
 - [ ] **B-022** Charge 2: PCM5102A-DAC für den Kopfhörer (zeitweise nicht lieferbar) #bestellung · S · `bestellliste-charge1.md` „Bewusst noch nicht“
 - [ ] **B-023** Charge 2: Klinkenbuchse 3,5 mm mit getrennten Schaltkontakten plus Widerstände (Teiler, SD_MODE) #bestellung · S · `hardware-pruefung/resolve.md` HW9
