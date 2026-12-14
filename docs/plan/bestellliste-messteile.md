@@ -2,7 +2,7 @@
 
 Stand 12.12.2026. Grundlage: `docs/betrieb/messungen/` (M0 bis M9), `docs/egm/ein-aus/design_draft.md` 5 und 10.3,
 `docs/egm/hardware-pruefung/review.md`. Karten: B-024, B-026, B-032. Lieferung nach Österreich.
-**Nichts ist bestellt.** Bestellen macht Tobias. Stand der Warenkörbe (13.12.), siehe „Warenkörbe 13.12.“ unten.
+**Nichts ist bestellt.** Bestellen macht Tobias. Stand der Warenkörbe (13. und 14.12.), siehe „Warenkörbe 13.12.“ und „Mouser-Warenkorb 14.12.“ unten.
 
 ## Kurz
 
@@ -286,6 +286,13 @@ Kommen Chips und Regler erst später zusammen mit dem PPK2, ist der DigiKey-Vers
     rote Ader (5 V) getrennt und isoliert, grüne Ader (D+) aufgetrennt für das Multimeter, weiß (D−) und schwarz
     (Masse) durch. Die Boards DEBO USB-A M und F entfallen. Der PortaPow-Blocker reicht nicht, weil an D+ kein
     Messpunkt ist.
+
+**Mouser-Warenkorb 14.12.** (Tobias' Chrome, gleiche Teile wie DigiKey, nicht bestellt): 3 × 595-SN74AHCT157N,
+3 × 595-TPS22918DBVR (Cut-Tape), 3 × 595-DRV5032FCLPG, 2 × 595-DRV5032FBLPG, 1 × 474-COM-15208. Ware 19,42 €
+(ohne MwSt.), alles „Versand sofort“. Versand: billigste Art mit Verzollung durch Mouser (DDP) ist FedEx Express
+für 25 €; die übrigen Arten kosten 40 € oder laufen als Unfrei-Versand auf Kosten des Empfängers. Eine Option für 8 € gab es nicht.
+Versandfrei erst ab 75 €. Mouser antwortet nur in Tobias' Chrome, nicht der automatischen Abfrage.
+Auch geprüft (14.12.): Conrad hat nur den SN74HCT157N, sonst keines der Teile; Semaf (Wien) keines.
 
 **Lieferzeit:** Reichelt 2–3 Werktage, der RE 910 erst ab 16.12. DigiKey: laut Lieferseite kommen die meisten Pakete
 nach Österreich innerhalb von 48 Stunden an; die Zollabfertigung kann das verlängern.
