@@ -13,6 +13,18 @@ Grundlage: `design_draft.md` Rev. 0, Abschnitt 9.2. Tobias hat am 14.12. alle Vo
 | E6 | TVS und 10 kΩ am Ladeeingang (K9) | **Auf der Buchsen-Platine**; unbestückte Plätze auf der Träger-Platine als Rückfall. |
 | E7 | Sicherung am Pad oder auf der Platine | Kein Vorschlag in Rev. 0; bleibt offen bis zum CAD (Kabellänge zu Pad 2, B-113). |
 
+## Entscheidungen zu Rev. 1 (14.12.)
+
+Tobias hat alle Vorschläge zu Abschnitt 9.2 von Rev. 1 angenommen („Ja, alle so“).
+
+| # | Frage | Entscheidung |
+|---|---|---|
+| E8 | Modul und Flash | **ESP32-S3-WROOM-1-N8** (LCSC C2913198), 8 MB Flash, kein PSRAM. |
+| E9 | USB-C-Buchse mit offenem VBUS-Pin | **Ja.** Programmier- und Pi-Verbindung über ein normales Kabel; die Wächter-Schiene kommt immer vom Akku. |
+| E10 | Boot und Reset | **SMD-Taster auf der Platine**, dazu Notweg-Pads UART0 (DNP). |
+| E11 | Pi hält GPIO 0 (Download-Modus) | **Nur unbestückter Platz** (Transistor und Pi-Leitung DNP). Nützlich für ein späteres Leser-Update ohne Öffnen; heute nicht Teil des Box-Updates. |
+| E12 | Regler U3: 0,5 A oder Bedarf | **Nach M2/M3 entscheiden.** Bis dahin Footprint für die größere Bauform vorsehen. |
+
 Folgen: Rev. 1 des Entwurfs (Pinplan neu mit dem Modul, Block ESP32 mit Programmierweg und Boot, Notplan R entfällt).
 Die Dokumente mit dem alten Stand (Ein/Aus 5.5/5.6, `m8.md`, Stückliste GPIO 7/8/9, Beispielkonfiguration `pin_haupt`,
 `probe_pins.h`) werden im Resolve nach dem Goldfisch-Review nachgezogen.

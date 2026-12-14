@@ -518,14 +518,8 @@ Erledigt durch E1 bis E7 (14.12.): SuperMini-Sitz, EN erreichbar, Steckplatz, No
 
 ### 9.2 Entscheidungen für Tobias (Stand Rev. 1)
 
-Erledigt: E1 bis E7 (siehe `entscheidungen_rev0.md`; E7 bleibt offen bis CAD). Neu aus der Recherche:
-
-1.  **Modul:** WROOM-1-N8 (C2913198, Vorschlag), WROOM-1-N4 (C2913197, billiger) oder MINI-1-N8 (C2913206, kleiner, Pads nur unten)?
-2.  **Flash 4 MB oder 8 MB:** hängt an der Größe des Firmware-Images mit zweitem Slot (Firmware prüfen). Vorschlag: 8 MB.
-3.  **USB-C-Buchse mit offenem VBUS-Pin** als Programmier- und Pi-Verbindung (statt Spezialkabel ohne VBUS-Ader): einverstanden? Beim Flashen am Mac muss dann `V33W` anderweitig gespeist werden (PiSugar oder Labornetzteil).
-4.  **Boot- und Reset-Taster auf der Platine** (kleine SMD-Taster, nach dem Einbau erreichbar) oder nur Pads (J_PROG)? Vorschlag: Taster plus Notweg-Pads (DNP).
-5.  **Download-Modus durch den Pi:** Soll der Pi GPIO 0 zusätzlich halten können (eine weitere Pi-Leitung), falls der Auto-Reset über USB nicht klappt? Vorschlag: erst am Muster messen.
-6.  **Versorgung:** Soll U3 auf 0,5 A ausgelegt werden (Datenblattwert) oder auf den gemessenen Bedarf (M2/M3, Review H17: 150 mA Spitze)? Vorschlag: messen, dann entscheiden.
+Erledigt: E1 bis E7 und E8 bis E12 (`entscheidungen_rev0.md`, Tobias 14.12.). E7 bleibt offen bis CAD, E12 bis M2/M3.
+Keine offene Frage an Tobias in Rev. 1.
 
 ### 9.3 Was jede Messung am Plan ändert
 
