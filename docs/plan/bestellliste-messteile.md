@@ -331,6 +331,8 @@ nicht lagernd), 2K-Epoxid (keines gefunden), Neodym-Magnete (keine). Diese drei 
 Das TI-Testboard 595-TPS63802EVM (62,22 €) lag kurz im Korb und ist wieder heraus (Tobias 14.12.: zu teuer). M2 fragt nach
 Pad 2, nicht nach dem Regler; dafür reicht der COM-15208. Den TPS63802 prüfen wir an der ersten Platine.
 Korb jetzt 25 Zeilen, Ware 109,44 € (vermutlich ohne MwSt.), Versand 0 €.
+Netzteile: im Korb nur **2 × 358-SC0754**; ein drittes als Reserve ist unnötig (Tobias 14.12.). Der Korb bleibt sonst
+so (Tobias 14.12.: keine weiteren Einsparungen, Reserven bleiben).
 
 Amazon (14.12., Tobias' Bildschirmfotos): TPS63020-Modul B0GY453813 „Derzeit nicht verfügbar“; das andere Angebot „2 Stück
 TPS63020, 3,3 V“ liefert nicht nach Österreich; die übrigen Treffer sind Nachbauten (XL63020), nur 5 V, nur Boost

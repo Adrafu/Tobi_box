@@ -21,7 +21,7 @@ kanban-plugin: basic
 - [ ] **B-027** Charge 2: Federwaage (Abzugskraft, Kipptest am Sockel) #bestellung · S · `ladestation/resolve.md` H1
 - [ ] **B-028** USB-C-Buchse für den Boxboden: Kandidaten kaufen (Electrokit 41036209, SCCC 6-Pin SMD + 5,1 kΩ 0805) #bestellung · S · `docs/egm/ladestation/einkaufsliste_buchse.md`
 - [ ] **B-029** Gewinkeltes USB-C-Kabel/Stecker für den Sockel #bestellung · S · `ladestation/resolve.md` R10
-- [ ] **B-030** Netzteile für die Sockel: Raspberry Pi 15 W USB-C (2, +1 Reserve) **Im Mouser-Korb 14.12.** (3 × SC0754). #bestellung · S · `ladestation/einkaufsliste_muster.md`
+- [ ] **B-030** Netzteile für die Sockel: Raspberry Pi 15 W USB-C (2, ohne Reserve, Tobias 14.12.) **Im Mouser-Korb 14.12.** (2 × SC0754). #bestellung · S · `ladestation/einkaufsliste_muster.md`
 - [ ] **B-031** Später nach Schaltplan: Träger-Platine und Buchsen-Platine beim Hersteller fertigen lassen (siehe B-104) #bestellung · M · `hardware-pruefung/resolve.md` HW2
 - [ ] **B-032** Später nach Messungen: Einzelteile der Wächter-Elektronik (Regler, Puffer, Weiche, Teiler, ggf. USB-Schalter, USB-Kabel ohne VBUS) – nur falls nicht über die Platine #bestellung · M · `hardware-pruefung/review.md` 300–313 · `bestellliste-messteile.md`
 - [ ] **B-033** Später nach CAD: Gehäusematerial (PETG, TPU, M2.5-Gewindeeinsätze, Torx-Schrauben) #bestellung · S · PSP 1.1
