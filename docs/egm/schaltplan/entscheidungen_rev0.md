@@ -28,3 +28,14 @@ Tobias hat alle Vorschläge zu Abschnitt 9.2 von Rev. 1 angenommen („Ja, alle 
 Folgen: Rev. 1 des Entwurfs (Pinplan neu mit dem Modul, Block ESP32 mit Programmierweg und Boot, Notplan R entfällt).
 Die Dokumente mit dem alten Stand (Ein/Aus 5.5/5.6, `m8.md`, Stückliste GPIO 7/8/9, Beispielkonfiguration `pin_haupt`,
 `probe_pins.h`) werden im Resolve nach dem Goldfisch-Review nachgezogen.
+
+## Entscheidungen zu Rev. 2 (14.12.)
+
+Tobias hat beide Vorschläge zu Abschnitt 9.2 von Rev. 2 angenommen („Ja, beide so“).
+
+| # | Frage | Entscheidung |
+|---|---|---|
+| E13 | Regler: Grenze 0,5 A auch für den TPS63900 (Datenblatt 0,4 A)? | **Regel bleibt: kein Regler unter 0,5 A.** Standard ist der **TPS63802** (Buck-Boost, 2 A), Alternative TLV757P (1 A). Der TPS63900 fällt weg; seine 16 µA Ersparnis sind klein gegen etwa 300 µA des PN5180 im LPCD. Die Wahl zwischen TPS63802 und TLV757P fällt weiter nach M2/M3 (E12). |
+| E14 | E7: Sicherung F1 auf der Platine oder am Pad? | **Auf der Platine** (SMD, bestückt). Die Litze von Pad 2 zur Platine ist **höchstens 5 cm** lang und zugentlastet. Wert 1,0 A (Variante B) oder 1,5 A (Variante A). E7 ist damit entschieden. |
+
+Folgen: Entwurf 9.2 ohne offene Frage. Das Tor L0 (Mechanik) muss die 5 cm von Pad 2 zur Platine einhalten.

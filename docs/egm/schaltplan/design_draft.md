@@ -42,7 +42,7 @@
 7.  **Kopfhörer (E3):** eigene kleine Platine, nicht auf der Träger-Platine (Abschnitt 8). Seine 3,3-V-Leitung vom Pi steht in Abschnitt 6.
 8.  **Modul (Recherche, Abschnitt 11):** ESP32-S3-WROOM-1-N8, LCSC C2913198. Programmieren über die native USB-Schnittstelle (GPIO 19/20) an einer 16-poligen USB-C-Buchse, Boot- und Reset-Taster auf der Platine.
 9.  **Ruhestrom Aus (3.14):** etwa 26 µA typ. und 38 µA max. ohne PN5180 (Variante TPS63802). Der PN5180 im Leerlauf-Betrieb (LPCD) dominiert danach.
-10. **Offen für Tobias:** Abschnitt 9.2.
+10. **Offen für Tobias:** nichts; E13 und E14 entschieden (9.2).
 
 ---
 
@@ -124,7 +124,7 @@ Es braucht eine eigene Prüfung am Datenblatt (besonders 3,3-V-Ansteuerung, Sper
     *   Variante A: dazu Boost: 0,25 A × 5 V / (3,0 × 0,85) = 0,49 A, plus Rest 0,18 A = **0,67 A**, Pulse höher `[Annahme]`.
     *   Haltestrom sinkt bei 60 °C im Gehäuse um 20 bis 30 % `[aus Kenntnis]`. Gewählter Haltestrom H ≥ I / 0,7: B: 0,43 / 0,7 = 0,61 A → **1,0 A**; A: 0,67 / 0,7 = 0,96 A → **1,5 A**. Ein PTC löst erst bei etwa dem Doppelten des Haltestroms aus (Sekunden). Der Einschaltstoß von 2 bis 3 A für 0,25 ms (3.2) löst ihn nicht aus `[aus Kenntnis, zu prüfen]`.
     *   Der Schutz der Litze zu Pad 2 gilt nur bei Sicherung am Abgriff (E7, Entscheidung vor Layout, Tor L0 in 9.3).
-*   **Begründung:** Sicherung am Pad 2, Leitung kurz und gesichert (Review H1, HW7). Läuft die Litze vom Pad zur Platine, ist dieses Stück ungeschützt. Zwei Wege: F1 auf der Platine mit Litze ≤ 5 cm (zugentlastet, Vorschlag) oder F1 als Teil direkt am Pad (dann Platzhalter-Brücke auf der Platine). **Entscheidung E7 vor Layout-Beginn** (S17, 9.2).
+*   **Begründung:** Sicherung am Pad 2, Leitung kurz und gesichert (Review H1, HW7). Läuft die Litze vom Pad zur Platine, ist dieses Stück ungeschützt. Zwei Wege: F1 auf der Platine mit Litze ≤ 5 cm (zugentlastet, Vorschlag) oder F1 als Teil direkt am Pad (dann Platzhalter-Brücke auf der Platine). **Entschieden mit E14 (14.12.): F1 auf der Platine, Litze ≤ 5 cm, zugentlastet** (S17, 9.2).
 *   **Spannungsabfall:** Q_RP (< 0,05 V) plus PTC (≈ 0,1 V bei 0,5 A) = etwa 0,15 V zwischen Pad und `BAT_F`. In M2 mitmessen `[zu prüfen]`.
 
 ### 3.2 Block B2: Spannungswächter und Regler 3,3 V (HW7, P10, H1, S2, S3, S7, S8)
@@ -733,7 +733,7 @@ Erledigt durch E1 bis E12 (14.12.): SuperMini-Sitz, EN erreichbar, Steckplatz, N
 
 1.  ~~Wie sitzt die SuperMini? EN erreichbar?~~ **Erledigt (E1):** Modul, alle Pins und EN frei.
 2.  **Hauptknopf:** BTN-Pad, Ruhepegel, Pull (B-096); Pi-GPIO nur mit eigenem FET (3.6), Entscheidung nach M12. (Weg B ist entschieden, E4; Pegelwandler Q3 ist gezeichnet.)
-3.  **Sicherung (E7):** auf der Platine oder am Pad; **vor Layout-Beginn zu entscheiden** (Tor L0, 9.3), nicht erst nach T1. Vorschlag in 9.2.
+3.  **Sicherung (E7):** entschieden mit E14 (14.12.): auf der Platine, Litze zu Pad 2 höchstens 5 cm.
 4.  ~~TVS und 10 kΩ~~ **Erledigt (E6):** Buchsen-Platine; DNP-Plätze auf der Träger-Platine bleiben (3.7).
 5.  **Platinengröße, Stecker, Lochbild, Lage der Antenne und der Taster:** CAD (B-113); Buchsen-Platine nach T0. Anforderungen in 3.13.
 6.  **Ring am Pi** ist SPI0; Ein/Aus-Text nachziehen (K1).
@@ -749,12 +749,12 @@ Erledigt durch E1 bis E12 (14.12.): SuperMini-Sitz, EN erreichbar, Steckplatz, N
 
 ### 9.2 Entscheidungen für Tobias (Stand Rev. 2)
 
-Erledigt: E1 bis E7 und E8 bis E12 (`entscheidungen_rev0.md`, Tobias 14.12.); alle Vorschläge des Reviews (`resolve.md`, 14.12.). E7 bleibt offen bis vor dem Layout, E12 bis M2/M3.
+Erledigt: E1 bis E7 und E8 bis E12 (`entscheidungen_rev0.md`, Tobias 14.12.); alle Vorschläge des Reviews (`resolve.md`, 14.12.); E13 und E14 (Tobias 14.12.):
 
-Zwei echte Entscheidungen bleiben:
+1.  **E13 Regler:** Regel „kein Regler unter 0,5 A“ bleibt. **TPS63802** ist Standard, TLV757P die Alternative; der TPS63900 (0,4 A) fällt weg. Die Wahl zwischen beiden fällt nach M2/M3 (E12).
+2.  **E14 Sicherung (E7):** F1 **auf der Platine**, Litze zu Pad 2 höchstens 5 cm, zugentlastet.
 
-1.  **Regler: Grenze 0,5 A auch für den TPS63900?** Das Datenblatt gibt dem TPS63900 nur **0,4 A** (das Review nahm 0,9 A an). Er hätte 0,075 µA statt 11 µA Ruhestrom (Platine: 10 statt 26 µA typisch). Eine Lockerung der Regel „kein Regler unter 0,5 A“ würde nur dann tragen, wenn M2 den Spitzenstrom des Wächters beim Start unter etwa 0,3 A zeigt. **Empfehlung: Regel bleibt, TPS63802 als Standard, TLV757P als Alternative.** Der Gewinn von 16 µA ist klein gegen die ≈ 300 µA des PN5180 im LPCD.
-2.  **E7: Sicherung F1 auf der Platine (Litze zu Pad 2 höchstens 5 cm, zugentlastet) oder am Pad?** Vorschlag: **auf der Platine** (SMD, bestückt, ein Teil weniger von Hand). Gegenargument: Die Litze zu Pad 2 bleibt dann ungeschützt, bis sie kurz genug ist. Wird vor Layout-Beginn gebraucht (S17).
+Keine offene Frage an Tobias.
 
 ### 9.3 Was jede Messung am Plan ändert
 
