@@ -321,10 +321,16 @@ aus dem Korb genommen:** Er kann seine Ausgänge nicht hochohmig schalten, M8 �
 **Verbrauch und Knopf mit in den Mouser-Korb (Tobias 14.12.):** microSD sind verbaut (2 da); Lötzinn hat Tobias.
 Dazu gelegt: 3 × 179-SAK-014 (Same Sky Alu-Knopf 17 × 20 mm, 6 mm D-Achse, B-036; im CAD auf den KY-040 prüfen);
 1 × 485-4559 (Schrumpfschlauch-Set, 280 Stück); 1 × 910-CQ4LF (Chip Quik Flussmittelstift, No-Clean);
-1 × 485-571 (Adafruit Perma-Proto halbe Größe, 3 Stück). Korb jetzt 25 Zeilen, Ware 116,25 €, Versand 0 €.
+1 × 485-571 (Adafruit Perma-Proto halbe Größe, 3 Stück). Korb damals 25 Zeilen, Ware 116,25 €, Versand 0 €.
 **Nicht bei Mouser sinnvoll:** Litze rot/schwarz (nur 30-m-Rollen ab 53 €, Adafruit-Silikonlitze rot/schwarz
 nicht lagernd), 2K-Epoxid (keines gefunden), Neodym-Magnete (keine). Diese drei bestellt Tobias zusammen bei Amazon
 (B-025, B-035).
+
+**Nach E13 und E14 (Tobias 14.12., „Ja, beide“):** Die Messungen M2 und M3 laufen mit dem Regler und der Sicherung der
+Platine. Dazu gelegt: 1 × 595-TPS63802EVM (TI-Testboard des TPS63802, 3,3 V, Eingang 1,3 bis 5,5 V, 62,22 €, 11 lagernd;
+er arbeitet anders als der COM-15208 auch unter 3,0 V) und 2 × 650-RHEF100 (Littelfuse PTC 1,0 A Halt, bedrahtet, höchstens
+0,43 Ω, 0,53 €). Heraus: 2 × 650-RXEF050 (PTC 0,5 A; zu nah am Strom des Wächters, mehr Abfall). Der COM-15208 bleibt als
+Reserve. Korb jetzt 26 Zeilen, Ware 171,66 € (vermutlich ohne MwSt.), Versand 0 €.
 
 Amazon (14.12., Tobias' Bildschirmfotos): TPS63020-Modul B0GY453813 „Derzeit nicht verfügbar“; das andere Angebot „2 Stück
 TPS63020, 3,3 V“ liefert nicht nach Österreich; die übrigen Treffer sind Nachbauten (XL63020), nur 5 V, nur Boost
