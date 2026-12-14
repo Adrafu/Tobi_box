@@ -292,6 +292,15 @@ Kommen Chips und Regler erst später zusammen mit dem PPK2, ist der DigiKey-Vers
 (ohne MwSt.), alles „Versand sofort“. Versand: billigste Art mit Verzollung durch Mouser (DDP) ist FedEx Express
 für 25 €; die übrigen Arten kosten 40 € oder laufen als Unfrei-Versand auf Kosten des Empfängers. Eine Option für 8 € gab es nicht.
 Versandfrei erst ab 75 €. Mouser antwortet nur in Tobias' Chrome, nicht der automatischen Abfrage.
+**Alles bei Mouser (Tobias 14.12.):** Der Reichelt-Korb wird nicht bestellt. Seine Teile liegen jetzt auch im
+Mouser-Korb, damit kommt alles in einer Sendung und ohne Warten auf den RE 910. Gegenstücke:
+3 × 769-AQY212EH; 3 × 474-BOB-00717 (SparkFun SOT23-auf-DIP, statt RE 910; beim Auspacken prüfen, dass er 6 Felder
+hat); 1 × 710-61304011121 (Würth, Stiftleiste 1×40); je 10 × Yageo MFR-25FBF52 100K, 150K, 330R, 10K, 1K (0,25 W,
+1 %); 5 × 80-C320C103K5R (10 nF); 5 × 80-C320C104K5R (100 nF, RM 2,54 statt 5); 2 × 667-EEU-FC1C102 (1000 µF 16 V);
+3 × 667-EEU-FR1H101 (100 µF **50 V** low ESR, RM 3,5; 25-V-Ausführung nicht lagernd); 2 × 650-RXEF050 (PTC 0,5 A).
+Ganzer Korb: 18 Zeilen, Ware 41,67 € (vermutlich ohne MwSt.), Versand 25 €, zusammen 66,67 €. Alles „Versand sofort“.
+Zum Vergleich Reichelt und Mouser getrennt: etwa 80 € mit MwSt., also gleich viel, aber zwei Sendungen.
+
 Amazon (14.12., Tobias' Bildschirmfotos): TPS63020-Modul B0GY453813 „Derzeit nicht verfügbar“; das andere Angebot „2 Stück
 TPS63020, 3,3 V“ liefert nicht nach Österreich; die übrigen Treffer sind Nachbauten (XL63020), nur 5 V, nur Boost
 oder erst im Jänner da. Darum bleibt der COM-15208 im Mouser-Korb (Grenze ab 3,0 V, siehe „Regler“ unten).
