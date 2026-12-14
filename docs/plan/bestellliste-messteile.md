@@ -318,6 +318,14 @@ aus dem Korb genommen:** Er kann seine Ausgänge nicht hochohmig schalten, M8 �
 2 freien SN74AHCT125N aus Charge 1, den Inverter für /OE macht ein 2N7000 mit 10 kΩ (beides im Korb). Korb jetzt
 21 Zeilen, Ware 78,63 €, Versand weiter 0 €. Das dritte Netzteil bleibt drin: ohne es fiele der Korb unter 75 €.
 
+**Verbrauch und Knopf mit in den Mouser-Korb (Tobias 14.12.):** microSD sind verbaut (2 da); Lötzinn hat Tobias.
+Dazu gelegt: 3 × 179-SAK-014 (Same Sky Alu-Knopf 17 × 20 mm, 6 mm D-Achse, B-036; im CAD auf den KY-040 prüfen);
+1 × 485-4559 (Schrumpfschlauch-Set, 280 Stück); 1 × 910-CQ4LF (Chip Quik Flussmittelstift, No-Clean);
+1 × 485-571 (Adafruit Perma-Proto halbe Größe, 3 Stück). Korb jetzt 25 Zeilen, Ware 116,25 €, Versand 0 €.
+**Nicht bei Mouser sinnvoll:** Litze rot/schwarz (nur 30-m-Rollen ab 53 €, Adafruit-Silikonlitze rot/schwarz
+nicht lagernd), 2K-Epoxid (keines gefunden), Neodym-Magnete (keine). Diese drei bestellt Tobias zusammen bei Amazon
+(B-025, B-035).
+
 Amazon (14.12., Tobias' Bildschirmfotos): TPS63020-Modul B0GY453813 „Derzeit nicht verfügbar“; das andere Angebot „2 Stück
 TPS63020, 3,3 V“ liefert nicht nach Österreich; die übrigen Treffer sind Nachbauten (XL63020), nur 5 V, nur Boost
 oder erst im Jänner da. Darum bleibt der COM-15208 im Mouser-Korb (Grenze ab 3,0 V, siehe „Regler“ unten).
