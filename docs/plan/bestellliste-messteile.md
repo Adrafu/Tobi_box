@@ -292,6 +292,9 @@ Kommen Chips und Regler erst später zusammen mit dem PPK2, ist der DigiKey-Vers
 (ohne MwSt.), alles „Versand sofort“. Versand: billigste Art mit Verzollung durch Mouser (DDP) ist FedEx Express
 für 25 €; die übrigen Arten kosten 40 € oder laufen als Unfrei-Versand auf Kosten des Empfängers. Eine Option für 8 € gab es nicht.
 Versandfrei erst ab 75 €. Mouser antwortet nur in Tobias' Chrome, nicht der automatischen Abfrage.
+Amazon (14.12., Tobias' Bildschirmfotos): TPS63020-Modul B0GY453813 „Derzeit nicht verfügbar“; das andere Angebot „2 Stück
+TPS63020, 3,3 V“ liefert nicht nach Österreich; die übrigen Treffer sind Nachbauten (XL63020), nur 5 V, nur Boost
+oder erst im Jänner da. Darum bleibt der COM-15208 im Mouser-Korb (Grenze ab 3,0 V, siehe „Regler“ unten).
 Auch geprüft (14.12.): Conrad hat nur den SN74HCT157N, sonst keines der Teile; Semaf (Wien) keines.
 
 **Lieferzeit:** Reichelt 2–3 Werktage, der RE 910 erst ab 16.12. DigiKey: laut Lieferseite kommen die meisten Pakete
