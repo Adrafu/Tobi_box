@@ -326,11 +326,11 @@ Dazu gelegt: 3 × 179-SAK-014 (Same Sky Alu-Knopf 17 × 20 mm, 6 mm D-Achse, B-0
 nicht lagernd), 2K-Epoxid (keines gefunden), Neodym-Magnete (keine). Diese drei bestellt Tobias zusammen bei Amazon
 (B-025, B-035).
 
-**Nach E13 und E14 (Tobias 14.12., „Ja, beide“):** Die Messungen M2 und M3 laufen mit dem Regler und der Sicherung der
-Platine. Dazu gelegt: 1 × 595-TPS63802EVM (TI-Testboard des TPS63802, 3,3 V, Eingang 1,3 bis 5,5 V, 62,22 €, 11 lagernd;
-er arbeitet anders als der COM-15208 auch unter 3,0 V) und 2 × 650-RHEF100 (Littelfuse PTC 1,0 A Halt, bedrahtet, höchstens
-0,43 Ω, 0,53 €). Heraus: 2 × 650-RXEF050 (PTC 0,5 A; zu nah am Strom des Wächters, mehr Abfall). Der COM-15208 bleibt als
-Reserve. Korb jetzt 26 Zeilen, Ware 171,66 € (vermutlich ohne MwSt.), Versand 0 €.
+**Nach E13 und E14 (Tobias 14.12.):** Dazu gelegt: 2 × 650-RHEF100 (Littelfuse PTC 1,0 A Halt, bedrahtet, höchstens
+0,43 Ω, 0,53 €), wie F1 auf der Platine. Heraus: 2 × 650-RXEF050 (PTC 0,5 A; zu nah am Strom des Wächters, mehr Abfall).
+Das TI-Testboard 595-TPS63802EVM (62,22 €) lag kurz im Korb und ist wieder heraus (Tobias 14.12.: zu teuer). M2 fragt nach
+Pad 2, nicht nach dem Regler; dafür reicht der COM-15208. Den TPS63802 prüfen wir an der ersten Platine.
+Korb jetzt 25 Zeilen, Ware 109,44 € (vermutlich ohne MwSt.), Versand 0 €.
 
 Amazon (14.12., Tobias' Bildschirmfotos): TPS63020-Modul B0GY453813 „Derzeit nicht verfügbar“; das andere Angebot „2 Stück
 TPS63020, 3,3 V“ liefert nicht nach Österreich; die übrigen Treffer sind Nachbauten (XL63020), nur 5 V, nur Boost
