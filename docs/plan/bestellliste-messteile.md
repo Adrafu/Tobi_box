@@ -301,6 +301,17 @@ hat); 1 × 710-61304011121 (Würth, Stiftleiste 1×40); je 10 × Yageo MFR-25FBF
 Ganzer Korb: 18 Zeilen, Ware 41,67 € (vermutlich ohne MwSt.), Versand 25 €, zusammen 66,67 €. Alles „Versand sofort“.
 Zum Vergleich Reichelt und Mouser getrennt: etwa 80 € mit MwSt., also gleich viel, aber zwei Sendungen.
 
+**Charge 2 mit in den Mouser-Korb (Tobias 14.12.: „möglichst alles für beide Boxen“):** Abgleich der Stückliste
+mit Charge 1 durch einen Agenten. Dazu gelegt, was sicher nötig ist und nicht von Messungen oder CAD abhängt:
+3 × 485-6250 (Adafruit PCM5102 I²S-DAC, B-022); 3 × 490-SJ1-3525NG-GR (Klinke 3,5 mm stereo, THT, 2 Schaltkontakte,
+B-023); 5 × 512-2N7000D26Z (N-FET für SD_MODE, Variante „ein Kontakt plus N-FET“ aus Review H9); 3 × 358-SC0754
+(Raspberry Pi 15 W USB-C Netzteil EU, schwarz, für die Sockel, B-030). Korb jetzt 22 Zeilen, Ware 81,43 € (vermutlich
+ohne MwSt.), **Versand 0 €**.
+Nicht bei Mouser oder nicht lagernd: Pi 3 A+ (Reserve), PN5180, ESP32-S3 SuperMini, Neodym-Magnete, NTAG215-Karten,
+LED-Ring COM-14966 (Lager 0, die 2 aus Charge 1 kommen als Nachlieferung, B-021). Bewusst nicht im Korb: Teile der
+Wächter-Elektronik für die Boxen (Platine wird bestückt geliefert, B-031/B-032), Gehäuse und Akustik (nach CAD),
+USB-C-Bodenbuchse (Muster, B-028), gewinkeltes USB-C-Kabel (B-029, Richtung nach CAD).
+
 Amazon (14.12., Tobias' Bildschirmfotos): TPS63020-Modul B0GY453813 „Derzeit nicht verfügbar“; das andere Angebot „2 Stück
 TPS63020, 3,3 V“ liefert nicht nach Österreich; die übrigen Treffer sind Nachbauten (XL63020), nur 5 V, nur Boost
 oder erst im Jänner da. Darum bleibt der COM-15208 im Mouser-Korb (Grenze ab 3,0 V, siehe „Regler“ unten).
