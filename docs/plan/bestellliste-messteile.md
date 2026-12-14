@@ -312,6 +312,12 @@ LED-Ring COM-14966 (Lager 0, die 2 aus Charge 1 kommen als Nachlieferung, B-021)
 Wächter-Elektronik für die Boxen (Platine wird bestückt geliefert, B-031/B-032), Gehäuse und Akustik (nach CAD),
 USB-C-Bodenbuchse (Muster, B-028), gewinkeltes USB-C-Kabel (B-029, Richtung nach CAD).
 
+**Abgleich mit der gemeinsamen Teileliste (14.12.):** Pi 3 A+, PN5180, ESP32-S3 und PiSugar sind je 2 × da (dazu
+Pi 3 B+ als Notnagel), also keine Reserve nötig. Die LED-Ringe sind bestellt und kommen nach (Tobias). **SN74AHCT157N
+aus dem Korb genommen:** Er kann seine Ausgänge nicht hochohmig schalten, M8 „neutral“ verlangt das. M8 nimmt einen der
+2 freien SN74AHCT125N aus Charge 1, den Inverter für /OE macht ein 2N7000 mit 10 kΩ (beides im Korb). Korb jetzt
+21 Zeilen, Ware 78,63 €, Versand weiter 0 €. Das dritte Netzteil bleibt drin: ohne es fiele der Korb unter 75 €.
+
 Amazon (14.12., Tobias' Bildschirmfotos): TPS63020-Modul B0GY453813 „Derzeit nicht verfügbar“; das andere Angebot „2 Stück
 TPS63020, 3,3 V“ liefert nicht nach Österreich; die übrigen Treffer sind Nachbauten (XL63020), nur 5 V, nur Boost
 oder erst im Jänner da. Darum bleibt der COM-15208 im Mouser-Korb (Grenze ab 3,0 V, siehe „Regler“ unten).
