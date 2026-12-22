@@ -2,7 +2,8 @@
 
 Stand 12.12.2026. Grundlage: `docs/betrieb/messungen/` (M0 bis M9), `docs/egm/ein-aus/design_draft.md` 5 und 10.3,
 `docs/egm/hardware-pruefung/review.md`. Karten: B-024, B-026, B-032. Lieferung nach Österreich.
-**Nichts ist bestellt.** Bestellen macht Tobias. Stand der Warenkörbe (13. und 14.12.), siehe „Warenkörbe 13.12.“ und „Mouser-Warenkorb 14.12.“ unten.
+**Der Mouser-Korb ist bestellt und da (Tobias 22.12.).** Reichelt und DigiKey wurden nicht bestellt; Litze, Kleber und Magnete
+laufen über Amazon (B-025, B-035). Inhalt und Entstehung (13. und 14.12.), siehe „Warenkörbe 13.12.“ und „Mouser-Warenkorb 14.12.“ unten.
 
 ## Kurz
 
