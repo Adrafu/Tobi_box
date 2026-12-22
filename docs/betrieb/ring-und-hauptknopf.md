@@ -6,7 +6,7 @@ Stand 11.12. (B-065). Wir gehen das im Chat Schritt für Schritt durch; diese Se
 
 - LuMini-Ring 2″ (40× APA102), Pegelwandler SN74AHCT125N (DIP-14), Breadboard, Steckkabel.
 - Für den Hauptknopf: Taster, Multimeter.
-- Software: Stand `511b192` (Testtag T0). Darin ist der Ring-Treiber. Die PiSugar-Einstellungen beim Start (HW5) haben in diesem Stand noch Fehler (behoben erst in 7a30995, nach dem Update-Umbau). Darum gilt bis zum Umstieg in `tobibox.toml` unter `[strom]`: `pisugar_einstellungen = false`.
+- Software: Box 1 läuft seit 22.12. auf 0.3.1 (Releases-Aufbau). Der Ring-Treiber ist darin; die Notbremse `pisugar_einstellungen = false` ist nicht mehr nötig und entfernt.
 
 ## 1. Verdrahtung Ring (Pi aus)
 
@@ -32,9 +32,9 @@ sudo usermod -aG spi tobibox
 sudo reboot
 ```
 
-Das Paket `spidev` kommt beim Bau eines Standes mit (Extra `pi`, `deploy/pi/bin/update.sh`). Auf einer Box mit Releases-Aufbau ist also kein `pip` von Hand nötig. Nur auf Box 1, die noch den alten Ordner `/opt/tobibox/venv` hat, gilt bis zur Umstellung (B-240): `sudo /opt/tobibox/venv/bin/pip install "spidev>=3.6,<4"`. Ein Paket, das von Hand in einen Stand unter `releases/` installiert wird, ist beim nächsten Update weg.
+Das Paket `spidev` kommt beim Bau eines Standes mit (Extra `pi`, `deploy/pi/bin/update.sh`). Auf einer Box mit Releases-Aufbau ist also kein `pip` von Hand nötig. Ein Paket, das von Hand in einen Stand unter `releases/` installiert wird, ist beim nächsten Update weg.
 
-Nach dem Neustart: `ls -l /dev/spidev0.0` zeigt das Gerät; `/opt/tobibox/current/venv/bin/python -c "import spidev"` (Box 1: `/opt/tobibox/venv/bin/python`) meldet keinen Fehler.
+Nach dem Neustart: `ls -l /dev/spidev0.0` zeigt das Gerät; `/opt/tobibox/current/venv/bin/python -c "import spidev"` meldet keinen Fehler.
 
 ## 3. Ring einschalten
 
