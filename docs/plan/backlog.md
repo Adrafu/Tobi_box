@@ -31,7 +31,7 @@ kanban-plugin: basic
 
 ## Test mit Tobias (Box 1, ohne neue Hardware)
 
-- [ ] **B-240** **Box 1 ist gerade nicht bei Tobias (12.12.), später.** Box 1 auf den Releases-Aufbau umstellen (Design `box-update.md` 7): voller `install.sh` der Marke `box-v0.3.0`, danach `/opt/tobibox/venv` und `/opt/tobibox/app` löschen; dann U4 Schritte 4 bis 9 an Box 1 (Update per Knopf). Box 1 hat seit 11.12. den Stand `511b192` ohne Update-Weg #box #update · M · `abnahme_u4.md` Aufräumen 7
+- [ ] **B-240** **Als Nächstes (Tobias 22.12.).** Box 1 auf den Releases-Aufbau umstellen (Design `box-update.md` 7): voller `install.sh` der Marke `box-v0.3.1` (6865538; statt 0.3.0, weil 0.3.1 `SYSTEM_REV` 6 mit B-237 bis B-239 enthält und so ein Lauf reicht), danach `/opt/tobibox/venv` und `/opt/tobibox/app` löschen; dann U4 Schritte 4 bis 9 an Box 1 (Update per Knopf). Box 1 hat seit 11.12. den Stand `511b192` ohne Update-Weg. Danach in `tobibox.toml` `pisugar_einstellungen = false` wieder entfernen (Fehler behoben in 7a30995). 22.12.: Box 1 war im Netz noch nicht erreichbar #box #update · M · `abnahme_u4.md` Aufräumen 7
 - [ ] **B-044** Testtag T4 (S3 Schritt 10): Original ersetzen, HA baut neu. 11.12.: HA löscht und baut neu (3,5 min), Box holt das Original; die neue Kopie erreicht die Box nicht (B-214); nach dem Fix erneut prüfen #box #ha · S · `testtag_11-12.md` T4
 - [ ] **B-045** P4-B3 gegenprüfen: Rückkehr ins Heim-WLAN von selbst (zweimal beobachtet, dass es nicht klappte) #box · S · Chat 10.12.; `abnahme_p4.md`
 - [ ] **B-046** F3b: Dauer des Bestandsbaus der Box-Kopien am Ende des Laufs nachprüfen #ha · S · `abnahme_p4.md` Schritt 11
@@ -70,7 +70,7 @@ kanban-plugin: basic
 - [ ] **B-096** Hauptknopf parallel zu BTN: Spannung der BTN-Leitung messen, Teiler festlegen; HW5-Einstellungen am Gerät bestätigen #hardware · S · `docs/betrieb/pisugar-wecker.md`
 - [ ] **B-097** Breadboard 3.2.1 Audiokette: MAX98357A, Overlay, Boot-Pop, Pegel, Kappung; `install.sh --ausgabe i2s` am Pi #hardware · M · PSP 3.2.1, `pi-probelauf.md` 2.4
 - [ ] **B-098** Breadboard 3.2.2/3.2.3: Taster, Drehgeber, Prellen #hardware · M · PSP 3.2.3
-- [ ] **B-099** **M0 als Nächstes (Tobias 12.12.; geplant war 15.12., bis 22.12. kein Ergebnis eingetragen), am Breadboard, Schritt für Schritt im Chat. Teile für M1, M2, M6, M7, M8 sind seit 22.12. da (B-243).** Messungen M0 (Reichweite 5 V/3,3 V), M1 (Pad 10), M2 (BAT-Last), M7 (USB ohne VBUS), M8 (Ring-Weiche) → Tor T1, dann Verträge B1–B15 #hardware · L · `docs/egm/ein-aus/design_draft.md` 10.3
+- [ ] **B-099** **M0 an einem anderen Tag, erst Box 1 aktualisieren (B-240, Tobias 22.12.), am Breadboard, Schritt für Schritt im Chat. Teile für M1, M2, M6, M7, M8 sind seit 22.12. da (B-243).** Messungen M0 (Reichweite 5 V/3,3 V), M1 (Pad 10), M2 (BAT-Last), M7 (USB ohne VBUS), M8 (Ring-Weiche) → Tor T1, dann Verträge B1–B15 #hardware · L · `docs/egm/ein-aus/design_draft.md` 10.3
 - [ ] **B-100** Messungen M3 (Ruhestrom), M4 (LPCD durch den Deckel), M9–M15, M-P1, M-P2 #hardware · L · `ein-aus/design_draft.md` 10.3
 - [ ] **B-101** Ein/Aus Schritt 2: E2-0 Verträge, E2-2 Box, E2-3 Hardware-Firmware, E2-4 CUJ-Tests, E2-5 Gesamtprobelauf; PN5180-Firmware-Update-Werkzeug #firmware #box · L · `ein-aus/design_draft.md`
 - [ ] **B-102** Deckel-Magnet-Nachtest (stört der Magnet Leser oder LPCD?) #hardware · S · `uebergabe.md`; HW3
