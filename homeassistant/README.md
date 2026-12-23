@@ -128,6 +128,7 @@ actions:
 | Home Assistant (Tests) | **2026.10.4** | Siehe unten: Für 2026.11.x gibt es noch kein passendes Test-Paket. |
 | Home Assistant (Ziel) | 2026.11.x (2026.11.0 erschien am 04.11.2026) | Die Module der Integration laden dort und alle benutzten HA-Funktionen haben dieselbe Form; die Tests laufen dort aber noch nicht. |
 | `pytest-homeassistant-custom-component` | **0.13.375** | pinnt genau `homeassistant==2026.10.4` |
+| Bluetooth-Pakete (`habluetooth` 7.1.2, `bluetooth-auto-recovery` 1.6.4 u. a.) | wie HA 2026.10.4 pinnt | Festgelegt in `requirements-test.txt`, damit pip keine neueren Ausgaben holt; beim HA-Wechsel mitziehen |
 | Python | **3.14.6** (HA 2026.11 verlangt ≥ 3.14.2) | |
 | Mosquitto-Add-on | 7.1.3 | Vorlagen unter `mosquitto/` |
 | `ffmpeg` / `ffprobe` | 6.1.1 (Testrechner) | HA OS bringt beide mit |

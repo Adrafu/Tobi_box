@@ -12,6 +12,19 @@ homeassistant==2026.10.4
 # die Version ist die, die HA 2026.10.4 in components/frontend/manifest.json verlangt.
 home-assistant-frontend==20260930.5
 
+# Bluetooth-Pakete: HA 2026.10.4 pinnt sie selbst genau (components/bluetooth/manifest.json und
+# package_constraints.txt). Ohne diese Zeilen holt pip neuere Ausgaben, die zu HA 2026.10.4 nicht passen;
+# die Tests brechen dann beim Aufbau ab. Beim Wechsel der HA-Version diese Zeilen mit der neuen
+# manifest.json und package_constraints.txt mitziehen.
+bleak==3.0.2
+bleak-retry-connector==4.7.1
+bluetooth-adapters==2.4.0
+bluetooth-auto-recovery==1.6.4
+bluetooth-data-tools==1.29.24
+dbus-fast==5.0.22
+habluetooth==7.1.2
+home-assistant-bluetooth==2.0.0
+
 # Zusätzlich für die Tests dieses Ordners: eine ffmpeg-Installation im System (ffmpeg und ffprobe in
 # $PATH; erzeugt die Testdateien mit Tags) und optional mosquitto + mosquitto_passwd (prüft die
 # Zugriffsrechte der Vorlage gegen einen echten Broker; ohne sie werden diese Tests übersprungen).
