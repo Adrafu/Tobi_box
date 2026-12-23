@@ -27,7 +27,7 @@ from custom_components.tobibox.fehler import HTTP_STATUS, TobiboxFehler
 from custom_components.tobibox.gehoert import Zeile
 
 from .conftest import braucht_ffmpeg
-from .test_online_dienst import FOLGE, SID, FakeListe, FakeQuellen, arbeite, lege_bibi, schnapp_wie_einsortiert
+from .test_online_dienst import FOLGE, SID, FakeListe, FakeQuellen, arbeite, lege_bibi, schnapp_wie_einsortiert, zeit_nah
 from .test_online_dienst import _vorschlag_erzeugen  # noqa: PLC2701
 from .test_rechte_schutz import _client
 from .test_websocket_api import fehler, ok
@@ -256,7 +256,7 @@ def _lauf_anlegen(hub: Any, lauf_id: str = "lauf1") -> None:
 async def _zwei_aenderungen(hub: Any) -> None:
     """„Ganz Anderes“ steht zuerst im Store, „Bibi Blocksberg“ danach: die Liste muss trotzdem nach Name sortieren."""
     st = hub.online.store
-    st.serie(SID2)["aenderungen"] = [{"id": "a2", "zeit": "2026-11-19T10:30:00Z", "wer": "auto", "lauf_id": "lauf1", "quelle": "itunes",
+    st.serie(SID2)["aenderungen"] = [{"id": "a2", "zeit": zeit_nah(30), "wer": "auto", "lauf_id": "lauf1", "quelle": "itunes",
                                      "status": "fertig", "felder": {"art": {"vorher": "musik", "nachher": "hoerspiel"}}}]
     await schnapp_wie_einsortiert(hub)
     await arbeite(hub, im_lauf=True, lauf_id="lauf1")
@@ -271,7 +271,7 @@ async def test_65_liste_sortiert_nach_name(admin: Any, hub: Any) -> None:
     e0, e1 = r["eintraege"]
     assert e0.keys() == {"serie_id", "name", "aenderung_id", "zeit", "status", "felder"} and e0["serie_id"] == SID and e0["status"] == "fertig"
     assert e0["aenderung_id"] == hub.online.store.aenderungen(SID)[0]["id"] and e0["felder"]
-    assert e1 == {"serie_id": SID2, "name": "Ganz Anderes", "aenderung_id": "a2", "zeit": "2026-11-19T10:30:00Z", "status": "fertig", "felder": ["art"]}
+    assert e1 == {"serie_id": SID2, "name": "Ganz Anderes", "aenderung_id": "a2", "zeit": zeit_nah(30), "status": "fertig", "felder": ["art"]}
 
 
 async def test_65_status_nach_einzel_ruecknahme(admin: Any, hub: Any) -> None:
@@ -297,7 +297,7 @@ async def test_65_ohne_felder_verfallen_und_geloeschte_fehlen(admin: Any, hub: A
     """GT-2 und GT-8: nur Bestätigungen, ältere als 30 Tage und gelöschte Einträge stehen nicht in der Liste."""
     await _zwei_aenderungen(hub)
     a = hub.online.store.aenderungen(SID2)
-    a.append({"id": "a5", "zeit": "2026-11-19T10:33:00Z", "wer": "auto", "lauf_id": "lauf1", "quelle": "itunes", "status": "fertig", "felder": {}, "bestaetigt": ["art"]})
+    a.append({"id": "a5", "zeit": zeit_nah(33), "wer": "auto", "lauf_id": "lauf1", "quelle": "itunes", "status": "fertig", "felder": {}, "bestaetigt": ["art"]})
     a.append({"id": "a6", "zeit": "2026-09-01T10:33:00Z", "wer": "auto", "lauf_id": "lauf1", "quelle": "itunes", "status": "fertig", "felder": {"art": {}}})
     with patch.object(online_modul, "_alt_s", side_effect=lambda z, j: 99 * 86400 if z.startswith("2026-09") else 0):
         r = await ok(admin, "online/lauf_aenderungen", lauf_id="lauf1")
@@ -318,8 +318,8 @@ async def test_65_offene_und_fremde_laeufe_fehlen_bestaetigte_felder_auch(admin:
     await _zwei_aenderungen(hub)
     _lauf_anlegen(hub, "lauf2")
     a = hub.online.store.aenderungen(SID2)
-    a.append({"id": "a3", "zeit": "2026-11-19T10:31:00Z", "wer": "auto", "lauf_id": "lauf1", "quelle": "itunes", "status": "offen", "felder": {"art": {}}})
-    a.append({"id": "a4", "zeit": "2026-11-19T10:32:00Z", "wer": "auto", "lauf_id": "lauf2", "quelle": "itunes", "status": "fertig", "felder": {"art": {}}})
+    a.append({"id": "a3", "zeit": zeit_nah(31), "wer": "auto", "lauf_id": "lauf1", "quelle": "itunes", "status": "offen", "felder": {"art": {}}})
+    a.append({"id": "a4", "zeit": zeit_nah(32), "wer": "auto", "lauf_id": "lauf2", "quelle": "itunes", "status": "fertig", "felder": {"art": {}}})
     a[0]["bestaetigt"] = ["nummer@x.mp3"]
     r = await ok(admin, "online/lauf_aenderungen", lauf_id="lauf1")
     assert [e["aenderung_id"] for e in r["eintraege"] if e["serie_id"] == SID2] == ["a2"]

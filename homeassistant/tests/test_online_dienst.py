@@ -10,6 +10,7 @@ import asyncio
 import io
 import json
 import time
+from datetime import timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -38,6 +39,7 @@ from custom_components.tobibox.online_quellen import (
     parse_sitemap,
     parse_tonie_liste,
 )
+from custom_components.tobibox.util import iso, jetzt
 
 from .conftest import braucht_ffmpeg
 
@@ -48,6 +50,16 @@ MODEL = "01-0030"
 FALL = json.loads((FIX / "erwartung.json").read_text(encoding="utf-8"))["faelle"]["bibi_folge100"]
 FOLGE = "f100"
 SID = "bibi"
+
+
+_ANKER = jetzt().replace(minute=0, second=0, microsecond=0) - timedelta(hours=1)  # einmal beim Laden: der Test kippt nicht über eine volle Stunde
+
+
+def zeit_nah(minute: int) -> str:
+    """Zeit ``minute`` Minuten nach ``_ANKER``: die 30-Tage-Frist läuft, feste Daten würden verfallen."""
+    return iso(_ANKER + timedelta(minutes=minute))
+
+
 pytestmark = braucht_ffmpeg
 
 
@@ -1095,9 +1107,9 @@ async def test_start_klaert_offene_aenderungen_und_bereinigt(hub: Any, nas: Any)
     st = hub.online.store
     # (1) trägt das Feld den Online-Wert: ``fertig``
     st.serie(SID)["aenderungen"] = [
-        {"id": "a1", "zeit": "2026-11-19T10:00:00Z", "wer": "auto", "quelle": "itunes", "status": "offen",
+        {"id": "a1", "zeit": zeit_nah(0), "wer": "auto", "quelle": "itunes", "status": "offen",
          "felder": {"art": {"vorher": {"art": "musik", "art_quelle": "geraten"}, "nachher": {"art": "musik", "art_quelle": "geraten"}}}, "schnapp_vorher": {"art": "x"}},
-        {"id": "a2", "zeit": "2026-11-19T10:01:00Z", "wer": "auto", "quelle": "itunes", "status": "offen",
+        {"id": "a2", "zeit": zeit_nah(1), "wer": "auto", "quelle": "itunes", "status": "offen",
          "felder": {f"nummer@{FOLGE}": {"vorher": None, "nachher": 77}}, "schnapp_vorher": {"art": "alt-schnapp", "folgen": {FOLGE: {"nummer": 5}}}},
     ]
     st.setze_schnapp(SID, "art", "neuer-schnapp")  # gehört nicht zu den Feldern der offenen Änderung: bleibt (GO3-7)
@@ -1471,7 +1483,7 @@ async def test_schreibfehler_beim_cover_laesst_nichts_zurueck(hub: Any, nas: Any
 async def test_start_stellt_nur_die_schnappschuesse_der_felder_zurueck_art_nicht(hub: Any) -> None:
     st = hub.online.store
     st.setze_schnapp(SID, "art", "neu")
-    st.serie(SID)["aenderungen"] = [{"id": "x", "zeit": "2026-11-19T10:00:00Z", "wer": "auto", "quelle": "itunes", "status": "offen",
+    st.serie(SID)["aenderungen"] = [{"id": "x", "zeit": zeit_nah(0), "wer": "auto", "quelle": "itunes", "status": "offen",
                                      "felder": {"art": {"vorher": {}, "nachher": {"art": "hoerspiel", "art_quelle": "online"}}}, "schnapp_vorher": {"art": "alt"}}]
     await hub.online.beim_start()
     assert st.schnapp_wert(SID, "art") == (True, "alt") and st.aenderungen(SID) == []
